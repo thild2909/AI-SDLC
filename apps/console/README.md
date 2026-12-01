@@ -139,3 +139,14 @@ approvals with risk summary and Inbox link, rollbacks, RBAC-aware actions: submi
 cancel, rollback with the recorded plan in an in-page `<dialog>` — `components/deployments/confirm-dialog.tsx`);
 `/deployments/runs/[id]` (run detail + log); `/deployments/environments` (create/edit protection, driver + JSON config with the
 driver schema, archive). Logic in `lib/deployments.ts`; tests `test/deployments.test.ts`.
+
+## Harness (`/harness`, docs/modules/harness.md)
+
+Replaces the former `/ai-ops` "Harness & Models" roadmap page (which now redirects; Context & Models is its own module).
+`/harness` runner health cards + live sessions table; `/harness/sessions/[id]` loop phase rail, step-by-step timeline
+(tool calls with policy / guard / hook decisions, args and results as data), checkpoints with "Resume from here…",
+operator controls (pause / resume / cancel / steer / resume request; lead|admin; in-page `<dialog>` confirm with reason —
+`components/harness/confirm-dialog.tsx`), budget meters, sandbox + attestation + egress + credential proxy, failure
+attribution, entropy, live event feed (bridged StreamEvents, cursor-polled like the task event stream);
+`/harness/policies` tool policy matrix per tier + human approval points; `/harness/budgets` per-task / per-agent-run
+limits (above the tier default ⇒ Inbox approval). Logic in `lib/harness.ts`; tests `test/harness.test.ts`.

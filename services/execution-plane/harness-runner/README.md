@@ -170,3 +170,21 @@ Metrics: `msn_harness_dispatch_backlog` (KEDA signal), `msn_harness_sessions{sta
   no inbox item (resume uses the latest checkpoint). The runner takes a checkpoint right after session start
   (`Config.CheckpointAtStart`) so a crash before the first periodic checkpoint is still resumable without re-executing tools.
 - Sandbox image for local runs must contain `git` (devstack pins `alpine/git` by digest).
+
+## Operator API — `HarnessAdminService` (console "Harness", docs/modules/harness.md)
+
+Served on the same gRPC port next to `HarnessService` (`internal/service/admin.go`, `service.NewAdmin`). Tenant-scoped
+read models — nothing here executes agent work:
+
+| RPC | Source |
+|---|---|
+| `ListSessions` (states / task / work item / role / adapter, paged) | `state.AdminStore.ListSessions` (Pg: `exec.harness_sessions`, RLS) + live overlay from the runner |
+| `GetSession` | journal → loop steps (tool calls with policy / guard / hook decisions, durations, `exec.tool_invocations` latency), loop phase, checkpoints, budget meter (checkpointed budget state, loop cap), sandbox (live manager or journal) + attestation verification, attributions, entropy, interventions, `state.VerifyChain`, `replay.DecisionTrace` |
+| `ListCheckpoints` | `exec.checkpoints` of the session's agent runs; only the latest of a paused/escalated session is resumable |
+| `ResumeFromCheckpoint` | records `exec.harness_resume_requests` (migration 0020); preflight `sandbox.Manager.CanProvision` (no attestable sandbox ⇒ `SANDBOX_NOT_ATTESTED`); honoured by `Service.Resume` (`honourResumeRequest`) or immediately with a strictly higher token |
+| `GetRunnerHealth` | capacity / backlog / drain, the caller tenant's sessions by state, drivers, profiles (attestable?), hook registry manifest |
+
+Interventions pre-recorded by the platform carry the actor suffix `#iv_<id>` (`loop.SplitActor`): the harness journals
+them under that id and does not call `InboxService.RecordIntervention` again. Tests: `internal/service/admin_test.go`,
+`internal/state/admin_test.go`; integration (`-tags integration`): `internal/state/admin_pg_integration_test.go`,
+`internal/service/admin_pg_integration_test.go` (apply `0015` + `0020` idempotently).

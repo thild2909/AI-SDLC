@@ -220,3 +220,24 @@ REST `/v1/admin/**` + public sign-in `/v1/auth/**`; tRPC `admin.*` (`src/trpc/ad
 - RBAC: viewer reads; member creates/edits/submits/cancels releases; lead/admin manage environments; approver/lead/admin
   approve and roll back. RLS forced on every `deploy.*` table; logs append-only for `aeip_app`.
 - Tests: `test/deployments.test.ts`, `test/deployments.int.test.ts` (Postgres, fake release orchestrator, real gRPC).
+
+## Harness operations (`src/harness-ops/`, docs/modules/harness.md)
+
+- BFF for the console `/harness` over the harness-runner's `HarnessAdminService` (sessions, loop timeline, checkpoints,
+  resume requests, runner health) and `HarnessService` control RPCs (Steer / Pause / Resume / Cancel / StreamEvents);
+  client `harness.client.ts` (proto-loader on `harness.proto`, herr `CODE:` errors mapped to platform codes), fake
+  `fake.client.ts`, DI token `HARNESS_OPS_CLIENT`.
+- REST `/v1/harness/*` + tRPC `harness.*` (`src/trpc/harness-ops.router.ts`, procedure kit like `architecture`): reads for
+  every role; operator actions (`:steer`, `:pause`, `:resume`, `:cancel`, `:resume-from-checkpoint`) and budget changes
+  for lead/admin. Each action → `InterventionLogger` (+ `intervention.recorded`) + `harness.operator_action` BEFORE the
+  call; the harness gets `user:<id>#<interventionId>` and journals that intervention instead of recording it twice.
+  Resume uses the task's current live lease token (never one from the operator).
+- Live updates: `HarnessEventBridge` (StreamEvents → cursor buffer; poll `GET /v1/harness/sessions/{id}/events?after=`
+  like `tasks.events`, or SSE `GET /v1/harness/sessions/{id}/stream`).
+- Budgets: `budgets.ts` over `BudgetManager` (new `setLimits`, `budget.limits_changed`); above the risk-tier default
+  (`tier-defaults.ts`, parity-tested against the planner) ⇒ Inbox approval `harness.budget.raise` + row in
+  `exec.harness_budget_requests` (migration 0020); applied by the `approval.decided` hook / on read.
+- Policy views: `policy-matrix.ts` runs the tenant's code-defined policies per tier (allow/ask/deny/transform) and derives
+  the human approval points.
+- Env: `MSN_HARNESS_ADDR` (default `localhost:50061`), `MSN_HARNESS_DEADLINE_MS` (default 5000; Pause waits ≤ 65 s).
+- Tests: `test/harness-ops.test.ts` (unit + in-process gRPC server), `test/harness-ops.int.test.ts` (Postgres, RBAC, RLS).
