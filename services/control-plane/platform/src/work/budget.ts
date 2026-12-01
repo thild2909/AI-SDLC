@@ -29,6 +29,8 @@ export interface BudgetStore {
   insert(ctx: TxContext, rec: BudgetRecord): Promise<void>;
   get(ctx: TxContext, scope: BudgetScope, forUpdate?: boolean): Promise<BudgetRecord | null>;
   setSpent(ctx: TxContext, budgetId: string, spent: Record<BudgetDimension, number>, at: string): Promise<void>;
+  /** Replace the limits (+ reserve) of a budget (operator budget control, src/harness-ops). */
+  setLimits(ctx: TxContext, budgetId: string, limits: BudgetAmounts, reservePct: number, at: string): Promise<void>;
 }
 
 const rank: Record<BudgetVerdict, number> = { ok: 0, ask: 1, deny: 2 };
@@ -72,6 +74,32 @@ export class BudgetManager {
   }
 
   get(tenantId: string, scope: BudgetScope, outer?: TxContext) { return this.store.runInTx(tenantId, (ctx) => this.store.get(ctx, scope), outer); }
+
+  /**
+   * Adjust the limits of an existing budget (dimensions not given keep their limit). Emits `budget.limits_changed`
+   * with before/after in the same transaction. Callers decide who may raise (src/harness-ops requires an Inbox approval
+   * above the risk-tier default).
+   */
+  setLimits(tenantId: string, scope: BudgetScope, limits: BudgetAmounts, opts: { reservePct?: number; actor: string; taskId?: string; reason?: string; approvalId?: string }, outer?: TxContext): Promise<BudgetRecord> {
+    return this.store.runInTx(tenantId, async (ctx) => {
+      const bad = (m: string) => new PlatformError('BAD_INPUT', m, 'BUDGET_INVALID');
+      for (const [k, v] of Object.entries(limits)) if (v !== undefined && !(v >= 0)) throw bad(`limit ${k} must be ≥ 0`);
+      const reservePct = opts.reservePct;
+      if (reservePct !== undefined && !(reservePct >= 0 && reservePct < 100)) throw bad('reservePct must be in [0,100)');
+      const rec = await this.store.get(ctx, scope, true);
+      if (!rec) throw new PlatformError('NOT_FOUND', `no budget for ${skey(scope)}`, 'BUDGET_INVALID');
+      const next: BudgetAmounts = { ...rec.limits };
+      for (const d of BUDGET_DIMENSIONS) if (limits[d] !== undefined) next[d] = limits[d];
+      const at = this.clock.now().toISOString();
+      const rp = reservePct ?? rec.reservePct;
+      await this.store.setLimits(ctx, rec.budgetId, next, rp, at);
+      await this.events.emit({
+        eventType: 'budget.limits_changed', tenantId, actor: opts.actor, ...(opts.taskId ? { taskId: opts.taskId } : {}),
+        payload: { scope: rec.scope, budgetId: rec.budgetId, before: rec.limits, after: next, reservePctBefore: rec.reservePct, reservePct: rp, reason: opts.reason ?? null, approvalId: opts.approvalId ?? null },
+      }, ctx);
+      return { ...rec, limits: next, reservePct: rp, updatedAt: at };
+    }, outer);
+  }
 
   private async chain(ctx: TxContext, scope: BudgetScope): Promise<BudgetRecord[]> {
     const out: BudgetRecord[] = []; const seen = new Set<string>();
@@ -149,6 +177,9 @@ export class InMemoryBudgetStore implements BudgetStore {
   async setSpent(ctx: TxContext, budgetId: string, spent: Record<BudgetDimension, number>, at: string) {
     for (const r of this.t(ctx).values()) if (r.budgetId === budgetId) { r.spent = { ...spent }; r.updatedAt = at; }
   }
+  async setLimits(ctx: TxContext, budgetId: string, limits: BudgetAmounts, reservePct: number, at: string) {
+    for (const r of this.t(ctx).values()) if (r.budgetId === budgetId) { r.limits = { ...limits }; r.reservePct = reservePct; r.updatedAt = at; }
+  }
 }
 
 type Row = Record<string, unknown>;
@@ -188,5 +219,9 @@ export class PgBudgetStore implements BudgetStore {
   }
   async setSpent(ctx: TxContext, budgetId: string, s: Record<BudgetDimension, number>, at: string) {
     await this.x(ctx).query('UPDATE exec.budgets SET spent_tokens = $2, spent_usd = $3, spent_wallclock_s = $4, spent_tool_calls = $5, updated_at = $6 WHERE budget_id = $1', [budgetId, s.tokens, s.usd, s.wallClockSec, s.toolCalls, at]);
+  }
+  async setLimits(ctx: TxContext, budgetId: string, l: BudgetAmounts, reservePct: number, at: string) {
+    await this.x(ctx).query('UPDATE exec.budgets SET limit_tokens = $2, limit_usd = $3, limit_wallclock_s = $4, limit_tool_calls = $5, reserve_pct = $6, updated_at = $7 WHERE budget_id = $1',
+      [budgetId, l.tokens ?? null, l.usd ?? null, l.wallClockSec ?? null, l.toolCalls ?? null, reservePct, at]);
   }
 }
