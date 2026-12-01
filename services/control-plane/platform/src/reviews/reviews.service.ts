@@ -204,7 +204,7 @@ export class ReviewService {
         const approval = evaluateApproval({ tier: c.riskTier, author: c.author, currentRevision: c.currentRevision, decisions: ds });
         const mine = ds.filter((x) => principalKey(x.reviewer) === me && x.decision !== 'comment').pop();
         const needsMine = principalKey(c.author) !== me && OPEN_STATES.includes(c.status) && approval.state !== 'approved' && !(mine && mine.revision === c.currentRevision);
-        return { ...c, stats: stats.get(c.changeSetId) ?? { files: 0, additions: 0, deletions: 0 }, approval: { state: approval.state, approvers: approval.approvers, missing: approval.missing, required: approval.required.approvals }, openThreads: openThreads.get(c.changeSetId) ?? 0, needsMyReview: needsMine };
+        return { ...c, stats: stats.get(c.changeSetId) ?? { files: 0, additions: 0, deletions: 0 }, approval: { state: approval.state, approvers: approval.approvers, missing: approval.missing, required: approval.required }, openThreads: openThreads.get(c.changeSetId) ?? 0, needsMyReview: needsMine };
       });
       rows = [];
       return { items: q.needsMyReview ? items.filter((i) => i.needsMyReview) : items };
@@ -431,7 +431,8 @@ export class ReviewService {
     const subject = cs.taskId ? { kind: 'task', id: cs.taskId } : { kind: 'change_set', id: cs.changeSetId };
     const ev = await this.d.evidence.record(cs.tenantId, {
       tenantId: cs.tenantId, projectId: cs.projectId, subject, operation: `review.${c.method}`, method: c.method,
-      params: cs.taskId ? { check_scope: 'task', task_id: cs.taskId } : { check_scope: 'change_set', change_set_id: cs.changeSetId },
+      // check_id: the same id a harness contract would list as a required check (EvaluateGates answers check ids from it)
+      params: cs.taskId ? { check_scope: 'task', task_id: cs.taskId, check_id: c.method } : { check_scope: 'change_set', change_set_id: cs.changeSetId, check_id: c.method },
       result, confidence: 'observed', authority: 'our_run',
       environment: { ...(cs.headCommit ?? rev.baseCommit ? { commit: (cs.headCommit ?? rev.baseCommit)! } : {}), runner: 'msn-ai:code-review' },
       coverage: { status: c.limitations.length ? 'partial' : 'complete', examined: c.examined, total: c.total },
