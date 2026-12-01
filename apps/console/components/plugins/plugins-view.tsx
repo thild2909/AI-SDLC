@@ -9,14 +9,16 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useChatOptions } from '@/components/workspace/store';
-import { CREATE_SKILL_PROMPT, filterPlugins, inTab, MAX_CHAT_SKILLS, togglePlugin, type PluginEntry, type PluginSourceFilter, type PluginStatusFilter, type PluginTab } from '@/lib/plugins';
+import { CREATE_SKILL_PROMPT, filterPlugins, inTab, MAX_CHAT_SKILLS, mostUsed, sortPlugins, togglePlugin, type PluginEntry, type PluginSort, type PluginSourceFilter, type PluginStatusFilter, type PluginTab } from '@/lib/plugins';
+import { AddMarketplaceDialog, MarketplacesTab } from './marketplaces';
 import { PluginIcon } from './plugin-icon';
 import { PluginDetail } from './plugin-detail';
 import { ConnectorDialog, SkillDialog } from './plugin-forms';
 import { Switch } from './plugins-submenu';
 import { usePlugins } from './use-plugins';
 
-const TABS: { id: PluginTab; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'connectors', label: 'Connectors' }, { id: 'skills', label: 'Skills' }];
+const TABS: { id: PluginTab; label: string }[] = [{ id: 'all', label: 'All' }, { id: 'connectors', label: 'Connectors' }, { id: 'skills', label: 'Skills' }, { id: 'marketplaces', label: 'Marketplaces' }];
+const SORTS: { id: PluginSort; label: string }[] = [{ id: 'most-used', label: 'Most used first' }, { id: 'recent', label: 'Recently used' }, { id: 'name', label: 'Name' }];
 const PREVIEW = 8;
 
 export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
@@ -28,11 +30,14 @@ export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
   const [status, setStatus] = useState<PluginStatusFilter>('any');
   const [source, setSource] = useState<PluginSourceFilter>('any');
   const [selected, setSelected] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<null | 'upload' | 'create' | 'connector'>(null);
+  const [sort, setSort] = useState<PluginSort>('most-used');
+  const [dialog, setDialog] = useState<null | 'upload' | 'create' | 'connector' | 'marketplace'>(null);
 
   const setTab = (t: PluginTab) => { setTabState(t); router.replace(t === 'all' ? '/plugins' : `/plugins?tab=${t}`, { scroll: false }); };
   const filtering = !!q.trim() || status !== 'any' || source !== 'any';
-  const results = useMemo(() => filterPlugins(entries, { q, tab, status, source }), [entries, q, tab, status, source]);
+  const results = useMemo(() => sortPlugins(filterPlugins(entries, { q, tab, status, source }), sort), [entries, q, tab, status, source, sort]);
+  const ranked = useMemo(() => sortPlugins(entries, sort), [entries, sort]);
+  const top = useMemo(() => mostUsed(entries), [entries]);
   const current = entries.find((p) => p.key === selected) ?? null;
   const toggle = (p: PluginEntry) => update((o) => togglePlugin(o, p));
   const skillsFull = options.skills.length >= MAX_CHAT_SKILLS;
@@ -61,7 +66,10 @@ export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
               className={`rounded-md px-3 py-1 ${tab === t.id ? 'bg-white shadow-sm ring-1 ring-line dark:bg-bubble-dark dark:ring-line-dark' : 'text-zinc-600 hover:text-ink dark:text-zinc-300'}`}>{t.label}</button>
           ))}
         </div>
-        <Dropdown label="Filter" align="right" triggerClass={`btn-ghost px-2 ${status !== 'any' || source !== 'any' ? 'text-sky-700 dark:text-sky-300' : ''}`} trigger={<ListFilter className="size-5" aria-hidden />} keepOpen>
+        <Dropdown label="Filter and sort" align="right" triggerClass={`btn-ghost px-2 ${status !== 'any' || source !== 'any' || sort !== 'most-used' ? 'text-sky-700 dark:text-sky-300' : ''}`} trigger={<ListFilter className="size-5" aria-hidden />} keepOpen>
+          <p className="eyebrow px-2.5 pb-1 pt-1">Sort</p>
+          {SORTS.map((o) => <Radio key={o.id} checked={sort === o.id} onClick={() => setSort(o.id)}>{o.label}</Radio>)}
+          <div role="separator" className="my-1 border-t border-line dark:border-line-dark" />
           <p className="eyebrow px-2.5 pb-1 pt-1">Status</p>
           {(['any', 'on', 'off', 'attention'] as const).map((s) => <Radio key={s} checked={status === s} onClick={() => setStatus(s)}>{s === 'any' ? 'Any status' : s === 'on' ? 'On' : s === 'off' ? 'Off' : 'Needs attention'}</Radio>)}
           <div role="separator" className="my-1 border-t border-line dark:border-line-dark" />
@@ -75,7 +83,7 @@ export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
           <MenuButton icon={Pencil} onClick={() => setDialog('create')} disabled={!catalog?.canAuthorSkills} reason="Writing a skill needs the lead or admin role">Create a plugin</MenuButton>
           <MenuButton icon={MessageCircle} onClick={() => router.push(`/workspace?q=${encodeURIComponent(CREATE_SKILL_PROMPT)}`)}>Create with the assistant</MenuButton>
           <div role="separator" className="my-1 border-t border-line dark:border-line-dark" />
-          <MenuButton icon={Globe} onClick={() => undefined} disabled reason="The platform has no plugin marketplace registry yet">Add marketplace</MenuButton>
+          <MenuButton icon={Globe} onClick={() => setDialog('marketplace')} disabled={!catalog?.canAuthorSkills} reason="Adding a marketplace needs the lead or admin role">Add marketplace</MenuButton>
         </Dropdown>
       </div>
 
@@ -84,8 +92,12 @@ export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
       {catalog?.errors.connectors ? <Notice>Connectors are unavailable: {catalog.errors.connectors}</Notice> : null}
       {loading ? <p className="muted text-sm">Loading plugins…</p> : null}
 
-      {!loading && (filtering || tab !== 'all') ? (
-        <Group title={filtering ? `${results.length} result${results.length === 1 ? '' : 's'}` : tab === 'skills' ? 'Skills' : 'Connectors & tools'}>
+      {tab === 'marketplaces' ? <MarketplacesTab q={q} canAuthor={!!catalog?.canAuthorSkills} canManageConnectors={!!catalog?.canManageConnectors} onAdd={() => setDialog('marketplace')}
+        onOpenPlugin={(key) => setSelected(key)} /> : null}
+
+      {!loading && tab !== 'marketplaces' && (filtering || tab !== 'all') ? (
+        <Group title={filtering ? `${results.length} result${results.length === 1 ? '' : 's'}` : tab === 'skills' ? 'Skills' : 'Connectors & tools'}
+          action={<span className="muted text-xs">{SORTS.find((o) => o.id === sort)!.label}</span>}>
           {results.length ? <Grid items={results} onOpen={setSelected} /> : <p className="muted py-6 text-sm">Nothing matches. Clear the search or the filter.</p>}
         </Group>
       ) : null}
@@ -93,11 +105,19 @@ export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
       {!loading && !filtering && tab === 'all' ? (
         <>
           <Group title="Your plugins">
-            {entries.some((p) => p.on) ? <ul className="divide-y divide-line dark:divide-line-dark">{entries.filter((p) => p.on).map((p) => <li key={p.key}><Row p={p} onOpen={setSelected} /></li>)}</ul>
+            {ranked.some((p) => p.on) ? <ul className="divide-y divide-line dark:divide-line-dark">{ranked.filter((p) => p.on).map((p) => <li key={p.key}><Row p={p} onOpen={setSelected} /></li>)}</ul>
               : <p className="muted py-4 text-sm">Nothing is on yet. Turn on tools and skills below or from the + menu in the Workspace.</p>}
           </Group>
-          <Section title="More connectors & tools" all={() => setTab('connectors')} items={entries.filter((p) => !p.on && inTab(p, 'connectors'))} onOpen={setSelected} />
-          <Section title="Discover skills" all={() => setTab('skills')} items={entries.filter((p) => !p.on && p.kind === 'skill')} onOpen={setSelected} />
+          {top.length ? (
+            <Group title="Most used" action={<span className="muted text-xs">last 30 days · agents and the assistant</span>}>
+              <Grid items={top} onOpen={setSelected} />
+            </Group>
+          ) : null}
+          <Section title="More connectors & tools" all={() => setTab('connectors')} items={ranked.filter((p) => !p.on && inTab(p, 'connectors'))} onOpen={setSelected} />
+          <Section title="Discover skills" all={() => setTab('skills')} items={ranked.filter((p) => !p.on && p.kind === 'skill')} onOpen={setSelected} />
+          <Group title="From marketplaces" action={<button type="button" className="inline-flex items-center gap-1 text-sm hover:underline" onClick={() => setTab('marketplaces')}>Browse <span aria-hidden>→</span></button>}>
+            <p className="muted text-sm">Add a GitHub repository in the Claude plugin format to import its skills and MCP connectors. Every repository and item is scored (maintenance, popularity, license, format, safety) before you import.</p>
+          </Group>
         </>
       ) : null}
 
@@ -106,6 +126,7 @@ export function PluginsView({ initialTab }: { initialTab: PluginTab }) {
           switchEl={<Switch on={current.on} />} />
       ) : null}
       <SkillDialog open={dialog === 'upload' || dialog === 'create'} upload={dialog === 'upload'} onClose={() => setDialog(null)} onCreated={(id) => { setDialog(null); setSelected(`skill:${id}`); }} />
+      <AddMarketplaceDialog open={dialog === 'marketplace'} onClose={() => setDialog(null)} onAdded={() => { setDialog(null); setTab('marketplaces'); }} />
       <ConnectorDialog open={dialog === 'connector'} onClose={() => setDialog(null)} onCreated={(id) => { setDialog(null); setSelected(`conn:${id}`); }} />
     </div>
   );
@@ -145,7 +166,7 @@ function Row({ p, onOpen }: { p: PluginEntry; onOpen: (k: string) => void }) {
         <span className="flex items-center gap-1.5 font-medium">{p.name}{p.builtin ? <BadgeCheck className="size-4 text-zinc-400" aria-label="Built-in" /> : null}
           {p.attention ? <CircleAlert className="size-4 text-amber-600" aria-label={p.attention} /> : null}</span>
         <span className="muted block truncate text-sm">{p.description || '—'}</span>
-        <span className="block text-xs text-zinc-400">{p.category} · By {p.by}</span>
+        <span className="block text-xs text-zinc-400">{p.category} · By {p.by}{p.from ? ` · from ${p.from}` : ''}{p.uses ? <> · <span className="text-zinc-600 dark:text-zinc-300">{p.uses.toLocaleString('en-US')} use{p.uses === 1 ? '' : 's'}</span></> : null}</span>
       </span>
       <span className={`mt-1 shrink-0 rounded-full px-2 py-0.5 text-xs ${p.on ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400'}`}>{p.on ? 'On' : 'Off'}</span>
     </button>

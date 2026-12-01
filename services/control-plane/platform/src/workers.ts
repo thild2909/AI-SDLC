@@ -4,6 +4,7 @@ import type { Db } from './db/db.js';
 import type { Metrics } from './metrics/metrics.js';
 import { OutboxPublisher, type OutboxSink } from './events/outbox.js';
 import type { PgEventStore } from './events/event-store.js';
+import type { AutopilotDecider } from './inbox/autopilot.js';
 import type { InboxService } from './inbox/inbox.service.js';
 import type { WorkflowService } from './work/workflows.service.js';
 
@@ -67,10 +68,22 @@ export async function forEachTenant(tenants: readonly string[], fn: (tenantId: s
   return { failed };
 }
 
+/** Tenants with open Inbox items on autopilot work items (owner role: cross-tenant discovery only, decisions run under RLS). */
+export const AUTOPILOT_TENANTS_SQL = `SELECT DISTINCT i.tenant_id FROM exec.inbox_items i JOIN work.work_items w ON w.work_item_id = i.work_item_id AND w.tenant_id = i.tenant_id
+  WHERE i.status = 'open' AND w.autopilot`;
+
 export class InboxSweeper extends Loop {
-  constructor(private readonly db: Db, private readonly inbox: InboxService, intervalMs: number, log?: pino.Logger) { super(intervalMs, log); }
+  constructor(private readonly db: Db, private readonly inbox: InboxService, intervalMs: number, log?: pino.Logger, private readonly autopilot?: AutopilotDecider) { super(intervalMs, log); }
   protected async tick() {
     await forEachTenant(await activeTenants(this.db, `SELECT DISTINCT tenant_id FROM exec.inbox_items WHERE status = 'open'`), (t) => this.inbox.sweep(t), this.log, 'inbox SLA sweep');
+    // autopilot (console Autonomous mode): decide open items of autopilot work items — per tenant, isolated, logged
+    if (this.autopilot) {
+      const ap = this.autopilot;
+      await forEachTenant(await activeTenants(this.db, AUTOPILOT_TENANTS_SQL), async (t) => {
+        const r = await ap.sweep(t);
+        if (r.length) this.log?.info({ tenantId: t, decided: r.filter((x) => x.outcome === 'decided').length, outcomes: r }, 'autopilot sweep');
+      }, this.log, 'autopilot sweep');
+    }
   }
 }
 

@@ -1,6 +1,6 @@
 import { RunnerCards } from '@/components/harness/runner-cards';
 import { SessionsTable } from '@/components/harness/sessions-table';
-import { ErrorPanel, Notice, Section } from '@/components/ui';
+import { ErrorPanel } from '@/components/ui';
 import { settle } from '@/lib/errors';
 import { statesFor, type StateFilter } from '@/lib/harness';
 import { firstOf, type SearchParams } from '@/lib/params';
@@ -21,19 +21,15 @@ export default async function HarnessPage({ searchParams }: { searchParams: Prom
     settle(client.harness.sessions.list.query({ ...(states ? { states: states as never } : {}), limit: 50 })),
   ]);
   return (
-    <div className="space-y-6">
-      <Section id="h-runner" title="Runner health">
-        {runner.ok ? <RunnerCards h={runner.data} /> : (
-          <div className="space-y-2">
-            <ErrorPanel error={runner.error} context="harness.runner" />
-            {runner.error.msnCode === 'UPSTREAM_TRANSIENT' ? <Notice tone="warn">The harness runner is offline (MSN_HARNESS_ADDR). Sessions and controls are unavailable; policies and budgets still work.</Notice> : null}
-          </div>
-        )}
-      </Section>
-      <Section id="h-sessions" title="Sessions">
-        {!sessions.ok ? <ErrorPanel error={sessions.error} context="harness.sessions.list" /> : null}
-        <SessionsTable initial={sessions.ok ? sessions.data : null} initialFilter={filter} />
-      </Section>
-    </div>
+    <>
+      {runner.ok ? <RunnerCards h={runner.data} /> : runner.error.msnCode === 'UPSTREAM_TRANSIENT' ? (
+        <section aria-label="Runner" className="mb-10 border-l-[3px] border-amber-500 pl-4 text-sm dark:border-amber-400">
+          <p className="font-medium">The harness runner is offline.</p>
+          <p className="muted mt-0.5">Sessions and live controls are unavailable until it is back (MSN_HARNESS_ADDR). Tool policies and budgets still work.</p>
+        </section>
+      ) : <div className="mb-10"><ErrorPanel error={runner.error} context="harness.runner" /></div>}
+      {!sessions.ok && sessions.error.msnCode !== 'UPSTREAM_TRANSIENT' ? <div className="mb-4"><ErrorPanel error={sessions.error} context="harness.sessions.list" /></div> : null}
+      <SessionsTable initial={sessions.ok ? sessions.data : null} initialFilter={filter} />
+    </>
   );
 }

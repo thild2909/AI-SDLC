@@ -1,0 +1,99 @@
+/**
+ * Workspace chat failure handling (pure; unit-tested in test/chat-recovery.test.ts).
+ *
+ * Every failed assistant turn and every failed proposal card must leave the user a way forward:
+ *  - an assistant turn that failed / was interrupted → Retry (re-ask the same question; the failed answer is replaced),
+ *    or Continue after a step / cost limit, or Open settings when the model is not configured;
+ *  - a failed proposal (platform refused, network, page reloaded mid-execution) → Retry with the same decision, unless
+ *    it expired (the platform state it was based on may have changed) or this page is out of date (reload).
+ */
+import type { ChatTurn } from './chat';
+
+/** Error codes a failed turn can carry: from the chat stream (`error` event) or set by the client. */
+export type TurnErrorCode =
+  | 'INTERRUPTED' | 'NETWORK' | 'RATE_LIMITED' | 'MAX_COST' | 'MAX_ITERATIONS' | 'TRUNCATED' | 'NOT_CONFIGURED'
+  | 'UNAUTHORIZED' | 'FORBIDDEN' | 'BAD_REQUEST' | 'INTERNAL';
+
+export interface FailureView {
+  title: string;
+  /** warn = nothing is broken, the turn just stopped (amber); error = something failed (red). */
+  tone: 'warn' | 'error';
+  /** Re-ask the same question (replaces the failed answer). */
+  retry: boolean;
+  /** Ask the agent to carry on from its partial work (step / cost limit, cut-off output). */
+  continue: boolean;
+  /** Where to fix it, when retrying alone cannot help. */
+  fixHref: string | null;
+  fixLabel: string | null;
+  hint: string | null;
+}
+
+const KNOWN = new Set<string>(['INTERRUPTED', 'NETWORK', 'RATE_LIMITED', 'MAX_COST', 'MAX_ITERATIONS', 'TRUNCATED', 'NOT_CONFIGURED', 'UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST', 'INTERNAL']);
+export const normalizeTurnCode = (code: string | null | undefined): TurnErrorCode => (code && KNOWN.has(code) ? code as TurnErrorCode : 'INTERNAL');
+
+/** Error code for a failed `/api/chat` request (HTTP status or a fetch exception). */
+export function codeForHttp(status: number | null): TurnErrorCode {
+  if (status === null) return 'NETWORK';
+  if (status === 429) return 'RATE_LIMITED';
+  if (status === 401) return 'UNAUTHORIZED';
+  if (status === 403) return 'FORBIDDEN';
+  if (status === 400 || status === 413 || status === 422) return 'BAD_REQUEST';
+  return 'INTERNAL';
+}
+
+export function describeTurnFailure(code: string | null | undefined, hasPartialAnswer: boolean): FailureView {
+  const none = { fixHref: null, fixLabel: null, hint: null };
+  switch (normalizeTurnCode(code)) {
+    case 'INTERRUPTED': return { ...none, title: 'The answer was cut off', tone: 'warn', retry: true, continue: hasPartialAnswer,
+      hint: 'The page was reloaded or closed while the assistant was working. If it was changing something, check the activity panel before retrying.' };
+    case 'NETWORK': return { ...none, title: 'Connection lost', tone: 'warn', retry: true, continue: hasPartialAnswer };
+    case 'RATE_LIMITED': return { ...none, title: 'Too many requests right now', tone: 'warn', retry: true, continue: false, hint: 'Wait a few seconds, then retry.' };
+    case 'MAX_COST': return { title: 'Cost limit reached', tone: 'warn', retry: false, continue: true, fixHref: '/settings/assistant', fixLabel: 'Change the limit', hint: 'Continuing starts a new message with its own budget.' };
+    case 'MAX_ITERATIONS': return { title: 'Step limit reached', tone: 'warn', retry: false, continue: true, fixHref: '/settings/assistant', fixLabel: 'Change the limit', hint: null };
+    case 'TRUNCATED': return { ...none, title: 'The answer was cut off', tone: 'warn', retry: true, continue: true };
+    case 'NOT_CONFIGURED': return { title: 'The assistant model is not configured', tone: 'error', retry: true, continue: false, fixHref: '/settings/assistant', fixLabel: 'Open assistant settings', hint: 'Fix the configuration, then retry.' };
+    case 'UNAUTHORIZED': return { title: 'Your session has ended', tone: 'error', retry: false, continue: false, fixHref: '/api/auth/expired?next=/workspace', fixLabel: 'Sign in again', hint: null };
+    case 'FORBIDDEN': return { ...none, title: 'Not allowed', tone: 'error', retry: true, continue: false };
+    case 'BAD_REQUEST': return { ...none, title: 'The request was rejected', tone: 'error', retry: true, continue: false, hint: 'Large attachments are a common cause: remove them and retry.' };
+    case 'INTERNAL': return { ...none, title: 'Something went wrong', tone: 'error', retry: true, continue: hasPartialAnswer };
+  }
+}
+
+export const CONTINUE_PROMPT = 'Continue from where you stopped. Do not repeat steps that already succeeded.';
+
+/** Minimal message shape used to rebuild what the model is sent. */
+export interface TurnSource {
+  role: 'user' | 'assistant'; variant?: 'note' | undefined; text: string; error?: string | undefined;
+  attachments?: ChatTurn['attachments'];
+}
+
+/** Model history from stored messages: failed answers without text are dropped; notes are marked as workspace notes. */
+export function toTurns(messages: readonly TurnSource[]): ChatTurn[] {
+  return messages
+    .filter((m) => !m.error || m.text)
+    .map((m) => ({ role: m.role, text: m.variant === 'note' ? `[Workspace note] ${m.text}` : m.text, ...(m.attachments?.length ? { attachments: m.attachments } : {}) }));
+}
+
+/**
+ * Retry of the assistant message at `index`: everything before it is the history (it must end with the user's turn).
+ * Returns null when there is nothing to re-ask (no user turn right before it).
+ */
+export function retryHistory(messages: readonly TurnSource[], index: number): { history: ChatTurn[]; hadAttachments: boolean } | null {
+  if (index <= 0 || messages[index]?.role !== 'assistant') return null;
+  const before = messages.slice(0, index);
+  const last = before[before.length - 1];
+  if (!last || last.role !== 'user') return null;
+  return { history: toTurns(before), hadAttachments: !!last.attachments?.length };
+}
+
+// ---------------------------------------------------------------- proposals
+export interface ProposalLike { state: string; expired?: boolean | undefined; stale?: boolean | undefined }
+export type ProposalRecovery = 'retry' | 'reload' | 'ask_again' | null;
+
+/** What a failed proposal card offers: retry the same decision, reload an out-of-date page, or ask for a new proposal. */
+export function proposalRecovery(p: ProposalLike): ProposalRecovery {
+  if (p.state !== 'failed') return null;
+  if (p.expired) return 'ask_again';
+  if (p.stale) return 'reload';
+  return 'retry';
+}

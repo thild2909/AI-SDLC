@@ -32,6 +32,12 @@ const (
 	// the failure context and starts a new graph run — at most Options.MaxReplans times, then the escalate path.
 	changeReplan  = "wil-replan"
 	versionReplan = workflow.Version(1)
+	// wil-spec-escalation-wait: when G1 is not reached after MaxSpecAttempts, or clarification does not converge,
+	// the escalation's Retry / Cancel options are honoured — the workflow waits for the human decision (retry = one
+	// more round with the gaps as questions; anything else = rejected) instead of rejecting immediately, which left the
+	// escalation's buttons dead ("workflow execution already completed").
+	changeSpecEscalationWait  = "wil-spec-escalation-wait"
+	versionSpecEscalationWait = workflow.Version(1)
 )
 
 // WorkItemLifecycle is the durable work-item lifecycle (docs/03 §6.1, §16; docs/00 §5):
@@ -235,9 +241,15 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		if !(replay.Score >= domain.SpecReplayThreshold && len(blocking) == 0 && ev.Passed) {
 			s.emit(ctx, "spec.g1_failed", map[string]any{"replay_score": replay.Score, "gaps": replay.Gaps, "blocking_open_questions": len(blocking), "gates": ev})
 			if attempt >= s.opt.MaxSpecAttempts {
-				s.escalate(ctx, in.WorkItemID, fmt.Sprintf("G1 Spec Ready failed %d time(s)", attempt), map[string]any{"gaps": replay.Gaps, "gates": ev})
-				_ = s.transitionWI(ctx, "rejected", "rejected")
-				return stop(model.StatusRejected, "G1 Spec Ready not reached after %d attempt(s): replay %.2f, %s", attempt, replay.Score, ev.FailureSummary())
+				reason := fmt.Sprintf("G1 Spec Ready failed %d time(s)", attempt)
+				if retry, err := s.escalateAndWait(ctx, reason, map[string]any{"gaps": replay.Gaps, "gates": ev}); err != nil {
+					return err
+				} else if retry {
+					attempt = 0 // one more full round: the gaps below become blocking questions
+				} else {
+					_ = s.transitionWI(ctx, "rejected", "rejected")
+					return stop(model.StatusRejected, "G1 Spec Ready not reached after %d attempt(s): replay %.2f, %s", attempt, replay.Score, ev.FailureSummary())
+				}
 			}
 			// Gaps and blocking open questions become blocking clarification questions for humans.
 			for i, g := range replay.Gaps {
@@ -289,9 +301,16 @@ func (s *lifecycle) clarify(ctx workflow.Context) error {
 	s.phase = model.PhaseClarifying
 	for {
 		if s.rounds >= s.opt.MaxClarifyRounds {
-			s.escalate(ctx, in.WorkItemID, fmt.Sprintf("clarification did not converge after %d rounds (ambiguity %.2f > %.2f)", s.rounds, s.ambiguity, s.threshold), nil)
-			_ = s.transitionWI(ctx, "rejected", "rejected")
-			return stop(model.StatusRejected, "clarification did not converge after %d rounds", s.rounds)
+			reason := fmt.Sprintf("clarification did not converge after %d rounds (ambiguity %.2f > %.2f)", s.rounds, s.ambiguity, s.threshold)
+			retry, err := s.escalateAndWait(ctx, reason, nil)
+			if err != nil {
+				return err
+			}
+			if !retry {
+				_ = s.transitionWI(ctx, "rejected", "rejected")
+				return stop(model.StatusRejected, "clarification did not converge after %d rounds", s.rounds)
+			}
+			s.rounds = 0 // the human chose to keep clarifying
 		}
 		s.rounds++
 		var out model.ClarifyOut
@@ -558,6 +577,31 @@ func (s *lifecycle) requestApproval(ctx workflow.Context, action string, se doma
 		s.openInbox = append(s.openInbox, inbox)
 	}
 	return inbox, err
+}
+
+// escalateAndWait escalates a spec-phase dead end (G1 not reached / clarification not converging) and, from
+// wil-spec-escalation-wait on, waits for the human's Retry / Cancel decision. true = retry. Older histories keep the
+// previous behaviour (escalate, then reject at once) for deterministic replay.
+func (s *lifecycle) escalateAndWait(ctx workflow.Context, reason string, diagnosis map[string]any) (bool, error) {
+	if workflow.GetVersion(ctx, changeSpecEscalationWait, workflow.DefaultVersion, versionSpecEscalationWait) < versionSpecEscalationWait {
+		s.escalate(ctx, s.in.WorkItemID, reason, diagnosis)
+		return false, nil
+	}
+	diag := map[string]any{"options": []string{"retry", "cancel"}, "recommended": "retry"}
+	for k, v := range diagnosis {
+		diag[k] = v
+	}
+	inbox := s.escalate(ctx, s.in.WorkItemID, reason, diag)
+	if inbox == "" {
+		return false, nil // escalation could not be created: nobody could decide, keep the old outcome
+	}
+	p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "spec escalation")
+	if err != nil {
+		return false, err
+	}
+	d := p.Decision()
+	s.emit(ctx, "spec.escalation_decided", map[string]any{"reason": reason, "decision": d, "by": p.Actor})
+	return d == "retry" || d == "approved", nil
 }
 
 // escalate creates an escalation inbox item (best effort: the lifecycle keeps its own timeouts either way).

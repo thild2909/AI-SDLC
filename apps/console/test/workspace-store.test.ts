@@ -13,8 +13,10 @@ describe('recoverThreads', () => {
     const [t] = recoverThreads([thread([{ id: 'p', action, rationale: 'r', state: 'running', at: 1_000 }], true)], 2_000);
     const m = t!.messages[0]!;
     expect(m.streaming).toBe(false);
-    expect(m.error).toMatch(/Interrupted/);
+    expect(m.errorCode).toBe('INTERRUPTED'); // the UI offers Retry / Continue for it
+    expect(m.error).toMatch(/reloaded/);
     expect(m.proposals[0]).toMatchObject({ state: 'failed', result: expect.stringMatching(/Interrupted/) });
+    expect(m.proposals[0]!.expired).toBeUndefined(); // still retryable
   });
   it('expires old pending proposals but keeps fresh ones and finished ones', () => {
     const now = 10 * PROPOSAL_TTL_MS;
@@ -24,5 +26,11 @@ describe('recoverThreads', () => {
       { id: 'done', action, rationale: 'r', state: 'done', at: 0 },
     ])], now);
     expect(t!.messages[0]!.proposals.map((p) => p.state)).toEqual(['failed', 'pending', 'done']);
+    expect(t!.messages[0]!.proposals[0]!.expired).toBe(true); // never retried: ask for a fresh proposal
+  });
+  it('gives old saved interruptions an error code so they get Retry', () => {
+    const old: Thread = { id: 't', title: 't', createdAt: 0, updatedAt: 1, mode: 'supervised',
+      messages: [{ id: 'm', role: 'assistant', text: '', tools: [], proposals: [], error: 'Interrupted (page reloaded).' }] };
+    expect(recoverThreads([old])[0]!.messages[0]!.errorCode).toBe('INTERRUPTED');
   });
 });

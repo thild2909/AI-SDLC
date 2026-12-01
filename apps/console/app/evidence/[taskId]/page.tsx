@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { CoverageTable, GateTable, ProofMatrix, UnknownsList, evLink } from '@/components/evidence/views';
-import { Badge, Empty, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, Time } from '@/components/ui';
+import { BackLink, Badge, Empty, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, Time } from '@/components/ui';
 import { settle } from '@/lib/errors';
 import { api } from '@/lib/server/trpc';
 
@@ -11,7 +11,7 @@ export default async function TaskEvidence({ params }: { params: Promise<{ taskI
   const { taskId } = await params;
   const client = await api();
   const [b, task] = await Promise.all([settle(client.tasks.evidenceBundle.query({ id: taskId })), settle(client.tasks.get.query({ id: taskId }))]);
-  const header = <PageHeader title="Evidence bundle" subtitle={<>task <Link href={`/tasks/${encodeURIComponent(taskId)}`} className="mono">{taskId}</Link>{task.ok ? <> · {task.data.title} · <Link href={`/evidence?workItemId=${encodeURIComponent(task.data.workItemId)}`}>work item traceability</Link></> : null}</>} />;
+  const header = <><BackLink href={task.ok ? `/evidence?workItemId=${encodeURIComponent(task.data.workItemId)}` : '/evidence'} label="Evidence" /><PageHeader title="Evidence bundle" subtitle={<>task <Link href={`/tasks/${encodeURIComponent(taskId)}`} className="mono">{taskId}</Link>{task.ok ? <> · {task.data.title} · <Link href={`/evidence?workItemId=${encodeURIComponent(task.data.workItemId)}`}>work item traceability</Link></> : null}</>} /></>;
   if (!b.ok) return <>{header}<ErrorPanel error={b.error} context="tasks.evidenceBundle" /></>;
   const d = b.data;
   return (

@@ -176,6 +176,8 @@
   /* Segmented pill filters (inbox, reviews, harness, architecture). Active = aria-current | aria-selected | aria-pressed | aria-checked. */
   .pill { @apply inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm whitespace-nowrap text-zinc-600 no-underline transition-colors hover:bg-sidebar hover:text-ink hover:no-underline dark:text-zinc-400 dark:hover:bg-sidebar-dark dark:hover:text-white; }
   .pill[aria-current='page'], .pill[aria-current='true'], .pill[aria-selected='true'], .pill[aria-pressed='true'], .pill[aria-checked='true'] { @apply bg-hover font-medium text-ink dark:bg-hover-dark dark:text-white; }
+  /* Back / breadcrumb link: muted text, arrow icon, grey pill on hover. */
+  .back-link { @apply inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2.5 py-1 text-zinc-500 no-underline transition-colors hover:bg-hover hover:text-ink hover:no-underline dark:text-zinc-400 dark:hover:bg-hover-dark dark:hover:text-white; }
   .mono { @apply font-mono text-xs; }
   .muted { @apply text-zinc-500 dark:text-zinc-400; }
   .tbl { @apply w-full border-collapse text-sm; }

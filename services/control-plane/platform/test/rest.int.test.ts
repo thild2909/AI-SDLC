@@ -35,6 +35,11 @@ describe.skipIf(!up)('REST /v1 e2e', () => {
     prj = `shop-${h.tenantA.slice(-8)}`; // project ids are globally unique (core.projects PK)
     expect((await h.inject('POST', '/v1/projects', { token: 'tokA', body: { name: 'Shop', projectId: prj, defaultRiskFloor: 'T1' } })).status).toBe(201);
     expect((await h.inject('POST', `/v1/projects/${prj}/repositories`, { token: 'tokA', body: { provider: 'github', externalRef: 'acme/shop' } })).status).toBe(201);
+    // connected repositories are listable by any member of the tenant; unknown project = 404
+    const repos = await h.inject('GET', `/v1/projects/${prj}/repositories`, { token: 'tokV' });
+    expect(repos.status).toBe(200);
+    expect(repos.json.items).toEqual([expect.objectContaining({ projectId: prj, provider: 'github', externalRef: 'acme/shop', defaultBranch: 'main' })]);
+    expect((await h.inject('GET', '/v1/projects/no-such-project/repositories', { token: 'tokA' })).status).toBe(404);
     const r = await h.inject('POST', '/v1/work-items', { token: 'tokA', body: { projectId: prj, kind: 'feature', title: 'Password reset', touchedPaths: ['src/ui/form.tsx'] } });
     expect(r.status).toBe(201);
     expect(r.json).toMatchObject({ status: 'intake', riskTier: 'T1', autonomy: 'L1', orchestration: { status: 'submitted' } });

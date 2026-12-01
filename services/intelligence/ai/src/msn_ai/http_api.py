@@ -292,6 +292,7 @@ def create_app(deps: Any) -> Any:
         return {"forgotten": r.affected, "memoryIds": r.memory_ids, "hard": r.hard, "auditId": r.audit_id}
 
     _mount_skills(app, deps, auth)
+    _mount_marketplaces(app, deps, auth)
     _mount_product_research(app, deps, auth)
     from msn_ai.evaluation.admin import mount_loop_c  # Loop C status / approve / adopt / rollback (owner/admin)
     mount_loop_c(app, deps, auth)
@@ -487,6 +488,122 @@ def _mount_skills(app: Any, deps: Any, auth: Any) -> None:
         ids = [v.skill_id for v in registry.skills_for_role(p.tenant_id, r)]
         prompt = compile_generic_prompts([ROLES[r]], docs, {r.value: ids})[f"system-prompts/{r.value}.md"]
         return {"role": r.value, "skills": ids, "prompt": prompt}
+
+
+class MarketplaceAddBody(_CamelBody):
+    url: str
+    ref: str = ""
+
+
+class MarketplaceRefBody(_CamelBody):
+    marketplace_id: str
+
+
+class MarketplaceImportBody(_CamelBody):
+    marketplace_id: str
+    item_id: str
+    skill_id: str | None = None
+
+
+class MarketplaceImportedBody(_CamelBody):
+    marketplace_id: str
+    item_id: str
+    integration_id: str
+
+
+class SkillUsageBody(_CamelBody):
+    skills: list[str]
+    source: str = "assistant"
+
+
+def _mount_marketplaces(app: Any, deps: Any, auth: Any) -> None:
+    """Plugin marketplaces + skill usage (msn_ai.agents.marketplace; console /plugins):
+
+      GET  /v1/marketplaces                              registered sources, best score first (with criteria)
+      POST /v1/marketplaces {url, ref?}                  add a GitHub repository, scan and score it            lead/admin
+      POST /v1/marketplaces:sync {marketplaceId}         re-scan (new commit, new items, updates)               lead/admin
+      POST /v1/marketplaces:remove {marketplaceId}       drop the source (imported objects stay)                admin
+      GET  /v1/marketplaces/items?marketplaceId=&kind=   items (skills / connectors), importable then by score
+      POST /v1/marketplaces:import {marketplaceId, itemId, skillId?}         skill → DRAFT tenant version   lead/admin
+      POST /v1/marketplaces:imported {marketplaceId, itemId, integrationId}  record a connector the console
+                                                                             created as a platform integration  admin
+      GET  /v1/skills/usage?days=30                      skill use counts (agents + assistant), most used first
+      POST /v1/skills/usage {skills, source:"assistant"} the Workspace assistant used these skills this turn   member+
+    """
+    import re as _re
+
+    from fastapi import Depends, HTTPException
+
+    from msn_ai.agents.marketplace import InMemorySkillUsageStore, MarketplaceService
+    from msn_ai.agents.skills import Actor, SkillRegistry
+
+    registry: SkillRegistry = getattr(deps, "skill_registry", None) or SkillRegistry()
+    service: MarketplaceService = getattr(deps, "marketplaces", None) or MarketplaceService(__import__(
+        "msn_ai.agents.marketplace", fromlist=["InMemoryMarketplaceStore"]).InMemoryMarketplaceStore(), registry)
+    usage = getattr(deps, "skill_usage", None) or InMemorySkillUsageStore()
+
+    def actor(p: Principal) -> Actor:
+        return Actor(p.tenant_id, p.principal, p.roles)
+
+    def reader(p: Principal = Depends(auth)) -> Principal:  # noqa: B008 - FastAPI dependency injection
+        if not p.roles.intersection(_READ_ROLES):
+            raise HTTPException(403, f"requires one of {', '.join(_READ_ROLES)}")
+        return p
+
+    def mp_view(m: Any) -> dict[str, Any]:
+        return _camel(m.model_dump(mode="json"))
+
+    def item_view(i: Any) -> dict[str, Any]:
+        return {**_camel(i.model_dump(mode="json", exclude={"body"})), "updateAvailable": i.update_available,
+                "bodyChars": len(i.body), "preview": i.body[:1200]}
+
+    @app.get("/v1/marketplaces")
+    def marketplaces(p: Principal = Depends(reader)) -> dict[str, Any]:  # noqa: B008
+        return {"items": [mp_view(m) for m in service.marketplaces(p.tenant_id)]}
+
+    @app.post("/v1/marketplaces", status_code=201)
+    def add_marketplace(body: MarketplaceAddBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        return mp_view(service.add(actor(p), body.url, body.ref))
+
+    @app.post("/v1/marketplaces:sync")
+    def sync_marketplace(body: MarketplaceRefBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        return mp_view(service.sync(actor(p), body.marketplace_id))
+
+    @app.post("/v1/marketplaces:remove")
+    def remove_marketplace(body: MarketplaceRefBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        service.remove(actor(p), body.marketplace_id)
+        return {"removed": body.marketplace_id}
+
+    @app.get("/v1/marketplaces/items")
+    def marketplace_items(marketplaceId: str | None = None, kind: str | None = None,
+                          p: Principal = Depends(reader)) -> dict[str, Any]:  # noqa: B008
+        if kind not in (None, "skill", "connector"):
+            raise HTTPException(400, "kind must be skill or connector")
+        return {"items": [item_view(i) for i in service.items(p.tenant_id, marketplaceId, kind)]}  # type: ignore[arg-type]
+
+    @app.post("/v1/marketplaces:import", status_code=201)
+    def import_item(body: MarketplaceImportBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        return _camel(service.import_skill(actor(p), body.marketplace_id, body.item_id, body.skill_id).model_dump(mode="json"))
+
+    @app.post("/v1/marketplaces:imported")
+    def imported_item(body: MarketplaceImportedBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        return item_view(service.mark_connector_imported(actor(p), body.marketplace_id, body.item_id, body.integration_id))
+
+    @app.get("/v1/skills/usage")
+    def skill_usage(days: int = 30, p: Principal = Depends(reader)) -> dict[str, Any]:  # noqa: B008
+        if not 1 <= days <= 365:
+            raise HTTPException(400, "days must be 1..365")
+        return {"days": days, "items": [_camel(r.model_dump(mode="json")) for r in usage.summary(p.tenant_id, days)]}
+
+    @app.post("/v1/skills/usage")
+    def record_skill_usage(body: SkillUsageBody, p: Principal = Depends(reader)) -> dict[str, Any]:  # noqa: B008
+        if body.source != "assistant":
+            raise HTTPException(400, "only the assistant source is recorded over HTTP (agent use is recorded at context build)")
+        ids = list(dict.fromkeys(s for s in body.skills if _re.fullmatch(r"[a-z][a-z0-9-]{1,62}(/[a-z0-9][a-z0-9-]{0,62})?", s)))[:10]
+        known = {v.skill_id for v in registry.catalog(p.tenant_id)}
+        ids = [s for s in ids if s in known]
+        usage.record(p.tenant_id, [(s, "assistant", "") for s in ids])
+        return {"recorded": ids}
 
 
 def _mount_product_research(app: Any, deps: Any, auth: Any) -> None:

@@ -1,8 +1,7 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { AiConnectionNotice, AiError } from '@/components/agents/ai-state';
 import { RoleSkillsEditor } from '@/components/agents/skill-controls';
-import { Empty, KeyValues, PageHeader, Section, TableWrap, Time } from '@/components/ui';
+import { BackLink, Empty, KeyValues, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { ROLE_LABELS } from '@/lib/agents';
 import { hasRole } from '@/lib/auth';
 import { aiConnection, isAgentRole, skillsApi } from '@/lib/server/ai';
@@ -22,13 +21,13 @@ export default async function AgentRole({ params }: { params: Promise<{ role: st
   const [conn, session] = await Promise.all([aiConnection(), getSession()]);
   const title = ROLE_LABELS[role];
   if (conn.state !== 'connected') {
-    return (<><PageHeader title={title} subtitle={<Link href="/agents">All agents</Link>} /><div className="mt-4"><AiConnectionNotice conn={conn} /></div></>);
+    return (<><BackLink href="/agents" label="Agents" /><PageHeader title={title} /><div className="mt-4"><AiConnectionNotice conn={conn} /></div></>);
   }
   let loaded;
   try {
     loaded = await Promise.all([skillsApi.roles(), skillsApi.catalog(), skillsApi.history(role), skillsApi.prompt(role)]);
   } catch (e) {
-    return (<><PageHeader title={title} subtitle={<Link href="/agents">All agents</Link>} /><div className="mt-4"><AiError error={e} context={`${role} agent`} /></div></>);
+    return (<><BackLink href="/agents" label="Agents" /><PageHeader title={title} /><div className="mt-4"><AiError error={e} context={`${role} agent`} /></div></>);
   }
   const [roles, catalog, history, prompt] = loaded;
   const r = roles.items.find((x) => x.role === role);
@@ -36,7 +35,8 @@ export default async function AgentRole({ params }: { params: Promise<{ role: st
   const available = catalog.items.filter((s) => s.effective).map((s) => ({ skillId: s.skillId, title: s.effective!.title, summary: s.effective!.summary, source: s.effective!.source }));
   return (
     <>
-      <PageHeader title={title} subtitle={<><Link href="/agents">All agents</Link> · <span className="mono">{r.role}@{r.version}</span></>} />
+      <BackLink href="/agents" label="Agents" />
+      <PageHeader title={title} subtitle={<span className="mono">{r.role}@{r.version}</span>} />
       <div className="mt-4 space-y-6">
         <p className="max-w-3xl text-sm">{r.description}</p>
         <Section id="h-meta" title="Definition">

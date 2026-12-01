@@ -3,6 +3,7 @@ import {
   actionStates, canOperate, formatDim, formatMs, isStructural, liveSummary, mergeLive, meter, parseLimits, phaseIndex, phaseLabel, previewBudget, stateBadge, statesFor,
   stepPhases, stepStats, verdictTone, type HarnessLiveEvent, type HarnessOperator,
 } from '../lib/harness';
+import { runnerIssues, sessionStateText, spendShare } from '../lib/harness';
 import { NAV } from '../lib/nav';
 import { statusTone } from '../lib/status';
 
@@ -109,5 +110,25 @@ describe('budget preview (mirrors the platform approval rule)', () => {
   });
   it('parses form inputs (blank = keep, integers except USD)', () => {
     expect(parseLimits({ tokens: ' 1200.7 ', usd: '2.5', wallClockSec: '', toolCalls: undefined })).toEqual({ tokens: 1200, usd: 2.5 });
+  });
+});
+
+describe('sessions list wording', () => {
+  it('state text: handed to verification is not success', () => {
+    expect(sessionStateText('ready_for_verification')).toEqual({ label: 'Handed to verification', tone: 'info' });
+    expect(sessionStateText('refused').tone).toBe('bad');
+    expect(sessionStateText('new_state')).toEqual({ label: 'new state', tone: 'warn' });
+  });
+  it('spend share uses the dimension closest to its limit', () => {
+    expect(spendShare({ tokens: 500, usd: 0.9 }, { tokens: 1000, usd: 1 })).toEqual({ pct: 90, dim: 'usd' });
+    expect(spendShare({ tokens: 900, usd: 0.1 }, { tokens: 1000, usd: 0 })).toEqual({ pct: 90, dim: 'tokens' });
+    expect(spendShare({ tokens: 1, usd: 1 }, { tokens: 0, usd: 0 })).toBeNull();
+    expect(spendShare(null, { tokens: 1, usd: 1 })).toBeNull();
+  });
+  it('runner issues: draining, unhealthy drivers, refused profiles, full with backlog', () => {
+    const ok = { draining: false, drivers: [{ name: 'docker', healthy: true, detail: null }], profiles: [{ profileId: 'p', attestable: true }], freeSlots: 2, backlog: 0 };
+    expect(runnerIssues(ok as never)).toEqual([]);
+    const bad = { draining: true, drivers: [{ name: 'gvisor', healthy: false, detail: 'runsc missing' }], profiles: [{ profileId: 'net', attestable: false }], freeSlots: 0, backlog: 3 };
+    expect(runnerIssues(bad as never)).toHaveLength(4);
   });
 });

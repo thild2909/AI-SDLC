@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { DiffViewer } from '@/components/reviews/diff-viewer';
 import { FindingsPanel } from '@/components/reviews/findings-panel';
 import { ReviewActions } from '@/components/reviews/review-actions';
-import { Badge, Empty, ErrorPanel, KeyValues, Level, Mono, Notice, PageHeader, Section, TableWrap, Time } from '@/components/ui';
+import { BackLink, Badge, Empty, ErrorPanel, KeyValues, Level, Mono, Notice, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { settle } from '@/lib/errors';
 import { first, withParams, type SearchParams } from '@/lib/params';
 import { approvalSummary, DETAIL_TABS, detailTab, matrixCell, principalLabel, securityRows, type DetailTab, type ReviewDetail } from '@/lib/reviews';
@@ -30,10 +30,10 @@ export default async function ChangeSetPage({ params, searchParams }: { params: 
   const viewingOld = d.revision.revision !== cs.currentRevision;
   return (
     <>
+      <BackLink href="/reviews" label="Change sets" />
       <PageHeader title={cs.title}
         subtitle={<span className="flex flex-wrap items-center gap-2"><Badge value={cs.status} /><Level value={cs.riskTier} /><Mono>{cs.changeSetId}</Mono>
-          <span>by {principalLabel(cs.author)}</span>{cs.url ? <a href={cs.url} rel="noreferrer noopener" target="_blank">{cs.sourceRef}</a> : <span className="muted">{cs.sourceRef}</span>}</span>}
-        actions={<Link href="/reviews" className="btn-ghost">← All change sets</Link>} />
+          <span>by {principalLabel(cs.author)}</span>{cs.url ? <a href={cs.url} rel="noreferrer noopener" target="_blank">{cs.sourceRef}</a> : <span className="muted">{cs.sourceRef}</span>}</span>} />
       <div className="mb-6 grid gap-4 lg:grid-cols-[1fr_minmax(18rem,26rem)]">
         <Section id="h-summary" title="Summary">
           <KeyValues items={[

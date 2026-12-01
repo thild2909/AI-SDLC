@@ -197,7 +197,7 @@ REST (problem+json errors; `{id}:action` custom methods):
 | GET/POST/DELETE | `/v1/admin/teams`, `/v1/admin/teams/{id}`, `/v1/admin/teams/{id}/members[/{userId}]` | admin |
 | POST/DELETE | `/v1/admin/role-bindings[/{id}]` | admin |
 | GET/PUT/POST | `/v1/admin/sso`, `/v1/admin/sso/test`, `/v1/admin/auth-policy` | admin |
-| GET | `/v1/admin/integrations/directory` (connector directory for the console Plugins page: name, kind, on/off, health; no config or secret metadata) | any signed-in user |
+| GET | `/v1/admin/integrations/directory` (connector directory for the console Plugins page: name, kind, on/off, health, `uses30d` / `lastUsedAt` = agent tool calls through the gateway in 30 days; no config or secret metadata) | any signed-in user |
 | GET/POST/PATCH/DELETE | `/v1/admin/integrations[/{id}]`, `POST …/{id}:enable\|:disable\|:test` | admin |
 | GET/POST/DELETE | `/v1/admin/api-tokens[/{id}]` | admin |
 | GET | `/v1/admin/audit?limit&before&targetKind` | admin, auditor |

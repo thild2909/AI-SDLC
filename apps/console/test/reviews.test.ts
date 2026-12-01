@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NAV } from '../lib/nav';
 import {
-  anchorKey, approvalSummary, detailTab, listFilters, matrixCell, orderFindings, principalLabel, securityRows, severityCounts, splitRows, threadsByAnchor,
+  anchorKey, approvalSummary, detailTab, listFilters, matrixCell, orderFindings, principalLabel, securityRows, severityCounts, splitRows, threadsByAnchor, reviewState,
 } from '../lib/reviews';
 import { statusTone } from '../lib/status';
 
@@ -73,5 +73,19 @@ describe('labels', () => {
     expect(principalLabel('github:octo')).toBe('octo (GitHub)');
     expect(matrixCell({ P2: ['ev_1', 'ev_2'], P1: [] }, 'P2')).toBe('2');
     expect(matrixCell({ P1: [] }, 'P1')).toBe('-');
+  });
+});
+
+describe('reviewState (list wording)', () => {
+  const req = (approvals: number, twoPerson = false, humanApproverRole = false) => ({ approvals, twoPerson, humanApproverRole });
+  it('merged / closed / approved', () => {
+    expect(reviewState({ status: 'merged', approval: { state: 'approved', approvers: ['human:ann'], required: req(1) } })).toEqual({ tone: 'ok', text: 'Merged', detail: 'Approved by ann' });
+    expect(reviewState({ status: 'closed', approval: { state: 'pending', approvers: [], required: req(1) } }).text).toBe('Closed without merging');
+    expect(reviewState({ status: 'approved', approval: { state: 'approved', approvers: ['human:ann', 'agent:reviewer'], required: req(1) } }).text).toBe('Approved by ann, reviewer (agent)');
+  });
+  it('changes requested and pending, with the rule still to meet', () => {
+    expect(reviewState({ status: 'changes_requested', approval: { state: 'changes_requested', approvers: [], required: req(2, true) } })).toEqual({ tone: 'bad', text: 'Changes requested', detail: 'Two different people must approve' });
+    expect(reviewState({ status: 'open', approval: { state: 'pending', approvers: ['human:bo'], required: req(2, true) } })).toEqual({ tone: 'wait', text: '1 of 2 approvals', detail: 'Two different people must approve' });
+    expect(reviewState({ status: 'open', approval: { state: 'pending', approvers: [], required: req(1) } })).toEqual({ tone: 'wait', text: '0 of 1 approval', detail: null });
   });
 });

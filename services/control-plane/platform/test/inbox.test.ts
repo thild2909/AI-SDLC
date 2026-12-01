@@ -63,6 +63,24 @@ describe('approval rules', () => {
   });
 });
 
+describe('AI-drafted specs / plans: the submitter reviews the AI draft', () => {
+  const specPkg = (tier: string) => ({ action: 'spec:wi_1', sideEffectClass: 'SE0', impact: { summary: 'spec:wi_1', affectedComponents: [] }, evidenceIds: [], risk: { tier }, details: { goal: 'g', acceptance: ['a'] } });
+  it('the submitter (ann) approves a T2 spec and the approval is final', async () => {
+    const w = world();
+    const { approval } = await w.inbox.requestApproval('t1', { requestedBy: 'user:ann', workItemId: 'wi_1', package: specPkg('T2') });
+    const r = await w.inbox.decideApproval('t1', approval.approvalId, { approver: human('ann'), decision: 'approved', rationale: 'spec matches my answers', packageHash: approval.packageHash });
+    expect(r).toMatchObject({ final: true, approval: { decision: 'approved', approver: 'user:ann' } });
+  });
+  it('a T3 spec still needs someone other than the submitter (segregation of duties)', async () => {
+    const w = world();
+    const { approval } = await w.inbox.requestApproval('t1', { requestedBy: 'user:ann', workItemId: 'wi_1', package: specPkg('T3') });
+    await expect(w.inbox.decideApproval('t1', approval.approvalId, { approver: human('ann'), decision: 'approved', rationale: 'ok', packageHash: approval.packageHash }))
+      .rejects.toMatchObject({ reason: 'SELF_APPROVAL' });
+    const r = await w.inbox.decideApproval('t1', approval.approvalId, { approver: human('bob'), decision: 'approved', rationale: 'ok', packageHash: approval.packageHash });
+    expect(r.final).toBe(true);
+  });
+});
+
 describe('questions, escalations, SLA', () => {
   it('questions need a recommended option among the options; answers record an intervention', async () => {
     const w = world();

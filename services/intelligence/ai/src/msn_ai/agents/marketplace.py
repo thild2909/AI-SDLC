@@ -253,7 +253,8 @@ def _norm(p: str) -> str:
 def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) -> Scan:
     paths = {f.path for f in files}
     s = Scan(layout="unknown", name=repo_name, description="")
-    plugin_roots: list[tuple[str, str]] = []
+    # (plugin name, root dir, explicit skill dirs from the marketplace entry, inline mcpServers)
+    plugin_roots: list[tuple[str, str, list[str] | None, dict[str, Any] | None]] = []
     if ".claude-plugin/marketplace.json" in paths:
         s.layout = "claude-marketplace"
         try:
@@ -272,7 +273,10 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
                 if ".." in base.split("/"):
                     s.notes.append(f"plugin {p['name']}: source outside the repository is not followed")
                     continue
-                plugin_roots.append((str(p["name"])[:80], base))
+                skills_decl = p.get("skills")
+                explicit = [str(x) for x in skills_decl if isinstance(x, str)] if isinstance(skills_decl, list) else None
+                inline = p.get("mcpServers") if isinstance(p.get("mcpServers"), dict) else None
+                plugin_roots.append((str(p["name"])[:80], base, explicit, inline))
             else:
                 s.notes.append(f"plugin {p['name']}: source in another repository is not followed")
     elif ".claude-plugin/plugin.json" in paths:
@@ -283,7 +287,7 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
             pj = {}
         s.name = str(pj.get("name") or repo_name)[:120]
         s.description = str(pj.get("description") or "")[:1000]
-        plugin_roots.append((s.name, ""))
+        plugin_roots.append((s.name, "", None, None))
     else:
         s.layout = "skills-repo"
 
@@ -298,21 +302,35 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
             if rel is not None and re.fullmatch(r"skills/[^/]+/SKILL\.md", rel):
                 yield p
 
+    claimed: set[str] = set()
+
     def add_skill(plugin: str, p: str, name_hint: str) -> None:
-        if len(s.skills) >= MAX_FILES:
+        if p in claimed:  # a SKILL.md listed by several plugins belongs to the first one
             return
-        raw = read(p)
+        claimed.add(p)
+        if len(s.skills) >= MAX_FILES:
+            if not any(n.startswith("more than") for n in s.notes):
+                s.notes.append(f"more than {MAX_FILES} skills: the rest were not scanned")
+            return
+        try:
+            raw = read(p)
+        except MarketplaceError as e:
+            s.notes.append(f"{p}: skipped ({e})")  # one oversized / unreadable file never fails the whole scan
+            return
         fm, body = front_matter(raw)
         d = posixpath.dirname(p)
         extra = sum(1 for q in paths if d and q.startswith(d + "/") and q != p) if p.endswith("SKILL.md") else 0
         s.skills.append(FoundSkill(plugin=plugin, name=str(fm.get("name") or name_hint)[:120], description=str(fm.get("description") or "").strip()[:1000],
                                    body=body.strip(), path=p, extra_files=extra, raw=raw))
 
+    seen_mcp: set[str] = set()
+
     def add_connectors(plugin: str, root: str) -> None:
         cands = [posixpath.join(root, ".mcp.json") if root else ".mcp.json"]
         for c in cands:
-            if c not in paths:
+            if c not in paths or c in seen_mcp:
                 continue
+            seen_mcp.add(c)
             try:
                 j = json.loads(read(c))
             except (ValueError, MarketplaceError):
@@ -324,10 +342,25 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
                     s.connectors.append(FoundConnector(plugin, str(name)[:60], cfg, c))
 
     if plugin_roots:
-        for plugin, root in plugin_roots:
-            for p in skill_files(root):
-                add_skill(plugin, p, posixpath.basename(posixpath.dirname(p)))
+        for plugin, root, explicit, inline in plugin_roots:
+            if explicit is not None:
+                for d in explicit:
+                    rel = _norm(posixpath.join(root, d)) if root else _norm(d)
+                    if ".." in rel.split("/"):
+                        s.notes.append(f"plugin {plugin}: skill path {d} outside the repository is not followed")
+                        continue
+                    f = rel if rel.endswith(".md") else f"{rel}/SKILL.md" if rel else "SKILL.md"
+                    if f in paths:
+                        add_skill(plugin, f, posixpath.basename(rel) or plugin)
+                    else:
+                        s.notes.append(f"plugin {plugin}: {d} has no SKILL.md")
+            else:
+                for p in skill_files(root):
+                    add_skill(plugin, p, posixpath.basename(posixpath.dirname(p)))
             add_connectors(plugin, root)
+            for name, cfg in (inline or {}).items():
+                if isinstance(cfg, dict):
+                    s.connectors.append(FoundConnector(plugin, str(name)[:60], cfg, ".claude-plugin/marketplace.json"))
             pj_path = posixpath.join(root, ".claude-plugin/plugin.json") if root else ".claude-plugin/plugin.json"
             if pj_path in paths:
                 try:
@@ -346,6 +379,7 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
             elif re.fullmatch(r"agents/skills/[^/]+\.md", p):
                 add_skill("", p, posixpath.basename(p)[:-3])
         add_connectors("", "")
+    s.notes = list(dict.fromkeys(s.notes))
     return s
 
 
@@ -393,7 +427,7 @@ def skill_criteria(sk: FoundSkill) -> tuple[list[Criterion], list[str], bool]:
     size_ok = len(sk.body) <= MAX_BODY
     if not size_ok:
         importable = False
-        findings.append(f"body is {len(sk.body)} characters (limit {MAX_BODY})")
+        findings.append(f"blocked: body is {len(sk.body)} characters (limit {MAX_BODY})")
     self_contained = 10 if sk.extra_files == 0 else 5
     if sk.extra_files:
         findings.append(f"{sk.extra_files} supporting file(s) (scripts / resources) are not imported")
@@ -412,16 +446,16 @@ def connector_criteria(c: FoundConnector) -> tuple[list[Criterion], list[str], b
     url = str(cfg.get("url") or "")
     remote = kind in ("http", "streamable-http", "streamable_http") and bool(url)
     if kind == "stdio" or cfg.get("command"):
-        findings.append("stdio server: runs a local command, not allowed (only remote HTTP MCP servers)")
+        findings.append("blocked: stdio server runs a local command (only remote HTTP MCP servers are allowed)")
     elif kind == "sse":
-        findings.append("SSE transport is not supported (use the Streamable HTTP endpoint)")
+        findings.append("blocked: SSE transport is not supported (use the Streamable HTTP endpoint)")
     host = urlparse(url).hostname or ""
     https = url.startswith("https://")
     if url and not https:
-        findings.append("not HTTPS")
+        findings.append("blocked: not HTTPS")
     private = bool(re.match(r"^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)", host))
     if private:
-        findings.append("points at a private / local host")
+        findings.append("blocked: points at a private / local host")
     raw_headers = cfg.get("headers")
     headers: dict[str, Any] = raw_headers if isinstance(raw_headers, dict) else {}
     if any("${" in str(v) for v in headers.values()) or any(str(k).lower() == "authorization" for k in headers):
@@ -795,7 +829,7 @@ class MarketplaceService:
         if it.kind != "skill":
             raise MarketplaceError("BAD_INPUT", "only skills are imported here; connectors are created as integrations")
         if not it.importable:
-            raise MarketplaceError("CONFLICT", f"not importable: {'; '.join(f for f in it.findings if not f.startswith('warning'))[:300]}")
+            raise MarketplaceError("CONFLICT", f"not importable: {'; '.join(f[len('blocked: '):] for f in it.findings if f.startswith('blocked'))[:300]}")
         sid = skill_id or it.imported_as or f"{mp_id[:62]}/{(slug(it.name) or 'skill')[:62]}"
         summary = it.description or (it.body.split("\n\n")[0] if it.body else it.name)
         v = self.registry.create_version(actor, NewSkillVersion(

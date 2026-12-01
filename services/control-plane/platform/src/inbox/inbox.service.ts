@@ -3,12 +3,15 @@
  * approver ≠ requester; SE4 needs two DISTINCT approvers; rationale recorded; decided approval → verifiable record),
  * escalations. SLA: past `slaDueAt` an open item escalates once per level; past `expiresAt` it expires.
  */
+import type { RiskTier } from '../common/contracts.js';
+import { requesterMayApprove, selfApprovalMessage, type SelfApprovalPolicy } from './self-approval.js';
 import { Approval } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import type { Principal, TxContext } from '../common/tx.js';
 import { hashObject, newId, systemClock, type Clock } from '../common/util.js';
 import { nullEventSink, type EventSink } from '../events/sink.js';
 import type { InterventionLogger } from './interventions.js';
+import { AUTOPILOT_REF_PREFIX, autopilotOnBehalfOf, isAutopilotPrincipal } from './autopilot-principal.js';
 import {
   ApprovalPackage, EscalationPayload, QuestionPayload,
   type ApprovalDecision, type ApprovalRecord, type ApprovalRow, type InboxItem, type InboxKind, type InboxStatus, type InboxStore,
@@ -18,7 +21,7 @@ export interface ApproverAuthorizer { canApprove(approver: Principal, approval: 
 /** Default: approvers need one of the roles approver / lead / admin; SE4 additionally excludes `viewer`-only principals. */
 export const roleAuthorizer: ApproverAuthorizer = { canApprove: (p) => p.roles.some((r) => ['approver', 'lead', 'admin', 'platform-admin'].includes(r)) };
 
-export interface InboxOptions { clock?: Clock; events?: EventSink; interventions?: InterventionLogger; authorizer?: ApproverAuthorizer; onEscalate?: (item: InboxItem, ctx: TxContext) => Promise<void> | void; defaultSlaMinutes?: number; defaultExpiryMinutes?: number; reescalateAfterMinutes?: number }
+export interface InboxOptions { selfApproval?: SelfApprovalPolicy; clock?: Clock; events?: EventSink; interventions?: InterventionLogger; authorizer?: ApproverAuthorizer; onEscalate?: (item: InboxItem, ctx: TxContext) => Promise<void> | void; defaultSlaMinutes?: number; defaultExpiryMinutes?: number; reescalateAfterMinutes?: number }
 interface Common { title?: string; requestedBy: string; assignee?: string; projectId?: string; workItemId?: string; taskId?: string; slaMinutes?: number; expiresInMinutes?: number }
 export interface AnswerInput { by: Principal; optionId?: string; text?: string; reasonCode?: string; interventionType?: string }
 export interface DecideInput { approver: Principal; decision: 'approved' | 'rejected'; rationale: string; packageHash: string }
@@ -31,7 +34,10 @@ export const packageHash = (pkg: ApprovalPackage) => hashObject(normalizePackage
 /** SE4 (or an explicit two-person package) needs two DISTINCT approvers. */
 export const requiredApprovals = (se: ApprovalRow['sideEffectClass'], pkg?: Pick<ApprovalPackage, 'twoPersonRule'>) => (se === 'SE4' || pkg?.twoPersonRule ? 2 : 1);
 const minutes = (a: string, b: string) => Math.max(0, (new Date(b).getTime() - new Date(a).getTime()) / 60_000);
-export const principalRef = (p: Principal) => `${p.kind === 'human' ? 'user' : p.kind}:${p.id}`;
+export const principalRef = (p: Principal) => {
+  const onBehalfOf = autopilotOnBehalfOf(p);
+  return onBehalfOf !== undefined ? `${AUTOPILOT_REF_PREFIX}${onBehalfOf}` : `${p.kind === 'human' ? 'user' : p.kind}:${p.id}`;
+};
 
 export class InboxService {
   private readonly clock: Clock;
@@ -72,7 +78,11 @@ export class InboxService {
     if (!i) throw new PlatformError('NOT_FOUND', `inbox item ${itemId} not found`, 'NOT_FOUND');
     return i;
   }
-  private requireHuman(p: Principal) { if (p.kind !== 'human') throw new PlatformError('PERMISSION_DENIED', `inbox items are answered by humans only (got ${p.kind}:${p.id})`, 'NOT_HUMAN'); }
+  /**
+   * Humans only — with ONE documented exception: the autopilot principal minted by inbox/autopilot-principal.ts (a human
+   * enabled Autonomous mode on the work item; API callers can never present it). SE4 stays human: see decideApproval.
+   */
+  private requireHuman(p: Principal) { if (isAutopilotPrincipal(p)) return; if (p.kind !== 'human') throw new PlatformError('PERMISSION_DENIED', `inbox items are answered by humans only (got ${p.kind}:${p.id})`, 'NOT_HUMAN'); }
   private async save(ctx: TxContext, next: InboxItem, prev: InboxItem) {
     if (!(await this.store.updateItem(ctx, next, { status: prev.status, escalationLevel: prev.escalationLevel }))) throw new PlatformError('BUSY', `inbox item ${prev.itemId} changed concurrently`, 'CONCURRENT_MODIFICATION');
   }
@@ -111,7 +121,7 @@ export class InboxService {
       await this.save(ctx, next, item);
       const followed = item.kind === 'question' ? input.optionId === (item.payload as QuestionPayload).recommendedOptionId : null;
       await this.emit(ctx, next, item.kind === 'question' ? 'inbox.question_answered' : 'inbox.escalation_resolved', principalRef(input.by), { optionId: input.optionId ?? null, followedRecommendation: followed });
-      if (this.opts.interventions && (item.taskId || item.workItemId)) {
+      if (this.opts.interventions && (item.taskId || item.workItemId) && !isAutopilotPrincipal(input.by)) {
         await this.opts.interventions.record(tenantId, {
           type: input.interventionType ?? (item.kind === 'question' ? 'clarification' : 'steering'), reasonCode: input.reasonCode ?? (item.kind === 'question' ? 'SPEC_GAP' : 'OTHER'),
           actor: principalRef(input.by), ...(item.taskId ? { taskId: item.taskId } : {}), ...(item.workItemId ? { workItemId: item.workItemId } : {}),
@@ -182,8 +192,13 @@ export class InboxService {
       if (a.decision) throw new PlatformError('BAD_INPUT', `approval ${approvalId} already ${a.decision}`, 'INVALID_STATE');
       this.assertOpen(item);
       this.requireHuman(input.approver);
+      // two DISTINCT humans for SE4 / two-person packages: autopilot never takes part (not even as one of the two)
+      if (isAutopilotPrincipal(input.approver) && requiredApprovals(a.sideEffectClass, a.package) > 1) throw new PlatformError('PERMISSION_DENIED', `${a.action} needs two distinct human approvers; autopilot cannot decide it`, 'NOT_HUMAN');
       const who = principalRef(input.approver);
-      if (who === a.requestedBy || input.approver.id === a.requestedBy) throw new PlatformError('PERMISSION_DENIED', 'the requester cannot approve their own request', 'SELF_APPROVAL');
+      const tier = (a.package as { risk?: { tier?: RiskTier } } | undefined)?.risk?.tier;
+      if ((who === a.requestedBy || input.approver.id === a.requestedBy) && !requesterMayApprove(a.action, tier, this.opts.selfApproval)) {
+        throw new PlatformError('PERMISSION_DENIED', selfApprovalMessage(a.action, tier, this.opts.selfApproval), 'SELF_APPROVAL');
+      }
       if (a.approver === who) throw new PlatformError('PERMISSION_DENIED', `${who} already approved; SE4 requires a second, different approver`, 'DUPLICATE_APPROVER');
       const authorizer = this.opts.authorizer ?? roleAuthorizer;
       if (!(await authorizer.canApprove(input.approver, a))) throw new PlatformError('PERMISSION_DENIED', `${who} is not authorised to approve ${a.action}`, 'NOT_AUTHORIZED');
@@ -210,7 +225,8 @@ export class InboxService {
       } else {
         await this.emit(ctx, item, 'approval.partially_approved', who, { approvalId, approvals: approvalsSoFar.length, required: requiredApprovals(a.sideEffectClass, a.package) });
       }
-      if (this.opts.interventions && (a.taskId || a.workItemId)) {
+      // the intervention log measures HUMAN interventions (KPIs): autopilot decisions are audited by autopilot.* events instead
+      if (this.opts.interventions && (a.taskId || a.workItemId) && !isAutopilotPrincipal(input.approver)) {
         await this.opts.interventions.record(tenantId, {
           type: input.decision === 'approved' ? 'approval' : 'rejection', reasonCode: 'POLICY_REQUIRED', actor: who, ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.workItemId ? { workItemId: a.workItemId } : {}),
           durationMin: minutes(a.requestedAt, at), payloadRef: `approval:${approvalId}#${a.packageHash}`,

@@ -4,8 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const TABS = [
-  { href: '/harness', label: 'Runtime & sessions' },
-  { href: '/harness/policies', label: 'Tool policies & approvals' },
+  { href: '/harness', label: 'Sessions' },
+  { href: '/harness/policies', label: 'Tool policies' },
   { href: '/harness/budgets', label: 'Budgets' },
 ] as const;
 

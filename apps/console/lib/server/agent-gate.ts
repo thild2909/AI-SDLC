@@ -10,7 +10,7 @@
  */
 import type { Evaluation, PlanStep } from '../chat';
 
-export const MAX_BLOCKS = 3;
+export const MAX_BLOCKS = 4;
 const MAX_CORPUS = 2_000_000;
 
 export interface TurnState {
@@ -22,9 +22,14 @@ export interface TurnState {
   blocks: number;
   replanned: boolean;
   groundingChecked: boolean;
+  /** The agent asked the user / proposed a decision this turn (ask_user, propose_inbox_decision, a write proposal). */
+  waitingOnUser: boolean;
+  askedForBlockers: boolean;
+  /** Autonomous mode: blockers are decided by the agent itself, never handed to the user. */
+  autonomous: boolean;
 }
 
-export const newTurn = (seed = ''): TurnState => ({ plan: null, acted: false, evaluation: null, corpus: seed.slice(0, MAX_CORPUS), blocks: 0, replanned: false, groundingChecked: false });
+export const newTurn = (seed = ''): TurnState => ({ plan: null, acted: false, evaluation: null, corpus: seed.slice(0, MAX_CORPUS), blocks: 0, replanned: false, groundingChecked: false, waitingOnUser: false, askedForBlockers: false, autonomous: false });
 
 export function observe(t: TurnState, text: string): void {
   if (t.corpus.length < MAX_CORPUS) t.corpus += `\n${text.slice(0, MAX_CORPUS - t.corpus.length)}`;
@@ -44,7 +49,9 @@ export const ungrounded = (t: TurnState, text: string) => linkedIds(text).filter
 
 export const openSteps = (t: TurnState) => (t.plan ?? []).filter((s) => s.status === 'pending' || s.status === 'in_progress');
 
-export type GateDecision = { block: false } | { block: true; reason: string; kind: 'evaluate' | 'replan' | 'grounding' };
+export type GateDecision = { block: false } | { block: true; reason: string; kind: 'evaluate' | 'replan' | 'ask' | 'grounding' };
+
+const UNFINISHED = new Set(['partially_achieved', 'blocked', 'needs_user', 'insufficient_evidence']);
 
 export function stopDecision(t: TurnState, finalText: string): GateDecision {
   if (t.blocks >= MAX_BLOCKS) return { block: false };
@@ -55,6 +62,15 @@ export function stopDecision(t: TurnState, finalText: string): GateDecision {
   if (t.evaluation?.outcome === 'partially_achieved' && open.length && !t.replanned) {
     t.replanned = true;
     return { block: true, kind: 'replan', reason: `Your plan still has open steps (${open.map((s) => `"${s.title}"`).join(', ')}). Re-plan: either complete them with the tools, or mark each as blocked/skipped with the reason via update_plan, then call report_outcome again.` };
+  }
+  // Blockers are resolved in the chat: never end with a to-do list for the user when a question or a decision card
+  // would let the work continue right after their answer.
+  if (t.evaluation && UNFINISHED.has(t.evaluation.outcome) && t.evaluation.openIssues.length && !t.waitingOnUser && !t.askedForBlockers) {
+    t.askedForBlockers = true;
+    if (t.autonomous) {
+      return { block: true, kind: 'ask', reason: `AUTONOMOUS MODE — do not hand these to the user (${t.evaluation.openIssues.slice(0, 5).map((x) => `"${x}"`).join(', ')}). Resolve them yourself now: answer clarification questions with answer_question (from the request, documents and memory; state assumptions), decide approvals / escalations with decide_inbox_item, turn autopilot on, start work, and use wait_for_progress while the platform agents work. Only SE4 / two-person approvals and platform refusals may stay open. Then call report_outcome again.` };
+    }
+    return { block: true, kind: 'ask', reason: `Open issues remain (${t.evaluation.openIssues.slice(0, 5).map((x) => `"${x}"`).join(', ')}). Resolve them in this chat now instead of listing them: for missing facts or owner decisions call ask_user (concrete questions, options where possible); for an approval or escalation waiting in the Inbox call propose_inbox_decision; for starting work propose start_work_item; for agents still working call wait_for_progress. Then end the turn with one short line saying what you asked. Only issues nobody in this chat can resolve may stay open.` };
   }
   const missing = t.groundingChecked ? [] : ungrounded(t, finalText);
   t.groundingChecked = true;

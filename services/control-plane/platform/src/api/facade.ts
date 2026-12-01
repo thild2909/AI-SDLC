@@ -35,7 +35,7 @@ export interface FacadeDeps {
 export interface Caller { tenantId: string; principal: Principal; roles: string[] }
 
 const taskSummary = (t: TaskRecord) => ({ taskId: t.taskId, nodeId: t.nodeId, title: t.title, role: t.role ?? null, status: t.status, verificationStatus: t.verificationStatus, proofLevel: t.proofLevel ?? null, sideEffectClass: t.sideEffectClass });
-const workItemView = (w: WorkItemRecord) => ({ ...w, ambiguityScore: w.ambiguityScore ?? null });
+const workItemView = (w: WorkItemRecord) => ({ ...w, ambiguityScore: w.ambiguityScore ?? null, autopilot: w.autopilot === true, autopilotBy: w.autopilotBy ?? null, autopilotSince: w.autopilotSince ?? null });
 
 export class ApiFacade {
   constructor(private readonly d: FacadeDeps) {}
@@ -45,6 +45,11 @@ export class ApiFacade {
   async listProjects(c: Caller) { return { items: await this.d.projects.list(c.tenantId), nextCursor: null as string | null }; }
   getProject(c: Caller, id: string) { return this.d.projects.require(c.tenantId, id); }
   addRepository(c: Caller, projectId: string, input: z.infer<typeof S.AddRepositoryInput>) { return this.d.projects.addRepository(c.tenantId, projectId, input, principalRef(c.principal)); }
+  /** Repositories connected to a project (NOT_FOUND for an unknown project, so an empty list always means "none connected"). */
+  async listRepositories(c: Caller, projectId: string) {
+    await this.d.projects.require(c.tenantId, projectId);
+    return { items: await this.d.projects.repositories(c.tenantId, projectId) };
+  }
 
   // ------------------------------------------------------------------ work items
   async listWorkItems(c: Caller, q: z.infer<typeof S.ListWorkItemsQuery>) {
@@ -99,11 +104,16 @@ export class ApiFacade {
     const r = await this.d.lifecycle.intake(c.tenantId, c.principal, {
       ...(workItemId ? { workItemId } : {}),
       projectId: input.projectId, kind: input.kind, title: input.title, ...(input.description ? { description: input.description } : {}), ...(input.riskTier ? { riskTier: input.riskTier } : {}),
-      ...(input.autonomy ? { autonomy: input.autonomy } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}), ...(input.repoRef ? { repoRef: input.repoRef } : {}), ...(input.baseCommit ? { baseCommit: input.baseCommit } : {}),
+      ...(input.autonomy ? { autonomy: input.autonomy } : {}), ...(input.autopilot ? { autopilot: true } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}), ...(input.repoRef ? { repoRef: input.repoRef } : {}), ...(input.baseCommit ? { baseCommit: input.baseCommit } : {}),
     });
     return { ...(await this.workItemDetail(c, r.workItem.workItemId)), orchestration: r.orchestration };
   }
   async cancelWorkItem(c: Caller, id: string, reason: string) { await this.d.lifecycle.cancelWorkItem(c.tenantId, id, c.principal, S.CancelReason.parse(reason)); return this.workItemDetail(c, id); }
+  /** Autopilot on/off (console Autonomous mode); autopilot_by = the caller. Event `work_item.autopilot_changed`. */
+  async setAutopilot(c: Caller, id: string, enabled: boolean) {
+    await this.d.workItems.setAutopilot(c.tenantId, id, enabled, principalRef(c.principal), { kind: c.principal.kind === 'human' ? 'human' : 'system', id: c.principal.id });
+    return this.workItemDetail(c, id);
+  }
   async startWorkItem(c: Caller, id: string) { const o = await this.d.lifecycle.submit(c.tenantId, id, c.principal); return { ...(await this.workItemDetail(c, id)), orchestration: o }; }
 
   // ------------------------------------------------------------------ clarification
@@ -197,7 +207,10 @@ export class ApiFacade {
     const { package: _pkg, recordHash: _r, ...approval } = a;
     return {
       ...base, kind: 'approval' as const, approval,
-      package: { packageHash: a.packageHash, summary: p.impact.summary, diff: p.diffRef ?? null, evidenceIds: p.evidenceIds, riskTier: p.risk?.tier ?? null, rollbackPlan: p.rollbackPlan ?? null, action: p.action, sideEffectClass: p.sideEffectClass, affectedComponents: p.impact.affectedComponents, blastRadius: p.impact.blastRadius ?? null },
+      package: { packageHash: a.packageHash, summary: p.impact.summary, diff: p.diffRef ?? null, evidenceIds: p.evidenceIds, riskTier: p.risk?.tier ?? null, rollbackPlan: p.rollbackPlan ?? null, action: p.action, sideEffectClass: p.sideEffectClass, affectedComponents: p.impact.affectedComponents, blastRadius: p.impact.blastRadius ?? null,
+        // what is being approved (e.g. a spec drafted by the AI service: goal, acceptance criteria, non-goals, replay
+        // score) — without it approvers decide blind. Tenant data, shown to callers who may read the inbox.
+        details: (p.details ?? null) as Record<string, unknown> | null },
       requiresTwoPerson: requiredApprovals(a.sideEffectClass, a.package) === 2, approvalsSoFar: decisions.filter((x) => x.decision === 'approved').map((x) => x.approver),
     };
   }

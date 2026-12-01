@@ -257,6 +257,8 @@ class AiDeps:
     verdict_recorder: Any = None   # agents GraphDeps.on_verdict (gate verdicts → execution graph, GraphVerdictRecorder)
     graph_wait: bool = False
     skill_registry: Any = None     # msn_ai.agents.skills.SkillRegistry (context skills + /v1/skills admin API)
+    skill_usage: Any = None        # msn_ai.agents.marketplace.SkillUsageStore ("Most used" skills)
+    marketplaces: Any = None       # msn_ai.agents.marketplace.MarketplaceService (/v1/marketplaces*)
     event_sink: Any = None         # msn_ai.core.events.EventSink (platform EventService.Append | log)
     loop_c_admin: Any = None       # msn_ai.evaluation.admin.LoopCAdmin (/v1/loop-c admin API)
     extra: dict[str, Any] = field(default_factory=dict)
@@ -356,6 +358,19 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
     skill_store: Any = (InMemorySkillStore() if os.environ.get("MSN_SKILL_STORE", "postgres").lower() == "memory"
                         else PgSkillStore())
     skills = SkillRegistry(skill_store, four_eyes=os.environ.get("MSN_ENV", "local") not in ("local", "dev", "test"))
+    from msn_ai.agents.marketplace import (
+        GitHubSource,
+        InMemoryMarketplaceStore,
+        InMemorySkillUsageStore,
+        MarketplaceService,
+        PgMarketplaceStore,
+        PgSkillUsageStore,
+    )
+    in_memory = os.environ.get("MSN_SKILL_STORE", "postgres").lower() == "memory"
+    skill_usage: Any = InMemorySkillUsageStore() if in_memory else PgSkillUsageStore()
+    gh_token = os.environ.get("MSN_MARKETPLACE_GITHUB_TOKEN") or None
+    marketplaces = MarketplaceService(InMemoryMarketplaceStore() if in_memory else PgMarketplaceStore(), skills,
+                                      source=lambda: GitHubSource(token=gh_token))
     # ---- decision plane (ONE per process, shared by product + agents) / events / Loop C admin
     plane = decision_plane(s, postgres=postgres_memory)
     from msn_ai.core.events import default_event_sink
@@ -369,7 +384,7 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
     return AiDeps(settings=s, knowledge=KnowledgeDeps(knowledge), memory_manager=manager, graph_config=graph_config,
                   graph_provider=graph_provider, code_provider=code_provider, context_engine=engine,
                   attribution=attribution, harness=RecordingHarness(harness, knowledge, retry_window_s=retry),
-                  checkpointer=checkpointer, skill_registry=skills,
+                  checkpointer=checkpointer, skill_registry=skills, skill_usage=skill_usage, marketplaces=marketplaces,
                   verdict_recorder=GraphVerdictRecorder(knowledge), decision_plane=plane, event_sink=events,
                   loop_c_admin=LoopCAdmin(loop_c, events))
 

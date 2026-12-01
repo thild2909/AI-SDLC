@@ -1,6 +1,4 @@
-import { Network } from 'lucide-react';
 import { ArchitectureWorkspace } from '@/components/architecture/workspace';
-import { ModuleHeader } from '@/components/module-page';
 import { ErrorPanel } from '@/components/ui';
 import { canApprove, canWrite } from '@/lib/auth';
 import { settle } from '@/lib/errors';
@@ -16,8 +14,10 @@ export default async function Architecture({ searchParams }: { searchParams: Pro
   const [projects, session] = await Promise.all([api().then((c) => settle(c.projects.list.query())), getSession()]);
   return (
     <>
-      <ModuleHeader layer="Engineering Workspace" title="Architecture & Diagrams" Icon={Network}
-        subtitle="Versioned diagrams (C4, sequence, data flow, ERD, API) and decisions (ADRs), linked to the source code." />
+      <header className="mb-6">
+        <h1>Architecture</h1>
+        <p className="muted mt-1 max-w-[68ch] text-sm">Diagrams and design decisions for each project, versioned and linked to the code they describe.</p>
+      </header>
       {!projects.ok ? <ErrorPanel error={projects.error} context="projects.list" /> : (
         <ArchitectureWorkspace
           projects={projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name }))}

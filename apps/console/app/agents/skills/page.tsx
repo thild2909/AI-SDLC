@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { AiConnectionNotice, AiError } from '@/components/agents/ai-state';
 import { SkillForm, SkillVersionActions } from '@/components/agents/skill-controls';
-import { Badge, Empty, PageHeader, Section, TableWrap, Time } from '@/components/ui';
+import { BackLink, Badge, Empty, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { ROLE_LABELS, skillAnchor } from '@/lib/agents';
 import { hasRole } from '@/lib/auth';
 import { aiConnection, skillsApi, type SkillProposal, type SkillView } from '@/lib/server/ai';
@@ -27,6 +27,7 @@ export default async function Skills() {
   const drafts = data?.items.flatMap((s) => s.versions.filter((v) => v.status === 'draft')) ?? [];
   return (
     <>
+      <BackLink href="/agents" label="Agents" />
       <PageHeader title="Skills" subtitle={<>Reusable know-how for agents. The summary is always loaded; the full guidance only when it matches the task. Assign skills on each <Link href="/agents">agent</Link> page.</>} />
       <div className="mt-4 space-y-6">
         <AiConnectionNotice conn={conn} />

@@ -1,49 +1,109 @@
 'use client';
+/**
+ * Inbox triage: the queue of decisions agents are waiting on (left) and the selected item with its decision (right).
+ * Queue order: escalated, then by deadline (overdue first). The selection is mirrored into the URL (`?item=`), so a
+ * link to one inbox item opens it directly. Decision payloads, package-hash binding, segregation of duties and the
+ * two-person rule are unchanged; the platform enforces all of them again.
+ */
 import Link from 'next/link';
-import { useState, type FormEvent } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
-import { Badge, DataBlock, Empty, ErrorPanel, Level, Mono, Skeleton, Time } from '@/components/ui';
+import { DataBlock, ErrorPanel, Skeleton, Time } from '@/components/ui';
 import { AnswerText } from '@/components/work/answer-text';
-import { optionNeedsText } from '@/lib/work';
+import { ApprovalDetails } from '@/components/work/approval-details';
+import { AI_AUTHORED_ACTION, requesterMayApprove } from '@/lib/approval-rules';
 import { describeError } from '@/lib/errors';
-import { INTERVENTION_REASONS, humanize } from '@/lib/format';
+import { INTERVENTION_REASONS, formatDateTime, humanize, slaState } from '@/lib/format';
+import { KIND_LABEL, STATUS_LABEL, orderInbox, pickSelected, type InboxKind, type InboxStatus } from '@/lib/inbox';
 import { trpc } from '@/lib/trpc/react';
 import type { DecideInput, InboxItem } from '@/lib/trpc/types';
+import { optionNeedsText } from '@/lib/work';
 
-type Kind = 'question' | 'approval' | 'escalation';
-type Status = 'open' | 'decided' | 'expired' | 'cancelled';
+const SLA_TEXT = { bad: 'text-red-700 dark:text-red-400', warn: 'text-amber-700 dark:text-amber-400', muted: 'text-zinc-500 dark:text-zinc-400' } as const;
+const KIND_DOT: Record<InboxKind, string> = { question: 'bg-brand-600 dark:bg-brand-400', approval: 'bg-amber-500 dark:bg-amber-400', escalation: 'bg-red-600 dark:bg-red-400' };
 
-export function InboxList({ kind, status, canWrite, canApprove, principal }: { kind: Kind | undefined; status: Status; canWrite: boolean; canApprove: boolean; principal: string | null }) {
+export function InboxList({ kind, status, canWrite, canApprove, principal }: { kind: InboxKind | undefined; status: InboxStatus; canWrite: boolean; canApprove: boolean; principal: string | null }) {
+  const router = useRouter();
+  const path = usePathname();
+  const sp = useSearchParams();
   const [cursor, setCursor] = useState<string | undefined>(undefined);
   const q = trpc.inbox.list.useQuery({ ...(kind ? { kind } : {}), status, limit: 25, ...(cursor ? { cursor } : {}) }, { refetchInterval: 10_000 });
-  if (q.isLoading) return <div className="card"><Skeleton lines={5} /></div>;
+  const select = (id: string) => {
+    const next = new URLSearchParams(sp.toString());
+    next.set('item', id);
+    router.replace(`${path}?${next}`, { scroll: false });
+  };
+
+  if (q.isLoading) return <Skeleton lines={6} />;
   if (q.error) return <ErrorPanel error={describeError(q.error)} context="inbox.list" />;
-  const items = q.data?.items ?? [];
-  return (
-    <div className="space-y-4">
-      {items.length === 0 ? <Empty>{status === 'open' ? 'All clear. Nothing needs you.' : 'Nothing here.'}</Empty> : items.map((i) => <InboxCard key={i.inboxItemId} item={i} canWrite={canWrite} canApprove={canApprove} principal={principal} />)}
-      <div className="flex gap-2">
-        {cursor ? <button type="button" className="btn-secondary" onClick={() => setCursor(undefined)}>First page</button> : null}
-        {q.data?.nextCursor ? <button type="button" className="btn-secondary" onClick={() => setCursor(q.data!.nextCursor ?? undefined)}>Next page</button> : null}
+  const items = orderInbox(q.data?.items ?? []);
+  const selected = pickSelected(items, sp.get('item'));
+  if (!items.length) {
+    return (
+      <div className="rounded-xl border border-dashed border-line px-6 py-12 text-center dark:border-line-dark">
+        <p className="text-[15px] font-medium">{status === 'open' ? 'Nothing is waiting on you' : `No ${STATUS_LABEL[status].toLowerCase()} items`}</p>
+        {status === 'open' ? <p className="muted mx-auto mt-1 max-w-md text-sm">When an agent needs an answer, an approval or help after a failure, it shows up here.</p> : null}
       </div>
+    );
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-0">
+      <nav aria-label="Inbox items" className="min-w-0 lg:border-r lg:border-line lg:pr-4 dark:lg:border-line-dark">
+        <ul className="space-y-0.5">
+          {items.map((i) => {
+            const on = selected?.inboxItemId === i.inboxItemId;
+            const sla = i.status === 'open' ? slaState(i.slaDueAt) : null;
+            return (
+              <li key={i.inboxItemId}>
+                <button type="button" onClick={() => select(i.inboxItemId)} aria-current={on ? 'true' : undefined}
+                  className={`w-full rounded-lg px-3 py-2.5 text-left transition-colors ${on ? 'bg-hover dark:bg-hover-dark' : 'hover:bg-sidebar dark:hover:bg-sidebar-dark'}`}>
+                  <span className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                    <span aria-hidden className={`size-1.5 rounded-full ${KIND_DOT[i.kind as InboxKind] ?? 'bg-zinc-400'}`} />
+                    {KIND_LABEL[i.kind as InboxKind] ?? humanize(i.kind)}
+                    {i.escalationLevel > 0 ? <span className="text-red-700 dark:text-red-400">escalated {i.escalationLevel > 1 ? `×${i.escalationLevel}` : ''}</span> : null}
+                    <span className={`ml-auto tabular-nums ${sla ? SLA_TEXT[sla.tone] : ''}`}>{sla ? sla.label : STATUS_LABEL[i.status as InboxStatus] ?? i.status}</span>
+                  </span>
+                  <span className={`mt-1 line-clamp-2 block text-sm ${on ? 'font-medium' : ''}`}>{i.title}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-3 flex gap-2 px-3 text-sm">
+          {cursor ? <button type="button" className="text-brand-700 hover:underline dark:text-brand-400" onClick={() => setCursor(undefined)}>First page</button> : null}
+          {q.data?.nextCursor ? <button type="button" className="text-brand-700 hover:underline dark:text-brand-400" onClick={() => setCursor(q.data!.nextCursor ?? undefined)}>More items</button> : null}
+        </div>
+      </nav>
+
+      {selected ? (
+        <article aria-labelledby="inbox-item-title" className="min-w-0 lg:pl-8" key={selected.inboxItemId}>
+          <ItemHeader item={selected} />
+          {selected.kind === 'question' ? <QuestionBody item={selected} canWrite={canWrite} />
+            : selected.kind === 'approval' ? <ApprovalBody item={selected} canApprove={canApprove} principal={principal} />
+              : <EscalationBody item={selected} canWrite={canWrite} />}
+        </article>
+      ) : null}
     </div>
   );
 }
 
-function Header({ item }: { item: InboxItem }) {
-  const overdue = item.status === 'open' && new Date(item.slaDueAt).getTime() < Date.now();
+function ItemHeader({ item }: { item: InboxItem }) {
+  const sla = item.status === 'open' ? slaState(item.slaDueAt) : null;
   return (
-    <header className="mb-3 flex flex-wrap items-center gap-2">
-      <Badge value={item.kind} tone={item.kind === 'escalation' ? 'bad' : item.kind === 'approval' ? 'warn' : 'info'} />
-      <Badge value={item.status} />
-      {item.escalationLevel > 0 ? <Badge value="escalated" label={`Escalation level ${item.escalationLevel}`} /> : null}
-      {overdue ? <Badge value="failed" label="SLA overdue" /> : null}
-      <h2 className="min-w-0 flex-1 text-base">{item.title}</h2>
-      <span className="muted text-xs">created <Time iso={item.createdAt} /> · SLA <Time iso={item.slaDueAt} /></span>
-      <span className="w-full text-xs">
-        {item.workItemId ? <>work item <Link href={`/work/${encodeURIComponent(item.workItemId)}`} className="mono">{item.workItemId}</Link> </> : null}
-        {item.taskId && !item.taskId.startsWith('wi:') ? <>· task <Link href={`/tasks/${encodeURIComponent(item.taskId)}`} className="mono">{item.taskId}</Link></> : null}
-      </span>
+    <header className="mb-6">
+      <p className="text-sm text-zinc-500 dark:text-zinc-400">
+        {KIND_LABEL[item.kind as InboxKind] ?? humanize(item.kind)}
+        {item.workItemId ? <> for <Link href={`/work/${encodeURIComponent(item.workItemId)}`}>the work item</Link></> : null}
+        {item.taskId && !item.taskId.startsWith('wi:') ? <>, <Link href={`/tasks/${encodeURIComponent(item.taskId)}`}>task</Link></> : null}
+      </p>
+      <h2 id="inbox-item-title" className="mt-1 text-xl leading-snug font-semibold text-balance">{item.title}</h2>
+      <p className="mt-2 text-sm">
+        {sla ? <span className={SLA_TEXT[sla.tone]} title={`Deadline ${formatDateTime(item.slaDueAt)}`}>{sla.label}</span> : <span className="muted">{STATUS_LABEL[item.status as InboxStatus] ?? item.status}</span>}
+        <span className="muted">. Raised <Time iso={item.createdAt} />.</span>
+        {item.escalationLevel > 0 ? <span className="text-red-700 dark:text-red-400"> Escalated {item.escalationLevel} time{item.escalationLevel === 1 ? '' : 's'} because nobody decided in time.</span> : null}
+      </p>
     </header>
   );
 }
@@ -53,29 +113,34 @@ function useDecide() {
   return trpc.inbox.decide.useMutation({ onSuccess: () => utils.inbox.list.invalidate() });
 }
 
-function InboxCard({ item, canWrite, canApprove, principal }: { item: InboxItem; canWrite: boolean; canApprove: boolean; principal: string | null }) {
+/** Choices as a list of selectable rows (radio inputs underneath, so keyboard and forms work as usual). */
+function Options({ name, options, recommended, rationale, value, onChange, disabled }: {
+  name: string; options: { id: string; label: string; description?: string | undefined }[]; recommended: string | null; rationale?: string | null;
+  value: string; onChange: (v: string) => void; disabled: boolean;
+}) {
+  if (!options.length) return null;
   return (
-    <article className="card" aria-label={`${item.kind}: ${item.title}`}>
-      <Header item={item} />
-      {item.kind === 'question' ? <QuestionBody item={item} canWrite={canWrite} /> : item.kind === 'approval' ? <ApprovalBody item={item} canApprove={canApprove} principal={principal} /> : <EscalationBody item={item} canWrite={canWrite} />}
-    </article>
+    <fieldset>
+      <legend className="mb-2 text-sm font-medium">Choose an option</legend>
+      <div className="divide-y divide-line overflow-hidden rounded-xl border border-line dark:divide-line-dark dark:border-line-dark">
+        {options.map((o) => (
+          <label key={o.id} className={`flex cursor-pointer items-start gap-3 px-4 py-3 text-sm transition-colors has-[:disabled]:cursor-not-allowed ${value === o.id ? 'bg-sidebar dark:bg-sidebar-dark' : 'hover:bg-sidebar/60 dark:hover:bg-sidebar-dark/60'}`}>
+            <input type="radio" name={name} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} disabled={disabled} className="mt-1" />
+            <span className="min-w-0">
+              <span className="font-medium">{o.label}</span>
+              {o.id === recommended ? <span className="ml-2 text-xs text-brand-700 dark:text-brand-400">Recommended</span> : null}
+              {o.description ? <span className="muted mt-0.5 block text-[13px]">{o.description}</span> : null}
+              {o.id === recommended && rationale ? <span className="mt-1 block text-[13px] text-zinc-600 dark:text-zinc-400">Why: {rationale}</span> : null}
+            </span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
-function Options({ name, options, recommended, value, onChange, disabled }: { name: string; options: { id: string; label: string; description?: string | undefined }[]; recommended: string | null; value: string; onChange: (v: string) => void; disabled: boolean }) {
-  if (!options.length) return null;
-  return (
-    <fieldset className="space-y-1">
-      <legend className="mb-1 text-sm font-medium">Options</legend>
-      {options.map((o) => (
-        <label key={o.id} className="flex items-start gap-2">
-          <input type="radio" name={name} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} disabled={disabled} className="mt-1" />
-          <span>{o.label}{o.id === recommended ? <span className="new-badge ml-2">Recommended</span> : null}
-            {o.description ? <span className="muted block text-xs">{o.description}</span> : null}</span>
-        </label>
-      ))}
-    </fieldset>
-  );
+function Closed({ children }: { children: ReactNode }) {
+  return <div className="border-l-[3px] border-zinc-300 pl-4 text-sm dark:border-zinc-600">{children}</div>;
 }
 
 function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'question' }>; canWrite: boolean }) {
@@ -89,14 +154,18 @@ function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'qu
     decide.mutate({ id: item.inboxItemId, decision: { decision: 'answer', ...(opt ? { optionId: opt } : {}), ...(text ? { answer: text } : {}) } });
   }
   return (
-    <div className="space-y-2">
-      <p className="font-medium">{q.text} {q.blocking ? <Badge value="blocking" tone="bad" /> : null}</p>
-      {!open ? <p className="text-sm">Answer: <strong>{q.answer ?? '-'}</strong></p> : (
-        <form onSubmit={submit} className="space-y-2">
-          <Options name={`q-${item.inboxItemId}`} options={q.options} recommended={q.recommendedOptionId} value={opt} onChange={setOpt} disabled={!canWrite} />
-          {q.recommendationRationale ? <p className="muted text-xs">Why recommended: {q.recommendationRationale}</p> : null}
+    <div className="max-w-2xl space-y-5">
+      <p className="text-[17px] leading-8">{q.text}</p>
+      {q.blocking ? <p className="text-sm text-amber-700 dark:text-amber-400">The agents cannot finish the specification until this is answered.</p> : null}
+      {!open ? <Closed><p className="muted">Answer</p><p className="mt-0.5">{q.answer ?? 'No answer recorded.'}</p></Closed> : (
+        <form onSubmit={submit} className="space-y-4">
+          <Options name={`q-${item.inboxItemId}`} options={q.options} recommended={q.recommendedOptionId} rationale={q.recommendationRationale} value={opt} onChange={setOpt} disabled={!canWrite} />
           <AnswerText needsText={optionNeedsText(q.options.find((o) => o.id === opt)?.label)} disabled={!canWrite} />
-          <div className="flex items-center gap-2"><button className="btn" disabled={!canWrite || decide.isPending}>Answer</button><MutationStatus error={decide.error} pending={decide.isPending} /></div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn" disabled={!canWrite || decide.isPending}>Send answer</button>
+            {!canWrite ? <span className="muted text-sm">Answering needs the member role or higher.</span> : null}
+            <MutationStatus error={decide.error} pending={decide.isPending} success={decide.isSuccess ? 'Answer sent. The agents continue.' : null} />
+          </div>
         </form>
       )}
     </div>
@@ -106,61 +175,80 @@ function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'qu
 function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem, { kind: 'approval' }>; canApprove: boolean; principal: string | null }) {
   const p = item.package; const a = item.approval;
   const decide = useDecide();
-  const [choice, setChoice] = useState<'approve' | 'reject'>('approve');
+  const [missingReason, setMissingReason] = useState(false);
   const open = item.status === 'open';
-  const isRequester = principal !== null && a.requestedBy.endsWith(principal);
+  // the submitter may approve the AI's spec / plan draft below T3 (platform rule); otherwise another person must
+  const isRequester = principal !== null && a.requestedBy.endsWith(principal) && !requesterMayApprove(a.action, p.riskTier);
   const alreadyApproved = principal !== null && item.approvalsSoFar.some((x) => x.endsWith(principal));
   const needed = item.requiresTwoPerson ? 2 : 1;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const choice = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'reject' ? 'reject' : 'approve';
     const f = new FormData(e.currentTarget);
     const rationale = String(f.get('rationale') ?? '').trim();
     const reasonCode = String(f.get('reasonCode') ?? '');
+    if (choice === 'reject' && !rationale) { setMissingReason(true); return; }
+    setMissingReason(false);
     const decision: DecideInput = { decision: choice, packageHash: p.packageHash, ...(rationale ? { rationale } : {}), ...(reasonCode ? { reasonCode: reasonCode as DecideInput['reasonCode'] } : {}) };
     decide.mutate({ id: item.inboxItemId, decision });
   }
+  const warn = (t: string) => <span className="text-amber-700 dark:text-amber-400">{t}</span>;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-medium">{p.action}</span>
-        <Level value={p.sideEffectClass} title="side-effect class" />
-        {p.riskTier ? <Level value={p.riskTier} title="risk tier" /> : null}
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${item.requiresTwoPerson ? 'bg-purple-100 text-purple-900 ring-purple-600/30 dark:bg-purple-950 dark:text-purple-200' : 'bg-bubble text-zinc-700 ring-zinc-400/30 dark:bg-bubble-dark dark:text-zinc-300'}`}>
-          {item.requiresTwoPerson ? '2-person rule' : 'single approver'} · {item.approvalsSoFar.length}/{needed} approved
-        </span>
-        {item.approvalsSoFar.length ? <span className="muted text-xs">by {item.approvalsSoFar.join(', ')}</span> : null}
+    <div className="max-w-2xl space-y-6">
+      <div className="space-y-2">
+        <p className="text-[17px] leading-8">{p.summary}</p>
+        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+          Action <span className="font-mono text-[13px]">{p.action}</span>
+          {p.riskTier ? <>, risk {p.riskTier}</> : null}, side-effect class {p.sideEffectClass}.
+        </p>
       </div>
-      <p className="text-sm">{p.summary}</p>
-      <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
-        <dt className="muted">Requested by</dt><dd>{a.requestedBy} · <Time iso={a.requestedAt} /> · expires <Time iso={a.expiresAt} /></dd>
-        <dt className="muted">Affected</dt><dd>{p.affectedComponents.length ? p.affectedComponents.join(', ') : '-'}{p.blastRadius ? ` · blast radius ${p.blastRadius}` : ''}</dd>
-        <dt className="muted">Rollback plan</dt><dd>{p.rollbackPlan ?? <span className="text-amber-700 dark:text-amber-300">none provided</span>}</dd>
-        <dt className="muted">Evidence</dt><dd className="flex flex-wrap gap-2">{p.evidenceIds.length ? p.evidenceIds.map((id) => <Link key={id} href={`/evidence/record/${encodeURIComponent(id)}`} className="mono">{id}</Link>) : <span className="text-amber-700 dark:text-amber-300">no evidence attached</span>}</dd>
-        <dt className="muted">Package hash</dt><dd><Mono>{p.packageHash}</Mono></dd>
+
+      <ApprovalDetails details={p.details} />
+
+      <dl className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+        <dt className="muted">Requested by</dt><dd>{a.requestedBy}, <Time iso={a.requestedAt} /></dd>
+        <dt className="muted">Expires</dt><dd><Time iso={a.expiresAt} /></dd>
+        <dt className="muted">Affects</dt><dd>{p.affectedComponents.length ? p.affectedComponents.join(', ') : <span className="muted">not stated</span>}{p.blastRadius ? `; blast radius ${p.blastRadius}` : ''}</dd>
+        <dt className="muted">If it goes wrong</dt><dd>{p.rollbackPlan ?? warn('No rollback plan was provided.')}</dd>
+        <dt className="muted">Evidence</dt>
+        <dd className="flex flex-wrap gap-x-3 gap-y-1">{p.evidenceIds.length ? p.evidenceIds.map((id) => <Link key={id} href={`/evidence/record/${encodeURIComponent(id)}`} className="font-mono text-xs">{id}</Link>) : warn('No evidence attached.')}</dd>
+        <dt className="muted">Approvers</dt>
+        <dd>{item.requiresTwoPerson ? 'Two different people must approve' : 'One approval is enough'}: {item.approvalsSoFar.length} of {needed} so far{item.approvalsSoFar.length ? ` (${item.approvalsSoFar.join(', ')})` : ''}.</dd>
       </dl>
-      {p.diff ? <details><summary className="cursor-pointer text-sm">Diff</summary><DataBlock value={p.diff} label="Diff reference" /></details> : null}
-      {a.decision ? <p className="text-sm">Decision: <Badge value={a.decision} /> {a.approver ?? ''}{a.secondApprover ? ` + ${a.secondApprover}` : ''}{a.rationale ? `: ${a.rationale}` : ''}</p> : null}
+      {p.diff ? <details><summary className="cursor-pointer text-sm text-brand-700 dark:text-brand-400">Show the change</summary><div className="mt-2"><DataBlock value={p.diff} label="Diff reference" /></div></details> : null}
+
+      {a.decision ? (
+        <Closed>
+          <p><span className="font-medium">{a.decision === 'approved' ? 'Approved' : a.decision === 'rejected' ? 'Changes requested' : 'Expired without a decision'}</span>
+            {a.approver ? ` by ${a.approver}` : ''}{a.secondApprover ? ` and ${a.secondApprover}` : ''}.</p>
+          {a.rationale ? <p className="muted mt-0.5">{a.rationale}</p> : null}
+        </Closed>
+      ) : null}
+
       {open ? (
-        !canApprove ? <p className="muted text-sm">Approvals require the approver, lead or admin role.</p> :
-        isRequester ? <p className="text-sm text-amber-800 dark:text-amber-300">You requested this action; another person must approve it.</p> :
-        alreadyApproved ? <p className="text-sm">You already approved; awaiting a second, distinct approver.</p> : (
-          <form onSubmit={submit} className="space-y-2">
-            <fieldset className="flex gap-4"><legend className="sr-only">Decision</legend>
-              <label className="flex items-center gap-1"><input type="radio" name={`d-${item.inboxItemId}`} checked={choice === 'approve'} onChange={() => setChoice('approve')} /> Approve</label>
-              <label className="flex items-center gap-1"><input type="radio" name={`d-${item.inboxItemId}`} checked={choice === 'reject'} onChange={() => setChoice('reject')} /> Reject</label>
-            </fieldset>
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
-              <label className="flex flex-col gap-1">Rationale <input name="rationale" required={choice === 'reject'} /></label>
-              <label className="flex flex-col gap-1">Reason code
-                <select name="reasonCode" defaultValue="POLICY_REQUIRED">{INTERVENTION_REASONS.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}</select>
+        !canApprove ? <Closed><p className="muted">Approving needs the approver, lead or admin role.</p></Closed>
+          : isRequester ? (
+            <Closed><p className="text-amber-800 dark:text-amber-300">{AI_AUTHORED_ACTION.test(a.action)
+              ? `This ${p.riskTier ?? ''} work is high risk, so someone other than its submitter (${a.requestedBy}) must approve it.`
+              : `You requested this action, so another person with the approver, lead or admin role must approve it.`} The work item waits here until then.</p></Closed>
+          ) : alreadyApproved ? <Closed><p>You approved this. It now needs a second, different approver.</p></Closed> : (
+            <form onSubmit={submit} className="space-y-3 border-t border-line pt-5 dark:border-line-dark">
+              <label className="flex flex-col gap-1 text-sm">Note <span className="muted text-xs">(required when you request changes)</span>
+                <textarea name="rationale" rows={2} onChange={() => setMissingReason(false)} aria-invalid={missingReason} />
               </label>
-            </div>
-            <div className="flex items-center gap-2">
-              <button className={choice === 'approve' ? 'btn' : 'btn-danger'} disabled={decide.isPending}>{choice === 'approve' ? 'Approve' : 'Reject'} package {p.packageHash.slice(0, 8)}</button>
-              <MutationStatus error={decide.error} pending={decide.isPending} success={decide.data ? (decide.data.awaitingSecondApprover ? 'Recorded. Waiting for a second approver.' : `Decided (${decide.data.status}).`) : null} />
-            </div>
-          </form>
-        )
+              {missingReason ? <p className="text-sm text-red-700 dark:text-red-400" role="alert">Say what needs to change before requesting changes.</p> : null}
+              <details className="text-sm">
+                <summary className="muted cursor-pointer select-none">Reason category</summary>
+                <select name="reasonCode" defaultValue="POLICY_REQUIRED" className="mt-2">{INTERVENTION_REASONS.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}</select>
+              </details>
+              <div className="flex flex-wrap items-center gap-2">
+                <button className="btn" name="choice" value="approve" disabled={decide.isPending}>Approve</button>
+                <button className="btn-secondary" name="choice" value="reject" disabled={decide.isPending}>Request changes</button>
+                <span className="muted text-xs" title={p.packageHash}>Applies to package {p.packageHash.slice(0, 8)}: if it changes, you will be asked again.</span>
+              </div>
+              <MutationStatus error={decide.error} pending={decide.isPending} success={decide.data ? (decide.data.awaitingSecondApprover ? 'Recorded. Waiting for a second approver.' : `Decided (${humanize(decide.data.status).toLowerCase()}).`) : null} />
+            </form>
+          )
       ) : null}
     </div>
   );
@@ -177,20 +265,26 @@ function EscalationBody({ item, canWrite }: { item: Extract<InboxItem, { kind: '
     decide.mutate({ id: item.inboxItemId, decision: { decision: 'resolve', ...(opt ? { optionId: opt } : {}), ...(answer ? { answer } : {}), ...(rationale ? { rationale } : {}) } });
   }
   return (
-    <div className="space-y-2">
-      <p className="text-sm"><Badge value={e.source} tone="bad" /> {e.reason}</p>
-      {e.attributionId ? <p className="muted text-xs">Failure attribution <span className="mono">{e.attributionId}</span></p> : null}
-      {e.diagnosis ? <details><summary className="cursor-pointer text-sm">Diagnosis</summary><DataBlock value={e.diagnosis} label="Diagnosis" /></details> : null}
+    <div className="max-w-2xl space-y-5">
+      <p className="text-[17px] leading-8">{e.reason}</p>
+      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        Raised by {humanize(e.source).toLowerCase()}.{e.attributionId ? <> Failure analysis <span className="font-mono text-xs">{e.attributionId}</span>.</> : null}
+      </p>
+      {e.diagnosis ? <details><summary className="cursor-pointer text-sm text-brand-700 dark:text-brand-400">Show the diagnosis</summary><div className="mt-2"><DataBlock value={e.diagnosis} label="Diagnosis" /></div></details> : null}
       {item.status === 'open' ? (
-        <form onSubmit={submit} className="space-y-2">
+        <form onSubmit={submit} className="space-y-4">
           <Options name={`e-${item.inboxItemId}`} options={e.options} recommended={e.recommendedOptionId} value={opt} onChange={setOpt} disabled={!canWrite} />
-          <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex flex-col gap-1">Instruction (optional) <input name="answer" disabled={!canWrite} /></label>
-            <label className="flex flex-col gap-1">Rationale <input name="rationale" disabled={!canWrite} /></label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex flex-col gap-1 text-sm">Instruction for the agent <span className="muted text-xs">(optional)</span><textarea name="answer" rows={2} disabled={!canWrite} /></label>
+            <label className="flex flex-col gap-1 text-sm">Why <span className="muted text-xs">(kept in the audit trail)</span><textarea name="rationale" rows={2} disabled={!canWrite} /></label>
           </div>
-          <div className="flex items-center gap-2"><button className="btn" disabled={!canWrite || decide.isPending}>Resolve</button><MutationStatus error={decide.error} pending={decide.isPending} /></div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn" disabled={!canWrite || decide.isPending}>Resolve</button>
+            {!canWrite ? <span className="muted text-sm">Resolving needs the member role or higher.</span> : null}
+            <MutationStatus error={decide.error} pending={decide.isPending} success={decide.isSuccess ? 'Resolved. The agents continue.' : null} />
+          </div>
         </form>
-      ) : null}
+      ) : <Closed><p className="muted">{STATUS_LABEL[item.status as InboxStatus] ?? item.status}.</p></Closed>}
     </div>
   );
 }

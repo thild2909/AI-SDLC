@@ -7,10 +7,9 @@ manifest (`ctx.manifests`). `register(server, deps)` mounts both services.
 """
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable
 from typing import Any, cast
-
-import logging
 
 import grpc  # type: ignore[import-untyped,unused-ignore]
 from google.protobuf import json_format, struct_pb2  # type: ignore[import-untyped,unused-ignore]
@@ -152,11 +151,28 @@ class ContextServicer(ai_pb2_grpc.ContextServiceServicer):  # type: ignore[misc]
                 request.contract, profile=request.profile, token_budget=request.token_budget,
                 delivery=request.instruction_delivery, touched_paths=list(request.touched_paths), task_type=None,
                 draft=None, kind="build", run_id=_metadata(context, "x-msn-run-id"), requested_by=None, persist=True)
+            self._record_skill_usage(request.contract, pkg)
             rendered = self.engine.render(pkg)
             return package_to_pb(pkg, rendered.system, rendered.prefix)
         except (ContextError, MemoryError, ValueError) as e:
             _abort(context, e)
         return None
+
+    #: msn_ai.agents.marketplace.SkillUsageStore — "Most used" skills (set by `register`)
+    usage: Any = None
+
+    def _record_skill_usage(self, c: Any, pkg: Any) -> None:
+        """A skill counts as used by an agent when its guidance was routed into the package. Best effort."""
+        if self.usage is None:
+            return
+        try:
+            from msn_ai.agents.marketplace import skill_ids_in_package
+
+            ids = skill_ids_in_package(pkg)
+            if ids:
+                self.usage.record(c.scope.tenant_id, [(sid, "agent", pkg.agent_role.value) for sid in ids])
+        except Exception as e:  # noqa: BLE001 - usage counters never block context assembly
+            log.warning("skill usage not recorded: %s", e)
 
 
 class ContextInspectionServicer(ci_pb2_grpc.ContextInspectionServiceServicer):  # type: ignore[misc]
@@ -185,7 +201,7 @@ class ContextInspectionServicer(ci_pb2_grpc.ContextInspectionServiceServicer):  
             _abort(context, e)
         return None
 
-    def ValidateTemplate(self, request: Any, context: Any) -> Any:  # noqa: ARG002
+    def ValidateTemplate(self, request: Any, context: Any) -> Any:
         doc = json_format.MessageToDict(request.template)
         tpl, errors = validate_template(_ints(doc))
         out = ci_pb2.ValidateTemplateResponse(ok=tpl is not None, errors=errors)
@@ -251,6 +267,7 @@ def register(server: Any, deps: Any) -> Iterable[str]:
     builder = ContextBuilder(engine, sources, registry, manifests)
     servicer = ContextServicer(engine, sources, registry, manifests)
     servicer.builder = builder
+    servicer.usage = getattr(deps, "skill_usage", None)
     ai_pb2_grpc.add_ContextServiceServicer_to_server(servicer, server)
     ci_pb2_grpc.add_ContextInspectionServiceServicer_to_server(ContextInspectionServicer(builder), server)
     return [SERVICE_NAME, INSPECTION_SERVICE_NAME]

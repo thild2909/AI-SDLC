@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { ArchiveEnvironmentButton, EnvironmentForm, HealthBadge } from '@/components/deployments/forms';
-import { Empty, ErrorPanel, Mono, PageHeader, Section, Time } from '@/components/ui';
+import { BackLink, Empty, ErrorPanel, Mono, PageHeader, Section, Time } from '@/components/ui';
 import { canManageEnvironments, protectionSummary, type EnvironmentRow } from '@/lib/deployments';
 import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
@@ -30,7 +30,7 @@ export default async function Environments({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <p className="mb-2 text-sm"><Link href={`/deployments${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`}>← Deployments</Link></p>
+      <BackLink href={`/deployments${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} label="Deployments" />
       <PageHeader title="Environments" subtitle="Each project's promotion path, protection rules and deployment target." />
       <form className="mb-4 flex flex-wrap items-end gap-3" aria-label="Filter environments">
         <label className="flex flex-col gap-1 text-sm">Project

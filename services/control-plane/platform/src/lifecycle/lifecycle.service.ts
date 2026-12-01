@@ -46,7 +46,9 @@ export class OrchestrationStore {
 
 export interface IntakeInput { projectId: string; kind: WorkItemKind; title: string; description?: string; riskTier?: RiskTier; autonomy?: AutonomyLevel; touchedPaths?: string[]; repoRef?: string; baseCommit?: string;
   /** Pre-allocated id (idempotent create: the id claimed under the client's idempotency key). */
-  workItemId?: string }
+  workItemId?: string;
+  /** Autopilot from intake (console Autonomous mode): Inbox items are decided by inbox/autopilot.ts on behalf of the creator. */
+  autopilot?: boolean }
 
 export type ApprovalListener = (tenantId: string, approval: ApprovalRow, inboxItemId: string, actor: string, comment: string) => Promise<boolean>;
 
@@ -68,7 +70,7 @@ export class LifecycleService {
     const wi = await this.d.workItems.create(tenantId, {
       projectId: project.projectId, kind: input.kind, title: input.title, riskFloor: project.defaultRiskFloor, createdBy: principalRef(by), ...(input.workItemId ? { workItemId: input.workItemId } : {}),
       ...(input.description ? { description: input.description } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}),
-      ...(input.autonomy ? { requestedAutonomy: input.autonomy } : {}), ...(input.riskTier && lead ? { riskTier: input.riskTier, riskOverrideBy: principalRef(by) } : {}),
+      ...(input.autonomy ? { requestedAutonomy: input.autonomy } : {}), ...(input.autopilot ? { autopilot: true } : {}), ...(input.riskTier && lead ? { riskTier: input.riskTier, riskOverrideBy: principalRef(by) } : {}),
     }, { kind: by.kind === 'human' ? 'human' : 'system', id: by.id });
     const orchestration = await this.submit(tenantId, wi.workItemId, by, input);
     return { workItem: wi, orchestration };

@@ -1,9 +1,16 @@
-import type { ChatAttachment, Evaluation, PlanStep, ProposedAction } from '@/lib/chat';
+import type { AskQuestion, ChatAttachment, Evaluation, PlanStep, ProposedAction } from '@/lib/chat';
 import type { AgentMode } from '@/lib/nav';
 
 export interface ToolCall { id: string; name: string; input: unknown; ok?: boolean; summary?: string; at: number }
 export type ProposalState = 'pending' | 'running' | 'done' | 'rejected' | 'failed';
-export interface Proposal { id: string; action: ProposedAction; rationale: string; state: ProposalState; result?: string; href?: string; /** epoch ms the proposal was received */ at?: number }
+export interface Proposal {
+  id: string; action: ProposedAction; rationale: string; state: ProposalState; result?: string; href?: string;
+  /** epoch ms the proposal was received */ at?: number;
+  /** The decision the user made (reason, option, reject): a retry repeats exactly this decision. */ decision?: DecisionInput | undefined;
+  /** Times execution was attempted. */ attempts?: number | undefined;
+  /** Not confirmed within PROPOSAL_TTL_MS: never retried, the user asks for a fresh proposal. */ expired?: boolean | undefined;
+  /** This page does not know the action (newer server): reload instead of retrying. */ stale?: boolean | undefined;
+}
 
 export interface UiMessage {
   id: string;
@@ -19,6 +26,8 @@ export interface UiMessage {
   plan?: { goal: string; steps: PlanStep[] } | undefined;
   /** Evaluation: the agent's verdict on the goal. */
   evaluation?: Evaluation | undefined;
+  /** Questions the assistant asked in the chat; answered in place, then the turn continues automatically. */
+  asks?: AskCard[] | undefined;
   /** Personal memory changes made during this turn. */
   memory?: { action: 'saved' | 'forgotten'; text: string }[] | undefined;
   status?: string | undefined;
@@ -39,3 +48,7 @@ export interface Thread {
 }
 
 export const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+export interface AskCard { id: string; questions: AskQuestion[]; context?: string | undefined; state: 'pending' | 'answered'; answers?: Record<string, string> | undefined }
+/** Extra input for decision cards: a rejection reason, or the escalation option the user picked. */
+export interface DecisionInput { rationale?: string | undefined; optionId?: string | undefined; /** approval: reject (request changes) instead of approve */ reject?: boolean | undefined }

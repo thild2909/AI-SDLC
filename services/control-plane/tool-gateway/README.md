@@ -134,6 +134,15 @@ same port) serves `TestConnection` (read-only probes: GitHub `/app`, Actions wor
 Slack empty-payload check, MCP `tools/list`; secrets scrubbed from details) and `InvalidateRegistry`.
 Tenant-configured hosts must be https and public outside local/dev/test (SSRF guard); registry MCP servers are HTTP only.
 
+**Tenant MCP servers as agent tools** (`src/integrations/tenant-mcp.ts`): every ENABLED `mcp_server` integration of a
+tenant (added in Administration → Integrations or imported from a plugin marketplace on the console Plugins page) is
+connected, its tools discovered and exposed **to that tenant only** as `mcpt.<serverName>.<tool>` (hidden toolset
+`mcpt.<serverName>`, auto-enabled on first call), via `ToolGateway.setTenantTools` / `catalogFor` (gRPC `Catalog`).
+Calls take the full pipeline (input schema, policy PDP, governor, idempotency, injection screen, invocation record).
+The backend id is `mcp_<integrationId>` (it refuses other tenants), so `tools.invocations.backend` attributes usage
+to the integration (connector "Most used"). Specs are rebuilt when the integration's version changes; a failed
+discovery hides only that server's tools and is retried after 60 s.
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `MSN_TOOL_INTEGRATION_REGISTRY` | `true` | enable the registry-backed provider (needs `MSN_TOOL_STORE=postgres`) |

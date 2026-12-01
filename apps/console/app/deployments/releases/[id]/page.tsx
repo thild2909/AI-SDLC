@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ReleaseActionsPanel, type RollbackOption } from '@/components/deployments/release-actions';
 import { LogViewer, ReleaseAutoRefresh } from '@/components/deployments/live';
-import { Badge, DataBlock, Empty, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, TableWrap, Time } from '@/components/ui';
+import { BackLink, Badge, DataBlock, Empty, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { approvalProgress, deployTone, duration, groupEvidence, isInFlight, releaseActions, releaseTimeline, submitTargets } from '@/lib/deployments';
 import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
@@ -44,7 +44,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   return (
     <>
       <ReleaseAutoRefresh releaseId={r.releaseId} signature={signature} active={isInFlight(r.status)} />
-      <p className="mb-2 text-sm"><Link href={`/deployments?projectId=${encodeURIComponent(r.projectId)}`}>← Deployments</Link></p>
+      <BackLink href={`/deployments?projectId=${encodeURIComponent(r.projectId)}`} label="Deployments" />
       <PageHeader title={<><span className="font-mono">{r.version}</span> · {r.title}</>} subtitle={<><Badge value={r.status} tone={deployTone(r.status)} /> <Level value={r.maxTier} title="highest tier of the included work items" /> <Mono>{r.releaseId}</Mono></>} />
 
       <div className="grid gap-6 lg:grid-cols-3">

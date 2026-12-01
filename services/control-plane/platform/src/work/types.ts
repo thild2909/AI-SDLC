@@ -6,7 +6,12 @@ import type {
 import type { TxContext } from '../common/tx.js';
 import type { GateSummary } from './gate-summary.js';
 
-export interface WorkItemRecord extends WorkItem { updatedAt: string }
+export interface WorkItemRecord extends WorkItem {
+  updatedAt: string;
+  /** Autopilot (console Autonomous mode, migration 0030): the platform decides this work item's Inbox items (inbox/autopilot.ts). */
+  autopilot?: boolean; autopilotBy?: string; autopilotSince?: string;
+}
+export interface AutopilotPatch { enabled: boolean; by: string; at: string }
 
 export interface SpecRecord { specId: string; tenantId: string; workItemId: string; lifecycleMode: LifecycleMode; currentVersion: number; createdAt: string }
 
@@ -52,6 +57,8 @@ export interface WorkStore {
   getWorkItem(ctx: TxContext, workItemId: string): Promise<WorkItemRecord | null>;
   listWorkItems(ctx: TxContext, q: { projectId?: string; status?: string; riskTier?: string }): Promise<WorkItemRecord[]>;
   updateWorkItemStatus(ctx: TxContext, workItemId: string, from: WorkItemStatus, to: WorkItemStatus, at: string): Promise<boolean>;
+  /** Sets autopilot on/off: autopilot_by = p.by, autopilot_since = p.at when enabled (NULL when disabled). */
+  setWorkItemAutopilot(ctx: TxContext, workItemId: string, p: AutopilotPatch): Promise<boolean>;
 
   insertSpec(ctx: TxContext, spec: SpecRecord): Promise<void>;
   getSpec(ctx: TxContext, specId: string): Promise<SpecRecord | null>;

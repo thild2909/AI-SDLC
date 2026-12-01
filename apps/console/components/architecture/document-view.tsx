@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
-import { Badge, DataBlock, Empty, ErrorPanel, Level, Mono, Notice, Skeleton, Time } from '@/components/ui';
+import { Badge, DataBlock, Empty, ErrorPanel, Level, Mono, Skeleton, Time } from '@/components/ui';
 import { archStatusKey, defaultDiffPair, KIND_LABEL, searchNodes, type DiagramKind, type DiagramModel } from '@/lib/architecture';
 import { describeError } from '@/lib/errors';
 import { trpc } from '@/lib/trpc/react';
@@ -14,6 +14,7 @@ import type { DocDetail, Roles } from './types';
 
 type Mode = 'diagram' | 'mermaid' | 'history' | 'diff' | 'edit';
 const TIERS = ['T0', 'T1', 'T2', 'T3', 'T4'] as const;
+const VERSION_STATUS: Record<string, string> = { draft: 'draft', pending_approval: 'waiting for approval', approved: 'approved', superseded: 'replaced by a newer version', rejected: 'rejected' };
 
 export function DocumentView({ documentId, roles }: { documentId: string; roles: Roles }) {
   const [version, setVersion] = useState<number | undefined>(undefined);
@@ -40,17 +41,24 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="break-words text-lg font-semibold">{doc.title}</h2>
-          <p className="muted mt-0.5 flex flex-wrap items-center gap-2 text-xs">
-            <Level value={doc.riskTier} title="Risk tier: T2+ changes need an Inbox approval" /> <Mono>{doc.documentId}</Mono>
-            {d.version ? <>· showing <strong>v{d.version.version}</strong> <Badge value={archStatusKey(d.version.status)} label={d.version.status.replace('_', ' ')} /></> : <>· no version yet</>}
-            {doc.currentVersion && d.version && d.version.version !== doc.currentVersion ? <button type="button" className="btn-ghost !py-0 text-xs" onClick={() => setVersion(undefined)}>back to current v{doc.currentVersion}</button> : null}
+          <h2 className="text-xl font-semibold break-words">{doc.title}</h2>
+          <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+            {d.version
+              ? <>Version {d.version.version}, {d.version.version === doc.currentVersion ? 'current' : VERSION_STATUS[d.version.status] ?? d.version.status.replace(/_/g, ' ')}</>
+              : 'No version yet'}
+            {/^T[2-4]$/.test(doc.riskTier) ? <span title="New versions of T2+ documents need an approval before they become current">. Risk {doc.riskTier}</span> : null}
+            {doc.currentVersion && d.version && d.version.version !== doc.currentVersion
+              ? <>. <button type="button" className="underline underline-offset-2 hover:text-ink dark:hover:text-white" onClick={() => setVersion(undefined)}>Show current version {doc.currentVersion}</button></> : null}
           </p>
-          {doc.description ? <p className="mt-1 text-sm">{doc.description}</p> : null}
+          {doc.description ? <p className="mt-2 max-w-[68ch] text-sm">{doc.description}</p> : null}
         </div>
-        {doc.workItemId ? <Link href={`/work/${encodeURIComponent(doc.workItemId)}`} className="text-sm">Work item →</Link> : null}
+        {doc.workItemId ? <Link href={`/work/${encodeURIComponent(doc.workItemId)}`} className="text-sm">Open the work item</Link> : null}
       </header>
-      {doc.pendingVersion ? <Notice tone="warn">Version {doc.pendingVersion} is awaiting approval (risk tier {doc.riskTier}). An approver decides it in the <Link href="/inbox">Inbox</Link>; it becomes current only once approved.</Notice> : null}
+      {doc.pendingVersion ? (
+        <p className="border-l-[3px] border-amber-500 pl-4 text-sm dark:border-amber-400">
+          Version {doc.pendingVersion} is waiting for approval. It becomes current once an approver accepts it in the <Link href="/inbox">inbox</Link>.
+        </p>
+      ) : null}
 
       <div role="tablist" aria-label="Document views" className="flex flex-wrap gap-1 border-b border-line dark:border-line-dark">
         {tabs.filter(([, , show]) => show).map(([m, label]) => (
@@ -66,7 +74,7 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
               {d.diagrams.map((g) => (
                 <button key={g.key} type="button" role="tab" aria-selected={diagram?.key === g.key} onClick={() => { setDiagramKey(g.key); setSelected(null); }}
                   className="pill px-3 py-1 text-xs">
-                  {g.title} <span className="opacity-70">· {KIND_LABEL[g.kind as DiagramKind] ?? g.kind}</span>
+                  {g.title} <span className="opacity-60">({KIND_LABEL[g.kind as DiagramKind] ?? g.kind})</span>
                 </button>
               ))}
             </div>
@@ -76,7 +84,7 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <label className="flex items-center gap-1">Find <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="name, id, technology" className="!py-0.5" /></label>
                     {search ? <span aria-live="polite" className="muted">{hits.length} match{hits.length === 1 ? '' : 'es'}{hits.length ? ': ' : ''}{hits.slice(0, 8).map((h) => <button key={h} type="button" className="mr-1 underline decoration-dotted" onClick={() => setSelected(h)}>{model.nodes.find((n) => n.id === h)?.label ?? h}</button>)}</span> : null}
-                    <span className="muted ml-auto">{model.nodes.length} elements · {model.edges.length} relations{diagram.sources.length ? ` · from ${diagram.sources.length} source file${diagram.sources.length === 1 ? '' : 's'}` : ''}</span>
+                    <span className="muted ml-auto">{model.nodes.length} elements, {model.edges.length} relations{diagram.sources.length ? `, from ${diagram.sources.length} source file${diagram.sources.length === 1 ? '' : 's'}` : ''}</span>
                   </div>
                   <DiagramSvg kind={diagram.kind as DiagramKind} model={model} selected={selected} highlight={hits} onSelect={setSelected} label={diagram.title} />
                 </div>

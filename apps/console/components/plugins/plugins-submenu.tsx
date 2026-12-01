@@ -7,7 +7,7 @@ import { ArrowUpRight, Check, Plug, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import type { ChatOptions } from '@/lib/chat';
-import { filterPlugins, MAX_CHAT_SKILLS, togglePlugin, type PluginEntry } from '@/lib/plugins';
+import { filterPlugins, MAX_CHAT_SKILLS, sortPlugins, togglePlugin, type PluginEntry } from '@/lib/plugins';
 import { PluginIcon } from './plugin-icon';
 import { usePlugins } from './use-plugins';
 
@@ -26,7 +26,8 @@ export function PluginsSubmenu({ menuClass, options, onOptions, onNavigate }: { 
   const { entries, loading, catalog } = usePlugins(options);
   const shown = filterPlugins(entries, { q });
   const tools = shown.filter((p) => p.kind === 'tools');
-  const skills = shown.filter((p) => p.kind === 'skill' && p.selfToggle);
+  // most used first (agents + assistant, 30 days), then on, then name
+  const skills = sortPlugins(shown.filter((p) => p.kind === 'skill' && p.selfToggle));
   const connectors = entries.filter((p) => p.kind === 'connector');
   const activeConnectors = connectors.filter((p) => p.on).length;
   const full = options.skills.length >= MAX_CHAT_SKILLS;

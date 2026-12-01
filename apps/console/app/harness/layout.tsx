@@ -1,6 +1,4 @@
-import { Boxes } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { ModuleHeader } from '@/components/module-page';
 import { HarnessTabs } from '@/components/harness/tabs';
 
 export const dynamic = 'force-dynamic';
@@ -8,8 +6,10 @@ export const dynamic = 'force-dynamic';
 export default function HarnessLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      <ModuleHeader layer="AI Operations & Control" title="Harness" Icon={Boxes}
-        subtitle="How agents run: live sessions, checkpoints, budgets and tool policies per risk tier." />
+      <header className="mb-6">
+        <h1>Harness</h1>
+        <p className="muted mt-1 max-w-[68ch] text-sm">Where agents run: each task gets a sandboxed session that observes, reasons, acts and verifies under tool policies and a budget.</p>
+      </header>
       <HarnessTabs />
       {children}
     </>

@@ -1,7 +1,6 @@
-import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { SessionDetailView } from '@/components/harness/session-detail';
-import { ErrorPanel, Mono, PageHeader } from '@/components/ui';
+import { BackLink, ErrorPanel, Mono, PageHeader } from '@/components/ui';
 import { settle } from '@/lib/errors';
 import { canOperate } from '@/lib/harness';
 import { getSession } from '@/lib/server/session';
@@ -21,8 +20,9 @@ export default async function HarnessSessionPage({ params }: { params: Promise<{
   const d = detail.data;
   return (
     <>
+      <BackLink href="/harness" label="Sessions" />
       <PageHeader title={d.summary.goal || `Session ${d.summary.sessionId}`}
-        subtitle={<><Link href="/harness">← Sessions</Link> · <Mono>{d.summary.sessionId}</Mono> · {d.summary.agentRole || 'agent'} on <Mono>{d.summary.sandboxProfile}</Mono></>} />
+        subtitle={<><Mono>{d.summary.sessionId}</Mono> · {d.summary.agentRole || 'agent'} on <Mono>{d.summary.sandboxProfile}</Mono></>} />
       <SessionDetailView initial={d} canOperate={canOperate(session)} />
     </>
   );

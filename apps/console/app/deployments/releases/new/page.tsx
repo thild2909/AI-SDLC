@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { CreateReleaseForm } from '@/components/deployments/forms';
-import { Empty, ErrorPanel, PageHeader } from '@/components/ui';
+import { BackLink, Empty, ErrorPanel, PageHeader } from '@/components/ui';
 import { canWriteRelease } from '@/lib/deployments';
 import { settle } from '@/lib/errors';
 import { first, type SearchParams } from '@/lib/params';
@@ -17,7 +17,7 @@ export default async function NewRelease({ searchParams }: { searchParams: Promi
   const projects = await settle(client.projects.list.query());
   return (
     <>
-      <p className="mb-2 text-sm"><Link href="/deployments">← Deployments</Link></p>
+      <BackLink href="/deployments" label="Deployments" />
       <PageHeader title="New release" subtitle="Bundle approved work items into a release, then deploy it to an environment." />
       {!canWriteRelease(session?.roles ?? []) ? <Empty>Your role cannot create releases (member, lead, approver or admin required).</Empty>
         : !projects.ok ? <ErrorPanel error={projects.error} context="projects.list" />

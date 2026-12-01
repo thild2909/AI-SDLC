@@ -31,12 +31,12 @@ export function NewChangeSet() {
   };
   return (
     <div className="flex flex-col items-end gap-2">
-      <button type="button" className="btn-brand" aria-expanded={open} aria-controls="new-change-set" onClick={() => setOpen((v) => !v)}>New change set</button>
+      <button type="button" className="btn" aria-expanded={open} aria-controls="new-change-set" onClick={() => setOpen((v) => !v)}>New change set</button>
       {open ? (
-        <form id="new-change-set" onSubmit={submit} className="card w-full max-w-2xl space-y-3" aria-label="New change set">
+        <form id="new-change-set" onSubmit={submit} className="w-full max-w-2xl space-y-3 border-l-[3px] border-ink pl-5 text-left dark:border-white" aria-label="New change set">
           <fieldset className="flex flex-wrap gap-3">
-            <legend className="eyebrow mb-1">Source</legend>
-            {([['harness', 'Task workspace diff (harness)'], ['github', 'GitHub pull request'], ['manual', 'Paste a unified diff']] as const).map(([v, label]) => (
+            <legend className="mb-2 text-sm font-medium">Where does the change come from?</legend>
+            {([['harness', 'An agent task'], ['github', 'A GitHub pull request'], ['manual', 'A pasted diff']] as const).map(([v, label]) => (
               <label key={v} className="flex items-center gap-1.5 text-sm"><input type="radio" name="source" value={v} checked={source === v} onChange={() => setSource(v)} /> {label}</label>
             ))}
           </fieldset>
@@ -69,7 +69,7 @@ export function NewChangeSet() {
           </p>
           <div className="flex justify-end gap-2">
             <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
-            <button className="btn" disabled={pending}>Create</button>
+            <button className="btn" disabled={pending}>Create change set</button>
           </div>
           <MutationStatus error={harness.error ?? pr.error ?? manual.error} pending={pending} />
         </form>

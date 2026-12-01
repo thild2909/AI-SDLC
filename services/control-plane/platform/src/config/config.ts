@@ -45,10 +45,18 @@ export const EnvSchema = z.object({
   MSN_OUTBOX_BATCH: int(100),
   /** Publish attempts per outbox row before it is moved to events.outbox_dead_letters (the tenant's stream continues). */
   MSN_OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().positive().default(10),
+  /** From this tier on the work-item submitter may not approve the AI-drafted spec / plan (segregation of duties); 'off' = never. */
+  MSN_SPEC_APPROVAL_INDEPENDENT_FROM: z.enum(['T0', 'T1', 'T2', 'T3', 'T4', 'off']).default('T3'),
   /** Exponential backoff between attempts of one row: base·2^(n-1), capped. */
   MSN_OUTBOX_BACKOFF_BASE_MS: int(1000),
   MSN_OUTBOX_BACKOFF_MAX_MS: int(300_000),
   MSN_INBOX_SWEEP_INTERVAL_MS: int(60_000),
+  /** Autopilot (console Autonomous mode, inbox/autopilot.ts): decide open Inbox items of autopilot work items in the inbox sweep. */
+  MSN_AUTOPILOT_ENABLED: bool(true),
+  /** Minimum age of an Inbox item before autopilot decides it (time for an assistant / human to answer with real context first). */
+  MSN_AUTOPILOT_GRACE_SEC: int(45),
+  /** Autopilot escalation decisions (retry/replan/…) per work item before it gives up (picks `cancel` when offered). */
+  MSN_AUTOPILOT_MAX_RETRIES: int(3),
 
   MSN_PROTO_DIR: z.string().default(defaultProtoDir()),
   MSN_GUARD_ADDR: z.string().default('localhost:50091'),

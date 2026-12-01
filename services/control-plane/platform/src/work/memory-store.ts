@@ -2,7 +2,7 @@
 import type { SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowDescriptor } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import { InMemoryTx, type TxContext } from '../common/tx.js';
-import type { AcAmendment, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
+import type { AcAmendment, AutopilotPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
 
 interface TenantData {
   workItems: Map<string, WorkItemRecord>; specs: Map<string, SpecRecord>; versions: Map<string, SpecVersionRecord>; amendments: AcAmendment[];
@@ -29,6 +29,12 @@ export class InMemoryWorkStore implements WorkStore {
   }
   async updateWorkItemStatus(ctx: TxContext, id: string, from: WorkItemStatus, to: WorkItemStatus, at: string) {
     const w = this.t(ctx).workItems.get(id); if (!w || w.status !== from) return false; w.status = to; w.updatedAt = at; return true;
+  }
+  async setWorkItemAutopilot(ctx: TxContext, id: string, p: AutopilotPatch) {
+    const w = this.t(ctx).workItems.get(id); if (!w) return false;
+    w.autopilot = p.enabled; w.autopilotBy = p.by; w.updatedAt = p.at;
+    if (p.enabled) w.autopilotSince = p.at; else delete w.autopilotSince;
+    return true;
   }
   async insertSpec(ctx: TxContext, s: SpecRecord) { this.t(ctx).specs.set(s.specId, c(s)); }
   async getSpec(ctx: TxContext, id: string) { const s = this.t(ctx).specs.get(id); return s ? c(s) : null; }

@@ -11,6 +11,8 @@ export interface CreateWorkItemInput {
   projectId: string; kind: WorkItemKind; title: string; description?: string;
   riskTier?: RiskTier; riskOverrideBy?: string; requestedAutonomy?: AutonomyLevel; touchedPaths?: string[];
   riskFloor?: RiskTier; ambiguityScore?: number; createdBy: string; workItemId?: string;
+  /** Autopilot from the start (console Autonomous mode): autopilot_by = createdBy. */
+  autopilot?: boolean;
 }
 
 /** Rule-based risk floor from touched paths / kind (docs/03 §3.1). Raises, never lowers. */
@@ -47,13 +49,19 @@ export class WorkItemService {
         ambiguityScore: input.ambiguityScore, createdBy: input.createdBy, createdAt: now,
       });
       if (!parsed.success) throw new PlatformError('BAD_INPUT', `invalid work item: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, 'INVALID_INPUT');
-      const rec: WorkItemRecord = { ...parsed.data, updatedAt: now };
+      const rec: WorkItemRecord = { ...parsed.data, updatedAt: now, autopilot: input.autopilot === true, ...(input.autopilot ? { autopilotBy: input.createdBy, autopilotSince: now } : {}) };
       await this.store.insertWorkItem(ctx, rec);
       await this.events.emit({
         eventType: 'work_item.created', tenantId, projectId: rec.projectId, workItemId: rec.workItemId, actor: actorRef(actor),
-        payload: { kind: rec.kind, title: rec.title, riskTier: rec.riskTier, riskDecidedBy: rec.riskDecidedBy, autonomy: rec.autonomy },
+        payload: { kind: rec.kind, title: rec.title, riskTier: rec.riskTier, riskDecidedBy: rec.riskDecidedBy, autonomy: rec.autonomy, autopilot: rec.autopilot },
         idempotencyKey: `work_item.created:${rec.workItemId}`,
       }, ctx);
+      if (rec.autopilot) {
+        await this.events.emit({
+          eventType: 'work_item.autopilot_changed', tenantId, projectId: rec.projectId, workItemId: rec.workItemId, actor: actorRef(actor),
+          payload: { enabled: true, previous: false, by: input.createdBy }, idempotencyKey: `work_item.autopilot_changed:${rec.workItemId}:create`,
+        }, ctx);
+      }
       await this.events.emit({
         eventType: 'risk.assessed', tenantId, projectId: rec.projectId, workItemId: rec.workItemId, actor: actorRef(actor),
         payload: { tier: rec.riskTier, decidedBy: rec.riskDecidedBy, reasons: decidedBy === 'human' ? [...assessed.reasons, `override by ${input.riskOverrideBy}`] : assessed.reasons, autonomy },
@@ -70,6 +78,28 @@ export class WorkItemService {
 
   list(tenantId: string, q: { projectId?: string; status?: string; riskTier?: string } = {}) {
     return this.store.runInTx(tenantId, (ctx) => this.store.listWorkItems(ctx, q));
+  }
+
+  /**
+   * Autopilot on/off (console Autonomous mode). `by` = principal ref of the caller; while on, inbox/autopilot.ts decides
+   * the work item's Inbox items on behalf of `by`. A no-op change (already in that state) records nothing.
+   */
+  setAutopilot(tenantId: string, workItemId: string, enabled: boolean, by: string, actor: Actor, outer?: TxContext): Promise<WorkItemRecord> {
+    return this.store.runInTx(tenantId, async (ctx) => {
+      const wi = await this.store.getWorkItem(ctx, workItemId);
+      if (!wi) throw new PlatformError('NOT_FOUND', `work item ${workItemId} not found`, 'NOT_FOUND');
+      const previous = wi.autopilot === true;
+      if (previous === enabled) return wi;
+      const at = this.clock.now().toISOString();
+      if (!(await this.store.setWorkItemAutopilot(ctx, workItemId, { enabled, by, at }))) throw new PlatformError('BUSY', `work item ${workItemId} changed concurrently`, 'CONCURRENT_MODIFICATION');
+      await this.events.emit({
+        eventType: 'work_item.autopilot_changed', tenantId, projectId: wi.projectId, workItemId, actor: actorRef(actor),
+        payload: { enabled, previous, by, status: wi.status },
+      }, ctx);
+      const next: WorkItemRecord = { ...wi, autopilot: enabled, autopilotBy: by, updatedAt: at };
+      if (enabled) next.autopilotSince = at; else delete next.autopilotSince;
+      return next;
+    }, outer);
   }
 
   transition(tenantId: string, workItemId: string, to: WorkItemStatus, tctx: WorkItemTransitionContext, outer?: TxContext): Promise<WorkItemRecord> {

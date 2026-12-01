@@ -4,7 +4,7 @@ import type { SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowD
 import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { iso, json, optIso, optNum, optStr } from '../common/util.js';
-import type { AcAmendment, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
+import type { AcAmendment, AutopilotPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
 
 type Row = Record<string, unknown>;
 function x(ctx: TxContext): SqlExecutor { if (!ctx.tx) throw new PlatformError('INTERNAL', 'PgWorkStore requires a transaction context (use runInTx)'); return ctx.tx; }
@@ -16,6 +16,9 @@ const toWorkItem = (r: Row): WorkItemRecord => {
     autonomy: r.autonomy as WorkItemRecord['autonomy'], status: r.status as WorkItemStatus, createdBy: String(r.created_by), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
   };
   const a = optNum(r.ambiguity_score); if (a !== undefined) w.ambiguityScore = a;
+  w.autopilot = r.autopilot === true;
+  const ab = optStr(r.autopilot_by); if (ab) w.autopilotBy = ab;
+  const as = optIso(r.autopilot_since); if (as) w.autopilotSince = as;
   return w;
 };
 const toVersion = (r: Row): SpecVersionRecord => {
@@ -72,9 +75,10 @@ export class PgWorkStore implements WorkStore {
 
   async insertWorkItem(ctx: TxContext, w: WorkItemRecord) {
     await x(ctx).query(
-      `INSERT INTO work.work_items (work_item_id, tenant_id, project_id, kind, title, description, risk_tier, risk_decided_by, autonomy, status, ambiguity_score, created_by, created_at, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-      [w.workItemId, w.tenantId, w.projectId, w.kind, w.title, w.description, w.riskTier, w.riskDecidedBy, w.autonomy, w.status, w.ambiguityScore ?? null, w.createdBy, w.createdAt, w.updatedAt]);
+      `INSERT INTO work.work_items (work_item_id, tenant_id, project_id, kind, title, description, risk_tier, risk_decided_by, autonomy, status, ambiguity_score, created_by, created_at, updated_at, autopilot, autopilot_by, autopilot_since)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      [w.workItemId, w.tenantId, w.projectId, w.kind, w.title, w.description, w.riskTier, w.riskDecidedBy, w.autonomy, w.status, w.ambiguityScore ?? null, w.createdBy, w.createdAt, w.updatedAt,
+        w.autopilot === true, w.autopilotBy ?? null, w.autopilot ? (w.autopilotSince ?? w.createdAt) : null]);
   }
   async getWorkItem(ctx: TxContext, id: string) { const r = await x(ctx).query<Row>('SELECT * FROM work.work_items WHERE work_item_id = $1', [id]); return r.rows[0] ? toWorkItem(r.rows[0]) : null; }
   async listWorkItems(ctx: TxContext, q: { projectId?: string; status?: string; riskTier?: string }) {
@@ -84,6 +88,11 @@ export class PgWorkStore implements WorkStore {
   }
   async updateWorkItemStatus(ctx: TxContext, id: string, from: WorkItemStatus, to: WorkItemStatus, at: string) {
     return (await x(ctx).query('UPDATE work.work_items SET status = $3, updated_at = $4 WHERE work_item_id = $1 AND status = $2', [id, from, to, at])).rowCount === 1;
+  }
+
+  async setWorkItemAutopilot(ctx: TxContext, id: string, p: AutopilotPatch) {
+    return (await x(ctx).query('UPDATE work.work_items SET autopilot = $2, autopilot_by = $3, autopilot_since = CASE WHEN $2 THEN $4::timestamptz ELSE NULL END, updated_at = $4 WHERE work_item_id = $1',
+      [id, p.enabled, p.by, p.at])).rowCount === 1;
   }
 
   async insertSpec(ctx: TxContext, s: SpecRecord) {

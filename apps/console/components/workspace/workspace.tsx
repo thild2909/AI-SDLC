@@ -5,7 +5,7 @@
  *  pending approvals and context. Talks to `/api/chat` (NDJSON stream) and executes confirmed proposals via tRPC.
  */
 import {
-  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, Trash2, Wrench, X,
+  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Trash2, Wrench, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
 import { ACTION_TITLES, PLUGINS, TOOL_LABELS, parseNdjson, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction } from '@/lib/chat';
+import { CONTINUE_PROMPT, codeForHttp, describeTurnFailure, proposalRecovery, retryHistory, toTurns, type TurnErrorCode } from '@/lib/chat-recovery';
 import { describeError } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { parseMode, type AgentMode } from '@/lib/nav';
@@ -21,7 +22,8 @@ import type { CreateWorkItemInput } from '@/lib/trpc/types';
 import { releaseAttachment, toMeta, toWire, useAttachments, type PendingAttachment } from './attachments';
 import { AttachmentChip, Composer, ModeToggle, ProjectSelect } from './controls';
 import { takeHandoff, useChatOptions, useThreads } from './store';
-import { uid, type Proposal, type Thread, type ToolCall, type UiMessage } from './types';
+import { uid, type AskCard, type DecisionInput, type Proposal, type Thread, type ToolCall, type UiMessage } from './types';
+import { AskCardView, DecisionCard, ProposalRecoveryActions } from './decision-cards';
 
 const SUGGESTIONS = [
   'What are the agents working on right now, and what is blocked?',
@@ -55,6 +57,8 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
 
   const active = threads.find((t) => t.id === activeId) ?? null;
   const busy = !!active?.messages.some((m) => m.streaming);
+  /** The console was updated while this tab was open: new cards / events may not render — ask for a reload. */
+  const [staleBuild, setStaleBuild] = useState(false);
 
   // open the thread from ?t= or start one from ?q= (home prompt hand-off)
   useEffect(() => {
@@ -76,8 +80,9 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     upsert(threadId, (t) => ({ ...t, updatedAt: Date.now(), messages: t.messages.map((m) => (m.id === msgId ? fn(m) : m)) }));
   }, [upsert]);
 
-  async function send(text: string, fresh = false, attached?: PendingAttachment[]) {
+  async function send(text: string, fresh = false, attached?: PendingAttachment[], auto = false) {
     const content = text.trim();
+    if (!auto) autoRounds.current = 0; // a message from the user resets the autonomous continuation budget
     if (busy || (!content && !attached?.length && !files.files.length)) return;
     const sending = attached ?? files.take();
     const wire = sending.map(toWire);
@@ -96,22 +101,40 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     const threadId = thread.id;
     // Earlier turns carry file names only; the new message carries the file content.
     const history: ChatTurn[] = [
-      ...(fresh ? [] : thread.messages)
-        .filter((m) => !m.error || m.text)
-        .map((m) => ({ role: m.role, text: m.variant === 'note' ? `[Workspace note] ${m.text}` : m.text, ...(m.attachments?.length ? { attachments: m.attachments } : {}) })),
+      ...toTurns(fresh ? [] : thread.messages),
       { role: 'user', text: content, ...(wire.length ? { attachments: wire } : {}) },
     ];
+    await streamTurn(threadId, asstMsg.id, history);
+  }
 
+  /**
+   * Run one assistant turn into message `msgId` (already in the thread, streaming). Shared by send, Retry and Continue.
+   * Failures are recorded on the message with a code, so the message shows the right recovery actions.
+   */
+  async function streamTurn(threadId: string, msgId: string, history: ChatTurn[]) {
+    let outcome: string | null = null;
+    let failed = false;
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    const fail = (code: TurnErrorCode, message: string) => patchMessage(threadId, msgId, (m) => ({ ...m, streaming: false, status: undefined, error: message, errorCode: code }));
     try {
-      const res = await fetch('/api/chat', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctrl.signal,
-        body: JSON.stringify({ messages: history, mode, context: { projectId: projectId || undefined }, options: { ...options, webSearch: options.webSearch && !webSearchUnavailable } }),
-      });
+      let res: Response;
+      try {
+        res = await fetch('/api/chat', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctrl.signal,
+          body: JSON.stringify({ messages: history, mode, context: { projectId: projectId || undefined }, options: { ...options, webSearch: options.webSearch && !webSearchUnavailable } }),
+        });
+      } catch (e) {
+        if (ctrl.signal.aborted) throw e;
+        fail('NETWORK', 'The console server could not be reached. Check your connection, then retry.');
+        return;
+      }
+      const serverBuild = res.headers.get('x-msn-build');
+      if (serverBuild && process.env.MSN_BUILD_STAMP && serverBuild !== process.env.MSN_BUILD_STAMP) setStaleBuild(true);
       if (!res.ok || !res.body) {
-        const body = await res.json().catch(() => ({})) as { error?: string };
-        throw new Error(body.error ?? `HTTP ${res.status}`);
+        const body = await res.json().catch(() => ({})) as { error?: string; title?: string };
+        fail(codeForHttp(res.status), body.error ?? body.title ?? `The chat request failed (HTTP ${res.status}).`);
+        return;
       }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -122,16 +145,42 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
         buf += decoder.decode(value, { stream: true });
         const { events, rest } = parseNdjson(buf);
         buf = rest;
-        if (events.length) patchMessage(threadId, asstMsg.id, (m) => events.reduce(applyEvent, m));
+        for (const ev of events) { if (ev.type === 'evaluation') outcome = ev.evaluation.outcome; if (ev.type === 'error') failed = true; }
+        if (events.length) patchMessage(threadId, msgId, (m) => events.reduce(applyEvent, m));
       }
-      patchMessage(threadId, asstMsg.id, (m) => ({ ...m, streaming: false, status: undefined }));
+      // Autonomous: the flow keeps going without the user — an unfinished turn (platform agents still working, a limit
+      // reached) resumes on its own a few times.
+      if (mode === 'autonomous' && !failed && outcome && outcome !== 'achieved' && autoRounds.current < MAX_AUTO_ROUNDS) {
+        autoRounds.current += 1;
+        setContinueWith({ threadId, text: `[Autonomous continuation ${autoRounds.current}/${MAX_AUTO_ROUNDS}] Keep driving the work to done: check progress, decide what is pending yourself, continue.`, auto: true });
+      }
+      // A stream that ends without `done` or `error` (server restarted, proxy timeout) must not look finished.
+      patchMessage(threadId, msgId, (m) => (m.streaming && !m.error
+        ? { ...m, streaming: false, status: undefined, error: 'The connection closed before the answer finished.', errorCode: 'NETWORK' }
+        : { ...m, streaming: false, status: undefined }));
     } catch (e) {
-      const aborted = ctrl.signal.aborted;
-      patchMessage(threadId, asstMsg.id, (m) => ({ ...m, streaming: false, status: undefined, ...(aborted ? { text: m.text || '_Stopped._' } : { error: e instanceof Error ? e.message : String(e) }) }));
+      if (ctrl.signal.aborted) patchMessage(threadId, msgId, (m) => ({ ...m, streaming: false, status: undefined, text: m.text || '_Stopped._' }));
+      else fail('NETWORK', `The answer stream broke off (${e instanceof Error ? e.message : String(e)}).`);
     } finally {
       abortRef.current = null;
     }
   }
+
+  /** Retry: replace the failed answer at `msgId` with a fresh one for the same question. */
+  async function retryTurn(msgId: string) {
+    if (!active || busy) return;
+    const idx = active.messages.findIndex((m) => m.id === msgId);
+    const plan = retryHistory(active.messages, idx);
+    if (!plan) return;
+    const threadId = active.id;
+    const fresh: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true,
+      status: plan.hadAttachments ? 'Retrying (attached files are not kept after sending: re-attach them if needed)…' : 'Retrying…' };
+    upsert(threadId, (t) => ({ ...t, updatedAt: Date.now(), messages: [...t.messages.slice(0, idx), fresh, ...t.messages.slice(idx + 1)] }));
+    await streamTurn(threadId, fresh.id, plan.history);
+  }
+
+  /** Continue: the agent picks up from its partial work (after a step / cost limit or a cut-off answer). */
+  const continueTurn = () => { if (!busy) void send(CONTINUE_PROMPT); };
 
   const stop = () => abortRef.current?.abort();
   const newThread = () => { stop(); setActiveId(null); setDraft(''); };
@@ -141,33 +190,90 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const startWi = trpc.workItems.start.useMutation();
   const steer = trpc.tasks.steer.useMutation();
   const answer = trpc.questions.answer.useMutation();
+  const decideInbox = trpc.inbox.decide.useMutation();
   const utils = trpc.useUtils();
 
-  async function decide(msgId: string, p: Proposal, approve: boolean) {
+  async function decide(msgId: string, p: Proposal, approve: boolean, extra: DecisionInput = {}, retry = false) {
     if (!active) return;
     const threadId = active.id;
     const setState = (patch: Partial<Proposal>) => patchMessage(threadId, msgId, (m) => ({ ...m, proposals: m.proposals.map((x) => (x.id === p.id ? { ...x, ...patch } : x)) }));
     const note = (text: string) => upsert(threadId, (t) => ({ ...t, messages: [...t.messages, { id: uid(), role: 'user', variant: 'note', text, tools: [], proposals: [] }] }));
     if (!approve) {
       setState({ state: 'rejected' });
-      note(`Rejected proposal: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}`);
+      note(`Rejected proposal: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}${extra.rationale ? ` (reason: ${extra.rationale})` : ''}`);
+      scheduleContinue(threadId, msgId, p.id);
       return;
     }
-    setState({ state: 'running' });
+    const attempts = (p.attempts ?? 0) + 1;
+    setState({ state: 'running', decision: extra, attempts, result: undefined });
     try {
-      const { result, href } = await execute(p.action, p.id);
+      const outcome = await execute(p.action, p.id, extra);
+      if (!outcome || typeof outcome.result !== 'string') throw new StaleClientError(p.action.kind);
+      const { result, href } = outcome;
       setState({ state: 'done', result, ...(href ? { href } : {}) });
-      note(`Confirmed and executed: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)} → ${result}`);
+      note(`${retry ? 'Retried and executed' : 'Confirmed and executed'}: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)} → ${result}`);
+      scheduleContinue(threadId, msgId, p.id);
       void utils.workItems.list.invalidate(); void utils.inbox.list.invalidate();
     } catch (e) {
-      const err = describeError(e);
-      setState({ state: 'failed', result: `${err.title}: ${err.message}` });
-      note(`Tried to execute ${ACTION_TITLES[p.action.kind]} but the platform refused: ${err.title}: ${err.message}`);
+      const stale = e instanceof StaleClientError;
+      const err = stale ? { title: 'Page out of date', message: e.message } : describeError(e);
+      setState({ state: 'failed', result: `${err.title}: ${err.message}`, stale });
+      // The agent is told only once (first failure); retries that fail again just update the card.
+      if (!retry) {
+        note(`Tried to execute ${ACTION_TITLES[p.action.kind]} but it failed: ${err.title}: ${err.message}`);
+        scheduleContinue(threadId, msgId, p.id);
+      }
     }
   }
 
-  async function execute(a: ProposedAction, proposalId: string): Promise<{ result: string; href?: string }> {
+  /** Retry a failed proposal with the same decision (create is idempotent through the proposal id). */
+  const retryProposal = (msgId: string, p: Proposal) => {
+    if (proposalRecovery(p) !== 'retry') return;
+    // Only the execute path can fail (a plain reject is recorded locally), so a retry always executes; the stored
+    // decision carries a "request changes" (reject + reason) or the chosen escalation option.
+    void decide(msgId, p, true, p.decision ?? {}, true);
+  };
+  /** An expired proposal is never executed: ask the assistant for a fresh one based on the current platform state. */
+  const askAgain = (p: Proposal) => { if (!busy) void send(`Please check the current state and propose this again if it is still needed: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}.`); };
+
+  // ── auto-continue: once every card of an assistant message is settled, the agent resumes on its own ──
+  const [continueWith, setContinueWith] = useState<{ threadId: string; text: string; auto?: boolean } | null>(null);
+  const autoRounds = useRef(0);
+  function scheduleContinue(threadId: string, msgId: string, settledId: string) {
+    const msg = threads.find((t) => t.id === threadId)?.messages.find((x) => x.id === msgId);
+    if (!msg) return;
+    const open = msg.proposals.some((x) => x.id !== settledId && (x.state === 'pending' || x.state === 'running')) || (msg.asks ?? []).some((x) => x.id !== settledId && x.state === 'pending');
+    if (!open) setContinueWith({ threadId, text: 'Continue from where you stopped, using my decisions and answers above.' });
+  }
+  useEffect(() => {
+    if (!continueWith || busy || active?.id !== continueWith.threadId) return;
+    const { text, auto } = continueWith;
+    setContinueWith(null);
+    void send(text, false, undefined, auto);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [continueWith, busy, active?.id, active?.messages]);
+
+  function answerAsk(msgId: string, ask: AskCard, answers: Record<string, string>) {
+    if (!active) return;
+    const threadId = active.id;
+    patchMessage(threadId, msgId, (m) => ({ ...m, asks: (m.asks ?? []).map((x) => (x.id === ask.id ? { ...x, state: 'answered', answers } : x)) }));
+    const lines = ask.questions.map((q) => `- ${q.text}\n  → ${answers[q.id]?.trim() || '(no answer)'}`).join('\n');
+    upsert(threadId, (t) => ({ ...t, messages: [...t.messages, { id: uid(), role: 'user', variant: 'note', text: `My answers:\n${lines}`, tools: [], proposals: [] }] }));
+    scheduleContinue(threadId, msgId, ask.id);
+  }
+
+  async function execute(a: ProposedAction, proposalId: string, extra: DecisionInput = {}): Promise<{ result: string; href?: string }> {
     switch (a.kind) {
+      case 'decide_approval': {
+        const r = await decideInbox.mutateAsync({ id: a.input.inboxItemId, decision: { decision: extra.reject ? 'reject' : 'approve', packageHash: a.input.packageHash, rationale: extra.rationale?.trim() || 'Approved in the Workspace chat after reviewing the package' } });
+        if (extra.reject) return { result: `changes requested: ${extra.rationale ?? ''}` };
+        return { result: (r as { awaitingSecondApprover?: boolean }).awaitingSecondApprover ? 'approved; waiting for a second approver' : 'approved' };
+      }
+      case 'resolve_escalation': {
+        const opt = extra.optionId ?? a.input.recommended ?? a.input.options[0]?.id ?? 'retry';
+        await decideInbox.mutateAsync({ id: a.input.inboxItemId, decision: { decision: 'resolve', optionId: opt, rationale: extra.rationale?.trim() || `Chose "${opt}" in the Workspace chat` } });
+        return { result: `resolved: ${opt}` };
+      }
       case 'create_work_item': {
         // The proposal id makes a double click / retry of this confirmation idempotent on the platform.
         const wi = await createWi.mutateAsync({ ...(a.input as CreateWorkItemInput), idempotencyKey: `ws-proposal-${proposalId}` });
@@ -182,6 +288,11 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       case 'answer_question':
         await answer.mutateAsync({ id: a.input.id, ...(a.input.optionId ? { optionId: a.input.optionId } : {}), ...(a.input.answer ? { answer: a.input.answer } : {}) });
         return { result: 'answered' };
+      default: {
+        // A newer server can send a card this page does not know yet (the tab was opened before an update).
+        const unknown: never = a;
+        throw new StaleClientError((unknown as { kind?: string }).kind);
+      }
     }
   }
 
@@ -239,13 +350,24 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
             {rightOpen ? <PanelRightClose className="size-4" aria-hidden /> : <PanelRightOpen className="size-4" aria-hidden />}
           </button>
         </header>
+        {staleBuild ? (
+          <div role="alert" className="flex items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100">
+            <span className="flex-1">The console was updated while this page was open. Reload to get the latest cards and actions; your conversations are kept.</span>
+            <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>Reload</button>
+          </div>
+        ) : null}
 
         <div className="scroll-thin flex-1 overflow-y-auto" aria-live="polite">
           {!active ? (
             <EmptyState onPick={(s) => void send(s, true)} mode={mode} />
           ) : (
             <div className="mx-auto max-w-3xl space-y-8 px-4 py-8">
-              {active.messages.map((m) => <MessageView key={m.id} m={m} onDecide={(p, ok) => void decide(m.id, p, ok)} />)}
+              {active.messages.map((m, i) => (
+                <MessageView key={m.id} m={m} busy={busy} isLast={i === active.messages.length - 1}
+                  onDecide={(p, ok, extra) => void decide(m.id, p, ok, extra)} onAnswer={(ask, answers) => answerAsk(m.id, ask, answers)}
+                  onRetry={() => void retryTurn(m.id)} onContinue={continueTurn}
+                  onRetryProposal={(p) => retryProposal(m.id, p)} onAskAgain={askAgain} />
+              ))}
               <div ref={endRef} />
             </div>
           )}
@@ -285,7 +407,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
                 <div>
                   <p className="eyebrow mb-2">Proposed by AI ({pending.length})</p>
                   {pending.length === 0 ? <p className="muted text-xs">Nothing awaiting your confirmation.</p> : (
-                    <ul className="space-y-2">{pending.map(({ msgId, p }) => <li key={p.id}><ProposalCard p={p} onDecide={(ok) => void decide(msgId, p, ok)} /></li>)}</ul>
+                    <ul className="space-y-2">{pending.map(({ msgId, p }) => <li key={p.id}><ProposalCard p={p} onDecide={(ok, extra) => void decide(msgId, p, ok, extra)} onRetry={() => retryProposal(msgId, p)} onAskAgain={() => askAgain(p)} /></li>)}</ul>
                   )}
                 </div>
                 <div>
@@ -324,10 +446,22 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   );
 }
 
+/** The page's code is older than the server's (tab opened before a console update). */
+class StaleClientError extends Error {
+  constructor(kind: string | undefined) {
+    super(`This page is out of date: it cannot run "${kind ?? 'unknown'}" cards from the updated console. Reload the page (Ctrl+F5) and confirm again; nothing was executed.`);
+    this.name = 'StaleClientError';
+  }
+}
+
+/** Autonomous mode: how many times an unfinished turn resumes on its own before waiting for the user. */
+const MAX_AUTO_ROUNDS = 3;
+
 function applyEvent(m: UiMessage, e: ChatEvent): UiMessage {
   switch (e.type) {
     case 'status': return { ...m, status: e.text };
     case 'plan': return { ...m, plan: { goal: e.goal, steps: e.steps } };
+    case 'ask': return { ...m, asks: [...(m.asks ?? []), { id: e.id, questions: e.questions, context: e.context, state: 'pending' }] };
     case 'evaluation': return { ...m, evaluation: e.evaluation };
     case 'memory': return { ...m, memory: [...(m.memory ?? []), { action: e.action, text: e.text }] };
     case 'text': return { ...m, text: m.text + e.delta, status: undefined };
@@ -345,6 +479,8 @@ function describeAction(a: ProposedAction): string {
     case 'start_work_item': return a.input.id;
     case 'steer_task': return `${a.input.id}: "${a.input.message}"`;
     case 'answer_question': return `${a.input.id}: ${a.input.answer ?? a.input.optionId ?? ''}`;
+    case 'decide_approval': return `${a.input.action} (${a.input.summary})`;
+    case 'resolve_escalation': return `${a.input.inboxItemId}: ${a.input.reason}`;
   }
 }
 
@@ -362,7 +498,13 @@ function EmptyState({ onPick, mode }: { onPick: (s: string) => void; mode: Agent
   );
 }
 
-function MessageView({ m, onDecide }: { m: UiMessage; onDecide: (p: Proposal, ok: boolean) => void }) {
+interface MessageViewProps {
+  m: UiMessage; busy: boolean; isLast: boolean;
+  onDecide: (p: Proposal, ok: boolean, extra?: DecisionInput) => void; onAnswer: (ask: AskCard, answers: Record<string, string>) => void;
+  onRetry: () => void; onContinue: () => void; onRetryProposal: (p: Proposal) => void; onAskAgain: (p: Proposal) => void;
+}
+
+function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue, onRetryProposal, onAskAgain }: MessageViewProps) {
   if (m.variant === 'note') {
     return <p className="muted flex items-center gap-1.5 text-xs"><Check className="size-3.5" aria-hidden />{m.text}</p>;
   }
@@ -388,17 +530,42 @@ function MessageView({ m, onDecide }: { m: UiMessage; onDecide: (p: Proposal, ok
           </details>
         ) : null}
         {m.text ? <Markdown text={m.text} /> : null}
-        {m.proposals.map((p) => <ProposalCard key={p.id} p={p} onDecide={(ok) => onDecide(p, ok)} />)}
+        {m.proposals.map((p) => <ProposalCard key={p.id} p={p} onDecide={(ok, extra) => onDecide(p, ok, extra)} onRetry={() => onRetryProposal(p)} onAskAgain={() => onAskAgain(p)} />)}
+        {(m.asks ?? []).map((a) => <AskCardView key={a.id} ask={a} onAnswer={(answers) => onAnswer(a, answers)} />)}
         {m.evaluation ? <EvaluationView e={m.evaluation} /> : null}
         {m.memory?.length ? <ul className="space-y-1" aria-label="Memory changes">{m.memory.map((x, i) => <li key={i} className="muted flex items-center gap-1.5 text-xs"><Brain className="size-3.5" aria-hidden />{x.action === 'saved' ? 'Remembered' : 'Forgot'}: <span className="italic">{x.text}</span></li>)}</ul> : null}
         {m.status ? <p className="muted flex items-center gap-1.5 text-xs"><Loader2 className="size-3.5 animate-spin" aria-hidden />{m.status}</p> : null}
-        {m.error ? (
-          <div role="alert" className="flex gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100">
-            <AlertTriangle className="size-4 shrink-0" aria-hidden />
-            <div><p className="font-semibold">{m.errorCode === 'NOT_CONFIGURED' ? 'The assistant model is not configured' : m.errorCode === 'MAX_COST' ? 'Cost limit reached' : m.errorCode === 'MAX_ITERATIONS' ? 'Step limit reached' : 'Something went wrong'}</p><p className="mt-0.5">{m.error}</p></div>
-          </div>
-        ) : null}
+        {m.error ? <TurnFailure m={m} busy={busy} isLast={isLast} onRetry={onRetry} onContinue={onContinue} /> : null}
       </div>
+    </div>
+  );
+}
+
+/**
+ * A failed / interrupted assistant turn, with the way forward (lib/chat-recovery): Retry re-asks the same question and
+ * replaces this answer; Continue lets the agent carry on from its partial work; a fix link where retrying cannot help.
+ * Continue is offered on the latest message only (it appends a new turn).
+ */
+function TurnFailure({ m, busy, isLast, onRetry, onContinue }: { m: UiMessage; busy: boolean; isLast: boolean; onRetry: () => void; onContinue: () => void }) {
+  const f = describeTurnFailure(m.errorCode, !!m.text || m.tools.length > 0);
+  const warn = f.tone === 'warn';
+  return (
+    <div role="alert" className={`rounded-xl border p-3 text-xs ${warn ? 'border-amber-300 bg-amber-50 text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100' : 'border-red-200 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-100'}`}>
+      <div className="flex gap-2">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden />
+        <div className="min-w-0">
+          <p className="font-semibold">{f.title}</p>
+          <p className="mt-0.5 break-words">{m.error}</p>
+          {f.hint ? <p className="mt-1 opacity-80">{f.hint}</p> : null}
+        </div>
+      </div>
+      {f.retry || (f.continue && isLast) || f.fixHref ? (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
+          {f.retry ? <button type="button" className="btn-secondary !py-1 text-xs" disabled={busy} onClick={onRetry}><RotateCcw className="size-3.5" aria-hidden />Retry</button> : null}
+          {f.continue && isLast ? <button type="button" className="btn-secondary !py-1 text-xs" disabled={busy} onClick={onContinue}>Continue</button> : null}
+          {f.fixHref ? <Link href={f.fixHref} className="text-xs underline underline-offset-2">{f.fixLabel}</Link> : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -473,7 +640,8 @@ function ActivityLog({ tools }: { tools: ToolCall[] }) {
   );
 }
 
-function ProposalCard({ p, onDecide }: { p: Proposal; onDecide: (ok: boolean) => void }) {
+function ProposalCard({ p, onDecide, onRetry, onAskAgain }: { p: Proposal; onDecide: (ok: boolean, extra?: DecisionInput) => void; onRetry: () => void; onAskAgain: () => void }) {
+  if (p.action.kind === 'decide_approval' || p.action.kind === 'resolve_escalation') return <DecisionCard p={p} onDecide={onDecide} onRetry={onRetry} onAskAgain={onAskAgain} />;
   const a = p.action;
   const fields: [string, string][] = Object.entries(a.input).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [humanize(k), String(v)]);
   return (
@@ -494,7 +662,8 @@ function ProposalCard({ p, onDecide }: { p: Proposal; onDecide: (ok: boolean) =>
         </div>
       ) : null}
       {p.state === 'running' ? <p className="muted mt-2 flex items-center gap-1 text-xs"><Loader2 className="size-3.5 animate-spin" aria-hidden />Executing…</p> : null}
-      {p.result ? <p className={`mt-2 text-xs ${p.state === 'failed' ? 'text-red-700 dark:text-red-300' : ''}`}>{p.result}{p.href ? <> · <Link href={p.href}>Open</Link></> : null}</p> : null}
+      {p.result ? <p className={`mt-2 text-xs ${p.state === 'failed' ? 'text-red-700 dark:text-red-300' : ''}`}>{p.result}{p.href ? <> <Link href={p.href}>Open</Link></> : null}</p> : null}
+      <ProposalRecoveryActions p={p} onRetry={onRetry} onAskAgain={onAskAgain} />
     </div>
   );
 }

@@ -32,6 +32,34 @@ describe('agent decision gate', () => {
     expect(stopDecision(t, answer)).toEqual({ block: false });
     expect(groundingSummary(t, answer)).toEqual({ checked: 3, unsupported: ['wi_made_up'] });
   });
+  it('turns a to-do list into questions: unfinished outcome with open issues and nothing asked → ask in chat, once', () => {
+    const t = newTurn();
+    t.acted = true;
+    t.evaluation = { outcome: 'partially_achieved', summary: 's', verified: [], openIssues: ['owner must pick the score scale', 'spec approval pending'] };
+    const d = stopDecision(t, 'Partially achieved');
+    expect(d).toMatchObject({ block: true, kind: 'ask' });
+    expect(d.block && d.reason).toMatch(/ask_user/);
+    expect(d.block && d.reason).toMatch(/propose_inbox_decision/);
+    expect(stopDecision(t, 'Partially achieved')).toEqual({ block: false });
+  });
+  it('autonomous mode: open issues are sent back to be decided by the agent itself, not asked', () => {
+    const t = newTurn();
+    t.acted = true;
+    t.autonomous = true;
+    t.evaluation = { outcome: 'needs_user', summary: 's', verified: [], openIssues: ['spec approval pending', 'score scale undecided'] };
+    const d = stopDecision(t, 'Needs your input');
+    expect(d).toMatchObject({ block: true, kind: 'ask' });
+    expect(d.block && d.reason).toMatch(/AUTONOMOUS MODE/);
+    expect(d.block && d.reason).toMatch(/decide_inbox_item/);
+    expect(d.block && d.reason).not.toMatch(/ask_user/);
+  });
+  it('lets the turn end when the agent already asked the user or showed a decision card', () => {
+    const t = newTurn();
+    t.acted = true;
+    t.waitingOnUser = true;
+    t.evaluation = { outcome: 'needs_user', summary: 's', verified: [], openIssues: ['waiting for your answers'] };
+    expect(stopDecision(t, 'I asked you three questions above.')).toEqual({ block: false });
+  });
   it('never blocks more than MAX_BLOCKS times', () => {
     const t = newTurn();
     t.acted = true;

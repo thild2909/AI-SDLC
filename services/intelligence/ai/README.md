@@ -56,6 +56,19 @@ DSPy programs (`programs.py`): `ScoreAmbiguity`, `ClarifyRequirement`, `DraftSpe
   envelope; `compile_workspace()` returns path→content for the harness (incl. `.claude/skills/<skill>/SKILL.md`);
   `compile_generic_prompts()` → `system-prompts/<role>.md` for OpenAI / DeepSeek. CLI:
   `python -m msn_ai.agents.export --out <dir> [--role <role> ...]`.
+- **Plugin marketplaces + skill usage** (`marketplace.py`, migration `0028_plugin_marketplaces.sql`): a tenant registers
+  GitHub repositories in the Claude Code plugin layout (`.claude-plugin/marketplace.json` with per-plugin `skills` /
+  `mcpServers`, `plugin.json`, or plain `**/SKILL.md`). Only Markdown and `.mcp.json` are read (fixed hosts
+  api.github.com / raw.githubusercontent.com; 64 KB per file, 3 MB per scan; oversized files are skipped with a note).
+  Each repository and item gets an explainable 0–100 score: repository = maintenance (last push), popularity (stars,
+  log scale), license, plugin format, average item quality; skill = format, prompt-injection scan (blocking patterns
+  make it not importable), size (≤ 20 000 chars), scripts present; connector = remote HTTP, HTTPS, public host,
+  description; every item also carries 25 % of its repository's score. Import: skill → DRAFT `<marketplace>/<skill>`
+  (four-eyes activation), re-import after an upstream change = next version; connector → created DISABLED as a platform
+  integration by the console, then recorded here (`/v1/marketplaces:imported`). Skill usage ("Most used"): `agent` =
+  guidance routed into a context package (ContextService.Assemble), `assistant` = enabled in a Workspace turn
+  (`POST /v1/skills/usage`); daily counters per role, `GET /v1/skills/usage?days=30`.
+  Env: `MSN_MARKETPLACE_GITHUB_TOKEN` (optional; raises the GitHub API rate limit, needed for private repositories).
 - **Skills** (`skills.py`, migration `0023_agent_skills.sql`): built-in skills are `agents/skills/<id>.md` (H1 title,
   optional `<!-- msn:skill version=x.y.z keywords="a, b" paths="glob, glob" -->` marker, summary paragraph = router
   entry, body = guidance); the role default is `skills` in `agents/roles/<role>.json`. `SkillRegistry` adds, per tenant,

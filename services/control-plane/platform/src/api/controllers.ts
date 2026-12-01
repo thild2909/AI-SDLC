@@ -15,6 +15,7 @@ export class ProjectsController {
   @Post() @HttpCode(201) @Roles('lead', 'admin') create(@CallerCtx() c: Caller, @Body() b: unknown) { return this.f.createProject(c, parse(S.CreateProjectInput, b)); }
   @Get() list(@CallerCtx() c: Caller) { return this.f.listProjects(c); }
   @Get(':id') get(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.getProject(c, parse(S.Id, id)); }
+  @Get(':id/repositories') repos(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.listRepositories(c, parse(S.Id, id)); }
   @Post(':id/repositories') @HttpCode(201) @Roles('lead', 'admin') addRepo(@CallerCtx() c: Caller, @Param('id') id: string, @Body() b: unknown) { return this.f.addRepository(c, parse(S.Id, id), parse(S.AddRepositoryInput, b)); }
 }
 
@@ -32,6 +33,7 @@ export class WorkItemsController {
     const { id, action } = splitAction(raw);
     if (action === 'cancel') return this.f.cancelWorkItem(c, id, parse(S.CancelInput, b).reason);
     if (action === 'start') return this.f.startWorkItem(c, id);
+    if (action === 'autopilot') return this.f.setAutopilot(c, id, parse(S.SetAutopilotInput, b).enabled);
     return noRoute('POST', `/v1/work-items/${raw}`);
   }
   @Get(':id/questions') questions(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.listQuestions(c, id); }

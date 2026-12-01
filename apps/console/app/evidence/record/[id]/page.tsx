@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { Badge, DataBlock, ErrorPanel, KeyValues, Mono, PageHeader, Section, TableWrap, Time } from '@/components/ui';
+import { BackLink, Badge, DataBlock, ErrorPanel, KeyValues, Mono, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { settle } from '@/lib/errors';
 import { api } from '@/lib/server/trpc';
 
@@ -11,11 +11,12 @@ export default async function EvidenceRecord({ params }: { params: Promise<{ id:
   const r = await settle((await api()).evidence.get.query({ id }));
   if (!r.ok) {
     if (r.error.code === 'NOT_FOUND') notFound();
-    return <><PageHeader title="Evidence" subtitle={<Mono>{id}</Mono>} /><ErrorPanel error={r.error} context="evidence.get" /></>;
+    return <><BackLink href="/evidence" label="Evidence" /><PageHeader title="Evidence" subtitle={<Mono>{id}</Mono>} /><ErrorPanel error={r.error} context="evidence.get" /></>;
   }
   const e = r.data;
   return (
     <>
+      <BackLink href="/evidence" label="Evidence" />
       <PageHeader title={`${e.operation} · ${e.method}`} subtitle={<><Mono>{e.evidenceId}</Mono> v{e.evidenceVersion}</>} />
       <div className="space-y-6">
         <Section id="h-e" title="Record">

@@ -379,7 +379,7 @@ describe.skipIf(!up)('admin module (Postgres, REST + tRPC)', () => {
     // usage (Most used): agent calls through the gateway in the last 30 days, attributed via the backend id
     for (const [i, at] of [[1, 'now()'], [2, 'now()'], [3, "now() - interval '40 days'"]] as const) {
       await q(`INSERT INTO tools.invocations (invocation_id, tenant_id, tool_id, capability, backend, side_effect_class, input_hash, ok, trust, elapsed_ms, created_at)
-               VALUES ($1, $2, 'issue.get', 'issue.get', 'jira', 'SE0', 'h', true, 'internal', 5, ${at})`, [`inv_dir_${i}`, A]);
+               VALUES ($1, $2, 'issue.get', 'issue.get', 'jira', 'SE0', 'h', true, 'internal', 5, ${at})`, [`inv_dir_${A}_${i}`, A]);
     }
     const dir = await http('GET', '/v1/admin/integrations/directory', { token: 'vic' });
     expect(dir.status).toBe(200);

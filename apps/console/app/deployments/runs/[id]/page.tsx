@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { LogViewer } from '@/components/deployments/live';
-import { Badge, DataBlock, ErrorPanel, KeyValues, Mono, PageHeader, Section, Time } from '@/components/ui';
+import { BackLink, Badge, DataBlock, ErrorPanel, KeyValues, Mono, PageHeader, Section, Time } from '@/components/ui';
 import { deployTone, duration } from '@/lib/deployments';
 import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
@@ -21,7 +21,7 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
   const d = res.data;
   return (
     <>
-      <p className="mb-2 text-sm"><Link href={`/deployments/releases/${encodeURIComponent(d.releaseId)}`}>← Release {d.releaseVersion}</Link></p>
+      <BackLink href={`/deployments/releases/${encodeURIComponent(d.releaseId)}`} label={`Release ${d.releaseVersion}`} />
       <PageHeader title={<>{humanize(d.kind)} <span className="font-mono">{d.version}</span> → {d.environmentName}</>} subtitle={<><Badge value={d.status} tone={deployTone(d.status)} /> <Mono>{d.deploymentId}</Mono></>} />
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

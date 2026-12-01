@@ -47,6 +47,12 @@ describe('errors and params', () => {
     expect(n.code).toBe('NETWORK');
     expect(n.retryable).toBe(true);
   });
+  it('labels console bugs as console errors, not platform errors', () => {
+    const bug = describeError(new TypeError("Cannot destructure property 'result' of '(intermediate value)' as it is undefined."));
+    expect(bug).toMatchObject({ code: 'CLIENT_ERROR', title: 'Console error' });
+    expect(bug.message).toMatch(/Reload the page/);
+    expect(describeError(new Error('AI service said no')).code).toBe('INTERNAL_SERVER_ERROR'); // service errors keep their label
+  });
   it('settle never throws', async () => {
     expect(await settle(Promise.resolve(1))).toEqual({ ok: true, data: 1 });
     const r = await settle(Promise.reject(new Error('boom')));

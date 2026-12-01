@@ -10,7 +10,8 @@
 import { PLUGINS as TOOL_PLUGINS, type ChatOptions, type PluginId } from './chat';
 
 export type PluginKind = 'tools' | 'connector' | 'skill';
-export type PluginTab = 'all' | 'connectors' | 'skills';
+export type PluginTab = 'all' | 'connectors' | 'skills' | 'marketplaces';
+export type PluginSort = 'most-used' | 'recent' | 'name';
 export type PluginStatusFilter = 'any' | 'on' | 'off' | 'attention';
 export type PluginSourceFilter = 'any' | 'builtin' | 'organization';
 
@@ -35,6 +36,11 @@ export interface PluginEntry {
   attention: string | null;
   /** Can the user flip `on` themselves (tools and active skills) — connectors are admin-only. */
   selfToggle: boolean;
+  /** Uses in the last 30 days: connectors = agent tool calls through the gateway; skills = agent context loads + assistant turns. */
+  uses: number;
+  lastUsedAt: string | null;
+  /** Marketplace the plugin was imported from (`<marketplace>/<name>` skill ids). */
+  from: string | null;
   meta: Record<string, string>;
 }
 
@@ -42,8 +48,12 @@ export interface PluginEntry {
 export interface SkillLite {
   skillId: string; title: string; summary: string; status: 'draft' | 'active' | 'deprecated' | null; source: 'builtin' | 'tenant' | null;
   version: string | null; roles: string[]; hasDraft: boolean; keywords: string[];
+  uses?: number; agentUses?: number; assistantUses?: number; lastUsedAt?: string | null;
 }
-export interface ConnectorLite { integrationId: string; kind: string; name: string; enabled: boolean; health: 'unknown' | 'healthy' | 'unhealthy'; updatedAt: string }
+export interface ConnectorLite {
+  integrationId: string; kind: string; name: string; enabled: boolean; health: 'unknown' | 'healthy' | 'unhealthy'; updatedAt: string;
+  uses30d?: number; lastUsedAt?: string | null;
+}
 
 /** GET /api/plugins answer. Each source can fail on its own (AI service down, platform down): the rest still renders. */
 export interface PluginCatalog {
@@ -68,18 +78,20 @@ const TOOL_ICONS: Record<PluginId, PluginIconKey> = { work: 'work', agents: 'age
 
 /** Max skills a user can enable for the assistant at once (each adds its body to the system prompt). */
 export const MAX_CHAT_SKILLS = 6;
-export const SKILL_ID_RE = /^[a-z0-9][a-z0-9._-]{1,129}$/;
+/** Skill ids: `name` or `<namespace>/<name>` (imported from a marketplace). */
+export const SKILL_ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}(?:\/[a-z0-9][a-z0-9._-]{0,62})?$/;
 
 export function buildCatalog(c: Pick<PluginCatalog, 'skills' | 'connectors'>, options: ChatOptions): PluginEntry[] {
   const tools: PluginEntry[] = TOOL_PLUGINS.map((p) => ({
     key: `tools:${p.id}`, kind: 'tools', id: p.id, name: p.label, description: p.description, category: 'Tools', by: 'MSN', icon: TOOL_ICONS[p.id],
-    builtin: true, on: options.plugins.includes(p.id), attention: null, selfToggle: true, meta: { tools: p.tools.join(', ') },
+    builtin: true, on: options.plugins.includes(p.id), attention: null, selfToggle: true, uses: 0, lastUsedAt: null, from: null, meta: { tools: p.tools.join(', ') },
   }));
   const connectors: PluginEntry[] = c.connectors.map((i) => {
     const k = CONNECTOR_KINDS[i.kind] ?? { label: i.kind, description: 'Integration', icon: 'mcp' as const };
     return {
       key: `conn:${i.integrationId}`, kind: 'connector', id: i.integrationId, name: i.name, description: k.description, category: 'Connector', by: k.label, icon: k.icon,
       builtin: false, on: i.enabled, attention: i.enabled && i.health === 'unhealthy' ? 'Connection test failing' : null, selfToggle: false,
+      uses: i.uses30d ?? 0, lastUsedAt: i.lastUsedAt ?? null, from: null,
       meta: { kind: k.label, health: i.health, updated: i.updatedAt },
     };
   });
@@ -89,20 +101,35 @@ export function buildCatalog(c: Pick<PluginCatalog, 'skills' | 'connectors'>, op
     on: s.status === 'active' && options.skills.includes(s.skillId),
     attention: s.status === null ? 'Draft only: needs activation' : s.status === 'deprecated' ? 'Deprecated' : s.hasDraft ? 'New draft waiting for activation' : null,
     selfToggle: s.status === 'active',
-    meta: { version: s.version ?? '-', roles: s.roles.join(', ') || 'none', keywords: s.keywords.join(', ') },
+    uses: s.uses ?? 0, lastUsedAt: s.lastUsedAt ?? null, from: s.skillId.includes('/') ? s.skillId.split('/')[0]! : null,
+    meta: { version: s.version ?? '-', roles: s.roles.join(', ') || 'none', keywords: s.keywords.join(', '), agentUses: String(s.agentUses ?? 0), assistantUses: String(s.assistantUses ?? 0) },
   }));
   return [...tools, ...connectors, ...skills];
 }
 
 export function inTab(p: PluginEntry, tab: PluginTab): boolean {
-  return tab === 'all' || (tab === 'skills' ? p.kind === 'skill' : p.kind !== 'skill');
+  return tab === 'all' || tab === 'marketplaces' || (tab === 'skills' ? p.kind === 'skill' : p.kind !== 'skill');
+}
+
+/** Most used first (30-day uses), then most recently used, then on before off, then name. */
+export function sortPlugins(list: PluginEntry[], sort: PluginSort = 'most-used'): PluginEntry[] {
+  const name = (a: PluginEntry, b: PluginEntry) => a.name.localeCompare(b.name, 'en');
+  const recent = (a: PluginEntry, b: PluginEntry) => (b.lastUsedAt ?? '').localeCompare(a.lastUsedAt ?? '');
+  return [...list].sort((a, b) => sort === 'name' ? name(a, b)
+    : sort === 'recent' ? recent(a, b) || name(a, b)
+      : (b.uses - a.uses) || recent(a, b) || (Number(b.on) - Number(a.on)) || name(a, b));
+}
+
+/** The "Most used" section: plugins with at least one use in the window, most used first. */
+export function mostUsed(list: PluginEntry[], limit = 8): PluginEntry[] {
+  return sortPlugins(list.filter((p) => p.uses > 0)).slice(0, limit);
 }
 
 export function filterPlugins(list: PluginEntry[], f: { q?: string; tab?: PluginTab; status?: PluginStatusFilter; source?: PluginSourceFilter }): PluginEntry[] {
   const q = (f.q ?? '').trim().toLowerCase();
   return list.filter((p) =>
     inTab(p, f.tab ?? 'all')
-    && (!q || `${p.name} ${p.description} ${p.by} ${p.id} ${p.meta.keywords ?? ''}`.toLowerCase().includes(q))
+    && (!q || `${p.name} ${p.description} ${p.by} ${p.id} ${p.from ?? ''} ${p.meta.keywords ?? ''}`.toLowerCase().includes(q))
     && (f.status === undefined || f.status === 'any' || (f.status === 'on' ? p.on : f.status === 'off' ? !p.on : !!p.attention))
     && (f.source === undefined || f.source === 'any' || (f.source === 'builtin') === p.builtin));
 }

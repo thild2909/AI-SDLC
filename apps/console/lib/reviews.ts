@@ -107,3 +107,18 @@ export function principalLabel(ref: string): string {
   const kind = ref.slice(0, i); const id = ref.slice(i + 1);
   return kind === 'agent' ? `${id} (agent)` : kind === 'github' ? `${id} (GitHub)` : kind === 'system' ? `${id} (system)` : id;
 }
+
+/**
+ * Review state of a change set in plain words for the list: tone (ok / bad / wait), main text, and the rule that
+ * still has to be met. Merged / closed come from the change set status; the rest from the approval record.
+ */
+export function reviewState(c: { status: string; approval: { state: string; approvers: string[]; required: { approvals: number; twoPerson: boolean; humanApproverRole: boolean } } }): { tone: 'ok' | 'bad' | 'wait'; text: string; detail: string | null } {
+  const a = c.approval;
+  const rule = a.required.twoPerson ? 'Two different people must approve' : a.required.humanApproverRole ? 'A person with the approver role must approve' : null;
+  if (c.status === 'merged') return { tone: 'ok', text: 'Merged', detail: a.approvers.length ? `Approved by ${a.approvers.map(principalLabel).join(', ')}` : null };
+  if (c.status === 'closed') return { tone: 'wait', text: 'Closed without merging', detail: null };
+  if (a.state === 'approved' || c.status === 'approved') return { tone: 'ok', text: `Approved by ${a.approvers.map(principalLabel).join(', ') || 'reviewer'}`, detail: null };
+  if (a.state === 'changes_requested' || c.status === 'changes_requested') return { tone: 'bad', text: 'Changes requested', detail: rule };
+  const need = Math.max(a.required.approvals, 1);
+  return { tone: 'wait', text: `${a.approvers.length} of ${need} approval${need === 1 ? '' : 's'}`, detail: rule };
+}

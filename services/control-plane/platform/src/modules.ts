@@ -46,6 +46,7 @@ import { ApiFacade } from './api/facade.js';
 import { DeploymentService } from './deployments/deployments.service.js';
 import { PlatformGrpcServer } from './grpc/server.js';
 import { InboxSweeper, LeaseReaper, OutboxRelay } from './workers.js';
+import { AutopilotDecider } from './inbox/autopilot.js';
 import { BLOB_STORE, CLOCK, GUARD_CLIENT, JWKS_PROVIDER, LOGGER, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
 
 // ------------------------------------------------------------------ config / infra
@@ -149,10 +150,11 @@ export class WorkModule {}
     { provide: PgInboxStore, useFactory: (db: Db) => new PgInboxStore(db), inject: [Db] },
     { provide: InterventionLogger, useFactory: (s: PgInboxStore, e: PgEventSink, c: Clock) => new InterventionLogger(s, e, c), inject: [PgInboxStore, PgEventSink, CLOCK] },
     {
-      provide: InboxService, inject: [PgInboxStore, PgEventSink, InterventionLogger, CLOCK, WorkflowService, LOGGER],
+      provide: InboxService, inject: [PgInboxStore, PgEventSink, InterventionLogger, CLOCK, WorkflowService, LOGGER, PLATFORM_CONFIG],
       // SLA breach: a task paused on the item is escalated (sla_timeout)
-      useFactory: (s: PgInboxStore, e: PgEventSink, iv: InterventionLogger, c: Clock, wf: WorkflowService, log: pino.Logger) =>
-        new InboxService(s, { events: e, interventions: iv, clock: c, onEscalate: slaTaskEscalator(wf, { warn: (m, d) => log.warn(d ?? {}, m) }) }),
+      // the submitter may approve AI-drafted specs / plans below MSN_SPEC_APPROVAL_INDEPENDENT_FROM (inbox/self-approval.ts)
+      useFactory: (s: PgInboxStore, e: PgEventSink, iv: InterventionLogger, c: Clock, wf: WorkflowService, log: pino.Logger, cfg: PlatformConfig) =>
+        new InboxService(s, { events: e, interventions: iv, clock: c, selfApproval: { independentFromTier: cfg.MSN_SPEC_APPROVAL_INDEPENDENT_FROM }, onEscalate: slaTaskEscalator(wf, { warn: (m, d) => log.warn(d ?? {}, m) }) }),
     },
   ],
   exports: [PgInboxStore, InterventionLogger, InboxService],
@@ -219,9 +221,16 @@ export class KpiModule {}
 export class WorkersHost implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly sweeper: InboxSweeper;
   private readonly reaper: LeaseReaper;
-  constructor(@Inject(Db) db: Db, @Inject(InboxService) inbox: InboxService, @Inject(WorkflowService) wf: WorkflowService, @Inject(PLATFORM_CONFIG) cfg: PlatformConfig, @Inject(LOGGER) log: pino.Logger) {
+  constructor(@Inject(Db) db: Db, @Inject(InboxService) inbox: InboxService, @Inject(WorkflowService) wf: WorkflowService, @Inject(PLATFORM_CONFIG) cfg: PlatformConfig, @Inject(LOGGER) log: pino.Logger,
+    @Inject(LifecycleService) lifecycle: LifecycleService, @Inject(WorkItemService) workItems: WorkItemService, @Inject(PgEventSink) events: PgEventSink, @Inject(CLOCK) clock: Clock) {
     const iv = cfg.MSN_ENV === 'test' ? 0 : cfg.MSN_INBOX_SWEEP_INTERVAL_MS;
-    this.sweeper = new InboxSweeper(db, inbox, iv, log);
+    // autopilot (console Autonomous mode) runs inside the inbox sweep: decides Inbox items of autopilot work items (inbox/autopilot.ts)
+    const autopilot = cfg.MSN_AUTOPILOT_ENABLED ? new AutopilotDecider({
+      inbox, workItems, lifecycle, events, clock, graceSec: cfg.MSN_AUTOPILOT_GRACE_SEC, maxRetries: cfg.MSN_AUTOPILOT_MAX_RETRIES,
+      workItemOfTask: async (t, taskId) => (await wf.getTask(t, taskId)).workItemId,
+      logger: { info: (m, d) => log.info(d ?? {}, m), warn: (m, d) => log.warn(d ?? {}, m) },
+    }) : undefined;
+    this.sweeper = new InboxSweeper(db, inbox, iv, log, autopilot);
     this.reaper = new LeaseReaper(db, wf, iv ? 15_000 : 0, log);
   }
   onApplicationBootstrap() { this.sweeper.start(); this.reaper.start(); }

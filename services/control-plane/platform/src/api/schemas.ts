@@ -11,9 +11,13 @@ export const AddRepositoryInput = z.object({ provider: z.enum(['github', 'gitlab
 export const CreateWorkItemInput = z.object({
   projectId: z.string().min(1), kind: WorkItemKind, title: z.string().min(1).max(500), description: z.string().max(20_000).optional(),
   riskTier: RiskTier.optional(), autonomy: AutonomyLevel.optional(), touchedPaths: z.array(z.string()).max(500).optional(), repoRef: z.string().optional(), baseCommit: z.string().optional(),
+  /** Autopilot (console Autonomous mode): the platform decides the work item's Inbox items after a grace period (inbox/autopilot.ts). */
+  autopilot: z.boolean().optional(),
   /** Client idempotency key: a retried create with the same key returns the work item the first request created. */
   idempotencyKey: z.string().trim().min(1).max(200).regex(/^[\x21-\x7e]+$/, 'printable ASCII without spaces').optional(),
 });
+/** POST /v1/work-items/{id}:autopilot · tRPC workItems.setAutopilot */
+export const SetAutopilotInput = z.object({ enabled: z.boolean() });
 export const ListWorkItemsQuery = z.object({ projectId: z.string().optional(), status: WorkItemStatus.optional(), riskTier: RiskTier.optional(), ...PageQuery });
 /** Cancelling a work item always needs a human-readable reason (the state machine's note-required guard). */
 export const CancelReason = z.string().trim().min(1, 'a cancellation reason is required').max(2000);

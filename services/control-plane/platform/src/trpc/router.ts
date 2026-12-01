@@ -60,6 +60,7 @@ export const appRouter = t.router({
     list: authed.query(({ ctx }) => ctx.facade.listProjects(ctx.caller)),
     get: authed.input(id).query(({ ctx, input }) => ctx.facade.getProject(ctx.caller, input.id)),
     create: withRoles('lead', 'admin').input(S.CreateProjectInput).mutation(({ ctx, input }) => ctx.facade.createProject(ctx.caller, input)),
+    repositories: authed.input(id).query(({ ctx, input }) => ctx.facade.listRepositories(ctx.caller, input.id)),
     addRepository: withRoles('lead', 'admin').input(z.object({ projectId: S.Id, repository: S.AddRepositoryInput })).mutation(({ ctx, input }) => ctx.facade.addRepository(ctx.caller, input.projectId, input.repository)),
   }),
   workItems: t.router({
@@ -69,6 +70,8 @@ export const appRouter = t.router({
     // reason is required (note-required guard); typed optional only so existing callers compile — a missing/blank reason is rejected by zod
     cancel: writer.input(z.object({ id: S.Id, reason: z.string().optional() }).refine((v) => !!v.reason?.trim(), { message: 'a cancellation reason is required', path: ['reason'] })).mutation(({ ctx, input }) => ctx.facade.cancelWorkItem(ctx.caller, input.id, input.reason!)),
     start: writer.input(id).mutation(({ ctx, input }) => ctx.facade.startWorkItem(ctx.caller, input.id)),
+    /** Autopilot (console Autonomous mode): the platform decides this work item's Inbox items (inbox/autopilot.ts). */
+    setAutopilot: writer.input(z.object({ id: S.Id, enabled: z.boolean() })).mutation(({ ctx, input }) => ctx.facade.setAutopilot(ctx.caller, input.id, input.enabled)),
     questions: authed.input(id).query(({ ctx, input }) => ctx.facade.listQuestions(ctx.caller, input.id)),
     traceability: authed.input(id).query(({ ctx, input }) => ctx.facade.traceability(ctx.caller, input.id)),
     plan: authed.input(id).query(({ ctx, input }) => ctx.facade.planOfWorkItem(ctx.caller, input.id)),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildCoverageView, buildGateRows, buildProofMatrix, statusTone } from '../lib/evidence';
+import { chainSummary, expectedChainEnd, proofChain } from '../lib/evidence';
 
 const ac = (id: string, result: string, proofLevel: string, requiredProofLevel: string) => ({ id, required: true, result, proofLevel, requiredProofLevel, evidenceIds: ['ev_1'], unknowns: [], reasons: [] });
 
@@ -51,5 +52,30 @@ describe('coverage ledger view', () => {
   it('not_run / skipped never get the ok tone', () => {
     for (const s of ['not_run', 'skipped', 'unexamined', 'missing', 'blocked']) expect(statusTone(s)).not.toBe('ok');
     expect(statusTone('passed')).toBe('ok');
+  });
+});
+
+describe('proof chain', () => {
+  const row = (o: Partial<Record<'tasks' | 'commits' | 'tests' | 'evidenceIds' | 'approvals' | 'releases', string[]>>, unexamined = false) =>
+    ({ acId: 's:AC-1', tasks: [], commits: [], tests: [], evidenceIds: [], approvals: [], releases: [], unexamined, ...o });
+  it('breaks at the first missing link, within what is expected yet', () => {
+    const r = row({ tasks: ['t1'], commits: ['abc'] });
+    expect(proofChain(r, 'evidenceIds')).toMatchObject({ breaksAt: 'tests', reach: 2 });
+    const full = row({ tasks: ['t'], commits: ['c'], tests: ['x'], evidenceIds: ['e'] });
+    expect(proofChain(full, 'evidenceIds')).toMatchObject({ breaksAt: null, reach: 4 });
+    expect(proofChain(full, 'releases').breaksAt).toBe('approvals');
+  });
+  it('expected end follows the work item stage', () => {
+    expect(expectedChainEnd('in_progress')).toBe('evidenceIds');
+    expect(expectedChainEnd('awaiting_approval')).toBe('approvals');
+    expect(expectedChainEnd('done')).toBe('releases');
+  });
+  it('summary counts complete chains, breaks and unexamined ACs', () => {
+    const s = chainSummary([
+      row({ tasks: ['t'], commits: ['c'], tests: ['x'], evidenceIds: ['e'] }),
+      row({ tasks: ['t'] }, true),
+      row({}, true),
+    ], 'evidenceIds');
+    expect(s).toEqual({ total: 3, complete: 1, unexamined: 2, breaks: { commits: 1, tasks: 1 } });
   });
 });

@@ -117,7 +117,10 @@ all others fail with a gRPC status AND `grpc-status-details-bin` = `google.rpc.S
 | `MSN_NATS_ENABLED` / `MSN_NATS_URL` / `MSN_NATS_STREAM` | `true` / `nats://localhost:4222` / `MSN_EVENTS` | stream created with subjects `msn.>` if missing |
 | `MSN_OUTBOX_INTERVAL_MS` / `MSN_OUTBOX_BATCH` | `1000` / `100` | |
 | `MSN_OUTBOX_MAX_ATTEMPTS` / `MSN_OUTBOX_BACKOFF_BASE_MS` / `MSN_OUTBOX_BACKOFF_MAX_MS` | `10` / `1000` / `300000` | failed rows retry with exponential backoff (the tenant stream waits); after max attempts the row moves to `events.outbox_dead_letters` (metric `msn_outbox_dead_lettered_total`, error log) and the stream continues. Admin: `GET /v1/admin/outbox/dead-letters`, `POST /v1/admin/outbox/dead-letters/{id}:requeue`, tRPC `outbox.deadLetters` / `outbox.requeue` |
-| `MSN_INBOX_SWEEP_INTERVAL_MS` | `60000` | also drives the lease reaper (15 s) |
+| `MSN_INBOX_SWEEP_INTERVAL_MS` | `60000` | also drives the lease reaper (15 s) and the autopilot decider |
+| `MSN_AUTOPILOT_ENABLED` | `true` | autopilot (console Autonomous mode, `src/inbox/autopilot.ts`): the inbox sweep decides open Inbox items of work items with `autopilot = true` (questions → recommended option as `[autopilot assumption]`, single-approver approvals → approved, escalations → recommended/retry/replan; SE4 / two-person approvals stay human) |
+| `MSN_AUTOPILOT_GRACE_SEC` | `45` | minimum Inbox item age before autopilot decides it (a chat assistant / human may answer first) |
+| `MSN_AUTOPILOT_MAX_RETRIES` | `3` | autopilot escalation decisions per work item; then `cancel` when offered (`autopilot.gave_up`) |
 | `MSN_PROTO_DIR` | repo `api/proto/` | |
 | `MSN_GUARD_ADDR` / `MSN_ORCHESTRATOR_ADDR` / `MSN_GRPC_CLIENT_DEADLINE_MS` | `localhost:50091` / `localhost:50101` / `2000` | |
 | `MSN_GRPC_TOKEN` | – | inbound gRPC bearer token (required in staging/prod) |

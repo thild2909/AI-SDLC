@@ -4,7 +4,7 @@ import { GateTable, ProofMatrix } from '@/components/evidence/views';
 import { EvaluateGatesButton } from '@/components/tasks/evaluate-gates';
 import { EventStream } from '@/components/tasks/event-stream';
 import { SteerForm } from '@/components/tasks/steer-form';
-import { Badge, DataBlock, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, Time } from '@/components/ui';
+import { BackLink, Badge, DataBlock, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, Time } from '@/components/ui';
 import { canWrite } from '@/lib/auth';
 import { settle } from '@/lib/errors';
 import { formatUsd } from '@/lib/format';
@@ -32,12 +32,13 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
   const [task, bundle, session] = await Promise.all([settle(client.tasks.get.query({ id })), settle(client.tasks.evidenceBundle.query({ id })), getSession()]);
   if (!task.ok) {
     if (task.error.code === 'NOT_FOUND') notFound();
-    return <><PageHeader title="Task" subtitle={<Mono>{id}</Mono>} /><ErrorPanel error={task.error} context="tasks.get" /></>;
+    return <><BackLink href="/work" label="Work items" /><PageHeader title="Task" subtitle={<Mono>{id}</Mono>} /><ErrorPanel error={task.error} context="tasks.get" /></>;
   }
   const t = task.data;
   const writer = canWrite(session);
   return (
     <>
+      <BackLink href={`/work/${encodeURIComponent(t.workItemId)}`} label="Work item" />
       <PageHeader title={t.title} subtitle={<><Mono>{t.taskId}</Mono> · node <Mono>{t.nodeId}</Mono> · work item <Link href={`/work/${encodeURIComponent(t.workItemId)}`} className="mono">{t.workItemId}</Link></>} />
       <div className="space-y-6">
         <div className="grid gap-6 lg:grid-cols-2">

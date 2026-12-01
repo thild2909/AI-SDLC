@@ -51,7 +51,7 @@ export function normalizeOptions(o: Partial<ChatOptions> | null | undefined): Ch
     webSearch: typeof o?.webSearch === 'boolean' ? o.webSearch : DEFAULT_CHAT_OPTIONS.webSearch,
     memory: typeof o?.memory === 'boolean' ? o.memory : DEFAULT_CHAT_OPTIONS.memory,
     plugins: Array.isArray(o?.plugins) ? PLUGIN_IDS.filter((id) => o.plugins!.includes(id)) : [...DEFAULT_CHAT_OPTIONS.plugins],
-    skills: Array.isArray(o?.skills) ? [...new Set(o.skills.filter((x): x is string => typeof x === 'string' && /^[a-z0-9][a-z0-9._-]{1,129}$/.test(x)))].slice(0, 6) : [],
+    skills: Array.isArray(o?.skills) ? [...new Set(o.skills.filter((x): x is string => typeof x === 'string' && /^[a-z0-9][a-z0-9._-]{1,62}(?:\/[a-z0-9][a-z0-9._-]{0,62})?$/.test(x)))].slice(0, 6) : [],
   };
 }
 
@@ -140,7 +140,14 @@ export type ProposedAction =
   | { kind: 'create_work_item'; input: { projectId: string; kind: string; title: string; description?: string | undefined; riskTier?: string | undefined; autonomy?: string | undefined } }
   | { kind: 'start_work_item'; input: { id: string } }
   | { kind: 'steer_task'; input: { id: string; message: string } }
-  | { kind: 'answer_question'; input: { id: string; optionId?: string | undefined; answer?: string | undefined } };
+  | { kind: 'answer_question'; input: { id: string; optionId?: string | undefined; answer?: string | undefined } }
+  /** A spec / plan / other approval waiting in the Inbox, decided by the user's click in the chat (never by the AI). */
+  | { kind: 'decide_approval'; input: { inboxItemId: string; action: string; packageHash: string; summary: string; tier: string | null; requestedBy: string; details: Record<string, unknown> | null } }
+  /** An escalation (e.g. "G1 failed twice"): the user picks one of its options (retry / cancel / replan …) in the chat. */
+  | { kind: 'resolve_escalation'; input: { inboxItemId: string; reason: string; options: { id: string; label: string }[]; recommended: string | null } };
+
+/** A question the assistant asks the user in the chat; the answers come back as the next message and the turn continues. */
+export interface AskQuestion { id: string; text: string; options?: string[] | undefined; allowOther?: boolean | undefined }
 
 /** Planning: the agent's step list for the user's goal (replaced wholesale on every update_plan call). */
 export type PlanStepStatus = 'pending' | 'in_progress' | 'done' | 'blocked' | 'skipped';
@@ -157,6 +164,7 @@ export interface Evaluation {
 export type ChatEvent =
   | { type: 'status'; text: string }
   | { type: 'plan'; goal: string; steps: PlanStep[] }
+  | { type: 'ask'; id: string; questions: AskQuestion[]; context?: string | undefined }
   | { type: 'evaluation'; evaluation: Evaluation }
   | { type: 'memory'; action: 'saved' | 'forgotten'; text: string }
   | { type: 'text'; delta: string }
@@ -184,6 +192,11 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   update_plan: 'Update plan',
   report_outcome: 'Evaluate result',
   remember: 'Remember for later',
+  ask_user: 'Ask you',
+  propose_inbox_decision: 'Prepare a decision for you',
+  wait_for_progress: 'Wait for the agents',
+  decide_inbox_item: 'Decide (autonomous)',
+  set_autopilot: 'Turn autopilot on',
   forget: 'Forget a note',
 };
 
@@ -192,6 +205,8 @@ export const ACTION_TITLES: Readonly<Record<ProposedAction['kind'], string>> = {
   start_work_item: 'Start work item',
   steer_task: 'Steer running task',
   answer_question: 'Answer clarification question',
+  decide_approval: 'Approval decision',
+  resolve_escalation: 'Escalation decision',
 };
 
 /** Parse an NDJSON chunk stream into events; returns the unconsumed tail. Tolerates partial lines. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CHAT_OPTIONS, normalizeOptions } from '../lib/chat';
-import { buildCatalog, filterPlugins, MAX_CHAT_SKILLS, parseSkillFile, skillsPromptBlock, skillSlug, togglePlugin, type SkillLite } from '../lib/plugins';
+import { buildCatalog, filterPlugins, MAX_CHAT_SKILLS, mostUsed, SKILL_ID_RE, sortPlugins, parseSkillFile, skillsPromptBlock, skillSlug, togglePlugin, type SkillLite } from '../lib/plugins';
 
 const skill = (id: string, over: Partial<SkillLite> = {}): SkillLite => ({ skillId: id, title: id.toUpperCase(), summary: `About ${id}`, status: 'active', source: 'builtin', version: '1.0.0', roles: ['developer'], hasDraft: false, keywords: [], ...over });
 
@@ -70,5 +70,29 @@ describe('assistant skills prompt', () => {
     expect(b).toContain('[skill truncated]');
     expect(b).toContain('short');
     expect(b).toMatch(/never override the rules/);
+  });
+});
+
+describe('most used first', () => {
+  const opts = { ...DEFAULT_CHAT_OPTIONS, skills: [] };
+  const list = buildCatalog({
+    skills: [skill('tdd', { uses: 3, lastUsedAt: '2026-11-30T00:00:00Z' }), skill('adr-writing', { uses: 9, lastUsedAt: '2026-11-01T00:00:00Z' }),
+      skill('team/release-notes', { source: 'tenant', uses: 0 })],
+    connectors: [{ integrationId: 'int_1', kind: 'jira', name: 'Jira', enabled: true, health: 'healthy', updatedAt: 'x', uses30d: 5, lastUsedAt: '2026-12-01T00:00:00Z' }],
+  }, opts);
+
+  it('sorts by uses, then recency, then on, then name; Most used only lists used plugins', () => {
+    expect(sortPlugins(list).slice(0, 3).map((p) => p.id)).toEqual(['adr-writing', 'int_1', 'tdd']);
+    expect(sortPlugins(list, 'recent')[0]!.id).toBe('int_1');
+    expect(sortPlugins(list, 'name')[0]!.name).toBe('ADR-WRITING');
+    expect(mostUsed(list).map((p) => p.id)).toEqual(['adr-writing', 'int_1', 'tdd']);
+    expect(list.find((p) => p.id === 'team/release-notes')).toMatchObject({ from: 'team', uses: 0 });
+  });
+
+  it('accepts marketplace (namespaced) skill ids everywhere', () => {
+    expect(SKILL_ID_RE.test('team/release-notes')).toBe(true);
+    expect(SKILL_ID_RE.test('team/../x')).toBe(false);
+    expect(SKILL_ID_RE.test('a/b/c')).toBe(false);
+    expect(normalizeOptions({ skills: ['team/release-notes'] }).skills).toEqual(['team/release-notes']);
   });
 });

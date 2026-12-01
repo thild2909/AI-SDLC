@@ -98,11 +98,29 @@ def _sandbox_image() -> str:
     return ""
 
 
+HARNESS_PORT_FILE = STATE / "harness.port"
+
+
+def harness_port() -> str:
+    """The harness-runner gRPC port, shared by every service that dials it (platform, ai). Order: MSN_DEVSTACK_HARNESS_PORT,
+    else the port the RUNNING harness-runner was started on (.devstack/harness.port, written at start), else 50061.
+    Without the remembered port, restarting one service without the override (e.g. `restart platform`) pointed it at
+    50061 while the runner listened elsewhere → /harness "ECONNREFUSED :50061"."""
+    env = os.environ.get("MSN_DEVSTACK_HARNESS_PORT")
+    if env:
+        return env
+    if HARNESS_PORT_FILE.exists() and pid_of("harness-runner") is not None:
+        remembered = HARNESS_PORT_FILE.read_text(encoding="utf-8").strip()
+        if remembered.isdigit():
+            return remembered
+    return "50061"
+
+
 def services() -> dict[str, Svc]:
     common = {"MSN_ENV": "local", "MSN_DATABASE_URL": DB_URL, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
     sandbox = os.environ.get("MSN_DEVSTACK_SANDBOX", "docker")
-    # override when 50061 is taken (on Windows an editor/IDE can hold it as an ephemeral port)
-    hport = os.environ.get("MSN_DEVSTACK_HARNESS_PORT", "50061")
+    # override when 50061 is taken (on Windows an editor/IDE can hold it as an ephemeral port); remembered while running
+    hport = harness_port()
     harness_env = {
         **common, "MSN_HARNESS_PORT": hport, "MSN_HARNESS_METRICS_PORT": "9465", "MSN_HARNESS_HOOK_PORT": "8461",
         "MSN_PLATFORM_GRPC_ADDR": "localhost:50071", "MSN_TOOL_GATEWAY_GRPC_ADDR": "localhost:50081",
@@ -310,6 +328,8 @@ def start_one(s: Svc) -> bool:
         kw["start_new_session"] = True
     p = subprocess.Popen(s.cmd, **kw)
     _pidfile(s.name).write_text(str(p.pid))
+    if s.name == "harness-runner":
+        HARNESS_PORT_FILE.write_text(s.env["MSN_HARNESS_PORT"], encoding="utf-8")
     t0 = time.time()
     ok = wait_healthy(s, p.pid)
     print(f"  {s.name:15} {'healthy' if ok else 'FAILED'} (pid {p.pid}, {time.time() - t0:.1f}s)", flush=True)
@@ -373,6 +393,7 @@ def cmd_restart(a: argparse.Namespace) -> None:
 
 def cmd_status(_: argparse.Namespace) -> None:
     svcs = services()
+    print(f"harness gRPC port: {harness_port()}")
     for n in ORDER:
         pid = pid_of(n)
         h = healthy(svcs[n]) if pid else False

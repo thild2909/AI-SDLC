@@ -101,3 +101,28 @@ def test_assemble_errors(stub: Any) -> None:
     with pytest.raises(grpc.RpcError) as e3:
         stub.Assemble(ai_pb2.AssembleRequest(contract=contract(role=0, scope=common_pb2.TenantScope(tenant_id="t1"))))
     assert e3.value.code() == grpc.StatusCode.INVALID_ARGUMENT
+
+
+def test_assemble_records_agent_skill_usage() -> None:
+    """A skill whose guidance is routed into an agent package counts as used ("Most used" on the Plugins page)."""
+    from msn_ai.agents.marketplace import InMemorySkillUsageStore
+
+    usage = InMemorySkillUsageStore()
+    engine = ContextEngine(estimator=HeuristicEstimator())
+    deps = SimpleNamespace(context_engine=engine, skill_usage=usage)
+    port = free_port()
+    server = build_server([register_context], deps, port)
+    server.start()
+    ch = grpc.insecure_channel(f"127.0.0.1:{port}")
+    try:
+        stub = ai_pb2_grpc.ContextServiceStub(ch)
+        pkg = stub.Assemble(ai_pb2.AssembleRequest(contract=contract(goal="Fix the flaky test in the checkout suite with TDD"), token_budget=16000,
+                                                   instruction_delivery="per_turn"))
+        routed = [r for s in pkg.slots if s.name == "references" for r in s.source_refs if r.startswith("skill://")]
+        assert routed, "expected at least one routed skill reference"
+        rows = usage.summary("t1", 30)
+        assert rows and all(r.agent_uses >= 1 and r.roles.get("developer") for r in rows)
+        assert {r.skill_id for r in rows} == {ref.split("://")[1].split("@")[0] for ref in routed}
+    finally:
+        ch.close()
+        server.stop(None)

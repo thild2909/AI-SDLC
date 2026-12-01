@@ -30,7 +30,7 @@ const Body = z.object({
   })).min(1).max(200),
   mode: z.enum(['supervised', 'autonomous']).default('supervised'),
   context: z.object({ projectId: z.string().max(200).optional(), workItemId: z.string().max(200).optional() }).optional(),
-  options: z.object({ webSearch: z.boolean().optional(), memory: z.boolean().optional(), plugins: z.array(z.enum(PLUGIN_IDS as [string, ...string[]])).max(20).optional(), skills: z.array(z.string().regex(/^[a-z0-9][a-z0-9._-]{1,129}$/)).max(6).optional() }).optional(),
+  options: z.object({ webSearch: z.boolean().optional(), memory: z.boolean().optional(), plugins: z.array(z.enum(PLUGIN_IDS as [string, ...string[]])).max(20).optional(), skills: z.array(z.string().regex(/^[a-z0-9][a-z0-9._-]{1,62}(?:\/[a-z0-9][a-z0-9._-]{0,62})?$/)).max(6).optional() }).optional(),
 });
 
 type Turn = z.infer<typeof Body>['messages'][number];
@@ -83,5 +83,5 @@ export async function POST(req: NextRequest) {
     },
     cancel() { abort.abort(); },
   });
-  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' } });
+  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-msn-build': process.env.MSN_BUILD_STAMP ?? '' } });
 }

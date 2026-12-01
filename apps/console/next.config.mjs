@@ -22,6 +22,9 @@ const securityHeaders = [
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Build stamp inlined into server AND browser code: /api/chat returns it so a tab opened before an update notices
+  // it runs an older build (version skew) and asks for a reload instead of failing on new event / card types.
+  env: { MSN_BUILD_STAMP: new Date().toISOString() },
   ...(standalone ? { output: 'standalone' } : {}),
   outputFileTracingRoot: repoRoot,
   distDir: process.env.NEXT_DIST_DIR || '.next', // separate dist dirs let parallel builds / dev servers coexist

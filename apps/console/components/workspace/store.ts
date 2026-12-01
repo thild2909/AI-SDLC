@@ -17,13 +17,15 @@ export function recoverThreads(threads: Thread[], now = Date.now()): Thread[] {
   return threads.map((t) => ({
     ...t,
     messages: t.messages.map((m) => {
-      const msg = m.streaming ? { ...m, streaming: false, status: undefined, error: m.error ?? 'Interrupted (page reloaded).' } : m;
+      // Threads saved before error codes existed: the old interruption text gets its code (→ Retry / Continue).
+      const legacy = !m.streaming && !m.errorCode && /^Interrupted \(page reloaded\)/.test(m.error ?? '') ? { ...m, errorCode: 'INTERRUPTED' } : m;
+      const msg = legacy.streaming ? { ...legacy, streaming: false, status: undefined, error: legacy.error ?? 'The page was reloaded before the answer finished.', errorCode: legacy.errorCode ?? 'INTERRUPTED' } : legacy;
       if (!msg.proposals.some((p) => p.state === 'running' || p.state === 'pending')) return msg;
       return {
         ...msg,
         proposals: msg.proposals.map((p) => {
-          if (p.state === 'running') return { ...p, state: 'failed' as const, result: 'Interrupted (page reloaded). Check the platform before retrying.' };
-          if (p.state === 'pending' && now - (p.at ?? t.updatedAt) > PROPOSAL_TTL_MS) return { ...p, state: 'failed' as const, result: 'Expired. Ask the assistant again for a new proposal.' };
+          if (p.state === 'running') return { ...p, state: 'failed' as const, result: 'Interrupted by a page reload: it may or may not have reached the platform. Check before retrying.' };
+          if (p.state === 'pending' && now - (p.at ?? t.updatedAt) > PROPOSAL_TTL_MS) return { ...p, state: 'failed' as const, expired: true, result: 'Expired: the platform may have changed since it was proposed.' };
           return p;
         }),
       };

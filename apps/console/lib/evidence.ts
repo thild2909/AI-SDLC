@@ -114,3 +114,39 @@ export const shortAcId = (target: string) => { const i = target.lastIndexOf(':')
 export function traceabilitySummary(rows: readonly TraceRowLike[]): { total: number; unexamined: number; withTests: number; withApprovals: number } {
   return { total: rows.length, unexamined: rows.filter((r) => r.unexamined).length, withTests: rows.filter((r) => r.tests.length > 0).length, withApprovals: rows.filter((r) => r.approvals.length > 0).length };
 }
+
+// ---------------------------------------------------------------- proof chain (evidence explorer)
+/** The links that prove one acceptance criterion, in the order the work flows. */
+export const CHAIN_LINKS = [
+  { key: 'tasks', label: 'Task' }, { key: 'commits', label: 'Commit' }, { key: 'tests', label: 'Test' },
+  { key: 'evidenceIds', label: 'Evidence' }, { key: 'approvals', label: 'Approval' }, { key: 'releases', label: 'Release' },
+] as const satisfies ReadonlyArray<{ key: keyof TraceRowLike; label: string }>;
+export type ChainKey = (typeof CHAIN_LINKS)[number]['key'];
+export interface ChainLink { key: ChainKey; label: string; items: readonly string[]; present: boolean }
+export interface ProofChain { links: ChainLink[]; /** First missing link (where proof stops), null when complete. */ breaksAt: ChainKey | null; /** Links present up to the first gap. */ reach: number }
+
+/** One AC's proof chain. `upTo` limits the links that are expected yet (e.g. no release before the work item ships). */
+export function proofChain(row: TraceRowLike, upTo: ChainKey = 'releases'): ProofChain {
+  const last = CHAIN_LINKS.findIndex((l) => l.key === upTo);
+  const links = CHAIN_LINKS.map((l) => ({ key: l.key, label: l.label, items: row[l.key] as readonly string[], present: (row[l.key] as readonly string[]).length > 0 }));
+  const gap = links.findIndex((l, i) => i <= last && !l.present);
+  return { links, breaksAt: gap < 0 ? null : links[gap]!.key, reach: gap < 0 ? last + 1 : gap };
+}
+
+/** Which links can be expected at a work item status (approvals once awaiting approval, releases once releasing). */
+export function expectedChainEnd(status: string): ChainKey {
+  if (['releasing', 'done', 'rolled_back'].includes(status)) return 'releases';
+  if (status === 'awaiting_approval') return 'approvals';
+  return 'evidenceIds';
+}
+
+export interface ChainSummary { total: number; complete: number; unexamined: number; breaks: Partial<Record<ChainKey, number>> }
+export function chainSummary(rows: readonly TraceRowLike[], upTo: ChainKey): ChainSummary {
+  const breaks: Partial<Record<ChainKey, number>> = {};
+  let complete = 0;
+  for (const r of rows) {
+    const c = proofChain(r, upTo);
+    if (c.breaksAt) breaks[c.breaksAt] = (breaks[c.breaksAt] ?? 0) + 1; else complete += 1;
+  }
+  return { total: rows.length, complete, unexamined: rows.filter((r) => r.unexamined).length, breaks };
+}

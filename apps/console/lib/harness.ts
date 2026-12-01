@@ -193,3 +193,36 @@ export function parseLimits(raw: Partial<Record<BudgetKey, string>>): Partial<Re
 export const ROW_GROUP_LABEL: Record<string, string> = { side_effect: 'Side-effect class', effect: 'Declared effects', git: 'Git operations', platform_rule: 'Platform rules', content: 'Content' };
 export function approvalTone(v: string): Tone { return v === 'two_person' ? 'bad' : v === 'human' ? 'warn' : v === 'rule' ? 'ok' : 'muted'; }
 export const APPROVAL_LABEL: Record<string, string> = { human: 'Human', two_person: '2 humans', rule: 'Rule', 'n/a': 'n/a (denied)' };
+
+// ---------------------------------------------------------------- list wording (sessions page)
+/** Session state in plain words + tone. ready_for_verification is NOT success: the quality gates decide. */
+export const SESSION_STATE_TEXT: Record<string, { label: string; tone: Tone }> = {
+  queued: { label: 'Queued', tone: 'muted' }, provisioning: { label: 'Starting sandbox', tone: 'muted' },
+  running: { label: 'Running', tone: 'info' }, pausing: { label: 'Pausing', tone: 'warn' }, paused: { label: 'Paused', tone: 'warn' },
+  ready_for_verification: { label: 'Handed to verification', tone: 'info' }, escalated: { label: 'Escalated to a person', tone: 'warn' },
+  refused: { label: 'Refused by policy', tone: 'bad' }, failed: { label: 'Failed', tone: 'bad' }, cancelled: { label: 'Cancelled', tone: 'muted' },
+};
+export const sessionStateText = (state: string) => SESSION_STATE_TEXT[state] ?? { label: state.replace(/_/g, ' '), tone: 'warn' as Tone };
+
+/**
+ * Share of the session budget used, on the dimension closest to its limit (USD or tokens). null without a limit.
+ * Used for the small spend bar in the sessions list.
+ */
+export function spendShare(spent: { tokens: number; usd: number } | null | undefined, limit: { tokens: number; usd: number } | null | undefined): { pct: number; dim: 'usd' | 'tokens' } | null {
+  if (!spent || !limit) return null;
+  const usd = limit.usd > 0 ? spent.usd / limit.usd : -1;
+  const tok = limit.tokens > 0 ? spent.tokens / limit.tokens : -1;
+  if (usd < 0 && tok < 0) return null;
+  return usd >= tok ? { pct: Math.round(usd * 100), dim: 'usd' } : { pct: Math.round(tok * 100), dim: 'tokens' };
+}
+
+/** Problems worth a line at the top of the runtime summary (empty = healthy). */
+export function runnerIssues(h: Pick<RunnerHealth, 'draining' | 'drivers' | 'profiles' | 'freeSlots' | 'backlog'>): string[] {
+  const out: string[] = [];
+  if (h.draining) out.push('The runner is draining: it finishes current sessions but takes no new ones.');
+  for (const d of h.drivers) if (!d.healthy) out.push(`Sandbox driver ${d.name} is unavailable${d.detail ? `: ${d.detail}` : '.'}`);
+  const refused = h.profiles.filter((p) => !p.attestable);
+  if (refused.length) out.push(`${refused.length} sandbox profile${refused.length === 1 ? ' is' : 's are'} refused (cannot be attested): ${refused.map((p) => p.profileId).join(', ')}.`);
+  if (h.freeSlots === 0 && h.backlog > 0) out.push(`All slots are busy and ${h.backlog} session${h.backlog === 1 ? ' is' : 's are'} waiting.`);
+  return out;
+}

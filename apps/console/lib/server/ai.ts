@@ -107,4 +107,32 @@ export const skillsApi = {
   history: (role: AgentRoleId) => call<{ items: RoleSkillBinding[] }>(`/v1/agents/roles/${enc(role)}/skills/history`),
   prompt: (role: AgentRoleId) => call<{ role: AgentRoleId; skills: string[]; prompt: string }>(`/v1/agents/roles/${enc(role)}/prompt`),
 };
+// ============================================================================ plugin marketplaces + skill usage
+// AI service `/v1/marketplaces*`, `/v1/skills/usage` (msn_ai.agents.marketplace): GitHub repositories in the Claude Code
+// plugin layout, scanned + scored; skills import as drafts, connectors are created as platform integrations by the console.
+export interface Criterion { id: string; label: string; points: number; max: number; detail: string }
+export interface MarketplaceView {
+  marketplaceId: string; sourceUrl: string; ref: string; name: string; description: string; layout: string; status: 'ok' | 'error'; error: string | null;
+  commitSha: string | null; repoMeta: { stars?: number; forks?: number; pushedAt?: string | null; archived?: boolean; license?: string | null; fullName?: string; topics?: string[] };
+  score: number; criteria: Criterion[]; addedBy: string; addedAt: string; syncedAt: string | null; skills: number; connectors: number; imported: number;
+}
+export interface MarketplaceItemView {
+  marketplaceId: string; itemId: string; kind: 'skill' | 'connector'; plugin: string; name: string; description: string; path: string; contentSha: string;
+  connector: { serverName: string; url: string; transport: string } | null; importable: boolean; score: number; criteria: Criterion[]; findings: string[];
+  importedAs: string | null; importedSha: string | null; importedBy: string | null; importedAt: string | null; updateAvailable: boolean; bodyChars: number; preview: string;
+}
+export interface SkillUsageView { skillId: string; uses: number; agentUses: number; assistantUses: number; lastUsedAt: string | null; roles: Record<string, number> }
+
+export const marketplaceApi = {
+  list: () => call<{ items: MarketplaceView[] }>('/v1/marketplaces'),
+  add: (url: string, ref?: string) => call<MarketplaceView>('/v1/marketplaces', { method: 'POST', body: JSON.stringify({ url, ...(ref ? { ref } : {}) }) }),
+  sync: (marketplaceId: string) => call<MarketplaceView>('/v1/marketplaces:sync', { method: 'POST', body: JSON.stringify({ marketplaceId }) }),
+  remove: (marketplaceId: string) => call<{ removed: string }>('/v1/marketplaces:remove', { method: 'POST', body: JSON.stringify({ marketplaceId }) }),
+  items: (q: { marketplaceId?: string; kind?: 'skill' | 'connector' } = {}) => call<{ items: MarketplaceItemView[] }>(`/v1/marketplaces/items${qs(q)}`),
+  importSkill: (marketplaceId: string, itemId: string, skillId?: string) => call<SkillVersion>('/v1/marketplaces:import', { method: 'POST', body: JSON.stringify({ marketplaceId, itemId, ...(skillId ? { skillId } : {}) }) }),
+  markImported: (marketplaceId: string, itemId: string, integrationId: string) => call<MarketplaceItemView>('/v1/marketplaces:imported', { method: 'POST', body: JSON.stringify({ marketplaceId, itemId, integrationId }) }),
+  usage: (days = 30) => call<{ days: number; items: SkillUsageView[] }>(`/v1/skills/usage${qs({ days })}`),
+  recordUsage: (skills: string[]) => call<{ recorded: string[] }>('/v1/skills/usage', { method: 'POST', body: JSON.stringify({ skills, source: 'assistant' }) }),
+};
+
 export const isAgentRole = (r: string): r is AgentRoleId => (AGENT_ROLES as readonly string[]).includes(r);

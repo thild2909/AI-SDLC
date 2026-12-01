@@ -37,12 +37,14 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
+    ".next-live/types/**/*.ts",
     ".next-preview/types/**/*.ts",
     ".next-prod-new/types/**/*.ts",
     ".next-prod/types/**/*.ts",
     ".next-verify/types/**/*.ts",
     ".next/types/**/*.ts",
-    "next-env.d.ts"
+    "next-env.d.ts",
+    ".next-live2/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

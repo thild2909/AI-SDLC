@@ -9,7 +9,7 @@ import { NextResponse } from 'next/server';
 import { hasRole } from '@/lib/auth';
 import { describeError } from '@/lib/errors';
 import type { PluginCatalog, SkillLite } from '@/lib/plugins';
-import { AiHttpError, AiNotConnectedError, skillsApi } from '@/lib/server/ai';
+import { AiHttpError, AiNotConnectedError, marketplaceApi, skillsApi } from '@/lib/server/ai';
 import { getVerifiedSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 
@@ -19,12 +19,15 @@ export const runtime = 'nodejs';
 export async function GET() {
   const session = await getVerifiedSession();
   if (!session) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
-  const [skills, connectors] = await Promise.allSettled([skillsApi.catalog(), api().then((c) => c.admin.integrations.directory.query())]);
+  const [skills, connectors, usage] = await Promise.allSettled([skillsApi.catalog(), api().then((c) => c.admin.integrations.directory.query()), marketplaceApi.usage(30)]);
+  const used = new Map((usage.status === 'fulfilled' ? usage.value.items : []).map((u) => [u.skillId, u]));
   const body: PluginCatalog = {
     skills: skills.status === 'fulfilled' ? skills.value.items.map((s): SkillLite => ({
       skillId: s.skillId, title: s.effective?.title ?? s.versions.at(-1)?.title ?? s.skillId, summary: s.effective?.summary ?? s.versions.at(-1)?.summary ?? '',
       status: s.effective?.status ?? null, source: s.effective?.source ?? s.versions.at(-1)?.source ?? null, version: s.effective?.version ?? null,
       roles: s.roles, hasDraft: s.versions.some((v) => v.status === 'draft'), keywords: s.effective?.keywords ?? [],
+      uses: used.get(s.skillId)?.uses ?? 0, agentUses: used.get(s.skillId)?.agentUses ?? 0, assistantUses: used.get(s.skillId)?.assistantUses ?? 0,
+      lastUsedAt: used.get(s.skillId)?.lastUsedAt ?? null,
     })) : [],
     connectors: connectors.status === 'fulfilled' ? connectors.value.items : [],
     canManageConnectors: connectors.status === 'fulfilled' ? connectors.value.canManage : false,

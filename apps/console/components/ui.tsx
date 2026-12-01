@@ -1,7 +1,7 @@
 /** Presentational primitives (server- and client-safe; no hooks). */
-import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronRight, CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { ErrorView } from '@/lib/errors';
 import { formatDateTime, humanize } from '@/lib/format';
 import { TONE_BADGE, TONE_GLYPH, severityTone, statusTone, type Tone } from '@/lib/status';
@@ -15,6 +15,21 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </header>
+  );
+}
+
+/** "Back" link above a page title: arrow icon + parent page, with optional further crumbs (e.g. Work items / Project). */
+export function BackLink({ href, label, trail = [] }: { href: string; label: ReactNode; trail?: { href?: string; label: ReactNode }[] }) {
+  return (
+    <nav aria-label="Breadcrumb" className="-ml-2.5 mb-3 flex min-w-0 flex-wrap items-center gap-0.5 text-sm">
+      <Link href={href} className="back-link"><ArrowLeft className="size-4" aria-hidden />{label}</Link>
+      {trail.map((c, i) => (
+        <Fragment key={i}>
+          <ChevronRight className="size-3.5 shrink-0 text-zinc-400 dark:text-zinc-600" aria-hidden />
+          {c.href ? <Link href={c.href} className="back-link">{c.label}</Link> : <span className="truncate px-2.5 text-zinc-500 dark:text-zinc-400" aria-current="page">{c.label}</span>}
+        </Fragment>
+      ))}
+    </nav>
   );
 }
 
