@@ -1,0 +1,11 @@
+[project]
+name = "msn-aisdlc-workspace"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = []
+
+[tool.uv.workspace]
+members = ["gen/python", "services/ai", "services/model-gateway"]
+
+[dependency-groups]
+dev = ["grpcio-tools>=1.66", "psycopg[binary]>=3.2", "neo4j>=5.26"]

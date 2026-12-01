@@ -1,0 +1,69 @@
+"""Shared vocabulary (docs/03 §3) as Python enums + mapping to/from protobuf enums.
+
+Never redeclare these elsewhere in msn_ai. Proto enum values are prefixed (RISK_TIER_T2); domain code uses "T2".
+"""
+from __future__ import annotations
+
+from enum import StrEnum
+
+from msn.common.v1 import common_pb2 as pb
+
+
+class RiskTier(StrEnum):
+    T0 = "T0"; T1 = "T1"; T2 = "T2"; T3 = "T3"; T4 = "T4"  # noqa: E702
+
+
+class Autonomy(StrEnum):
+    L0 = "L0"; L1 = "L1"; L2 = "L2"; L3 = "L3"; L4 = "L4"  # noqa: E702
+
+
+class SideEffect(StrEnum):
+    SE0 = "SE0"; SE1 = "SE1"; SE2 = "SE2"; SE3 = "SE3"; SE4 = "SE4"  # noqa: E702
+
+
+class ProofLevel(StrEnum):
+    P0 = "P0"; P1 = "P1"; P2 = "P2"; P3 = "P3"; P4 = "P4"  # noqa: E702
+
+
+class Trust(StrEnum):
+    SYSTEM = "system"; APPROVED = "approved"; INTERNAL = "internal"; UNTRUSTED = "untrusted"  # noqa: E702
+
+
+class DecidedBy(StrEnum):
+    RULE = "rule"; MODEL = "model"; HUMAN = "human"; SYSTEM = "system"  # noqa: E702
+
+
+class AgentRole(StrEnum):
+    PRODUCT = "product"; BA = "ba"; ARCHITECT = "architect"; PLANNER = "planner"; DEVELOPER = "developer"  # noqa: E702
+    QA = "qa"; SECURITY = "security"; DEVOPS = "devops"; REVIEWER = "reviewer"; VERIFIER = "verifier"  # noqa: E702
+    DOCS = "docs"; RELEASE = "release"; ORCHESTRATOR = "orchestrator"  # noqa: E702
+
+
+# ---- proto <-> domain mapping -------------------------------------------------------------
+def _pair(prefix: str, enum_cls: type[StrEnum], proto_enum: object, upper: bool = True) -> tuple[dict, dict]:
+    to_pb: dict = {}
+    from_pb: dict = {}
+    for member in enum_cls:
+        name = f"{prefix}_{member.value.upper() if upper else member.value}"
+        num = getattr(proto_enum, name)
+        to_pb[member] = num
+        from_pb[num] = member
+    return to_pb, from_pb
+
+
+RISK_TO_PB, RISK_FROM_PB = _pair("RISK_TIER", RiskTier, pb)
+AUTONOMY_TO_PB, AUTONOMY_FROM_PB = _pair("AUTONOMY_LEVEL", Autonomy, pb)
+SE_TO_PB, SE_FROM_PB = _pair("SIDE_EFFECT_CLASS", SideEffect, pb)
+PROOF_TO_PB, PROOF_FROM_PB = _pair("PROOF_LEVEL", ProofLevel, pb)
+TRUST_TO_PB, TRUST_FROM_PB = _pair("TRUST_LEVEL", Trust, pb)
+DECIDED_TO_PB, DECIDED_FROM_PB = _pair("DECIDED_BY", DecidedBy, pb)
+ROLE_TO_PB, ROLE_FROM_PB = _pair("AGENT_ROLE", AgentRole, pb)
+
+_ORDER = {
+    RiskTier: list(RiskTier), Autonomy: list(Autonomy), SideEffect: list(SideEffect), ProofLevel: list(ProofLevel),
+}
+
+
+def at_least(value: StrEnum, minimum: StrEnum) -> bool:
+    order = _ORDER[type(value)]
+    return order.index(value) >= order.index(minimum)  # type: ignore[arg-type]

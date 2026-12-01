@@ -1,0 +1,5 @@
+packages:
+  - "services/platform"
+  - "services/tool-gateway"
+  - "services/console"
+  - "packages/ts/*"

@@ -1,0 +1,38 @@
+syntax = "proto3";
+package msn.tools.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/gen/go/msn/tools/v1;toolsv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+
+// Universal Tool Gateway (TypeScript, services/tool-gateway) — docs/03 §12.
+service ToolGateway {
+  rpc Catalog(CatalogRequest) returns (CatalogResponse);       // progressive toolsets, core first
+  rpc Invoke(InvokeRequest) returns (ToolEnvelope);
+  rpc Reconcile(ReconcileRequest) returns (ToolEnvelope);      // after crash: idempotency-key lookup
+}
+
+message CatalogRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; repeated string enabled_toolsets = 3; }
+message ToolDescriptor {
+  string tool_id = 1; string capability = 2; string version = 3; string summary_for_agent = 4;
+  google.protobuf.Struct input_schema = 5; repeated string effects = 6; msn.common.v1.SideEffectClass side_effect_class = 7;
+  string toolset = 8; string risk_level = 9;
+}
+message CatalogResponse { repeated ToolDescriptor tools = 1; repeated string hidden_toolsets = 2; }
+
+message InvokeRequest {
+  msn.common.v1.TenantScope scope = 1; string task_id = 2; string session_id = 3; string agent_run_id = 4;
+  string capability = 5; google.protobuf.Struct args = 6; string idempotency_key = 7; int64 fencing_token = 8;
+  string policy_decision_id = 9;   // single-use token when the harness already obtained an allow/approved ask
+}
+message ReconcileRequest { msn.common.v1.TenantScope scope = 1; string idempotency_key = 2; }
+
+message ToolAttempt { string backend = 1; bool ok = 2; msn.common.v1.ErrorCode code = 3; int32 elapsed_ms = 4; string skipped = 5; }
+message ToolEnvelope {
+  bool ok = 1; string capability = 2; string tool_id = 3; string backend = 4;
+  repeated google.protobuf.Struct items = 5; msn.common.v1.TrustLevel trust = 6;
+  repeated ToolAttempt attempts = 7; int32 elapsed_ms = 8; msn.common.v1.Error error = 9;
+  string invocation_id = 10; string policy_decision_id = 11; string wrapped = 12;   // nonce-framed untrusted text
+  string overflow_ref = 13;
+}

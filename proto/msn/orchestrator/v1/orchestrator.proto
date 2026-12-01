@@ -1,0 +1,20 @@
+syntax = "proto3";
+package msn.orchestrator.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/gen/go/msn/orchestrator/v1;orchestratorv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+
+// Go orchestrator (services/orchestrator) — thin gRPC facade over Temporal workflows.
+// Workflow "WorkItemLifecycle" owns: intake → clarify (signals) → spec approve (signal) → plan →
+// run feature graph (LangGraph via AgentGraphService) → gates → approval (signal) → release → done → memory capture.
+service OrchestratorService {
+  rpc SubmitWorkItem(SubmitWorkItemRequest) returns (WorkflowRef);
+  rpc Signal(SignalRequest) returns (msn.common.v1.Error);     // answer | spec_approved | plan_approved | approval_decided | cancel
+  rpc Describe(WorkflowRef) returns (WorkflowState);
+}
+message SubmitWorkItemRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string title = 3; string description = 4; string repo_ref = 5; string base_commit = 6; repeated string touched_paths = 7; }
+message WorkflowRef { string tenant_id = 1; string workflow_id = 2; string run_id = 3; }
+message SignalRequest { WorkflowRef ref = 1; string name = 2; google.protobuf.Struct payload = 3; string actor = 4; }
+message WorkflowState { WorkflowRef ref = 1; string phase = 2; string status = 3; google.protobuf.Struct detail = 4; repeated string pending_signals = 5; }
