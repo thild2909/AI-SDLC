@@ -21,6 +21,7 @@ func Register(g *grpc.Server, w *World) {
 	platformv1.RegisterEvidenceServiceServer(g, Evidence{W: w})
 	platformv1.RegisterInboxServiceServer(g, Inbox{W: w})
 	platformv1.RegisterEventServiceServer(g, Events{W: w})
+	platformv1.RegisterReleaseServiceServer(g, Release{R: w.Rel})
 }
 
 // StartBufconn serves the fakes in memory and returns connected clients plus a stop func.
@@ -57,6 +58,7 @@ func StartTCP(w *World) (aiAddr, platformAddr string, stop func(), err error) {
 	platformv1.RegisterEvidenceServiceServer(pl, Evidence{W: w})
 	platformv1.RegisterInboxServiceServer(pl, Inbox{W: w})
 	platformv1.RegisterEventServiceServer(pl, Events{W: w})
+	platformv1.RegisterReleaseServiceServer(pl, Release{R: w.Rel})
 	go func() { _ = ai.Serve(aiLis) }()
 	go func() { _ = pl.Serve(plLis) }()
 	return aiLis.Addr().String(), plLis.Addr().String(), func() { ai.Stop(); pl.Stop() }, nil

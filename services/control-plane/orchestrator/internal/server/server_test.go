@@ -34,11 +34,12 @@ type fakeTemporal struct {
 	tenants  map[string]string
 	signals  []string
 	payloads []model.SignalPayload
-	state    model.DescribeState
+	state    any
+	running  map[string]bool
 }
 
 func newFake() *fakeTemporal {
-	return &fakeTemporal{started: map[string]client.StartWorkflowOptions{}, closed: map[string]bool{}, tenants: map[string]string{}}
+	return &fakeTemporal{started: map[string]client.StartWorkflowOptions{}, closed: map[string]bool{}, tenants: map[string]string{}, running: map[string]bool{}}
 }
 
 func (f *fakeTemporal) ExecuteWorkflow(_ context.Context, o client.StartWorkflowOptions, wf any, args ...any) (client.WorkflowRun, error) {
@@ -80,8 +81,12 @@ func (f *fakeTemporal) DescribeWorkflowExecution(_ context.Context, id, _ string
 		tenant = "acme"
 	}
 	p, _ := converter.GetDefaultDataConverter().ToPayload(tenant)
+	st := enumspb.WORKFLOW_EXECUTION_STATUS_COMPLETED
+	if f.running[id] {
+		st = enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING
+	}
 	return &workflowservice.DescribeWorkflowExecutionResponse{WorkflowExecutionInfo: &workflowpb.WorkflowExecutionInfo{
-		Execution: &commonpb.WorkflowExecution{WorkflowId: id, RunId: "run-old"}, Memo: &commonpb.Memo{Fields: map[string]*commonpb.Payload{memoTenant: p}},
+		Status: st, Execution: &commonpb.WorkflowExecution{WorkflowId: id, RunId: "run-old"}, Memo: &commonpb.Memo{Fields: map[string]*commonpb.Payload{memoTenant: p}},
 	}}, nil
 }
 

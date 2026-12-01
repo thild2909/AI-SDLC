@@ -18,6 +18,10 @@ import (
 const (
 	changeBaseline  = "wil-baseline"
 	versionBaseline = workflow.Version(1)
+	// wil-await-release: at `releasing`, T2+ work items whose release gates do not pass yet wait for a deployment's
+	// `release_verified` signal (ReleaseWorkflow records smoke/canary/telemetry evidence) and re-evaluate G5/G6.
+	changeAwaitRelease  = "wil-await-release"
+	versionAwaitRelease = workflow.Version(1)
 )
 
 // WorkItemLifecycle is the durable work-item lifecycle (docs/03 §6.1, §16; docs/00 §5):
@@ -82,6 +86,11 @@ func (s *lifecycle) listen(root workflow.Context) {
 				s.onSignal(n, p)
 			})
 		}
+		sel.AddReceive(workflow.GetSignalChannel(gctx, model.SignalReleaseVerified), func(c workflow.ReceiveChannel, _ bool) {
+			var p model.SignalPayload
+			c.Receive(gctx, &p)
+			s.releaseVerified = append(s.releaseVerified, p)
+		})
 		sel.AddReceive(workflow.GetSignalChannel(gctx, model.SignalLeaseExpired), func(c workflow.ReceiveChannel, _ bool) {
 			var e model.LeaseExpiredSignal
 			c.Receive(gctx, &e)
@@ -159,6 +168,11 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 	var rel domain.GateSummary
 	if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: s.tier, Gates: domain.ReleaseGates(s.tier)}).Get(ctx, &rel); err != nil {
 		return err
+	}
+	if v := workflow.GetVersion(ctx, changeAwaitRelease, workflow.DefaultVersion, versionAwaitRelease); v >= versionAwaitRelease && !domain.EvaluateGates(rel).Passed && domain.ReleaseNeedsDeployment(s.tier) {
+		if err := s.awaitReleaseVerified(ctx, &rel); err != nil {
+			return err
+		}
 	}
 	if ev := domain.EvaluateGates(rel); !ev.Passed {
 		_ = s.transitionWI(ctx, "rolled_back", "rollback")
@@ -422,6 +436,37 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 }
 
 // ======================================================================== release
+
+// awaitReleaseVerified waits (bounded by ReleaseVerifyTimeout) for deployments of a release containing this work
+// item; each `release_verified` signal re-evaluates the release gates until they pass. Production evidence (G6) is
+// recorded only by a production deployment, so T3+ keep waiting through staging releases.
+func (s *lifecycle) awaitReleaseVerified(ctx workflow.Context, rel *domain.GateSummary) error {
+	deadline := workflow.Now(ctx).Add(s.opt.ReleaseVerifyTimeout)
+	s.emit(ctx, "work_item.awaiting_release", map[string]any{"gates": rel.Results, "timeout": s.opt.ReleaseVerifyTimeout.String()})
+	seen := len(s.releaseVerified)
+	for !domain.EvaluateGates(*rel).Passed {
+		remaining := deadline.Sub(workflow.Now(ctx))
+		if remaining <= 0 {
+			return nil
+		}
+		ok, err := s.await(ctx, []string{model.SignalReleaseVerified}, remaining, func() bool { return len(s.releaseVerified) > seen })
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
+		p := s.releaseVerified[len(s.releaseVerified)-1]
+		seen = len(s.releaseVerified)
+		var next domain.GateSummary
+		if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: s.in.Scope, WorkItemID: s.in.WorkItemID, Tier: s.tier, Gates: domain.ReleaseGates(s.tier)}).Get(ctx, &next); err != nil {
+			return err
+		}
+		*rel = next
+		s.emit(ctx, "work_item.release_verified", map[string]any{"release_id": p.Str("release_id"), "deployment_id": p.Str("deployment_id"), "environment_id": p.Str("environment_id"), "passed": domain.EvaluateGates(*rel).Passed})
+	}
+	return nil
+}
 
 func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
 	maxSE := s.plan.MaxSideEffect()

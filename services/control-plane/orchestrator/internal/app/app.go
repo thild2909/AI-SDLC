@@ -32,6 +32,8 @@ import (
 func Register(r worker.Registry, acts *activities.Activities, sw *activities.Sweeper) {
 	r.RegisterWorkflowWithOptions(workflows.WorkItemLifecycle, workflow.RegisterOptions{Name: model.WorkItemLifecycleName})
 	r.RegisterWorkflowWithOptions(workflows.LeaseRecovery, workflow.RegisterOptions{Name: model.LeaseRecoveryName})
+	r.RegisterWorkflowWithOptions(workflows.ReleaseWorkflow, workflow.RegisterOptions{Name: model.ReleaseWorkflowName})
+	r.RegisterWorkflowWithOptions(workflows.RollbackWorkflow, workflow.RegisterOptions{Name: model.RollbackWorkflowName})
 	r.RegisterActivity(acts)
 	if sw != nil {
 		r.RegisterActivityWithOptions(sw.SweepLeases, activity.RegisterOptions{Name: "SweepLeases"})
@@ -106,7 +108,7 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 // NewGRPCServer builds the OrchestratorService gRPC server (+ standard health service).
 func NewGRPCServer(tc server.TemporalAPI, cfg config.Config, m *telemetry.Metrics) *grpc.Server {
 	g := grpc.NewServer()
-	orchestratorv1.RegisterOrchestratorServiceServer(g, &server.Server{Temporal: tc, TaskQueue: cfg.TaskQueue, Defaults: cfg.Lifecycle, Observer: m})
+	orchestratorv1.RegisterOrchestratorServiceServer(g, &server.Server{Temporal: tc, TaskQueue: cfg.TaskQueue, Defaults: cfg.Lifecycle, ReleaseDefaults: cfg.Release, Observer: m})
 	hs := health.NewServer()
 	hs.SetServingStatus("msn.orchestrator.v1.OrchestratorService", healthpb.HealthCheckResponse_SERVING)
 	healthpb.RegisterHealthServer(g, hs)

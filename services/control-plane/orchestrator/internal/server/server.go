@@ -42,7 +42,9 @@ type Server struct {
 	TaskQueue string
 	// Defaults are the lifecycle options put in every new workflow input (timeouts, bounds).
 	Defaults model.Options
-	Observer Observer
+	// ReleaseDefaults are put in every new ReleaseWorkflow / RollbackWorkflow input.
+	ReleaseDefaults model.ReleaseOptions
+	Observer        Observer
 }
 
 const memoTenant = "tenant_id"
@@ -87,7 +89,12 @@ func (s *Server) SubmitWorkItem(ctx context.Context, req *orchestratorv1.SubmitW
 // Signal maps a facade signal to the workflow signal. Business refusals come back in-band as msn.common.v1.Error.
 func (s *Server) Signal(ctx context.Context, req *orchestratorv1.SignalRequest) (*commonv1.Error, error) {
 	name := req.GetName()
-	if !isPublicSignal(name) {
+	if isReleaseWorkflow(req.GetRef().GetWorkflowId()) {
+		if !isReleaseSignal(name) {
+			s.observeSignal(name, false)
+			return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, Message: fmt.Sprintf("unknown release signal %q (allowed: %s)", name, strings.Join(model.ReleaseSignals, ", "))}, nil
+		}
+	} else if !isPublicSignal(name) {
 		s.observeSignal(name, false)
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, Message: fmt.Sprintf("unknown signal %q (allowed: %s)", name, strings.Join(model.PublicSignals, ", "))}, nil
 	}
@@ -127,6 +134,17 @@ func (s *Server) Describe(ctx context.Context, ref *orchestratorv1.WorkflowRef) 
 	if err != nil {
 		return nil, toStatus(err)
 	}
+	if isReleaseWorkflow(ref.GetWorkflowId()) {
+		var rd model.ReleaseDescribe
+		if err := v.Get(&rd); err != nil {
+			return nil, status.Errorf(codes.Internal, "decode describe: %v", err)
+		}
+		detail, err := toStruct(rd)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "encode detail: %v", err)
+		}
+		return &orchestratorv1.WorkflowState{Ref: ref, Phase: rd.Phase, Status: rd.Status, Detail: detail, PendingSignals: rd.PendingSignals}, nil
+	}
 	var d model.DescribeState
 	if err := v.Get(&d); err != nil {
 		return nil, status.Errorf(codes.Internal, "decode describe: %v", err)
@@ -143,7 +161,13 @@ func (s *Server) checkTenant(ctx context.Context, ref *orchestratorv1.WorkflowRe
 	if ref.GetTenantId() == "" || ref.GetWorkflowId() == "" {
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, Message: "ref.tenant_id and ref.workflow_id are required"}
 	}
-	if !strings.HasPrefix(ref.GetWorkflowId(), "wi-"+ref.GetTenantId()+"-") {
+	owned := false
+	for _, p := range []string{"wi-", "rel-", "rb-"} {
+		if strings.HasPrefix(ref.GetWorkflowId(), p+ref.GetTenantId()+"-") {
+			owned = true
+		}
+	}
+	if !owned {
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_PERMISSION_DENIED, Message: "workflow does not belong to the tenant"}
 	}
 	d, err := s.Temporal.DescribeWorkflowExecution(ctx, ref.GetWorkflowId(), ref.GetRunId())
@@ -176,6 +200,19 @@ func (s *Server) observeSignal(name string, ok bool) {
 	if s.Observer != nil {
 		s.Observer.Signalled(name, ok)
 	}
+}
+
+func isReleaseWorkflow(id string) bool {
+	return strings.HasPrefix(id, "rel-") || strings.HasPrefix(id, "rb-")
+}
+
+func isReleaseSignal(n string) bool {
+	for _, x := range model.ReleaseSignals {
+		if x == n {
+			return true
+		}
+	}
+	return false
 }
 
 func isPublicSignal(n string) bool {
@@ -227,4 +264,85 @@ func toStruct(v any) (*structpb.Struct, error) {
 		return nil, err
 	}
 	return structpb.NewStruct(m)
+}
+
+// StartRelease starts ReleaseWorkflow with id rel-<tenant>-<deploymentId>. The platform creates a new deployment id for
+// every submission (promotion, re-submission after a failure), so the id is idempotent per run: a running workflow is
+// reused (USE_EXISTING) and a closed one is never restarted (REJECT_DUPLICATE; its last run is returned).
+func (s *Server) StartRelease(ctx context.Context, req *orchestratorv1.StartReleaseRequest) (*orchestratorv1.WorkflowRef, error) {
+	sc := req.GetScope()
+	if sc.GetTenantId() == "" || req.GetReleaseId() == "" || req.GetDeploymentId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "scope.tenant_id, release_id and deployment_id are required")
+	}
+	id := model.ReleaseWorkflowID(sc.GetTenantId(), req.GetDeploymentId())
+	in := model.ReleaseInput{Scope: model.Scope{TenantID: sc.GetTenantId(), ProjectID: sc.GetProjectId(), Principal: sc.GetPrincipal()}, ReleaseID: req.GetReleaseId(), DeploymentID: req.GetDeploymentId(), Options: s.ReleaseDefaults.WithDefaults()}
+	return s.startOnce(ctx, id, model.ReleaseWorkflowName, in, map[string]any{memoTenant: sc.GetTenantId(), "release_id": req.GetReleaseId(), "deployment_id": req.GetDeploymentId()})
+}
+
+// RequestRollback: a running ReleaseWorkflow of the deployment gets the `rollback` signal; otherwise (finished, or
+// never run here) a RollbackWorkflow (rb-<tenant>-<deploymentId>) executes the recorded rollback plan.
+func (s *Server) RequestRollback(ctx context.Context, req *orchestratorv1.RollbackReleaseRequest) (*orchestratorv1.WorkflowRef, error) {
+	sc := req.GetScope()
+	if sc.GetTenantId() == "" || req.GetReleaseId() == "" || req.GetDeploymentId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "scope.tenant_id, release_id and deployment_id are required")
+	}
+	actor := strings.TrimSpace(req.GetActor())
+	if actor == "" {
+		return nil, status.Error(codes.InvalidArgument, "actor is required")
+	}
+	if isAgentActor(actor) {
+		s.observeSignal(model.SignalRollback, false)
+		return nil, status.Error(codes.PermissionDenied, "a rollback requires a human actor")
+	}
+	relID := model.ReleaseWorkflowID(sc.GetTenantId(), req.GetDeploymentId())
+	d, err := s.Temporal.DescribeWorkflowExecution(ctx, relID, "")
+	if err == nil {
+		if e := s.checkTenant(ctx, &orchestratorv1.WorkflowRef{TenantId: sc.GetTenantId(), WorkflowId: relID}); e != nil {
+			return nil, status.Error(codes.PermissionDenied, e.GetMessage())
+		}
+		if d.GetWorkflowExecutionInfo().GetStatus() == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING {
+			runID := d.GetWorkflowExecutionInfo().GetExecution().GetRunId()
+			p := model.SignalPayload{Actor: actor, Data: map[string]any{"reason": req.GetReason()}}
+			if err := s.Temporal.SignalWorkflow(ctx, relID, runID, model.SignalRollback, p); err != nil {
+				s.observeSignal(model.SignalRollback, false)
+				return nil, toStatus(err)
+			}
+			s.observeSignal(model.SignalRollback, true)
+			return &orchestratorv1.WorkflowRef{TenantId: sc.GetTenantId(), WorkflowId: relID, RunId: runID}, nil
+		}
+	} else {
+		var nf *serviceerror.NotFound
+		if !errors.As(err, &nf) {
+			return nil, toStatus(err)
+		}
+	}
+	in := model.RollbackInput{Scope: model.Scope{TenantID: sc.GetTenantId(), ProjectID: sc.GetProjectId(), Principal: sc.GetPrincipal()}, ReleaseID: req.GetReleaseId(), DeploymentID: req.GetDeploymentId(),
+		Reason: req.GetReason(), Actor: actor, Options: s.ReleaseDefaults.WithDefaults()}
+	return s.startOnce(ctx, model.RollbackWorkflowID(sc.GetTenantId(), req.GetDeploymentId()), model.RollbackWorkflowName, in,
+		map[string]any{memoTenant: sc.GetTenantId(), "release_id": req.GetReleaseId(), "deployment_id": req.GetDeploymentId()})
+}
+
+func (s *Server) startOnce(ctx context.Context, id, wf string, in any, memo map[string]any) (*orchestratorv1.WorkflowRef, error) {
+	tenant, _ := memo[memoTenant].(string)
+	opts := client.StartWorkflowOptions{
+		ID: id, TaskQueue: s.taskQueue(),
+		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
+		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
+		Memo:                     memo,
+	}
+	run, err := s.Temporal.ExecuteWorkflow(ctx, opts, wf, in)
+	if err != nil {
+		var started *serviceerror.WorkflowExecutionAlreadyStarted
+		if !errors.As(err, &started) {
+			return nil, toStatus(err)
+		}
+		d, derr := s.Temporal.DescribeWorkflowExecution(ctx, id, "")
+		if derr != nil {
+			return nil, toStatus(derr)
+		}
+		s.observeSubmit(true)
+		return &orchestratorv1.WorkflowRef{TenantId: tenant, WorkflowId: id, RunId: d.GetWorkflowExecutionInfo().GetExecution().GetRunId()}, nil
+	}
+	s.observeSubmit(false)
+	return &orchestratorv1.WorkflowRef{TenantId: tenant, WorkflowId: id, RunId: run.GetRunID()}, nil
 }

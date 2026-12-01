@@ -11,6 +11,7 @@ import (
 	aiv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1"
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	platformv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/deploy"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/domain"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/model"
 	"go.temporal.io/sdk/activity"
@@ -29,6 +30,10 @@ type Activities struct {
 	C        Clients
 	Now      func() time.Time
 	Observer Observer
+	// Drivers are the deployment-target drivers (nil ⇒ deploy.Default()).
+	Drivers *deploy.Registry
+	// Sleep overrides verification waits (tests); nil ⇒ real timers.
+	Sleep func(ctx context.Context, d time.Duration) error
 }
 
 // New builds the activity set.

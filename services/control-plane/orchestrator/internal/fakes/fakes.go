@@ -83,6 +83,9 @@ type World struct {
 	FailTimes    map[string]int   // method name → number of failing calls (0 = every call)
 	Calls        map[string]int   // method name → calls observed by fail()
 
+	// --- deployments (ReleaseService fake, release.go)
+	Rel *ReleaseWorld
+
 	// --- recordings
 	ClarifyCalls    int
 	ClarifyAnswered [][]*aiv1.QA
@@ -117,6 +120,7 @@ func NewWorld(tier commonv1.RiskTier) *World {
 		},
 	}
 	w.Plan = DefaultPlan(tier)
+	w.Rel = NewReleaseWorld()
 	return w
 }
 

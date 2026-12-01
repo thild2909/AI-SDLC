@@ -218,3 +218,71 @@ the 2-person rule for SE4 is enforced by the platform before it reports `approva
   loss / drain / approval, or escalated then answered) while the task is still leased is first moved to `recovering`
   (reason `revoked`) so the next grant is a NEW, larger token (graph and harness refuse non-increasing tokens).
   Test: `TestPausedHarnessSessionResumesUnderNewToken`.
+
+## Release workflow (deployments)
+
+Durable release of one **deployment run** (a release → one environment). Rules live in the platform
+(`platform/src/deployments`, gRPC `msn.platform.v1.ReleaseService`); the workflow orchestrates, drivers run in activities.
+Same task queue (`msn-orchestration`), registered in `app.Register`.
+
+```
+StartRelease ─▶ ReleaseWorkflow (id rel-<tenant>-<deploymentId>)
+  PrepareRelease  (pre-checks: work items passed their gates, promotion order, tier limits; driver config re-validated)
+     not ready → TransitionRelease(failed, blockers)            frozen_until → durable timer (≤ FreezeMaxWait) → re-prepare
+  RequestReleaseApproval (Inbox, risk summary)  auto_approved → continue
+     wait `approval_decided` (inbox_item_id must match) ── timeout → rejected (status expired) ; rejected → rejected
+     approved → GetReleaseApproval: decision=approved ∧ DISTINCT human approvers ≥ required (2 for T3+/production) else keep waiting
+  approved → deploying: RunDeployment (driver, logs → AppendDeploymentLogs) ── fail → failed → automatic rollback
+  verifying: VerifyDeployment (health → smoke → canary window → telemetry) → RecordProductionEvidence per kind
+     (smoke | canary | telemetry; not-run kinds are never recorded) ── any failure → failed → automatic rollback
+  released → `release_verified` to wi-<tenant>-<workItem> of every included item not done
+             (signal failed = no running lifecycle → FinalizeWorkItems)
+  rollback routine: StartRollback(trigger automatic|manual) → RunRollback (plan: redeploy_previous | undeploy) + health
+                    → FinishRollback(succeeded) → rolled_back | failed ("none" plan ⇒ failed: no rollback plan)
+RequestRollback ─▶ running ReleaseWorkflow ⇒ signal `rollback` (handled after the current deploy/verify activity)
+                   otherwise RollbackWorkflow (id rb-<tenant>-<deploymentId>) runs the rollback routine (manual)
+```
+
+Signals (via `OrchestratorService.Signal`, only for `rel-`/`rb-` ids): `approval_decided` (`approved` bool or
+`decision`, `comment`, `inbox_item_id`), `cancel` (`reason`; only before deploying), `rollback` (`reason`). Approvals and
+rollbacks from `agent:`/`system:`/… actors are refused by the facade and ignored by the workflow. Query `describe`
+→ `ReleaseDescribe` (phase, status, pending signals, version, environment, required approvals, approvers, evidence ids,
+rollback id, ignored signals). Result: `released | rejected | expired | cancelled | failed | rolled_back`.
+Driver activities (`RunDeployment`, `VerifyDeployment`, `RunRollback`) run with `MaximumAttempts: 1` and heartbeats:
+a failed deploy is a result, never re-run blindly. Log sequence numbers start at `(attempt-1)·10⁶` (idempotent on seq).
+Facade id policy: `REJECT_DUPLICATE` + `USE_EXISTING` (the platform mints a new deployment id per submission).
+
+**WorkItemLifecycle integration (G5/G6 gap):** at `releasing`, behind version `wil-await-release`, a work item whose
+release gates (`G5`/`G6`) do not pass and whose tier requires them (T2+) waits for `release_verified` (internal
+signal; `MSN_WI_RELEASE_VERIFY_TIMEOUT`, default 30 days), re-evaluating the gates after each one: non-production
+`smoke` can satisfy G5; G6 for T3+ needs the production smoke/canary/telemetry evidence. Timeout → `rolled_back` as before.
+T0/T1 are unchanged; recorded histories still replay.
+
+### Drivers (`internal/deploy`, typed code; config JSON validated by the platform schema and again here)
+
+| Driver | Config (camelCase JSON) |
+|---|---|
+| `local-process` | `command` argv (required, no shell), `workdir`, `env` (no `MSN_` keys), `timeoutSec` (600), `rollbackCommand`, `undeployCommand`, + verification fields. Env passed: `MSN_RELEASE_ID`, `MSN_RELEASE_VERSION`, `MSN_ENVIRONMENT`, `MSN_DEPLOYMENT_ID`, `MSN_ARTIFACTS` (JSON), `MSN_DEPLOY_MODE`, `MSN_ROLLBACK_TO_VERSION`. Exit 0 = success; stdout/stderr streamed as logs. `healthUrl` required. |
+| `noop` (recorded) | `outcome` succeed \| fail_deploy \| fail_health \| fail_smoke \| fail_canary \| fail_rollback, `logLines` (3), + verification fields. Never executes or touches the network; calls go to a `Recorder`. |
+
+Verification fields (both): `healthUrl`, `expectStatus` (200), `healthTimeoutSec` (60), `healthIntervalSec` (2),
+`smoke` [{`name`, `url`, `expectStatus`, `contains`}] (default: the health URL), `canary` {`windowSec` (30),
+`intervalSec` (5), `minSuccessRatio` (0.95), `maxP95Ms` (2000)}. Telemetry = success ratio, error rate, p50/p95/max over
+every request made after the target became healthy (warm-up probes reported separately).
+
+### Environment
+
+| Var | Default |
+|---|---|
+| `MSN_RELEASE_APPROVAL_TIMEOUT` | `48h` |
+| `MSN_RELEASE_FREEZE_MAX_WAIT` | `24h` |
+| `MSN_RELEASE_VERIFY_TIMEOUT` | `30m` |
+| `MSN_RELEASE_DEPLOY_TIMEOUT` | `1h` |
+| `MSN_WI_RELEASE_VERIFY_TIMEOUT` | `720h` |
+
+Tests: `internal/deploy` (drivers, verification, local-process via test-binary re-exec + httptest),
+`internal/workflows/release_test.go` (happy path, auto approval, rejected, timeout, 2-person rule, agent approval
+ignored, deploy failure → auto rollback, smoke/canary/health failure → rollback, no plan, manual rollback signal,
+RollbackWorkflow redeploy/undeploy, freeze timer, pre-checks, cancel, FinalizeWorkItems fallback, T3/T2 lifecycle waits),
+`internal/server/release_server_test.go`, and `-tags integration` (`release_integration_test.go`: happy path via gRPC with
+replay, auto rollback + RollbackWorkflow, local-process driver against an httptest server).

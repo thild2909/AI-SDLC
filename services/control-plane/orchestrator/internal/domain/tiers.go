@@ -191,6 +191,17 @@ func ReleaseGates(t Tier) []string {
 	return append(out, "G6")
 }
 
+// ReleaseNeedsDeployment: the tier requires release gates (G5 and/or G6) whose evidence only a deployment records
+// (smoke, rollback readiness, production telemetry/canary/smoke) — T2+. T0/T1 reach done on pre-production proof.
+func ReleaseNeedsDeployment(t Tier) bool {
+	for _, g := range Profile(t).RequiredGates {
+		if g == "G5" || g == "G6" {
+			return true
+		}
+	}
+	return false
+}
+
 // AmbiguityThreshold returns the effective threshold: the stricter of the tier policy and the AI-proposed one.
 func AmbiguityThreshold(t Tier, proposed float64) float64 {
 	th := Profile(t).AmbiguityThreshold

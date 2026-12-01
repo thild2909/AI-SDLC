@@ -62,6 +62,8 @@ type Options struct {
 	LeaseTTLSeconds   int32         `json:"lease_ttl_seconds"`
 	// RepairLoops overrides the tier's repair limit when > 0 (tests / project policy).
 	RepairLoops int `json:"repair_loops"`
+	// ReleaseVerifyTimeout bounds the wait at `releasing` for a deployment's `release_verified` signal (T2+).
+	ReleaseVerifyTimeout time.Duration `json:"release_verify_timeout,omitempty"`
 }
 
 // WithDefaults fills zero values.
@@ -98,6 +100,9 @@ func (o Options) WithDefaults() Options {
 	}
 	if o.LeaseTTLSeconds <= 0 {
 		o.LeaseTTLSeconds = 90
+	}
+	if o.ReleaseVerifyTimeout <= 0 {
+		o.ReleaseVerifyTimeout = 30 * 24 * time.Hour
 	}
 	return o
 }

@@ -63,6 +63,8 @@ type Clients struct {
 	Evidence     Evidence
 	Inbox        Inbox
 	Events       Events
+	// Release is the platform ReleaseService (deployments); nil when not wired.
+	Release platformv1.ReleaseServiceClient
 }
 
 // NewGRPCClients wires the generated clients on the given connections (ai = Python service, platform = TS).
@@ -75,5 +77,6 @@ func NewGRPCClients(ai, platform grpc.ClientConnInterface) Clients {
 		Evidence:     platformv1.NewEvidenceServiceClient(platform),
 		Inbox:        platformv1.NewInboxServiceClient(platform),
 		Events:       platformv1.NewEventServiceClient(platform),
+		Release:      platformv1.NewReleaseServiceClient(platform),
 	}
 }

@@ -59,6 +59,8 @@ type lifecycle struct {
 	openInbox []string
 	expired   []model.LeaseExpiredSignal
 
+	releaseVerified []model.SignalPayload
+
 	seq int
 
 	cancelRequested bool
