@@ -20,6 +20,8 @@ export interface PolicyContext {
   egress?: { host: string; method?: string; path?: string; url?: string };
   content?: unknown;
   task?: PolicyTaskScope; budget?: PolicyBudgetSnapshot;
+  /** Set when the budget ledger could not be read: budget-governed phases fail closed. */
+  budgetUnavailable?: string;
   attrs?: Record<string, unknown>;
 }
 

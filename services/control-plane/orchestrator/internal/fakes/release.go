@@ -33,15 +33,16 @@ type ReleaseWorld struct {
 	Fail             map[string]error           // RPC name → error
 
 	// --- recordings
-	Transitions []string // release status sequence ("to")
-	Reasons     []string
-	Logs        map[string][]*platformv1.DeploymentLogLine // deployment → lines (dedupe by seq)
-	Evidence    []*platformv1.ProductionEvidenceRequest
-	Rollbacks   []*platformv1.StartRollbackRequest
-	Finished    []*platformv1.FinishRollbackRequest
-	Finalized   [][]string
-	Prepares    int
-	Approvals   int
+	Transitions   []string // release status sequence ("to")
+	Reasons       []string
+	Logs          map[string][]*platformv1.DeploymentLogLine // deployment → lines (dedupe by seq)
+	Evidence      []*platformv1.ProductionEvidenceRequest
+	Rollbacks     []*platformv1.StartRollbackRequest
+	Finished      []*platformv1.FinishRollbackRequest
+	Finalized     [][]string
+	Prepares      int
+	Approvals     int
+	ApprovalReads int // GetReleaseApproval calls
 }
 
 // NewReleaseWorld returns a ready, production, noop-driver plan with 2 approvers required.
@@ -93,6 +94,17 @@ func (r *ReleaseWorld) LogLines(dep string) []*platformv1.DeploymentLogLine {
 
 func (r *ReleaseWorld) fail(name string) error { return r.Fail[name] }
 
+// SetFail scripts (err != nil) or clears (nil) the failure of an RPC (thread-safe; used from delayed callbacks).
+func (r *ReleaseWorld) SetFail(name string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil {
+		delete(r.Fail, name)
+		return
+	}
+	r.Fail[name] = err
+}
+
 // Release implements platformv1.ReleaseServiceServer over a ReleaseWorld.
 type Release struct {
 	platformv1.UnimplementedReleaseServiceServer
@@ -141,6 +153,10 @@ func (s Release) RequestReleaseApproval(_ context.Context, in *platformv1.Releas
 func (s Release) GetReleaseApproval(_ context.Context, _ *platformv1.ReleaseApprovalQuery) (*platformv1.ReleaseApprovalStatus, error) {
 	s.R.mu.Lock()
 	defer s.R.mu.Unlock()
+	s.R.ApprovalReads++
+	if err := s.R.fail("GetReleaseApproval"); err != nil {
+		return nil, err
+	}
 	return &platformv1.ReleaseApprovalStatus{Decision: s.R.ApprovalDecision, Approvers: append([]string{}, s.R.Approvers...), RequiredApprovals: s.R.Plan.GetRequiredApprovals()}, nil
 }
 
@@ -180,6 +196,9 @@ func (s Release) RecordProductionEvidence(_ context.Context, in *platformv1.Prod
 func (s Release) StartRollback(_ context.Context, in *platformv1.StartRollbackRequest) (*platformv1.RollbackRun, error) {
 	s.R.mu.Lock()
 	defer s.R.mu.Unlock()
+	if err := s.R.fail("StartRollback"); err != nil {
+		return nil, err
+	}
 	s.R.Rollbacks = append(s.R.Rollbacks, in)
 	plan := cloneProto(s.R.Plan.GetRollbackPlan())
 	plan.Strategy = s.R.RollbackStrategy
@@ -189,6 +208,9 @@ func (s Release) StartRollback(_ context.Context, in *platformv1.StartRollbackRe
 func (s Release) FinishRollback(_ context.Context, in *platformv1.FinishRollbackRequest) (*commonv1.Error, error) {
 	s.R.mu.Lock()
 	defer s.R.mu.Unlock()
+	if err := s.R.fail("FinishRollback"); err != nil {
+		return nil, err
+	}
 	s.R.Finished = append(s.R.Finished, in)
 	if in.GetSucceeded() {
 		s.R.Transitions = append(s.R.Transitions, "rolled_back")

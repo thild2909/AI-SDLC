@@ -187,7 +187,8 @@ def make_config(base: str, **over: Any) -> GatewayConfig:
                "msn-embed": ("emb",)},
         model_aliases={"claude-*sonnet*": "msn-balanced"},
         prices={"claude-sonnet": Price(input_per_1m=3, output_per_1m=15, cached_input_per_1m=0.3),
-                "openai/gpt-4o": Price(input_per_1m=2.5, output_per_1m=10), "emb": Price(input_per_1m=0.02)},
+                "openai/gpt-4o": Price(input_per_1m=2.5, output_per_1m=10), "emb": Price(input_per_1m=0.02),
+                "mocky": Price(input_per_1m=0.0, output_per_1m=0.0)},  # local model: explicitly free (cf. defaults.py)
         tenants={
             "t_acme": TenantPolicy(max_context_tokens=100_000, budget=Budget(usd=1.0)),
             "t_bank": TenantPolicy(zdr_required=True, allowed_regions=("us-east-1",)),

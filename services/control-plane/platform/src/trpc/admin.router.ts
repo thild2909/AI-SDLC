@@ -55,6 +55,13 @@ export const adminRouter = t.router({
   me: authed.query(({ ctx }) => facade().me(ctx.user)),
   updateMyProfile: authed.input(A.ProfileInput).mutation(({ ctx, input }) => facade().updateMyProfile(ctx.user, input)),
   logout: authed.mutation(({ ctx }) => facade().logout(ctx.user)),
+  /** Self-service ("My account"): profile + password status, own sessions, password change. */
+  mySecurity: authed.query(({ ctx }) => facade().mySecurity(ctx.user)),
+  myActivity: authed.input(A.ActivityQuery.default({ days: 365 })).query(({ ctx, input }) => facade().myActivity(ctx.user, input)),
+  mySessions: authed.query(({ ctx }) => facade().mySessions(ctx.user)),
+  revokeMySession: authed.input(z.object({ sessionId: z.string().min(1).max(200) })).mutation(({ ctx, input }) => facade().revokeMySession(ctx.user, input.sessionId)),
+  revokeMyOtherSessions: authed.mutation(({ ctx }) => facade().revokeMyOtherSessions(ctx.user)),
+  changeMyPassword: authed.input(A.ChangePasswordInput).mutation(({ ctx, input }) => facade().changeMyPassword(ctx.user, input)),
   /** Generated from the server permission table — the console renders it, never hardcodes it. */
   permissions: authed.query(() => facade().permissions()),
   users: t.router({
@@ -66,6 +73,8 @@ export const adminRouter = t.router({
     reactivate: users.input(id).mutation(({ ctx, input }) => facade().reactivate(ctx.user, input.id)),
     updateProfile: users.input(z.object({ id: z.string(), profile: A.ProfileInput })).mutation(({ ctx, input }) => facade().updateProfile(ctx.user, input.id, input.profile)),
     revokeSession: users.input(z.object({ sessionId: z.string() })).mutation(({ ctx, input }) => facade().revokeSession(ctx.user, input.sessionId)),
+    /** Single-use password reset link token (shown once); the admin never sees or sets the password. */
+    resetPassword: users.input(id).mutation(({ ctx, input }) => facade().issuePasswordReset(ctx.user, input.id)),
   }),
   teams: t.router({
     list: teams.query(({ ctx }) => facade().listTeams(ctx.user)),
@@ -82,8 +91,12 @@ export const adminRouter = t.router({
     get: sso.query(({ ctx }) => facade().ssoConfig(ctx.user)),
     put: sso.input(A.PutSsoConfigInput).mutation(({ ctx, input }) => facade().putSso(ctx.user, input)),
     startTest: sso.input(z.object({ redirectUri: z.string().url() })).mutation(({ ctx, input }) => facade().ssoTest(ctx.user, input.redirectUri)),
+    authPolicy: sso.query(({ ctx }) => facade().authPolicy(ctx.user)),
+    putAuthPolicy: sso.input(A.PutAuthPolicyInput).mutation(({ ctx, input }) => facade().putAuthPolicy(ctx.user, input)),
   }),
   integrations: t.router({
+    /** Read-only connector directory for any signed-in member (console Plugins). */
+    directory: authed.query(({ ctx }) => facade().integrationDirectory(ctx.user)),
     list: integrations.query(({ ctx }) => facade().listIntegrations(ctx.user)),
     create: integrations.input(A.CreateIntegrationInput).mutation(({ ctx, input }) => facade().createIntegration(ctx.user, input)),
     update: integrations.input(A.UpdateIntegrationInput).mutation(({ ctx, input }) => facade().updateIntegration(ctx.user, input)),

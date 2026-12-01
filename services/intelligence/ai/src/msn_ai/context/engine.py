@@ -12,6 +12,9 @@ import secrets
 from collections.abc import Callable
 from typing import Any
 
+from msn_ai.core.safety import DEFAULT_THRESHOLD, quarantine_note
+from msn_ai.core.safety import scan as safety_scan
+from msn_ai.core.telemetry import trace_context_assemble
 from msn_ai.core.vocabulary import Trust
 from msn_ai.memory.cache import MemoryCache
 from msn_ai.memory.ids import Clock, IdGenerator, SystemClock, UlidIds, hash_object, parse_iso, sha256, to_iso
@@ -30,7 +33,15 @@ from .profiles import (
     SlotName,
 )
 from .render import render
-from .templates import SOURCE_SLOTS, SYSTEM_SLOTS, ContextTemplate, SourceRule, derived_profile, slot_priority, source_of
+from .templates import (
+    SOURCE_SLOTS,
+    SYSTEM_SLOTS,
+    ContextTemplate,
+    SourceRule,
+    derived_profile,
+    slot_priority,
+    source_of,
+)
 from .tokens import TokenEstimator, default_estimator
 from .trust import frame, framing_for, neutralize
 from .types import (
@@ -58,6 +69,8 @@ INSTRUCTION_TRUST = frozenset({Trust.SYSTEM, Trust.APPROVED})
 _NONCE_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
 _TRUST_RANK = {Trust.SYSTEM: 0, Trust.APPROVED: 1, Trust.INTERNAL: 2, Trust.UNTRUSTED: 3}
 _PROVIDER_SLOT: dict[str, SlotName] = {"code": "code", "graph": "graph", "memory": "memory"}
+#: Slots whose content is scanned for prompt injection / jailbreaks (tool results, RAG code, KG facts, memory).
+QUARANTINE_SLOTS: frozenset[str] = frozenset({"tools", "code", "graph", "memory"})
 
 
 def render_task(t: TaskSpec) -> str:
@@ -84,8 +97,10 @@ class ContextEngine:
                  profiles: dict[ProfileName, ContextProfile] | None = None, nonce: Callable[[], str] | None = None,
                  clock: Clock | None = None, ids: IdGenerator | None = None,
                  summarizer: ToolResultSummarizer | None = None, package_cache: MemoryCache | None = None,
-                 package_ttl_seconds: int = 3600) -> None:
+                 package_ttl_seconds: int = 3600, injection_threshold: float = DEFAULT_THRESHOLD) -> None:
         self.memory = memory
+        #: core.safety score at/above which tool/RAG/graph/memory content is quarantined (≤ 0 disables scanning)
+        self.injection_threshold = injection_threshold
         self.code = code
         self.graph = graph
         self.est = estimator or default_estimator()
@@ -104,6 +119,7 @@ class ContextEngine:
         assert isinstance(p, ContextProfile)
         return p
 
+    @trace_context_assemble
     def assemble(self, i: AssembleInput) -> ContextPackage:
         # ---------- resolve scope & validate
         if i.token_budget <= 0:
@@ -135,6 +151,17 @@ class ContextEngine:
                 why: str = "", domain: str | None = None, valid_from: str | None = None, status: str | None = None,
                 turn: int | None = None) -> None:
             nonlocal order
+            if slot in QUARANTINE_SLOTS and self.injection_threshold > 0:
+                verdict = safety_scan(text)
+                if verdict.flagged(self.injection_threshold):
+                    # quarantine: keep the content, force the untrusted-data envelope, warn explicitly, record it
+                    trust = Trust.UNTRUSTED
+                    warning = quarantine_note(verdict)
+                    note = f"{warning}\n{note}" if note else warning
+                    tokens = self.est.estimate(text)
+                    ledger.append(FidelityEntry(op="quarantine", slot=slot, source_refs=[source_ref],
+                                                reason="injection_quarantine", tokens_before=tokens,
+                                                tokens_after=tokens, detail=verdict.summary()))
             framing = framing_for(slot, trust)
             body = text
             if framing != "instruction":

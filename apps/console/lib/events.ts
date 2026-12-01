@@ -22,7 +22,7 @@ export function summarizeEvent(type: string, payload: unknown): { summary: strin
     case 'tool.failed': return { summary: `${g('capability') ?? 'tool'} failed: ${g('error_code') ?? g('errorCode') ?? 'error'}`, tone: 'bad' };
     case 'policy.decided': {
       const v = g('verdict') ?? '?';
-      return { summary: `${v} by ${g('decided_by') ?? g('decidedBy') ?? '?'}${g('reason') ? ` — ${g('reason')}` : ''}`, tone: v === 'deny' ? 'bad' : v === 'ask' ? 'warn' : 'info' };
+      return { summary: `${v} by ${g('decided_by') ?? g('decidedBy') ?? '?'}${g('reason') ? `: ${g('reason')}` : ''}`, tone: v === 'deny' ? 'bad' : v === 'ask' ? 'warn' : 'info' };
     }
     case 'verification.gate_evaluated': {
       const s = g('status') ?? '?';

@@ -87,6 +87,9 @@ describe.skipIf(!up)('REST /v1 e2e', () => {
 
   it('cancel requires a known custom method and signals the orchestrator', async () => {
     expect((await h.inject('POST', `/v1/work-items/${wiId}:explode`, { token: 'tokA', body: {} })).status).toBe(404);
+    expect((await h.inject('POST', `/v1/work-items/${wiId}:cancel`, { token: 'tokA', body: {} })).status).toBe(400);
+    expect((await h.inject('POST', `/v1/work-items/${wiId}:cancel`, { token: 'tokA', body: { reason: '   ' } })).status).toBe(400);
+    expect((await h.inject('GET', '/v1/specs/sp_x/versions/abc', { token: 'tokA' })).status).toBe(400);
     const r = await h.inject('POST', `/v1/work-items/${wiId}:cancel`, { token: 'tokA', body: { reason: 'scope moved' } });
     expect(r.json.status).toBe('cancelled');
     expect(h.orchestrator.signals.at(-1)).toMatchObject({ name: 'cancel' });

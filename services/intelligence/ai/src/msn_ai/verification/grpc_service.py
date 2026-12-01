@@ -69,8 +69,9 @@ def failure_input_from_request(req: ai_pb2.AttributionRequest) -> tuple[FailureI
     c = req.contract
     tenant = c.scope.tenant_id
     checks = [json_format.MessageToDict(s) for s in req.check_results]
-    failed = [x for x in checks if str(x.get("status", "failed")).lower() not in ("passed", "pass", "ok", "success",
-                                                                                   "not_run", "skipped")]
+    # The harness reports check outcomes as {"source": "checks", "check_id", "result"}; other producers use "status".
+    failed = [x for x in checks if str(x.get("status", x.get("result", "failed"))).lower()
+              not in ("passed", "pass", "ok", "success", "not_run", "skipped")]
     src = "command"
     if failed:
         kind = str(failed[0].get("kind") or failed[0].get("source") or "command").lower()

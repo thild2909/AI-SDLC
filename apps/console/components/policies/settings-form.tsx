@@ -29,7 +29,7 @@ export function PolicySettingsForm({ bundle, settings, version }: { bundle: stri
   }
   return (
     <form onSubmit={submit} className="space-y-2" aria-label="Edit policy settings">
-      <label className="flex flex-col gap-1">Settings JSON (version {version})
+      <label className="flex flex-col gap-1">Settings JSON
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={18} spellCheck={false} className="font-mono text-xs" aria-invalid={!!parseError} aria-describedby="settings-err" />
       </label>
       {parseError ? <p id="settings-err" role="alert" className="text-sm text-red-700 dark:text-red-300">{parseError}</p> : null}

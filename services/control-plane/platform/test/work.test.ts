@@ -102,6 +102,15 @@ describe('work item state machine', () => {
     expect(checkWorkItemTransition('in_progress', 'cancelled', { actor: { kind: 'human', id: 'a' } }).ok).toBe(false);
     expect(checkWorkItemTransition('in_progress', 'cancelled', { actor: orch }).ok).toBe(true);
   });
+  it('releasing / rolled_back can be cancelled under the same rules (human with a note, or the orchestrator)', () => {
+    for (const from of ['releasing', 'rolled_back'] as const) {
+      expect(checkWorkItemTransition(from, 'cancelled', { actor: { kind: 'human', id: 'a' } })).toMatchObject({ ok: false, error: 'GUARD_FAILED' });
+      expect(checkWorkItemTransition(from, 'cancelled', { actor: { kind: 'human', id: 'a' }, note: 'abandoned' }).ok).toBe(true);
+      expect(checkWorkItemTransition(from, 'cancelled', { actor: orch }).ok).toBe(true);
+      expect(checkWorkItemTransition(from, 'cancelled', { actor: { kind: 'agent', id: 'x' }, note: 'n' })).toMatchObject({ ok: false, error: 'ACTOR_NOT_ALLOWED' });
+    }
+    expect(checkWorkItemTransition('done', 'cancelled', { actor: orch }).ok).toBe(false);
+  });
 });
 
 describe('specs + amendment ledger', () => {

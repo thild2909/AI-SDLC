@@ -26,7 +26,7 @@ export function HarnessConfirmDialog({ open, title, description, confirmLabel, d
   const tooShort = reason.trim().length < minReason;
   return (
     <dialog ref={ref} aria-labelledby={titleId} aria-describedby={descId} onClose={onClose} onCancel={(e) => { e.preventDefault(); if (!pending) onClose(); }}
-      className="w-[min(36rem,calc(100vw-2rem))] rounded-xl border border-zinc-200 bg-white p-0 text-zinc-900 shadow-xl backdrop:bg-zinc-950/50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100">
+      className="w-[min(36rem,calc(100vw-2rem))] rounded-xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-zinc-950/50 dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
       <form method="dialog" className="flex flex-col gap-4 p-5" onSubmit={(e) => { e.preventDefault(); if (!pending && !tooShort) onConfirm({ reason: reason.trim(), reasonCode: code }); }}>
         <h2 id={titleId} className="text-base font-semibold">{title}</h2>
         <div id={descId} className="space-y-2 text-sm">{description}</div>

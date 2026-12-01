@@ -211,7 +211,16 @@ class MemoryServicer(ai_pb2_grpc.MemoryServiceServicer):  # type: ignore[misc]
                 ep = {**ep, "error": ep["summary"]}
             episode = TaskEpisode.model_validate({**ep, "task_id": request.task_id, "outcome": outcome,
                                                   "evidence_ids": [*ep.get("evidence_ids", []), *request.evidence_ids]})
-            res = capture_task_end(self.m, actor_from(request.scope, context), episode)
+            actor = actor_from(request.scope, context)
+            res = capture_task_end(self.m, actor, episode)
+            # learning loop: task outcome → every retrieval that served this task (memory utility A/B, feedback)
+            try:
+                fb = {str(k): str(v) for k, v in (ep.get("memory_feedback") or {}).items()
+                      if str(v) in ("used", "helpful", "irrelevant", "wrong")}
+                self.m.record_task_outcome(actor, request.task_id, outcome,
+                                           [str(x) for x in ep.get("retrieval_ids") or []], fb)  # type: ignore[arg-type]
+            except MemoryError as exc:
+                log.warning("task outcome not recorded for %s: %s", request.task_id, exc)
             return ai_pb2.CaptureResponse(candidate_ids=res.candidate_ids)
         return self._call(context, run)
 

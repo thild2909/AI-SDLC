@@ -1,4 +1,5 @@
 # Refactoring
+<!-- msn:skill version=1.0.0 keywords="refactor, cleanup, restructure, rename" -->
 
 Improve structure without changing behaviour, in small steps guarded by tests.
 

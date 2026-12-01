@@ -9,7 +9,7 @@ evidence and a hash-chained event log. Design: `ARCHITECTURE.md` (languages, ser
 
 ```
             human (REST / console)                         ┌──────────── docker compose (deploy/local) ────────────┐
-                    │                                      │ Postgres+pgvector · Neo4j · Redis · NATS · Temporal · S3│
+                    │                                      │ Postgres+pgvector (+KG) · Redis · NATS · Temporal · S3│
                     ▼                                      └────────────────────────────────────────────────────────┘
   platform (TS, :8080 REST/tRPC, :50071 gRPC) ── SubmitWorkItem / signals ──► orchestrator (Go, Temporal, :50101)
    work items · specs · plans · tasks · Inbox · evidence + gates G0–G6/GD ·        WorkItemLifecycle: AssessRisk → Clarify ⟲ Inbox
@@ -20,7 +20,7 @@ evidence and a hash-chained event log. Design: `ARCHITECTURE.md` (languages, ser
   harness-runner (Go, :50061) ◄──── StartTask/Resume (fencing token) ──── ai (Python, :50051 gRPC, :8090 HTTP)
    contract compiler · attested Docker sandbox · Observe→Reason→Act→           Intelligence (risk/clarify/spec/plan, DSPy + rule twins)
    Verify→Attribute→Recover · hooks · journal/checkpoints · completion guard    AgentGraph (LangGraph FeatureGraph) · Decision Plane
-        │ Tool calls            │ shell/egress/entropy/secrets                   Memory · Context · Knowledge (Neo4j KG, code intel, RAG)
+        │ Tool calls            │ shell/egress/entropy/secrets                   Memory · Context · Knowledge (Postgres KG, code intel, RAG)
         ▼                       ▼                                                Attribution · Evaluation
   tool-gateway (TS, :50081)   guard (Rust, :50091)                               │ LLM calls
    capability router, policy,  shell analyzer, egress, credential                ▼
@@ -74,7 +74,7 @@ questions in `GET /v1/inbox` with `POST /v1/inbox/{id}:decide` (`dev-acme-approv
 
 | # | Scenario | What is proven over real gRPC/REST |
 |---|---|---|
-| a | T1 happy path | project + work item via REST → Temporal workflow → clarification answered via Inbox REST → spec approved by a different human → plan auto-approved (T1) → LangGraph graph → harness runs each task in an attested Docker sandbox (MockExecutor, real tools, guard, PDP, checks, entropy) → task gates G1–G3 → **only the orchestrator** completes tasks (one `task.state_changed → completed`, actor orchestrator) → work item `done`; every task's evidence bundle `verified`; event hash chain valid; memory candidates captured (AI admin API); `work_item→task→agent_run→evidence` nodes in Neo4j |
+| a | T1 happy path | project + work item via REST → Temporal workflow → clarification answered via Inbox REST → spec approved by a different human → plan auto-approved (T1) → LangGraph graph → harness runs each task in an attested Docker sandbox (MockExecutor, real tools, guard, PDP, checks, entropy) → task gates G1–G3 → **only the orchestrator** completes tasks (one `task.state_changed → completed`, actor orchestrator) → work item `done`; every task's evidence bundle `verified`; event hash chain valid; memory candidates captured (AI admin API); `work_item→task→agent_run→evidence` nodes in the KG (Postgres `kg`) |
 | b | policy-denied tool | a download-and-execute shell call is denied by the guard/PDP, fed back to the agent, emitted as `tool.denied`, and never executed (marker file absent); the task still completes |
 | c1 | approval pause (harness) | a destructive command → guard/PDP `ask` → Inbox approval → session paused → human approves via Inbox → re-evaluation with `__msn_approval` → `allow` decision (`approval:inbox`) → resumes under a new fencing token → done |
 | c2 | T2 plan approval | the workflow waits in `awaiting_plan_approval` until a human approves the `plan:` approval via the Inbox, then proceeds |
@@ -112,9 +112,10 @@ Last full run: `docs/test-report.md` (2026-12-01) — **1294 passed, 0 failed, 2
 
 ## Known gaps
 
-- **No SCM checkout:** the harness never clones `repo_ref`; locally each task gets its own empty git worktree
-  (`MSN_HARNESS_WORKSPACE_GIT_INIT`), so the verifier task does not see the developer's change, and the Tool Gateway has no
-  GitHub/Jira credentials (no `pr.open` etc. in the local flow).
+- **SCM:** task workspaces come from a per-work-item integration repo (`MSN_HARNESS_SCM`, on in devstack): dependants
+  and the verifier start from their upstreams' published heads (fan-in merged before the agent runs). Cloning the real
+  `repo_ref` needs `MSN_HARNESS_SCM_CHECKOUT=true` plus host git credentials; the Tool Gateway still has no GitHub/Jira
+  credentials locally (no `pr.open` in the local flow). Gap register: `docs/architecture/11-repo-strengths-verification.md` §10.
 - **Model-backed steps run on rule twins** locally (mock LLM deployments); real providers need keys in the model gateway.
 - **T2+ cannot reach `done` with the current check set:** task gates G4 (`sast`, `sca`, `secret_scan`) and GD (`docs_links`,
   `api_docs_sync`) have no producing checks in the harness/AI contracts yet — E2E covers T2 only up to the plan approval.

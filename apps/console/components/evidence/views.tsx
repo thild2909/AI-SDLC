@@ -12,14 +12,14 @@ const evLink = (id: string) => <Link key={id} href={`/evidence/record/${encodeUR
 
 export function ProofMatrix({ acs }: { acs: readonly AcLike[] }) {
   const m = buildProofMatrix(acs);
-  if (!m.rows.length) return <Empty>No acceptance criteria — a bundle without ACs can never be verified.</Empty>;
+  if (!m.rows.length) return <Empty>No acceptance criteria. Without them this bundle cannot be verified.</Empty>;
   const cellCls = { met: TONE_BADGE.ok, gap: TONE_BADGE.bad, beyond: 'bg-transparent text-zinc-400 dark:text-zinc-600' } as const;
   return (
     <div className="space-y-2">
       <p className="text-sm"><strong>{m.passed}</strong> of {m.total} ACs proven at the required level.</p>
       <TableWrap label="Acceptance criteria by proof level">
         <table className="tbl">
-          <caption className="sr-only">Rows: acceptance criteria. Columns: proof levels P0–P4. Met = reached with proving evidence; Gap = required but missing.</caption>
+          <caption className="sr-only">Rows are acceptance criteria, columns are proof levels. Met: proven. Gap: required but missing.</caption>
           <thead><tr><th scope="col">AC</th><th scope="col">Result</th>{PROOF_LEVELS.map((l) => <th key={l} scope="col" className="text-center">{l}</th>)}<th scope="col">Evidence</th><th scope="col">Reasons</th></tr></thead>
           <tbody>
             {m.rows.map((r) => (
@@ -35,7 +35,7 @@ export function ProofMatrix({ acs }: { acs: readonly AcLike[] }) {
                   </td>
                 ))}
                 <td className="tabular-nums">{r.evidenceCount}</td>
-                <td className="text-xs">{r.reasons.join('; ') || '—'}{r.unknowns.length ? <div className="text-amber-700 dark:text-amber-300">unknowns: {r.unknowns.join(', ')}</div> : null}</td>
+                <td className="text-xs">{r.reasons.join('; ') || '-'}{r.unknowns.length ? <div className="text-amber-700 dark:text-amber-300">unknowns: {r.unknowns.join(', ')}</div> : null}</td>
               </tr>
             ))}
           </tbody>
@@ -60,7 +60,7 @@ export function GateTable({ gates, tier }: { gates: Partial<Record<string, GateL
               <td><Badge value={g.status} />{g.waiverApprovalId ? <div className="text-xs">waived by approval <span className="mono">{g.waiverApprovalId}</span></div> : null}</td>
               <td><Level value={g.proofLevel ?? null} /></td>
               <td className="tabular-nums">{g.evidenceCount}</td>
-              <td className="text-xs">{g.reasons.join('; ') || '—'}</td>
+              <td className="text-xs">{g.reasons.join('; ') || '-'}</td>
             </tr>
           ))}
         </tbody>
@@ -120,7 +120,7 @@ export function UnknownsList({ unknowns }: { unknowns: readonly UnknownLike[] })
 export function TraceabilityTable({ rows }: { rows: readonly TraceRowLike[] }) {
   if (!rows.length) return <Empty>No traceability rows (no platform-held spec).</Empty>;
   const s = traceabilitySummary(rows);
-  const list = (xs: readonly string[], render?: (x: string) => React.ReactNode) => xs.length ? <span className="flex flex-wrap gap-1">{xs.map((x) => render ? render(x) : <span key={x} className="mono">{x}</span>)}</span> : <span className="muted">—</span>;
+  const list = (xs: readonly string[], render?: (x: string) => React.ReactNode) => xs.length ? <span className="flex flex-wrap gap-1">{xs.map((x) => render ? render(x) : <span key={x} className="mono">{x}</span>)}</span> : <span className="muted">-</span>;
   return (
     <div className="space-y-2">
       <p className="text-sm">{s.total} ACs · {s.withTests} with tests · {s.withApprovals} with approvals · <strong className="text-amber-800 dark:text-amber-300">{s.unexamined} unexamined</strong></p>

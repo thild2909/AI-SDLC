@@ -11,7 +11,7 @@ export function DagView({ nodes, edges, nodeStatus, linkTasks = true }: {
   const g = buildPlanGraph(nodes, edges, nodeStatus, { nodeWidth: NW, nodeHeight: NH, gapX: 56, gapY: 16 });
   return (
     <figure>
-      {g.cycle.length ? <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">Cycle detected among: {g.cycle.join(', ')} — the plan is not a DAG.</p> : null}
+      {g.cycle.length ? <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">Cycle detected among: {g.cycle.join(', ')}. The plan has a loop.</p> : null}
       {g.missingDeps.length ? <p role="alert" className="mb-2 text-sm text-amber-800 dark:text-amber-300">Unknown dependencies: {g.missingDeps.map((m) => `${m.node}→${m.dep}`).join(', ')}</p> : null}
       <div className="overflow-x-auto" role="region" aria-label="Plan graph (scrollable)" tabIndex={0}>
         <svg width={g.width} height={g.height} viewBox={`0 0 ${g.width} ${g.height}`} role="img" aria-label={`Plan graph with ${g.nodes.length} nodes and ${g.edges.length} dependencies`}>
@@ -29,7 +29,7 @@ export function DagView({ nodes, edges, nodeStatus, linkTasks = true }: {
             const c = TONE_SVG[tone];
             const body = (
               <g>
-                <title>{`${n.title} — ${n.status} / ${n.verificationStatus}${n.role ? ` · ${n.role}` : ''}${n.sideEffectClass ? ` · ${n.sideEffectClass}` : ''}`}</title>
+                <title>{`${n.title} · ${n.status} / ${n.verificationStatus}${n.role ? ` · ${n.role}` : ''}${n.sideEffectClass ? ` · ${n.sideEffectClass}` : ''}`}</title>
                 <rect x={n.x} y={n.y} width={NW} height={NH} rx={8} strokeWidth={1.5} className={`${c.fill} ${c.stroke}`} />
                 <text x={n.x + 10} y={n.y + 20} className={`${c.text} text-[12px] font-semibold`}>{fitLabel(n.title, 24)}</text>
                 <text x={n.x + 10} y={n.y + 39} className={`${c.text} text-[10px]`}>{TONE_GLYPH[tone]} {humanize(n.status)} · {n.role ?? n.kind}{n.sideEffectClass ? ` · ${n.sideEffectClass}` : ''}</text>

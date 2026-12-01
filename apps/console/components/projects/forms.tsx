@@ -53,7 +53,7 @@ export function AddRepositoryForm({ projectId }: { projectId: string }) {
         <label className="flex flex-col gap-1">App installation ref <input name="appInstallationRef" /></label>
         <div className="flex items-center gap-2 sm:col-span-2"><button className="btn" disabled={add.isPending}>Add repository</button><MutationStatus error={add.error} pending={add.isPending} /></div>
       </form>
-      {added.length ? <ul className="text-sm">{added.map((r) => <li key={r.repoId}>Added <span className="mono">{r.provider}:{r.externalRef}</span> ({r.defaultBranch}) — <span className="mono">{r.repoId}</span></li>)}</ul> : null}
+      {added.length ? <ul className="text-sm">{added.map((r) => <li key={r.repoId}>Added <span className="mono">{r.provider}:{r.externalRef}</span> ({r.defaultBranch}) · <span className="mono">{r.repoId}</span></li>)}</ul> : null}
     </div>
   );
 }

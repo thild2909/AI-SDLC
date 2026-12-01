@@ -8,4 +8,4 @@ dependencies = []
 members = ["libs/python/msn-contracts", "services/intelligence/ai", "services/intelligence/model-gateway"]
 
 [dependency-groups]
-dev = ["grpcio-tools>=1.66", "psycopg[binary]>=3.2", "neo4j>=5.26"]
+dev = ["grpcio-tools>=1.66", "psycopg[binary]>=3.2"]

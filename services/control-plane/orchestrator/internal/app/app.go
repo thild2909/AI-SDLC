@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"time"
 
 	orchestratorv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1"
@@ -15,6 +16,7 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/model"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/server"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/telemetry"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/tracing"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/workflows"
 	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/api/serviceerror"
@@ -25,6 +27,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/metadata"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
@@ -40,19 +43,32 @@ func Register(r worker.Registry, acts *activities.Activities, sw *activities.Swe
 	}
 }
 
-// DialClients dials the AI and platform gRPC endpoints with a per-call deadline interceptor.
+// DialClients dials the AI and platform gRPC endpoints with a per-call deadline interceptor. Calls to the platform
+// carry `authorization: Bearer $MSN_GRPC_TOKEN` when it is set (required by the platform in staging/prod).
 func DialClients(aiAddr, platformAddr string, callTimeout time.Duration) (activities.Clients, func(), error) {
-	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(deadline(callTimeout))}
+	// otelgrpc client handler (only when tracing is on): the activity span's context propagates to ai / platform
+	opts := append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(deadline(callTimeout))}, tracing.DialOptions()...)
 	ai, err := grpc.NewClient(aiAddr, opts...)
 	if err != nil {
 		return activities.Clients{}, nil, fmt.Errorf("dial ai %s: %w", aiAddr, err)
 	}
-	pl, err := grpc.NewClient(platformAddr, opts...)
+	plOpts := append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithChainUnaryInterceptor(deadline(callTimeout), bearer(os.Getenv("MSN_GRPC_TOKEN")))}, tracing.DialOptions()...)
+	pl, err := grpc.NewClient(platformAddr, plOpts...)
 	if err != nil {
 		_ = ai.Close()
 		return activities.Clients{}, nil, fmt.Errorf("dial platform %s: %w", platformAddr, err)
 	}
 	return activities.NewGRPCClients(ai, pl), func() { _ = ai.Close(); _ = pl.Close() }, nil
+}
+
+// bearer adds the shared service token to every outgoing call (no-op when the token is empty).
+func bearer(token string) grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		if token != "" {
+			ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+		}
+		return invoker(ctx, method, req, reply, cc, opts...)
+	}
 }
 
 func deadline(d time.Duration) grpc.UnaryClientInterceptor {
@@ -107,7 +123,7 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 
 // NewGRPCServer builds the OrchestratorService gRPC server (+ standard health service).
 func NewGRPCServer(tc server.TemporalAPI, cfg config.Config, m *telemetry.Metrics) *grpc.Server {
-	g := grpc.NewServer()
+	g := grpc.NewServer(tracing.ServerOptions()...)
 	orchestratorv1.RegisterOrchestratorServiceServer(g, &server.Server{Temporal: tc, TaskQueue: cfg.TaskQueue, Defaults: cfg.Lifecycle, ReleaseDefaults: cfg.Release, Observer: m})
 	hs := health.NewServer()
 	hs.SetServingStatus("msn.orchestrator.v1.OrchestratorService", healthpb.HealthCheckResponse_SERVING)

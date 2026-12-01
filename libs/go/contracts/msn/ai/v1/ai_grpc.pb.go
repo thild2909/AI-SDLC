@@ -951,7 +951,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// ---- Knowledge (Neo4j KG + code intelligence + RAG) ----
+// ---- Knowledge (Postgres KG + code intelligence + RAG) ----
 type KnowledgeServiceClient interface {
 	IndexRepository(ctx context.Context, in *IndexRequest, opts ...grpc.CallOption) (*IndexResult, error)
 	Impact(ctx context.Context, in *ImpactRequest, opts ...grpc.CallOption) (*ImpactResult, error)
@@ -1033,7 +1033,7 @@ func (c *knowledgeServiceClient) RecordExecution(ctx context.Context, in *struct
 // All implementations must embed UnimplementedKnowledgeServiceServer
 // for forward compatibility.
 //
-// ---- Knowledge (Neo4j KG + code intelligence + RAG) ----
+// ---- Knowledge (Postgres KG + code intelligence + RAG) ----
 type KnowledgeServiceServer interface {
 	IndexRepository(context.Context, *IndexRequest) (*IndexResult, error)
 	Impact(context.Context, *ImpactRequest) (*ImpactResult, error)

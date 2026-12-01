@@ -63,7 +63,7 @@ export function LineChart({ labels, series, kind = 'auto', format, ariaLabel, ba
       <table className="sr-only">
         <caption>{ariaLabel}</caption>
         <thead><tr><th scope="col">Date</th>{series.map((s) => <th key={s.name} scope="col">{s.name}</th>)}{bars ? <th scope="col">{bars.name}</th> : null}</tr></thead>
-        <tbody>{labels.map((l, i) => <tr key={l}><th scope="row">{l}</th>{series.map((s) => <td key={s.name}>{typeof s.values[i] === 'number' ? format(s.values[i] as number) : '—'}</td>)}{bars ? <td>{bars.values[i] ?? '—'}</td> : null}</tr>)}</tbody>
+        <tbody>{labels.map((l, i) => <tr key={l}><th scope="row">{l}</th>{series.map((s) => <td key={s.name}>{typeof s.values[i] === 'number' ? format(s.values[i] as number) : '-'}</td>)}{bars ? <td>{bars.values[i] ?? '-'}</td> : null}</tr>)}</tbody>
       </table>
     </figure>
   );
@@ -81,7 +81,7 @@ export function BarList({ rows, format, label }: { rows: { label: string; value:
       {rows.map((r) => (
         <li key={r.label} className="grid grid-cols-[minmax(7rem,12rem)_1fr_3rem] items-center gap-2 text-sm">
           <span className="truncate" title={r.label}>{r.label}</span>
-          <span aria-hidden="true" className="h-2.5 rounded bg-zinc-200 dark:bg-zinc-800">
+          <span aria-hidden="true" className="h-2.5 rounded bg-zinc-200 dark:bg-bubble-dark">
             <span className="block h-2.5 rounded bg-indigo-600 dark:bg-indigo-400" style={{ width: `${Math.round(r.share * 100)}%` }} />
           </span>
           <span className="text-right tabular-nums">{format ? format(r.value) : r.value}</span>

@@ -14,7 +14,7 @@ export default async function EvidenceIndex({ searchParams }: { searchParams: Pr
   const client = await api();
   return (
     <>
-      <PageHeader title="Evidence explorer" subtitle="AC × proof level, gates G0–G6/GD, unknowns, coverage (with explicit unexamined cells) and traceability." />
+      <PageHeader title="Evidence explorer" subtitle="Proof that each acceptance criterion is met: gates, coverage and traceability." />
       <form className="mb-6 flex flex-wrap items-end gap-3" action="/evidence" aria-label="Open">
         <label className="flex flex-col gap-1">Work item id <input name="workItemId" defaultValue={workItemId} className="font-mono" /></label>
         <button className="btn-secondary">Show traceability</button>
@@ -30,7 +30,7 @@ async function RecentWorkItems({ client }: { client: Awaited<ReturnType<typeof a
   if (!list.data.items.length) return <Empty>No work items yet.</Empty>;
   return (
     <Section id="h-recent" title="Pick a work item">
-      <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
+      <ul className="divide-y divide-line text-sm dark:divide-line-dark">
         {list.data.items.map((w) => (
           <li key={w.workItemId} className="flex flex-wrap items-center gap-2 py-2">
             <Link href={`/evidence?workItemId=${encodeURIComponent(w.workItemId)}`} className="font-medium">{w.title}</Link>
@@ -48,7 +48,7 @@ async function WorkItemEvidence({ id, client }: { id: string; client: Awaited<Re
   return (
     <div className="space-y-6">
       <Section id="h-wi" title={<>{wi.data.title} <Badge value={wi.data.status} /> <Level value={wi.data.riskTier} /></>} actions={<Link href={`/work/${encodeURIComponent(id)}`} className="text-sm">Work item →</Link>}>
-        {wi.data.tasks.length === 0 ? <Empty>No tasks — no task bundles yet.</Empty> : (
+        {wi.data.tasks.length === 0 ? <Empty>No task bundles yet.</Empty> : (
           <TableWrap label="Task bundles">
             <table className="tbl">
               <thead><tr><th scope="col">Task</th><th scope="col">Status</th><th scope="col">Verification</th><th scope="col">Proof</th></tr></thead>
@@ -65,7 +65,7 @@ async function WorkItemEvidence({ id, client }: { id: string; client: Awaited<Re
       <Section id="h-trace" title="Traceability (AC → task → commit → test → evidence → approval → release)">
         {!trace.ok ? <ErrorPanel error={trace.error} context="workItems.traceability" /> : (
           <>
-            <p className="muted mb-2 text-xs">Spec {trace.data.specId ?? '—'}{trace.data.specVersion ? ` v${trace.data.specVersion}` : ''}</p>
+            <p className="muted mb-2 text-xs">Spec {trace.data.specId ?? '-'}{trace.data.specVersion ? ` v${trace.data.specVersion}` : ''}</p>
             <TraceabilityTable rows={trace.data.rows} />
           </>
         )}

@@ -61,6 +61,17 @@ class GatewayLLM:
         self._s = settings or get_settings()
 
     def complete(self, req: LLMRequest) -> LLMResponse:
+        """One gateway call in span `llm.complete` (tier, model, tokens, cost, latency, outcome — never message
+        text) + the msn_ai_llm_* metrics."""
+        from .telemetry import llm_call
+
+        with llm_call(req.model_tier, tenant_id=req.tenant_id, task_id=req.task_id, agent_role=req.agent_role,
+                      max_tokens=req.max_tokens, structured=req.response_format is not None) as rec:
+            out = self._complete(req)
+            rec.done(out.model, out.tokens_in, out.tokens_out, out.usd)
+            return out
+
+    def _complete(self, req: LLMRequest) -> LLMResponse:
         import litellm
 
         resp = litellm.completion(
@@ -76,11 +87,14 @@ class GatewayLLM:
                            **({"x-msn-project-id": req.project_id} if req.project_id else {})},
         )
         usage = getattr(resp, "usage", None)
+        hidden = getattr(resp, "_hidden_params", None)
+        cost = hidden.get("response_cost") if isinstance(hidden, dict) else None
         return LLMResponse(
             text=resp.choices[0].message.content or "",
             model=getattr(resp, "model", req.model_tier),
             tokens_in=getattr(usage, "prompt_tokens", 0) or 0,
             tokens_out=getattr(usage, "completion_tokens", 0) or 0,
+            usd=float(cost) if isinstance(cost, int | float) else 0.0,  # litellm's estimate when it can price the model
         )
 
 

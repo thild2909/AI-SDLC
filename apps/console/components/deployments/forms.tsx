@@ -50,7 +50,7 @@ export function CreateReleaseForm({ projects, projectId: initialProject }: { pro
         {candidates.isLoading ? <p className="muted text-sm">Loading work items…</p> : candidates.error ? <MutationStatus error={candidates.error} /> : items.length === 0 ? (
           <Empty>No work item of this project is release-approved or done yet. Work items reach <em>releasing</em> after verification and the release approval.</Empty>
         ) : (
-          <ul className="divide-y divide-zinc-100 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+          <ul className="divide-y divide-line rounded-md border border-line dark:divide-line-dark dark:border-line-dark">
             {items.map((c) => (
               <li key={c.workItemId} className="flex flex-wrap items-center gap-3 px-3 py-2">
                 <input type="checkbox" id={`wi-${c.workItemId}`} checked={selected.has(c.workItemId)} onChange={() => toggle(c.workItemId)} />
@@ -61,7 +61,7 @@ export function CreateReleaseForm({ projects, projectId: initialProject }: { pro
             ))}
           </ul>
         )}
-        {maxTier ? <p className="muted text-xs">Highest tier selected: <Level value={maxTier} />{maxTier >= 'T3' ? ' — production evidence (smoke, canary, telemetry) is required before these items are done (G6); production and T3+ need two approvers.' : ''}</p> : null}
+        {maxTier ? <p className="muted text-xs">Highest tier selected: <Level value={maxTier} />{maxTier >= 'T3' ? '. These items need production evidence (smoke, canary, telemetry) and two approvers.' : ''}</p> : null}
       </fieldset>
       <label className="flex flex-col gap-1 text-sm">Artifacts <span className="muted text-xs">one per line: <code>name sha256:&lt;64 hex&gt;</code></span>
         <textarea value={artifactsText} onChange={(e) => setArtifactsText(e.target.value)} rows={3} className="font-mono text-xs" aria-invalid={parsed.errors.length > 0} aria-describedby="artifact-errors" />
@@ -154,7 +154,7 @@ export function EnvironmentForm({ projects, schemas, env, defaultProjectId }: { 
           <textarea rows={10} className="font-mono text-xs" value={configText} onChange={(e) => setConfigText(e.target.value)} aria-invalid={!cfg.ok} spellCheck={false} />
           {!cfg.ok ? <span role="alert" className="text-xs text-red-700 dark:text-red-300">{cfg.error}</span> : null}
         </label>
-        {schema ? <details><summary className="cursor-pointer text-xs">JSON Schema for {driver}</summary><pre className="mt-1 max-h-64 overflow-auto rounded bg-zinc-100 p-2 text-xs dark:bg-zinc-800">{JSON.stringify(schema.jsonSchema, null, 2)}</pre></details> : null}
+        {schema ? <details><summary className="cursor-pointer text-xs">JSON Schema for {driver}</summary><pre className="mt-1 max-h-64 overflow-auto rounded bg-bubble p-2 text-xs dark:bg-bubble-dark">{JSON.stringify(schema.jsonSchema, null, 2)}</pre></details> : null}
       </fieldset>
       <div className="flex items-center gap-3">
         <button className="btn" disabled={!cfg.ok || !fz.ok || create.isPending || update.isPending} id={`save-${id}`}>{editing ? 'Save environment' : 'Create environment'}</button>
@@ -172,7 +172,7 @@ export function ArchiveEnvironmentButton({ environmentId, name }: { environmentI
     <>
       <button type="button" className="btn-ghost text-red-700 dark:text-red-300" onClick={() => setOpen(true)}>Archive…</button>
       <ConfirmDialog open={open} title={`Archive ${name}?`} confirmLabel="Archive environment" pending={archive.isPending} onClose={() => setOpen(false)} onConfirm={() => archive.mutate({ id: environmentId })}>
-        <p>The environment leaves the promotion path and can no longer receive releases. Its deployment history is kept. Environments with a deployment in flight cannot be archived.</p>
+        <p>The environment stops receiving releases. Its history is kept. You cannot archive it during a deployment.</p>
         <MutationStatus error={archive.error} />
       </ConfirmDialog>
     </>

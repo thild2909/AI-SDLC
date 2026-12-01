@@ -11,9 +11,14 @@ export const AddRepositoryInput = z.object({ provider: z.enum(['github', 'gitlab
 export const CreateWorkItemInput = z.object({
   projectId: z.string().min(1), kind: WorkItemKind, title: z.string().min(1).max(500), description: z.string().max(20_000).optional(),
   riskTier: RiskTier.optional(), autonomy: AutonomyLevel.optional(), touchedPaths: z.array(z.string()).max(500).optional(), repoRef: z.string().optional(), baseCommit: z.string().optional(),
+  /** Client idempotency key: a retried create with the same key returns the work item the first request created. */
+  idempotencyKey: z.string().trim().min(1).max(200).regex(/^[\x21-\x7e]+$/, 'printable ASCII without spaces').optional(),
 });
 export const ListWorkItemsQuery = z.object({ projectId: z.string().optional(), status: WorkItemStatus.optional(), riskTier: RiskTier.optional(), ...PageQuery });
-export const CancelInput = z.object({ reason: z.string().min(1).max(2000).optional() });
+/** Cancelling a work item always needs a human-readable reason (the state machine's note-required guard). */
+export const CancelReason = z.string().trim().min(1, 'a cancellation reason is required').max(2000);
+export const CancelInput = z.object({ reason: CancelReason });
+export const Version = z.coerce.number().int().positive();
 
 export const AnswerInput = z.object({ optionId: z.string().optional(), answer: z.string().optional() }).refine((v) => !!v.optionId || !!v.answer, 'optionId or answer required');
 
@@ -28,13 +33,24 @@ export const ApprovePlanInput = z.object({ profileHash: z.string().optional() })
 export const SteerInput = z.object({ message: z.string().min(1).max(10_000), reason: InterventionReason.optional() });
 export const TaskEventsQuery = z.object({ after: z.coerce.number().int().nonnegative().optional(), follow: z.enum(['true', 'false']).optional() });
 
-export const ListInboxQuery = z.object({ kind: z.enum(['question', 'approval', 'escalation']).optional(), status: z.enum(['open', 'decided', 'expired']).optional(), ...PageQuery });
+export const ListInboxQuery = z.object({ kind: z.enum(['question', 'approval', 'escalation']).optional(), status: z.enum(['open', 'decided', 'expired', 'cancelled']).optional(), ...PageQuery });
 export const DecideInput = z.object({
   decision: z.enum(['approve', 'reject', 'answer', 'resolve']), optionId: z.string().optional(), answer: z.string().optional(),
   rationale: z.string().optional(), reasonCode: InterventionReason.optional(), packageHash: z.string().optional(),
 });
 
 export const EvaluateGatesInput = z.object({ gates: z.array(Gate).optional(), waivers: z.record(Gate, z.string()).optional() });
+/** Findings lifecycle (0027). proofLevel / verificationStatus are computed by the platform and never accepted from callers. */
+export const ReportFindingInput = z.object({
+  taskId: z.string().min(1).optional(), source: z.enum(['security_scan', 'review', 'verifier', 'test', 'human']), category: z.string().min(1).max(100),
+  severity: z.enum(['info', 'low', 'medium', 'high', 'critical']), title: z.string().min(1).max(500), fingerprint: z.string().min(1).max(200).optional(),
+  evidenceIds: z.array(z.string().min(1)).min(1), acceptanceRefs: z.array(z.string().min(1)).optional(), publication: z.enum(['internal', 'reported']).optional(),
+}).strict();
+export const RecordRetestInput = z.object({ result: z.enum(['still_present', 'not_reproduced', 'inconclusive']), evidenceIds: z.array(z.string().min(1)).min(1), commitSha: z.string().min(1).max(100).optional(), runAt: z.string().datetime().optional() }).strict();
+export const SetFindingDispositionInput = z.object({ disposition: z.enum(['open', 'accepted_risk', 'false_positive', 'wont_fix', 'fixed']), reason: z.string().max(5000).optional() }).strict();
 export const PutPolicyInput = z.object({ settings: z.record(z.unknown()), expectedVersion: z.number().int().nonnegative().optional() });
 export const KpiQuery = z.object({ scope: z.string().default('tenant'), from: z.string().datetime().optional(), to: z.string().datetime().optional() });
+/** Admin: outbox dead letters (default: pending = not yet requeued). */
+export const DeadLettersQuery = z.object({ status: z.enum(['pending', 'all']).default('pending'), limit: z.coerce.number().int().positive().max(500).optional() });
+export const DeadLetterId = z.coerce.number().int().positive();
 export const DecisionsQuery = z.object({ sessionId: z.string().optional(), verdict: z.enum(['allow', 'ask', 'deny', 'transform']).optional(), limit: z.coerce.number().int().positive().max(1000).optional() });

@@ -65,6 +65,10 @@ class Finding(_Model):
     title: str
     rationale: str
     suggested_patch: str = ""
+    #: LLM findings only: groundedness against the diff (verification/groundedness.py rule twin). False = the finding
+    #: names code symbols that occur neither in its file's diff nor in its own suggested patch; None = not checked.
+    grounded: bool | None = None
+    ungrounded_symbols: tuple[str, ...] = ()
 
 
 class SecurityCheck(_Model):

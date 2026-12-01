@@ -67,6 +67,12 @@ def matches_filter(r: MemoryRow, f: UnitFilter) -> bool:
         return False
     if f.subjects is not None and r.subject not in f.subjects:
         return False
+    if f.classifications is not None and r.classification not in f.classifications:
+        return False
+    if f.text_contains:
+        needle = f.text_contains.lower()
+        if needle not in r.subject.lower() and needle not in (r.text or "").lower():
+            return False
     if not f.include_forgotten and r.forgotten_at:
         return False
     if f.valid_at is not None:
@@ -334,6 +340,11 @@ class InMemoryMemoryStore:
             d = self._tenants.get(tenant_id)
             r = d.retrievals.get(retrieval_id) if d else None
             return _c(r) if r else None
+
+    def list_tenants(self) -> list[str]:
+        """Tenants that hold memory (maintenance scheduler only)."""
+        with self._lock:
+            return sorted(self._tenants)
 
     def list_retrievals(self, tenant_id: str) -> list[RetrievalRecord]:
         with self._lock:

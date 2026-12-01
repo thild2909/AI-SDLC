@@ -87,7 +87,7 @@ export function ProviderCard({ spec, view, backend, canEdit }: { spec: ProviderS
   return (
     <article className="panel flex flex-col p-5" aria-labelledby={`p-${spec.kind}`}>
       <header className="mb-3 flex flex-wrap items-start gap-3">
-        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-zinc-900 text-sm font-bold text-white dark:bg-white dark:text-zinc-900" aria-hidden>{spec.label.slice(0, 2)}</span>
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-ink text-sm font-bold text-white dark:bg-white dark:text-zinc-900" aria-hidden>{spec.label.slice(0, 2)}</span>
         <div className="min-w-0 flex-1">
           <h2 id={`p-${spec.kind}`} className="flex flex-wrap items-center gap-2">{spec.label} <span className="muted text-xs font-normal">{spec.vendor}</span></h2>
           <p className="muted text-xs">{spec.models}</p>

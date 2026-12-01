@@ -7,6 +7,7 @@ import { Redis } from 'ioredis';
 import pino, { type Logger } from 'pino';
 import { GrpcGuardClient } from './clients/guard-client.js';
 import { GrpcPolicyEnforcer, PgPolicyTokenVerifier, InMemoryPolicyTokenVerifier } from './clients/policy-client.js';
+import { GrpcEventSink } from './clients/event-client.js';
 import type { GatewayConfig } from './config.js';
 import { CircuitBreaker } from './core/circuit-breaker.js';
 import { ToolGateway } from './core/gateway.js';
@@ -15,7 +16,7 @@ import { HealthMonitor, InMemoryHealthStore, PgHealthStore } from './core/health
 import { InMemoryInvocationStore, PgInvocationStore } from './core/invocations.js';
 import { InMemoryOutputStore, PgOutputStore } from './core/output.js';
 import { InMemoryOwnershipStore, OwnershipLedger, PgOwnershipStore, type ResourceReaper } from './core/ownership.js';
-import type { EgressChecker, PolicyEnforcer, PolicyTokenVerifier, SecretScanner } from './core/ports.js';
+import type { EgressChecker, GatewayEventSink, PolicyEnforcer, PolicyTokenVerifier, SecretScanner } from './core/ports.js';
 import { ToolRegistry } from './core/registry.js';
 import type { ResourceKind, ToolBackend } from './core/types.js';
 import { PgDb } from './db/pg.js';
@@ -26,10 +27,12 @@ import { AppHttpTransport, GhCliTransport, spawnRunner, type ProcRunner } from '
 import { HttpClient, type FetchFn } from './connectors/http.js';
 import { JiraBackend } from './connectors/jira.js';
 import { McpConnector, type McpTransportFactory } from './connectors/mcp.js';
+import { TenantMcpTools } from './integrations/tenant-mcp.js';
 import { HttpPlaywrightRunner, PlaywrightBackend, type PlaywrightRunner } from './connectors/playwright.js';
 import { WebFetchBackend } from './connectors/web-fetch.js';
+import { webSearchBackends } from './connectors/web-search.js';
 import { Metrics } from './metrics.js';
-import { BACKEND_IDS, BUILTIN_TOOLS } from './tools/catalog.js';
+import { BACKEND_IDS, BUILTIN_TOOLS, webSearch, webSearchTool } from './tools/catalog.js';
 import { wireIntegrationRegistry } from './integrations/wire.js';
 import type { IntegrationRegistry } from './integrations/registry.js';
 import type { IntegrationAdminService } from './integrations/admin-service.js';
@@ -38,6 +41,8 @@ export interface RuntimeOverrides {
   fetch?: FetchFn;
   policy?: PolicyEnforcer;
   policyTokens?: PolicyTokenVerifier;
+  /** Audit event sink (default: platform EventService over gRPC at MSN_POLICY_ADDR). */
+  events?: GatewayEventSink;
   scanner?: SecretScanner;
   egress?: EgressChecker;
   procRunner?: ProcRunner;
@@ -82,7 +87,7 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
 
   // ---- policy + guard
   let policy = o.policy;
-  if (!policy) { const p = new GrpcPolicyEnforcer(config.policyAddr, config.policyTimeoutMs); policy = p; closers.push(() => p.close()); }
+  if (!policy) { const p = new GrpcPolicyEnforcer(config.policyAddr, config.policyTimeoutMs, undefined, config.platformGrpcToken); policy = p; closers.push(() => p.close()); }
   let scanner = o.scanner;
   let egress = o.egress;
   if (!scanner || !egress) {
@@ -91,6 +96,8 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
     scanner ??= g;
     egress ??= g;
   }
+  let events = o.events;
+  if (!events) { const ev = new GrpcEventSink(config.policyAddr, config.policyTimeoutMs, undefined, config.platformGrpcToken); events = ev; closers.push(() => ev.close()); }
   const policyTokens = o.policyTokens ?? (db ? new PgPolicyTokenVerifier(db, config.policyTokenMaxAgeS * 1000) : new InMemoryPolicyTokenVerifier());
 
   // ---- governor: Redis (shared across replicas) with in-memory fallback
@@ -114,10 +121,11 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
   });
 
   const registry = new ToolRegistry();
-  for (const t of BUILTIN_TOOLS) registry.register(t);
+  // web.search is registered below with the configured provider order (or the unconfigured placeholder)
+  for (const t of BUILTIN_TOOLS) if (t.toolId !== webSearch.toolId) registry.register(t);
 
   const gateway = new ToolGateway({
-    registry, policy, policyTokens, scanner, health, governor,
+    registry, policy, policyTokens, scanner, health, governor, events, injection: config.injection,
     breaker: new CircuitBreaker(),
     invocations: db ? new PgInvocationStore(db) : new InMemoryInvocationStore(),
     outputStore: db ? new PgOutputStore(db) : new InMemoryOutputStore(),
@@ -130,6 +138,11 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
       },
       onAttempt: (a) => metrics.attempts.inc({ backend: a.backend, outcome: a.ok ? 'ok' : a.skipped ? `skipped_${a.skipped}` : (a.code ?? 'error') }),
       onWarning: (msg, meta) => { metrics.warnings.inc({ kind: 'gateway' }); logger.warn(meta ?? {}, msg); },
+      onResultFlagged: (env, tool) => {
+        metrics.resultsFlagged.inc({ capability: tool.capability, severity: env.injection?.severity ?? 'unknown', verdict: env.injection?.policy?.verdict ?? 'none' });
+        logger.warn({ event: 'tool.result_flagged', invocationId: env.invocationId, toolId: tool.toolId, score: env.injection?.score, severity: env.injection?.severity,
+          kinds: [...new Set(env.injection?.findings.map((f) => f.kind) ?? [])], verdict: env.injection?.policy?.verdict, withheld: !!env.withheld }, 'tool result flagged as possible prompt injection');
+      },
     },
   });
 
@@ -152,11 +165,26 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
   }
   if (config.jira) gateway.registerBackend(new JiraBackend(config.jira, http));
   gateway.registerBackend(new WebFetchBackend(webHttp));
+  // web.search: provider hosts go through the same guard egress allow-list as web.fetch (webHttp)
+  const searchBackends = webSearchBackends(config.webSearch, webHttp);
+  for (const b of searchBackends) gateway.registerBackend(b);
+  registry.register(webSearchTool(searchBackends.map((b) => b.id)));
+  if (searchBackends[0]!.id === BACKEND_IDS.webSearchUnconfigured) logger.info('web.search: no provider configured (MSN_WEB_SEARCH_SEARXNG_URL / MSN_WEB_SEARCH_BRAVE_API_KEY); capability listed as unavailable');
   const pwRunner = o.playwrightRunner ?? (config.harnessSandboxUrl ? new HttpPlaywrightRunner(config.harnessSandboxUrl, http) : undefined);
   if (pwRunner) gateway.registerBackend(new PlaywrightBackend(pwRunner));
   for (const b of o.extraBackends ?? []) gateway.registerBackend(b);
   // tenant integration registry (admin module): per-tenant jira / github_app / github_actions, env config as fallback
   const integrations = wireIntegrationRegistry(gateway, { db, registry: o.integrationRegistry, http, logger, mcpTransportFactory: o.mcpTransportFactory });
+
+  // tenant MCP servers (integrations of kind mcp_server) → per-tenant agent tools `mcpt.<server>.<tool>`
+  if (integrations) {
+    const tenantMcp = new TenantMcpTools(integrations.registry, gateway, {
+      transportFactory: o.mcpTransportFactory, allowPrivate: ['local', 'dev', 'test'].includes(process.env.MSN_ENV ?? 'local'),
+      warn: (m, meta) => logger.warn(meta ?? {}, m),
+    });
+    gateway.setTenantTools(tenantMcp);
+    closers.push(() => tenantMcp.closeAll());
+  }
 
   const mcp = new McpConnector(config.mcpServers, { ...(o.mcpTransportFactory ? { transportFactory: o.mcpTransportFactory } : {}), egress });
   closers.push(() => mcp.closeAll());

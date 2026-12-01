@@ -4,7 +4,14 @@ import type { ToolCallContext, ToolSpec } from './types.js';
 
 // ---------------------------------------------------------------- policy (msn.platform.v1.PolicyService)
 export type PolicyVerdict = 'allow' | 'ask' | 'deny' | 'transform';
-export interface ToolPolicyRequest { phase: 'TOOL_CALL'; tool: ToolSpec; args: Record<string, unknown>; ctx: ToolCallContext }
+/**
+ * TOOL_CALL: before execution (fail-closed). TOOL_RESULT: a result flagged by the prompt-injection screen; `screening`
+ * carries the findings summary (no raw content) so the PDP can ask/deny per risk tier.
+ */
+export interface ToolPolicyRequest {
+  phase: 'TOOL_CALL' | 'TOOL_RESULT'; tool: ToolSpec; args: Record<string, unknown>; ctx: ToolCallContext;
+  screening?: { score: number; severity: string; findings: Array<{ kind: string; severity: string; path: string }> };
+}
 export interface ToolPolicyResult {
   verdict: PolicyVerdict;
   reason: string;
@@ -22,6 +29,14 @@ export interface PolicyEnforcer { evaluate(req: ToolPolicyRequest): Promise<Tool
 export interface PolicyTokenVerifier {
   consume(input: { tenantId: string; decisionId: string; toolId: string; capability: string; taskId?: string }): Promise<{ ok: boolean; reason: string }>;
 }
+
+// ---------------------------------------------------------------- events (msn.platform.v1.EventService)
+export interface GatewayEvent {
+  eventType: string; tenantId: string; actor: string; payload: Record<string, unknown>;
+  projectId?: string; taskId?: string; correlationId?: string; idempotencyKey?: string;
+}
+/** Appends audit events to the platform event log. Best effort: failures are warnings, never change a result. */
+export interface GatewayEventSink { emit(e: GatewayEvent): Promise<void> }
 
 // ---------------------------------------------------------------- guard (msn.guard.v1.GuardService)
 export interface SecretScanner {

@@ -18,8 +18,8 @@ function budgetRow(label: string, spent: number | undefined, budget: number, fmt
   const pct = budget > 0 && spent !== undefined ? Math.min(100, Math.round((spent / budget) * 100)) : null;
   return (
     <div key={label} className="text-sm">
-      <div className="flex justify-between"><span>{label}</span><span className="tabular-nums">{spent === undefined ? '—' : fmt(spent)} / {fmt(budget)}</span></div>
-      <div className="h-1.5 rounded bg-zinc-200 dark:bg-zinc-800" role="meter" aria-label={`${label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
+      <div className="flex justify-between"><span>{label}</span><span className="tabular-nums">{spent === undefined ? '-' : fmt(spent)} / {fmt(budget)}</span></div>
+      <div className="h-1.5 rounded bg-zinc-200 dark:bg-bubble-dark" role="meter" aria-label={`${label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
         <div className={`h-1.5 rounded ${pct !== null && pct >= 80 ? 'bg-amber-500' : 'bg-indigo-600 dark:bg-indigo-400'}`} style={{ width: `${pct ?? 0}%` }} />
       </div>
     </div>
@@ -44,15 +44,15 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
           <Section id="h-t" title="Task">
             <KeyValues items={[
               ['Status', <span key="s"><Badge value={t.status} /> <Badge value={t.verificationStatus} /></span>],
-              ['Role / kind', `${t.role ?? '—'} / ${t.nodeKind}`],
+              ['Role / kind', `${t.role ?? '-'} / ${t.nodeKind}`],
               ['Side effect', <Level key="se" value={t.sideEffectClass} />],
               ['Proof level', <Level key="p" value={t.proofLevel} />],
               ['Attempt', `${t.attempt} of ${t.maxAttempts}`],
               ['Lease', t.lease ? <span key="l">{t.lease.holder} · token {t.lease.fencingToken} · expires <Time iso={t.lease.expiresAt} /></span> : 'none'],
-              ['Fencing token', t.fencingToken ?? '—'],
-              ['Depends on', t.dependsOn.length ? t.dependsOn.join(', ') : '—'],
-              ['Acceptance refs', t.acceptanceRefs.length ? t.acceptanceRefs.join(', ') : '—'],
-              ['Ownership', t.ownershipPaths.length ? <Mono key="o">{t.ownershipPaths.join(' ')}</Mono> : '—'],
+              ['Fencing token', t.fencingToken ?? '-'],
+              ['Depends on', t.dependsOn.length ? t.dependsOn.join(', ') : '-'],
+              ['Acceptance refs', t.acceptanceRefs.length ? t.acceptanceRefs.join(', ') : '-'],
+              ['Ownership', t.ownershipPaths.length ? <Mono key="o">{t.ownershipPaths.join(' ')}</Mono> : '-'],
               ['Updated', <Time key="u" iso={t.updatedAt} />],
             ]} />
           </Section>

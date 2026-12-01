@@ -4,7 +4,7 @@
  * RBAC here only hides controls; the platform enforces every action (lead|admin) and the harness re-checks state.
  */
 import type { RouterInputs, RouterOutputs } from './trpc/types';
-import { hasRole } from './auth';
+import { can } from './permissions';
 import type { Tone } from './status';
 
 export type HarnessSessionPage = RouterOutputs['harness']['sessions']['list'];
@@ -26,7 +26,7 @@ export type SetBudgetInput = RouterInputs['harness']['budgets']['set'];
 
 // ---------------------------------------------------------------- RBAC hint
 /** Operator actions (pause / resume / cancel / steer / resume request / budget change) need lead or admin. */
-export const canOperate = (s: { roles: string[] } | null | undefined) => hasRole(s, 'lead', 'admin', 'platform-admin');
+export const canOperate = (s: { roles: string[] } | null | undefined) => can(s, 'harness.operate');
 
 // ---------------------------------------------------------------- loop phases
 export const LOOP_PHASES = ['observe', 'reason', 'act', 'verify', 'attribute', 'recover'] as const;
@@ -36,7 +36,7 @@ export const PHASE_LABEL: Record<string, string> = {
 };
 /** Index of the phase in the loop (−1 for idle/done/unknown). */
 export const phaseIndex = (p: string | null | undefined) => LOOP_PHASES.indexOf((p ?? '') as LoopPhase);
-export const phaseLabel = (p: string | null | undefined) => PHASE_LABEL[p ?? ''] ?? (p || '—');
+export const phaseLabel = (p: string | null | undefined) => PHASE_LABEL[p ?? ''] ?? (p || '-');
 
 export const SESSION_STATES = ['queued', 'provisioning', 'running', 'pausing', 'paused', 'ready_for_verification', 'escalated', 'refused', 'failed', 'cancelled'] as const;
 export const ACTIVE_STATES: ReadonlySet<string> = new Set(['queued', 'provisioning', 'running', 'pausing']);
@@ -145,11 +145,11 @@ export function liveSummary(e: Pick<HarnessLiveEvent, 'type' | 'data'>): string 
   switch (e.type) {
     case 'state': return `state → ${g('state') ?? '?'}`;
     case 'turn.started': return `turn ${Number(g('turn') ?? 0) + 1} started`;
-    case 'tool.completed': case 'tool.denied': case 'tool.failed': return `${g('capability') ?? 'tool'}${g('reason') ? ` — ${g('reason')}` : ''}`;
+    case 'tool.completed': case 'tool.denied': case 'tool.failed': return `${g('capability') ?? 'tool'}${g('reason') ? `: ${g('reason')}` : ''}`;
     case 'checkpoint.created': return `${g('kind') ?? ''} checkpoint ${g('checkpoint_id') ?? ''}`.trim();
     case 'failure.attributed': return `${g('class') ?? '?'} (confidence ${g('confidence') ?? '?'})`;
     case 'budget.threshold_reached': return `${g('dimension') ?? ''} at ${g('pct') ?? '?'}%`;
-    case 'harness.outcome': return `${(g('outcome') ?? '').replace(/^OUTCOME_/, '').toLowerCase()}${g('reason') ? ` — ${g('reason')}` : ''}`;
+    case 'harness.outcome': return `${(g('outcome') ?? '').replace(/^OUTCOME_/, '').toLowerCase()}${g('reason') ? `: ${g('reason')}` : ''}`;
     case 'sandbox': return `sandbox ${g('sandbox_id') ?? ''} (${g('isolation') ?? '?'}) attested ${(g('attestation_digest') ?? '').slice(0, 12)}…`;
     default: {
       if (e.type.startsWith('executor.')) return [g('capability'), g('call_id')].filter(Boolean).join(' ') || e.type.slice(9);

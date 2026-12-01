@@ -406,7 +406,8 @@ func TestReleaseRejectedRequestsChanges(t *testing.T) {
 	require.Equal(t, model.StatusChangesRequested, res.Status)
 	require.Contains(t, res.Reason, "add rollback note")
 	wi, _, _, _ := h.world.Snapshot()
-	require.Equal(t, "in_progress", wi[len(wi)-1])
+	require.Equal(t, "in_progress", wi[len(wi)-1], "changes requested keeps the item for rework (not cancelled)")
+	require.Equal(t, "cancelled", h.world.GraphStatus(res.ThreadID), "the graph thread is released")
 }
 
 func TestReleaseVerificationFailureRollsBack(t *testing.T) {
@@ -432,6 +433,46 @@ func TestT3PlanMustBeContractFirstWithConsensus(t *testing.T) {
 	require.Contains(t, res.Reason, "consensus")
 	require.Equal(t, 2, h.world.PlanCalls, "bounded re-planning")
 	require.Equal(t, 0, h.world.Upserts, "an invalid plan is never sealed")
+	wi, _, _, _ := h.world.Snapshot()
+	// `specified → rejected` is not a platform transition (only clarifying → rejected): the item is cancelled
+	require.Equal(t, "cancelled", wi[len(wi)-1], "a critic-rejected plan must not leave the work item `specified`")
+	require.True(t, h.world.HasEvent("work_item.failed"))
+}
+
+func TestHumanPlanRejectionSettlesWorkItem(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T2)
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	h.signalAt(2*time.Hour, model.SignalPlanApproved, "user:lead", map[string]any{"decision": "rejected", "comment": "wrong split"})
+	res := h.run(input(model.Options{MaxPlanAttempts: 1}))
+
+	require.Equal(t, model.StatusRejected, res.Status)
+	wi, tasks, _, _ := h.world.Snapshot()
+	require.Equal(t, []string{"discovery", "clarifying", "specified", "cancelled"}, wi)
+	require.Empty(t, tasks, "nothing was leased")
+	for _, ts := range res.Tasks {
+		require.Equal(t, domain.TaskCancelled, ts.Status)
+	}
+	require.True(t, h.world.HasEvent("work_item.rejected"))
+}
+
+// A failure while a task holds a lease (here: the platform refuses the completion transition) must release the
+// lease, stop the graph thread and settle the work item — LeaseRecovery only sweeps RUNNING lifecycles.
+func TestFailureMidExecutionReleasesTasksGraphAndWorkItem(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
+	h.world.Fail["TransitionTask"] = status.Error(codes.InvalidArgument, "task record locked") // non-retryable
+	h.world.FailTimes["TransitionTask"] = 1
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	res := h.run(input(model.Options{}))
+
+	require.Equal(t, model.StatusFailed, res.Status)
+	wi, tasks, _, _ := h.world.Snapshot()
+	require.Equal(t, "cancelled", wi[len(wi)-1])
+	require.Equal(t, []string{"cancelled"}, tos(transitionsOf(tasks, "task-T-1")), "the leased task is released")
+	require.Equal(t, domain.TaskCancelled, res.Tasks["T-1"].Status)
+	require.Equal(t, domain.TaskCancelled, res.Tasks["T-2"].Status)
+	require.Equal(t, "cancelled", h.world.GraphStatus(res.ThreadID), "the LangGraph thread is stopped")
+	require.NotNil(t, h.world.InboxByAction("escalation"))
+	require.True(t, h.world.HasEvent("work_item.failed"))
 }
 
 func TestT3ContractFirstHappyPathSE4Release(t *testing.T) {

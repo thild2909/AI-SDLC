@@ -78,7 +78,7 @@ describe('forms', () => {
 
 describe('display', () => {
   it('durations', () => {
-    expect(duration(null, null)).toBe('—');
+    expect(duration(null, null)).toBe('-');
     expect(duration('2026-12-01T00:00:00Z', '2026-12-01T00:00:42Z')).toBe('42s');
     expect(duration('2026-12-01T00:00:00Z', '2026-12-01T00:02:05Z')).toBe('2m 5s');
     expect(duration('2026-12-01T00:00:00Z', '2026-12-01T03:10:00Z')).toBe('3h 10m');

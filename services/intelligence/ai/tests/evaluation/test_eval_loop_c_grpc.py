@@ -312,3 +312,35 @@ def test_harness_runner_over_grpc() -> None:
         assert not_graded.per_task[0].hard_checks["suite"] == [None]  # not_run ≠ passed
     finally:
         server.stop(None)
+
+
+def test_gate_baseline_ignores_simulated_reports() -> None:
+    rs = InMemoryReportStore()
+    sim = run_benchmark(SimulatedRunner(), FULL, TASKS[:1], 1)
+    assert sim.metadata.simulated
+    rs.save("t1", sim)
+    assert rs.latest("t1", "full", heldout=False) is sim
+    assert rs.latest("t1", "full", heldout=False, simulated=False) is None
+    real = sim.model_copy(update={"report_id": "rep_real", "metadata": sim.metadata.model_copy(update={"simulated": False})})
+    rs.save("t1", real)
+    rs.save("t1", sim)  # newer simulated run must not become the baseline
+    assert rs.latest("t1", "full", heldout=False, simulated=False) is real
+
+
+def test_run_benchmark_gate_uses_non_simulated_baseline_only() -> None:
+    class Spy(InMemoryReportStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.kw: list[dict[str, Any]] = []
+
+        def latest(self, tenant_id: str, config: str, heldout: bool | None = None,
+                   simulated: bool | None = None) -> Any:
+            self.kw.append({"heldout": heldout, "simulated": simulated})
+            return super().latest(tenant_id, config, heldout, simulated)
+
+    from msn_ai.evaluation.grpc_service import EvaluationServicer
+
+    spy = Spy()
+    servicer = EvaluationServicer(EvaluationDeps(SimulatedRunner(), spy))
+    servicer.RunBenchmark(ai_pb2.BenchmarkRequest(config="full", task_ids=[TASKS[0].id], trials=1), None)
+    assert spy.kw == [{"heldout": False, "simulated": False}]

@@ -1,5 +1,5 @@
 import { KeyRound, LogIn } from 'lucide-react';
-import { Notice, PageHeader } from '@/components/ui';
+import { Notice } from '@/components/ui';
 import { safeReturnTo } from '@/lib/admin';
 import { ssoInfo } from '@/lib/admin-flows';
 import { authMode, devLoginAllowed } from '@/lib/auth';
@@ -23,10 +23,15 @@ export default async function Login({ searchParams }: { searchParams: Promise<Se
   const sso = tenant ? await ssoInfo(tenant).catch(() => null) : null;
   const dev = devLoginAllowed(process.env);
   return (
-    <div className="mx-auto max-w-lg">
-      <PageHeader title="Sign in" subtitle={next !== '/' ? `Requested: ${next}` : 'MSN AI SDLC console'} />
+    <div className="w-full max-w-md">
+      <div className="mb-8 flex flex-col items-center text-center">
+        <span className="grid size-10 place-items-center rounded-xl bg-ink text-base font-bold text-white dark:bg-white dark:text-ink" aria-hidden>M</span>
+        <h1 className="mt-5 text-[28px] font-normal">Welcome back</h1>
+        <p className="muted mt-1 text-sm">{next !== '/' ? <>Sign in to continue to <span className="mono">{next}</span></> : 'Sign in to the MSN AI SDLC console'}</p>
+      </div>
       <div className="space-y-4">
-        {error ? <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">{error}</div> : null}
+        {error ? <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">{error}</div> : null}
+        {first(sp.expired) === '1' ? <Notice tone="warn">Your session has expired or was revoked. Please sign in again.</Notice> : null}
         {mode === 'dev' ? <Notice tone="info">Dev auth mode is active (MSN_CONSOLE_AUTH_MODE=dev): no sign-in is needed. If you see this page, <code className="mono">MSN_DEV_TOKEN</code> may be missing.</Notice> : null}
 
         <section className="card space-y-3 text-sm" aria-labelledby="h-org">
@@ -38,16 +43,25 @@ export default async function Login({ searchParams }: { searchParams: Promise<Se
             </label>
             <button className="btn-secondary">Continue</button>
           </form>
-          {tenant ? (
-            sso?.ssoEnabled ? (
-              <form method="post" action="/api/auth/sso/start" className="pt-1">
-                <input type="hidden" name="tenant" value={tenant} />
-                <input type="hidden" name="next" value={next} />
-                <button className="btn inline-flex items-center gap-2"><LogIn className="size-4" aria-hidden="true" />Sign in with SSO{sso.provider ? ` (${sso.provider})` : ''}</button>
-              </form>
-            ) : (
-              <Notice tone="muted">Single sign-on is not configured for <span className="mono">{tenant}</span>{sso === null ? ' (or the platform is unreachable)' : ''}. Ask a tenant admin to configure it under Administration → SSO, or use your invitation link.</Notice>
-            )
+          {tenant && sso?.ssoEnabled ? (
+            <form method="post" action="/api/auth/sso/start" className="pt-1">
+              <input type="hidden" name="tenant" value={tenant} />
+              <input type="hidden" name="next" value={next} />
+              <button className="btn inline-flex items-center gap-2"><LogIn className="size-4" aria-hidden="true" />Sign in with SSO{sso.provider ? ` (${sso.provider})` : ''}</button>
+            </form>
+          ) : null}
+          {tenant && sso?.passwordLogin ? (
+            <form method="post" action="/api/auth/password/login" className={`space-y-3 ${sso.ssoEnabled ? 'border-t border-line pt-3 dark:border-line-dark' : 'pt-1'}`} aria-label="Sign in with e-mail and password">
+              <input type="hidden" name="tenant" value={tenant} />
+              <input type="hidden" name="next" value={next} />
+              <label className="flex flex-col gap-1">E-mail <input name="email" type="email" required defaultValue={first(sp.email) ?? ''} autoComplete="username" maxLength={320} /></label>
+              <label className="flex flex-col gap-1">Password <input name="password" type="password" required autoComplete="current-password" maxLength={256} /></label>
+              <button className={sso.ssoEnabled ? 'btn-secondary' : 'btn'}>Sign in</button>
+              <p className="muted text-xs">Forgot your password? Ask a tenant administrator for a reset link.</p>
+            </form>
+          ) : null}
+          {tenant && !sso?.ssoEnabled && !sso?.passwordLogin ? (
+            <Notice tone="muted">No sign-in method is available for <span className="mono">{tenant}</span>{sso === null ? ' (or the platform is unreachable)' : ''}. Ask a tenant admin, or use your invitation link.</Notice>
           ) : null}
         </section>
 

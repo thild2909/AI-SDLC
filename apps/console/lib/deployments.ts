@@ -2,6 +2,7 @@
  * Deployments view logic (pure, server- and client-safe): tones, RBAC-aware actions, promotion targets, form parsing,
  * timelines, evidence grouping. Data comes from the platform `deployments.*` tRPC router; nothing here invents numbers.
  */
+import { can } from './permissions';
 import type { RouterInputs, RouterOutputs } from './trpc/types';
 import type { Tone } from './status';
 
@@ -42,16 +43,10 @@ const SUBMITTABLE = new Set(['draft', 'released', 'failed', 'rolled_back', 'reje
 
 type Roles = readonly string[];
 /** Mirrors the platform RBAC: platform-admin ⊃ all; admin ⇒ lead, approver, member; lead ⇒ member. */
-function has(roles: Roles, ...required: string[]): boolean {
-  const r = new Set(roles);
-  if (r.has('platform-admin')) return true;
-  if (r.has('admin')) { r.add('lead'); r.add('approver'); r.add('member'); }
-  if (r.has('lead')) r.add('member');
-  return required.some((x) => r.has(x));
-}
-export const canWriteRelease = (roles: Roles) => has(roles, 'member', 'lead', 'approver', 'admin');
-export const canManageEnvironments = (roles: Roles) => has(roles, 'lead', 'admin');
-export const canApproveRelease = (roles: Roles) => has(roles, 'approver', 'lead', 'admin');
+// RBAC hints from the shared matrix (lib/permissions; same implication rules as the platform).
+export const canWriteRelease = (roles: Roles) => can({ roles }, 'releases.write');
+export const canManageEnvironments = (roles: Roles) => can({ roles }, 'environments.manage');
+export const canApproveRelease = (roles: Roles) => can({ roles }, 'releases.approve');
 
 export interface ReleaseActions { edit: boolean; submit: boolean; cancel: boolean; decide: boolean; rollback: boolean; reasons: string[] }
 /** Which buttons a user sees for a release (the platform re-checks every one of them). */
@@ -118,7 +113,7 @@ export const EXAMPLE_CONFIG: Record<string, Record<string, unknown>> = {
 
 // ------------------------------------------------------------------ display
 export function duration(start: string | null | undefined, end: string | null | undefined, now = Date.now()): string {
-  if (!start) return '—';
+  if (!start) return '-';
   const ms = Math.max(0, (end ? Date.parse(end) : now) - Date.parse(start));
   const s = Math.round(ms / 1000);
   if (s < 60) return `${s}s`;

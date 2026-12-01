@@ -13,7 +13,7 @@ func TestCompletionRecordsWorkspaceDiffEvidence(t *testing.T) {
 	h := build(t, hopts{turns: []adapters.MockTurn{
 		turn(write("src/auth/login.ts", good, "c1"), usage(100, 10, 0.001)),
 		turn(tool("test.run", map[string]any{"command": "npm test"}, "c2")),
-		turn(claim("login implemented", "ev_local_1")),
+		turn(claim("login implemented", "ev_1")),
 	}})
 	r := h.run(t, 1)
 	if r.Outcome != ReadyForVerification {

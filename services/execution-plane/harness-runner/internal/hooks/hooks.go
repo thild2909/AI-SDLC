@@ -306,6 +306,50 @@ func NewEngine(r *Registry, p Profile) *Engine {
 	return &Engine{Registry: r, Profile: p, Disabled: map[string]bool{}}
 }
 
+// Disableable reports whether the kill switch may skip a hook: never a protected hook, and never a fail-closed
+// safety hook (declared closed, or registered on an event whose default fail mode is closed).
+func Disableable(r *Registration) bool {
+	if r == nil || r.Protected || r.FailMode == Closed {
+		return false
+	}
+	for _, ev := range r.Events {
+		if EventFailMode[ev] == Closed {
+			return false
+		}
+	}
+	return true
+}
+
+// IsDisabled reports whether the kill switch is in effect for a hook (requested AND allowed).
+func (e *Engine) IsDisabled(r *Registration) bool {
+	return r != nil && e.Disabled[r.ID] && Disableable(r)
+}
+
+// Disable applies a configured disable list (e.g. MSN_HARNESS_DISABLED_HOOKS) against the registry. Ids of
+// protected / fail-closed hooks and unknown ids are refused (returned, never added); the rest are disabled.
+func (e *Engine) Disable(ids []string) (disabled, refused []string) {
+	if e.Disabled == nil {
+		e.Disabled = map[string]bool{}
+	}
+	regs, _ := e.Registry.Manifest()
+	byID := make(map[string]*Registration, len(regs))
+	for i := range regs {
+		byID[regs[i].ID] = &regs[i]
+	}
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if r, ok := byID[id]; ok && Disableable(r) {
+			e.Disabled[id] = true
+			disabled = append(disabled, id)
+		} else {
+			refused = append(refused, id)
+		}
+	}
+	return disabled, refused
+}
+
 var errTimeout = errors.New("hook timed out")
 
 // Dispatch runs the hooks of hc.Event active under the engine profile.
@@ -317,7 +361,7 @@ func (e *Engine) Dispatch(ctx context.Context, hc Context) Result {
 		}
 		fm := EffectiveFailMode(hc.Event, h.FailMode)
 		rec := RunRecord{HookID: h.ID, Version: h.Version, FailMode: fm}
-		if e.Disabled[h.ID] && !h.Protected {
+		if e.IsDisabled(h) {
 			rec.Status, rec.Verdict = StatusDisabled, Allow
 			res.Runs = append(res.Runs, rec)
 			continue

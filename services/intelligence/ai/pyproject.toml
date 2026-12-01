@@ -5,13 +5,38 @@ description = "MSN AI SDLC intelligence service: agents (LangGraph), product int
 requires-python = ">=3.12"
 dependencies = [
   "msn-proto",
-  "pydantic>=2.9", "pydantic-settings>=2.6",
-  "fastapi>=0.115", "uvicorn[standard]>=0.32", "grpcio>=1.66", "grpcio-health-checking>=1.66", "grpcio-reflection>=1.66",
-  "langgraph>=0.2.60", "langgraph-checkpoint-postgres>=2.0", "langchain-core>=0.3",
-  "llama-index-core>=0.12", "dspy>=2.6", "litellm>=1.55",
-  "psycopg[binary,pool]>=3.2", "pgvector>=0.3", "neo4j>=5.26", "redis>=5.2", "nats-py>=2.9",
-  "tree-sitter>=0.23", "tree-sitter-language-pack>=0.6",
-  "numpy>=2.0", "structlog>=24.4", "opentelemetry-api>=1.28", "httpx>=0.28", "pyyaml>=6", "jsonschema>=4.23",
+  "pydantic>=2.9",
+  "pydantic-settings>=2.6",
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "grpcio>=1.66",
+  "grpcio-health-checking>=1.66",
+  "grpcio-reflection>=1.66",
+  "langgraph>=0.2.60",
+  "langgraph-checkpoint-postgres>=2.0",
+  "langchain-core>=0.3",
+  "llama-index-core>=0.12",
+  "dspy>=2.6",
+  "litellm>=1.55",
+  "psycopg[binary,pool]>=3.2",
+  "pgvector>=0.3",
+  "redis>=5.2",
+  "nats-py>=2.9",
+  "tree-sitter>=0.23",
+  "tree-sitter-language-pack>=0.6",
+  "numpy>=2.0",
+  "structlog>=24.4",
+  "opentelemetry-api>=1.28",
+  "httpx>=0.28",
+  "pyyaml>=6",
+  "jsonschema>=4.23",
+  "opentelemetry-sdk>=1.28",
+  "opentelemetry-exporter-otlp-proto-http>=1.28",
+  "opentelemetry-exporter-otlp-proto-grpc>=1.28",
+  "opentelemetry-instrumentation-grpc>=0.66b2",
+  "opentelemetry-instrumentation-fastapi>=0.66b2",
+  "opentelemetry-instrumentation-httpx>=0.66b2",
+  "prometheus-client>=0.21",
 ]
 
 [dependency-groups]
@@ -30,7 +55,7 @@ msn-proto = { workspace = true }
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-markers = ["integration: needs docker compose services (postgres, neo4j, redis, nats)"]
+markers = ["integration: needs docker compose services (postgres, redis, nats)"]
 
 [tool.ruff]
 line-length = 120

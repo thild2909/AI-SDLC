@@ -898,7 +898,7 @@ class ContextService:
 
 
 class KnowledgeServiceStub:
-    """---- Knowledge (Neo4j KG + code intelligence + RAG) ----
+    """---- Knowledge (Postgres KG + code intelligence + RAG) ----
     """
 
     def __init__(self, channel):
@@ -940,7 +940,7 @@ class KnowledgeServiceStub:
 
 
 class KnowledgeServiceServicer:
-    """---- Knowledge (Neo4j KG + code intelligence + RAG) ----
+    """---- Knowledge (Postgres KG + code intelligence + RAG) ----
     """
 
     def IndexRepository(self, request, context):
@@ -1023,7 +1023,7 @@ def add_KnowledgeServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class KnowledgeService:
-    """---- Knowledge (Neo4j KG + code intelligence + RAG) ----
+    """---- Knowledge (Postgres KG + code intelligence + RAG) ----
     """
 
     @staticmethod

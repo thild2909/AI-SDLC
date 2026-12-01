@@ -45,8 +45,12 @@ class IntelligenceServicer(ai_pb2_grpc.IntelligenceServiceServicer):
                                                                   f"{request.human_override!r}")
         rec = self.engine.assess_risk(tenant, request.title, request.description, list(request.touched_paths),
                                       human_override=override, override_by=request.scope.principal or "user:unknown")
+        # intake: intent judgment (pre-fills the work item kind) + injection/jailbreak flag. RiskAssessment has no
+        # intake fields (contract gap) → appended as `intake:` lines after the risk reasons.
+        intake = self.engine.intake(tenant, f"{request.title}\n{request.description}".strip(),
+                                    subject_id=request.title[:80])
         return ai_pb2.RiskAssessment(tier=RISK_TO_PB[rec.decision], decided_by=DECIDED_TO_PB[rec.decided_by],
-                                     reasons=rec.reasons,
+                                     reasons=[*rec.reasons, *intake.notes()],
                                      max_autonomy=AUTONOMY_TO_PB[cap_autonomy(Autonomy.L4, rec.decision)])
 
     def Clarify(self, request: ai_pb2.ClarifyRequest, context: grpc.ServicerContext) -> ai_pb2.ClarifyResponse:

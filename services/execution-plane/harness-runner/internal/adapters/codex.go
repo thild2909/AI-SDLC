@@ -150,7 +150,7 @@ func ParseCodexEventLine(line string, st *CodexStreamState) []Event {
 				if !valid {
 					st.InvalidMarkers++
 				} else {
-					out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs})
+					out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs, Payload: mk.Payload})
 				}
 			}
 		case "reasoning":
@@ -306,5 +306,10 @@ func (e *CodexExecutor) Resume(_ context.Context, ref CheckpointRef) (*SessionHa
 }
 func (e *CodexExecutor) Terminate(_ context.Context, h *SessionHandle, _ string) error {
 	e.terminate(h)
+	if h != nil {
+		e.mu.Lock()
+		delete(e.LastState, h.SessionID) // per-turn parser state of an ended session
+		e.mu.Unlock()
+	}
 	return nil
 }

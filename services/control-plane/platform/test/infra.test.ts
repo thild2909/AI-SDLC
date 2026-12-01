@@ -66,6 +66,15 @@ describe('auth: OIDC JWT via JWKS + dev tokens + RBAC', () => {
     expect(hasRole({ roles: ['member'] }, ['approver'])).toBe(false);
     expect(hasRole({ roles: ['platform-admin'] }, ['anything'])).toBe(true);
   });
+  it('staging/prod require a non-dev MSN_GRPC_TOKEN; local/dev/test do not', () => {
+    for (const env of ['staging', 'prod']) {
+      expect(() => testConfig({ MSN_ENV: env })).toThrow(/MSN_GRPC_TOKEN/);
+      expect(() => testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'msn_dev_grpc_token_123' })).toThrow(/MSN_GRPC_TOKEN/);
+      expect(() => testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'short' })).toThrow(/MSN_GRPC_TOKEN/);
+      expect(testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' }).MSN_GRPC_TOKEN).toBe('b7Qz1xR9kLmN4pVw2sYt8uHc');
+    }
+    expect(testConfig({ MSN_ENV: 'local' }).MSN_GRPC_TOKEN).toBeUndefined();
+  });
 });
 
 describe('gRPC codec + rich errors', () => {

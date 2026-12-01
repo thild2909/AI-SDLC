@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from msn_ai.core.telemetry import trace_memory_retrieve
 from msn_ai.core.vocabulary import AgentRole, Trust
 
 from .embedding import Embedder, cosine
@@ -142,6 +143,7 @@ class RetrievalEngine:
     def __init__(self, deps: RetrievalDeps) -> None:
         self.d = deps
 
+    @trace_memory_retrieve
     def retrieve(self, q: RetrieveQuery) -> RetrieveResult:
         d = self.d
         store, actions = d.store, d.actions

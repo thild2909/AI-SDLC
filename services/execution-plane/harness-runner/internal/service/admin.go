@@ -715,7 +715,7 @@ func (a *Admin) GetRunnerHealth(ctx context.Context, req *harnessv1.RunnerHealth
 		out.HooksManifestDigest, out.HookProfile = digest, string(s.Hooks.Profile)
 		for _, h := range regs {
 			hi := &harnessv1.HookInfo{Id: h.ID, Version: h.Version, FailMode: string(h.FailMode), Profile: string(h.Profile), Protected: h.Protected, Owner: h.Owner,
-				Disabled: s.Hooks.Disabled[h.ID] && !h.Protected}
+				Disabled: s.Hooks.IsDisabled(&h)}
 			for _, e := range h.Events {
 				hi.Events = append(hi.Events, string(e))
 			}

@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+import { PROPOSAL_TTL_MS, recoverThreads } from '../components/workspace/store';
+import type { Proposal, Thread } from '../components/workspace/types';
+
+const action = { kind: 'start_work_item', input: { id: 'w1' } } as const;
+const thread = (proposals: Proposal[], streaming = false): Thread => ({
+  id: 't', title: 't', createdAt: 0, updatedAt: 1_000, mode: 'supervised',
+  messages: [{ id: 'm', role: 'assistant', text: '', tools: [], proposals, ...(streaming ? { streaming: true, status: 'x' } : {}) }],
+});
+
+describe('recoverThreads', () => {
+  it('fails proposals interrupted while executing and stops streams', () => {
+    const [t] = recoverThreads([thread([{ id: 'p', action, rationale: 'r', state: 'running', at: 1_000 }], true)], 2_000);
+    const m = t!.messages[0]!;
+    expect(m.streaming).toBe(false);
+    expect(m.error).toMatch(/Interrupted/);
+    expect(m.proposals[0]).toMatchObject({ state: 'failed', result: expect.stringMatching(/Interrupted/) });
+  });
+  it('expires old pending proposals but keeps fresh ones and finished ones', () => {
+    const now = 10 * PROPOSAL_TTL_MS;
+    const [t] = recoverThreads([thread([
+      { id: 'old', action, rationale: 'r', state: 'pending', at: now - PROPOSAL_TTL_MS - 1 },
+      { id: 'new', action, rationale: 'r', state: 'pending', at: now - 1_000 },
+      { id: 'done', action, rationale: 'r', state: 'done', at: 0 },
+    ])], now);
+    expect(t!.messages[0]!.proposals.map((p) => p.state)).toEqual(['failed', 'pending', 'done']);
+  });
+});

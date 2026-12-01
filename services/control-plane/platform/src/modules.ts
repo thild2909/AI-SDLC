@@ -19,17 +19,23 @@ import { Authenticator, type JwksProvider } from './auth/authenticator.js';
 import { PgWorkStore } from './work/pg-store.js';
 import { LeaseManager } from './work/lease.js';
 import { WorkItemService } from './work/work-items.service.js';
+import { PgRequestIdempotencyStore } from './work/request-idempotency.js';
 import { SpecService } from './work/specs.service.js';
 import { WorkflowService } from './work/workflows.service.js';
-import { BudgetManager, PgBudgetStore } from './work/budget.js';
+import { BudgetManager, PgBudgetStore, chainBudget } from './work/budget.js';
+import { HarnessBudgetService, PgBudgetRequestStore } from './harness-ops/budgets.js';
+import { WorkScopeResolver } from './harness-ops/harness-ops.service.js';
+import { UsageAccrual } from './harness-ops/usage.js';
 import { ProjectService } from './work/projects.service.js';
 import { WorkEvidenceContextResolver } from './work/context.js';
 import { PgInboxStore } from './inbox/stores.js';
 import { InterventionLogger } from './inbox/interventions.js';
 import { InboxService } from './inbox/inbox.service.js';
+import { slaTaskEscalator } from './inbox/sla-escalation.js';
 import { PgEvidenceRepository } from './evidence/pg-repo.js';
 import { FilesystemBlobStore, S3BlobStore, type BlobStore } from './evidence/blob.js';
 import { EvidenceService } from './evidence/evidence.service.js';
+import { FindingsService, PgFindingsStore } from './evidence/findings.js';
 import { PgDecisionLog } from './policy/decision-log.js';
 import { PgPolicyStateStore } from './policy/state.js';
 import { PgApprovalLookup, PgPolicySettingsStore, PolicyService } from './policy/policy.service.js';
@@ -91,7 +97,8 @@ export class MetricsModule {}
 export class OutboxRelayHost implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly relay: OutboxRelay;
   constructor(@Inject(PgEventStore) store: PgEventStore, @Inject(OUTBOX_SINK) private readonly sink: OutboxSink, @Inject(PLATFORM_CONFIG) private readonly cfg: PlatformConfig, @Inject(Metrics) metrics: Metrics, @Inject(LOGGER) log: pino.Logger) {
-    this.relay = new OutboxRelay(store, sink, cfg.MSN_NATS_ENABLED ? cfg.MSN_OUTBOX_INTERVAL_MS : 0, cfg.MSN_OUTBOX_BATCH, metrics, log);
+    this.relay = new OutboxRelay(store, sink, cfg.MSN_NATS_ENABLED ? cfg.MSN_OUTBOX_INTERVAL_MS : 0, cfg.MSN_OUTBOX_BATCH, metrics, log,
+      { maxAttempts: cfg.MSN_OUTBOX_MAX_ATTEMPTS, backoffBaseMs: cfg.MSN_OUTBOX_BACKOFF_BASE_MS, backoffMaxMs: cfg.MSN_OUTBOX_BACKOFF_MAX_MS });
   }
   onApplicationBootstrap() { if (this.cfg.MSN_NATS_ENABLED) this.relay.start(); }
   async onApplicationShutdown() { await this.relay.stop(); if (this.sink instanceof NatsJetStreamSink) await this.sink.close().catch(() => undefined); }
@@ -137,10 +144,16 @@ export class WorkModule {}
 
 // ------------------------------------------------------------------ inbox
 @Module({
+  imports: [WorkModule],
   providers: [
     { provide: PgInboxStore, useFactory: (db: Db) => new PgInboxStore(db), inject: [Db] },
     { provide: InterventionLogger, useFactory: (s: PgInboxStore, e: PgEventSink, c: Clock) => new InterventionLogger(s, e, c), inject: [PgInboxStore, PgEventSink, CLOCK] },
-    { provide: InboxService, useFactory: (s: PgInboxStore, e: PgEventSink, iv: InterventionLogger, c: Clock) => new InboxService(s, { events: e, interventions: iv, clock: c }), inject: [PgInboxStore, PgEventSink, InterventionLogger, CLOCK] },
+    {
+      provide: InboxService, inject: [PgInboxStore, PgEventSink, InterventionLogger, CLOCK, WorkflowService, LOGGER],
+      // SLA breach: a task paused on the item is escalated (sla_timeout)
+      useFactory: (s: PgInboxStore, e: PgEventSink, iv: InterventionLogger, c: Clock, wf: WorkflowService, log: pino.Logger) =>
+        new InboxService(s, { events: e, interventions: iv, clock: c, onEscalate: slaTaskEscalator(wf, { warn: (m, d) => log.warn(d ?? {}, m) }) }),
+    },
   ],
   exports: [PgInboxStore, InterventionLogger, InboxService],
 })
@@ -159,11 +172,15 @@ export class InboxModule {}
       })),
     },
     {
-      provide: EvidenceService, inject: [PgEvidenceRepository, WorkEvidenceContextResolver, BLOB_STORE, PgEventSink, CLOCK, PLATFORM_CONFIG],
-      useFactory: (r: PgEvidenceRepository, ctx: WorkEvidenceContextResolver, b: BlobStore, e: PgEventSink, c: Clock, cfg: PlatformConfig) => new EvidenceService(r, ctx, b, e, c, cfg.MSN_S3_PRESIGN_TTL_SEC),
+      provide: FindingsService, inject: [Db, PgEvidenceRepository, CLOCK],
+      useFactory: (db: Db, r: PgEvidenceRepository, c: Clock) => new FindingsService(new PgFindingsStore(db), (ctx, ids) => r.getEvidenceMany(ctx, ids), c),
+    },
+    {
+      provide: EvidenceService, inject: [PgEvidenceRepository, WorkEvidenceContextResolver, BLOB_STORE, PgEventSink, CLOCK, PLATFORM_CONFIG, FindingsService],
+      useFactory: (r: PgEvidenceRepository, ctx: WorkEvidenceContextResolver, b: BlobStore, e: PgEventSink, c: Clock, cfg: PlatformConfig, f: FindingsService) => new EvidenceService(r, ctx, b, e, c, cfg.MSN_S3_PRESIGN_TTL_SEC, f),
     },
   ],
-  exports: [PgEvidenceRepository, BLOB_STORE, EvidenceService],
+  exports: [PgEvidenceRepository, BLOB_STORE, EvidenceService, FindingsService],
 })
 export class EvidenceModule {}
 
@@ -175,11 +192,12 @@ export class EvidenceModule {}
     useFactory: (db: Db, guard: GuardClient, events: PgEventSink, budgets: BudgetManager, clock: Clock, cfg: PlatformConfig, log: pino.Logger) => new PolicyService({
       guard, stateStore: new PgPolicyStateStore(db), decisionLog: new PgDecisionLog(db, events), settingsStore: new PgPolicySettingsStore(db), clock, approvalLookup: new PgApprovalLookup(db).lookup,
       policyTimeoutMs: cfg.MSN_POLICY_TIMEOUT_MS, guardTimeoutMs: cfg.MSN_POLICY_GUARD_TIMEOUT_MS, logger: { warn: (m, d) => log.warn(d ?? {}, m) },
-      budgetResolver: async (tenantId, taskId) => {
-        const b = await budgets.get(tenantId, { kind: 'task', id: taskId });
-        if (!b) return undefined;
-        return { spentUsd: b.spent.usd, spentTokens: b.spent.tokens, ...(b.limits.usd !== undefined ? { limitUsd: b.limits.usd * (1 - b.reservePct / 100) } : {}), ...(b.limits.tokens !== undefined ? { limitTokens: b.limits.tokens * (1 - b.reservePct / 100) } : {}) };
+      riskTierResolver: async (tenantId, taskId) => {
+        const r = await db.withTenant(tenantId, (tx) => tx.query<{ risk_tier: string }>('SELECT w.risk_tier FROM work.tasks t JOIN work.work_items w ON w.work_item_id = t.work_item_id WHERE t.task_id = $1', [taskId]));
+        const tier = r.rows[0]?.risk_tier;
+        return tier === 'T0' || tier === 'T1' || tier === 'T2' || tier === 'T3' || tier === 'T4' ? tier : undefined;
       },
+      budgetResolver: (tenantId, taskId) => chainBudget(budgets, tenantId, taskId),
     }),
   }],
   exports: [PolicyService],
@@ -236,8 +254,12 @@ export class GrpcHost implements OnModuleInit, OnApplicationBootstrap, OnApplica
     @Inject(InterventionLogger) interventions: InterventionLogger, @Inject(LifecycleService) lifecycle: LifecycleService, @Inject(PgEventStore) events: PgEventStore, @Inject(Metrics) metrics: Metrics,
     // deployments (global DeploymentsModule): serves ReleaseService when the module is part of the app
     @Optional() @Inject(DeploymentService) deployments?: DeploymentService,
+    @Inject(Db) db?: Db, @Inject(BudgetManager) budgets?: BudgetManager, @Inject(PgEventSink) sink?: PgEventSink,
   ) {
-    this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}) }, cfg.MSN_PROTO_DIR);
+    // cost accounting: harness `usage.recorded` → event + budget charge in one transaction (harness-ops/usage.ts)
+    const usage = db && budgets && sink ? new UsageAccrual({ db, events, budgets: new HarnessBudgetService({ budgets, requests: new PgBudgetRequestStore(db),
+      resolver: new WorkScopeResolver(db, workflows, workItems), inbox, interventions, events: sink }) }) : undefined;
+    this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}), ...(usage ? { usage } : {}) }, cfg.MSN_PROTO_DIR);
   }
   onModuleInit() { /* protos are loaded on start */ }
   async onApplicationBootstrap() { await this.server.start(this.cfg.MSN_PLATFORM_GRPC_HOST, this.cfg.MSN_PLATFORM_GRPC_PORT); }
@@ -250,9 +272,9 @@ export class GrpcModule {}
 @Module({
   imports: [LifecycleModule, KpiModule],
   providers: [{
-    provide: ApiFacade, inject: [ProjectService, WorkItemService, SpecService, WorkflowService, EvidenceService, InboxService, PolicyService, KpiService, AuditService, LifecycleService, PgEventStore],
+    provide: ApiFacade, inject: [ProjectService, WorkItemService, SpecService, WorkflowService, EvidenceService, InboxService, PolicyService, KpiService, AuditService, LifecycleService, PgEventStore, Db, FindingsService],
     useFactory: (projects: ProjectService, workItems: WorkItemService, specs: SpecService, workflows: WorkflowService, evidence: EvidenceService, inbox: InboxService, policy: PolicyService,
-      kpi: KpiService, audit: AuditService, lifecycle: LifecycleService, events: PgEventStore) => new ApiFacade({ projects, workItems, specs, workflows, evidence, inbox, policy, kpi, audit, lifecycle, events }),
+      kpi: KpiService, audit: AuditService, lifecycle: LifecycleService, events: PgEventStore, db: Db, findings: FindingsService) => new ApiFacade({ projects, workItems, specs, workflows, evidence, inbox, policy, kpi, audit, lifecycle, events, idempotency: new PgRequestIdempotencyStore(db), findings }),
   }],
   exports: [ApiFacade],
 })

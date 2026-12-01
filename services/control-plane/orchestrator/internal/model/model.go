@@ -64,6 +64,9 @@ type Options struct {
 	RepairLoops int `json:"repair_loops"`
 	// ReleaseVerifyTimeout bounds the wait at `releasing` for a deployment's `release_verified` signal (T2+).
 	ReleaseVerifyTimeout time.Duration `json:"release_verify_timeout,omitempty"`
+	// MaxReplans bounds re-planning during execution (wil-replan: SPEC/plan-level failure attribution or a human
+	// "replan" escalation decision → PlanWork again with the failure context). 0 → default 1; < 0 disables.
+	MaxReplans int `json:"max_replans,omitempty"`
 }
 
 // WithDefaults fills zero values.
@@ -103,6 +106,11 @@ func (o Options) WithDefaults() Options {
 	}
 	if o.ReleaseVerifyTimeout <= 0 {
 		o.ReleaseVerifyTimeout = 30 * 24 * time.Hour
+	}
+	if o.MaxReplans == 0 {
+		o.MaxReplans = 1
+	} else if o.MaxReplans < 0 {
+		o.MaxReplans = 0
 	}
 	return o
 }
@@ -223,6 +231,7 @@ type DescribeState struct {
 	OpenInboxItems []string            `json:"open_inbox_items,omitempty"`
 	Reason         string              `json:"reason,omitempty"`
 	Ignored        []IgnoredSignalNote `json:"ignored_signals,omitempty"`
+	Replans        int                 `json:"replans,omitempty"`
 }
 
 // IgnoredSignalNote records a signal the workflow refused (e.g. an approval sent by an agent).

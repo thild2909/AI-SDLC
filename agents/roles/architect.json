@@ -13,6 +13,7 @@
   "allowed_capabilities": [
     "fs.read",
     "git.read",
+    "web.search",
     "web.fetch",
     "todo.write"
   ],
@@ -33,6 +34,7 @@
     "c4-modeling",
     "dependency-analysis",
     "sequence-modeling",
-    "erd-modeling"
+    "erd-modeling",
+    "engineering-research"
   ]
 }

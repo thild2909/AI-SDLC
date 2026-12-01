@@ -51,8 +51,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
         <div className="space-y-6 lg:col-span-2">
           <Section title="Summary" id="summary">
             <KeyValues items={[
-              ['Status', <>{humanize(r.status)}{r.statusReason ? <span className="muted"> — {r.statusReason}</span> : null}</>],
-              ['Target', r.environmentName ?? '—'],
+              ['Status', <>{humanize(r.status)}{r.statusReason ? <span className="muted"> · {r.statusReason}</span> : null}</>],
+              ['Target', r.environmentName ?? '-'],
               ['Running on', r.runningOn.length ? r.runningOn.map((e) => `${e.name} (${e.healthStatus})`).join(', ') : 'not deployed'],
               ['Artifacts', r.artifacts.length ? <ul>{r.artifacts.map((a) => <li key={a.name}><span className="font-medium">{a.name}</span> <Mono>{a.digest}</Mono></li>)}</ul> : 'none recorded'],
               ['Created', <><Time iso={r.createdAt} /> by {r.createdBy}</>],
@@ -79,7 +79,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
                 </tbody>
               </table>
             </TableWrap>
-            <p className="muted mt-2 text-xs">T3/T4 work items stay in <em>releasing</em> until a production run records passing smoke, canary and telemetry evidence (G6); not evaluated is never shown as passed.</p>
+            <p className="muted mt-2 text-xs">T3/T4 items stay in <em>releasing</em> until production checks (smoke, canary, telemetry) pass.</p>
           </Section>
 
           <Section title="Evidence" id="evidence">
@@ -93,7 +93,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
 
           <Section title="Deployment timeline" id="timeline">
             {timeline.length === 0 ? <Empty>Not submitted yet.</Empty> : (
-              <ol className="relative space-y-3 border-l border-zinc-200 pl-4 dark:border-zinc-800">
+              <ol className="relative space-y-3 border-l border-line pl-4 dark:border-line-dark">
                 {timeline.map((t, i) => (
                   <li key={i}>
                     <p className="text-sm"><Badge value={t.status} tone={deployTone(t.status)} /> <span className="font-medium">{t.label}</span> <span className="muted text-xs"><Time iso={t.at} /></span></p>
@@ -116,8 +116,8 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
                         <td><Link href={`/deployments/runs/${encodeURIComponent(d.deploymentId)}`} className="mono">{d.deploymentId}</Link><div className="muted text-xs">{d.kind} · <Time iso={d.createdAt} /></div></td>
                         <td>{d.environmentName}</td>
                         <td><Badge value={d.status} tone={deployTone(d.status)} />{d.error ? <div className="max-w-xs text-xs text-red-700 dark:text-red-300">{d.error}</div> : null}</td>
-                        <td className="tabular-nums">{d.kind === 'deploy' ? (d.requiredApprovals === 0 ? 'by rule' : `${d.requiredApprovals} required`) : '—'}</td>
-                        <td>{Object.entries(d.verification).map(([k, v]) => <span key={k} className="mr-1"><Badge value={v.passed ? 'passed' : 'failed'} label={k} /></span>)}{Object.keys(d.verification).length === 0 ? <span className="muted">—</span> : null}</td>
+                        <td className="tabular-nums">{d.kind === 'deploy' ? (d.requiredApprovals === 0 ? 'by rule' : `${d.requiredApprovals} required`) : '-'}</td>
+                        <td>{Object.entries(d.verification).map(([k, v]) => <span key={k} className="mr-1"><Badge value={v.passed ? 'passed' : 'failed'} label={k} /></span>)}{Object.keys(d.verification).length === 0 ? <span className="muted">-</span> : null}</td>
                         <td className="tabular-nums">{duration(d.startedAt, d.finishedAt)}</td>
                       </tr>
                     ))}
@@ -128,7 +128,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
           </Section>
 
           {selected ? (
-            <Section title={`Logs — ${selected.kind} ${selected.version} on ${selected.environmentName}`} id="logs">
+            <Section title={`Logs: ${selected.kind} ${selected.version} on ${selected.environmentName}`} id="logs">
               <LogViewer deploymentId={selected.deploymentId} status={selected.status} />
             </Section>
           ) : null}
@@ -146,9 +146,9 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
               <ul className="space-y-4">
                 {r.approvals.map((a) => (
                   <li key={a.approvalId ?? a.deploymentId} className="text-sm">
-                    <p><Badge value={a.decision ?? 'pending'} tone={a.decision === 'pending' ? 'warn' : undefined} /> <span className="font-medium">{a.environmentName}</span> — {approvalProgress(a)}</p>
-                    <p className="muted text-xs">requested by {a.requestedBy ?? '—'} · <Time iso={a.requestedAt} />{a.decision === 'pending' ? <> · expires <Time iso={a.expiresAt} /></> : null}{a.inboxItemId ? <> · <Link href="/inbox?kind=approval">Inbox</Link></> : null}</p>
-                    {a.decisions.length ? <ul className="mt-1 ml-4 list-disc">{a.decisions.map((d, i) => <li key={i}><span className="font-medium">{d.approver}</span> {d.decision} <Time iso={d.decidedAt} /> — “{d.rationale}”</li>)}</ul> : null}
+                    <p><Badge value={a.decision ?? 'pending'} tone={a.decision === 'pending' ? 'warn' : undefined} /> <span className="font-medium">{a.environmentName}</span> · {approvalProgress(a)}</p>
+                    <p className="muted text-xs">requested by {a.requestedBy ?? '-'} · <Time iso={a.requestedAt} />{a.decision === 'pending' ? <> · expires <Time iso={a.expiresAt} /></> : null}{a.inboxItemId ? <> · <Link href="/inbox?kind=approval">Inbox</Link></> : null}</p>
+                    {a.decisions.length ? <ul className="mt-1 ml-4 list-disc">{a.decisions.map((d, i) => <li key={i}><span className="font-medium">{d.approver}</span> {d.decision} <Time iso={d.decidedAt} />: “{d.rationale}”</li>)}</ul> : null}
                     {a.riskSummary ? <details className="mt-1"><summary className="cursor-pointer text-xs">Risk summary</summary><DataBlock value={a.riskSummary} /></details> : null}
                   </li>
                 ))}
@@ -188,8 +188,8 @@ function EvidenceTable({ title, items, empty }: { title: string; items: Array<{ 
                 <tr key={e.evidenceId}>
                   <td>{humanize(e.method)}<div className="muted text-xs">{e.authority}</div></td>
                   <td><Badge value={e.result} /></td>
-                  <td className="tabular-nums">{e.coverage ? `${e.coverage.examined ?? '?'}/${e.coverage.total ?? '?'}` : '—'}</td>
-                  <td>{e.deploymentId ? <Link href={`/deployments/runs/${encodeURIComponent(e.deploymentId)}`} className="mono">{e.deploymentId.slice(0, 14)}…</Link> : '—'}</td>
+                  <td className="tabular-nums">{e.coverage ? `${e.coverage.examined ?? '?'}/${e.coverage.total ?? '?'}` : '-'}</td>
+                  <td>{e.deploymentId ? <Link href={`/deployments/runs/${encodeURIComponent(e.deploymentId)}`} className="mono">{e.deploymentId.slice(0, 14)}…</Link> : '-'}</td>
                   <td><Time iso={e.createdAt} /></td>
                   <td><Link href={`/evidence/record/${encodeURIComponent(e.evidenceId)}`} className="mono" title={e.summary}>{e.evidenceId.slice(0, 14)}… v{e.evidenceVersion}</Link></td>
                 </tr>

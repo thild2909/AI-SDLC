@@ -3,7 +3,9 @@
  * read-only call (list models) and then dropped: never stored, logged or returned. Admin-only (route handler).
  */
 import Anthropic from '@anthropic-ai/sdk';
+import type { AssistantSettings } from '../settings-assistant';
 import { checkApiBase, providerSpec, type ProviderKind } from '../settings-providers';
+import { assistantBackend, type Env } from './assistant-backend';
 
 export interface TestResult { ok: boolean; status: number | null; latencyMs: number; detail: string }
 
@@ -80,3 +82,26 @@ function describeFailure(e: unknown, started: number): TestResult {
 
 const ok = (status: number, started: number, detail: string): TestResult => ({ ok: true, status, latencyMs: Date.now() - started, detail });
 const fail = (detail: string): TestResult => ({ ok: false, status: null, latencyMs: 0, detail });
+
+/**
+ * Settings → Workspace assistant → "Test": one minimal Messages call (max_tokens 16) to the configured backend with the
+ * console server's own credential (ANTHROPIC_* for Claude, DEEPSEEK_API_KEY for DeepSeek's Anthropic-compatible API),
+ * exactly as the Agent SDK will reach it. No secret is accepted from the browser or returned.
+ */
+export async function testAssistantBackend(settings: Pick<AssistantSettings, 'provider' | 'model' | 'effort' | 'refusalFallback'>, env: Env = process.env, tenant: string | null = null): Promise<TestResult> {
+  const b = assistantBackend(settings, env, tenant);
+  if (!b.ok) return fail(b.message);
+  const started = Date.now();
+  try {
+    const client = new Anthropic({
+      apiKey: b.env.ANTHROPIC_API_KEY ?? null, authToken: b.env.ANTHROPIC_AUTH_TOKEN ?? null, baseURL: b.endpoint, maxRetries: 0, timeout: 30_000, defaultHeaders: b.headers,
+    });
+    const msg = await client.messages.create({ model: b.model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }] });
+    return ok(200, started, `${b.via === 'gateway' ? 'MSN model gateway (stored provider key)' : b.endpoint} answered with model ${msg.model} (stop: ${msg.stop_reason ?? 'n/a'}).`);
+  } catch (e) {
+    const r = describeFailure(e, started);
+    return e instanceof Anthropic.NotFoundError || e instanceof Anthropic.BadRequestError
+      ? { ...r, detail: `${r.detail} ${(e as Error).message.slice(0, 200)}` } : r;
+  }
+}
+

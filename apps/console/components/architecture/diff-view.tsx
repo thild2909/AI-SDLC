@@ -38,7 +38,7 @@ export function DiffView({ documentId, versions, initial }: { documentId: string
             const b = (before.data?.diagrams.find((x) => x.key === d.key && x.kind === d.kind)?.model ?? EMPTY) as DiagramModel;
             const a = (after.data?.diagrams.find((x) => x.key === d.key && x.kind === d.kind)?.model ?? EMPTY) as DiagramModel;
             return (
-              <section key={`${d.key}:${d.kind}:${d.status}`} aria-label={`Diff of ${d.title}`} className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+              <section key={`${d.key}:${d.kind}:${d.status}`} aria-label={`Diff of ${d.title}`} className="space-y-2 rounded-lg border border-line p-3 dark:border-line-dark">
                 <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">{d.title} <span className="muted font-normal">({KIND_LABEL[d.kind as DiagramKind] ?? d.kind} · {d.key})</span>
                   <Badge value={d.status} tone={d.status === 'added' ? 'ok' : d.status === 'removed' ? 'bad' : 'warn'} />{d.titleChanged ? <span className="muted text-xs">title changed</span> : null}</h3>
                 <p className="muted text-xs">{diffSummary(d.counts)}</p>
@@ -70,7 +70,7 @@ function ChangeList({ diff }: { diff: { nodes: { added: Array<{ id: string; labe
   return (
     <details>
       <summary className="cursor-pointer text-sm">{rows.length} element change{rows.length === 1 ? '' : 's'}</summary>
-      <ul className="mt-2 max-h-64 space-y-0.5 overflow-auto text-xs">{rows.map((r) => <li key={r.k}><span className={`${r.cls} font-semibold`}>{r.mark}</span> {r.what} <span className="mono break-all">{r.id}</span>{r.detail ? <span className="muted"> — {r.detail}</span> : null}</li>)}</ul>
+      <ul className="mt-2 max-h-64 space-y-0.5 overflow-auto text-xs">{rows.map((r) => <li key={r.k}><span className={`${r.cls} font-semibold`}>{r.mark}</span> {r.what} <span className="mono break-all">{r.id}</span>{r.detail ? <span className="muted"> · {r.detail}</span> : null}</li>)}</ul>
     </details>
   );
 }

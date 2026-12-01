@@ -2,7 +2,7 @@
  * REST /v1 (docs/08 §9). Custom methods use the `{id}:action` form; find-my-way captures `wi_1:cancel` as the
  * `:id` param, which `splitAction` decodes. All handlers are tenant-scoped through the authenticated caller.
  */
-import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import * as S from './schemas.js';
 import { ApiFacade, type Caller } from './facade.js';
 import { AllowService, CallerCtx, noRoute, parse, Roles, splitAction } from './http.js';
@@ -15,13 +15,17 @@ export class ProjectsController {
   @Post() @HttpCode(201) @Roles('lead', 'admin') create(@CallerCtx() c: Caller, @Body() b: unknown) { return this.f.createProject(c, parse(S.CreateProjectInput, b)); }
   @Get() list(@CallerCtx() c: Caller) { return this.f.listProjects(c); }
   @Get(':id') get(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.getProject(c, parse(S.Id, id)); }
-  @Post(':id/repositories') @HttpCode(201) @Roles('lead', 'admin') addRepo(@CallerCtx() c: Caller, @Param('id') id: string, @Body() b: unknown) { return this.f.addRepository(c, id, parse(S.AddRepositoryInput, b)); }
+  @Post(':id/repositories') @HttpCode(201) @Roles('lead', 'admin') addRepo(@CallerCtx() c: Caller, @Param('id') id: string, @Body() b: unknown) { return this.f.addRepository(c, parse(S.Id, id), parse(S.AddRepositoryInput, b)); }
 }
 
 @Controller('v1/work-items')
 export class WorkItemsController {
   constructor(@Inject(ApiFacade) private readonly f: ApiFacade) {}
-  @Post() @HttpCode(201) @Roles(...WRITE) create(@CallerCtx() c: Caller, @Body() b: unknown) { return this.f.createWorkItem(c, parse(S.CreateWorkItemInput, b)); }
+  /** Idempotent with body `idempotencyKey` (or the `Idempotency-Key` header; the body wins). */
+  @Post() @HttpCode(201) @Roles(...WRITE) create(@CallerCtx() c: Caller, @Body() b: unknown, @Headers('idempotency-key') key?: string) {
+    const body = key && b && typeof b === 'object' && !Array.isArray(b) && (b as Record<string, unknown>).idempotencyKey === undefined ? { ...(b as Record<string, unknown>), idempotencyKey: key } : b;
+    return this.f.createWorkItem(c, parse(S.CreateWorkItemInput, body));
+  }
   @Get() list(@CallerCtx() c: Caller, @Query() q: unknown) { return this.f.listWorkItems(c, parse(S.ListWorkItemsQuery, q)); }
   @Get(':id') get(@CallerCtx() c: Caller, @Param('id') raw: string) { const { id, action } = splitAction(raw); if (action) noRoute('GET', raw); return this.f.workItemDetail(c, id); }
   @Post(':id') @Roles(...WRITE) action(@CallerCtx() c: Caller, @Param('id') raw: string, @Body() b: unknown) {
@@ -49,8 +53,8 @@ export class QuestionsController {
 @Controller('v1/specs')
 export class SpecsController {
   constructor(@Inject(ApiFacade) private readonly f: ApiFacade) {}
-  @Get(':id/versions/:v') get(@CallerCtx() c: Caller, @Param('id') id: string, @Param('v') v: string) { return this.f.specVersion(c, id, Number(parse(S.Id, v))); }
-  @Put(':id/versions/:v') @Roles(...WRITE) put(@CallerCtx() c: Caller, @Param('id') id: string, @Param('v') v: string, @Body() b: unknown) { return this.f.updateSpecVersion(c, id, Number(v), parse(S.UpdateSpecInput, b)); }
+  @Get(':id/versions/:v') get(@CallerCtx() c: Caller, @Param('id') id: string, @Param('v') v: string) { return this.f.specVersion(c, id, parse(S.Version, v)); }
+  @Put(':id/versions/:v') @Roles(...WRITE) put(@CallerCtx() c: Caller, @Param('id') id: string, @Param('v') v: string, @Body() b: unknown) { return this.f.updateSpecVersion(c, id, parse(S.Version, v), parse(S.UpdateSpecInput, b)); }
   @Post(':id/versions/:v') @Roles('approver', 'lead', 'admin') approve(@CallerCtx() c: Caller, @Param('id') id: string, @Param('v') raw: string) {
     const { id: v, action } = splitAction(raw);
     if (action !== 'approve' || !/^\d+$/.test(v)) noRoute('POST', `/v1/specs/${id}/versions/${raw}`);
@@ -102,6 +106,21 @@ export class EvidenceController {
   @Get(':id') get(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.evidence(c, id); }
 }
 
+/** Findings lifecycle (0027): list/report per work item, `POST /v1/findings/{id}:retest` and `{id}:disposition`. */
+@Controller('v1')
+export class FindingsController {
+  constructor(@Inject(ApiFacade) private readonly f: ApiFacade) {}
+  @Get('work-items/:id/findings') list(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.listFindings(c, parse(S.Id, id)); }
+  @Post('work-items/:id/findings') @HttpCode(201) @Roles(...WRITE) report(@CallerCtx() c: Caller, @Param('id') id: string, @Body() b: unknown) { return this.f.reportFinding(c, parse(S.Id, id), parse(S.ReportFindingInput, b)); }
+  @Get('findings/:id') get(@CallerCtx() c: Caller, @Param('id') raw: string) { const { id, action } = splitAction(raw); if (action) noRoute('GET', `/v1/findings/${raw}`); return this.f.finding(c, id); }
+  @Post('findings/:id') @Roles(...WRITE) action(@CallerCtx() c: Caller, @Param('id') raw: string, @Body() b: unknown) {
+    const { id, action } = splitAction(raw);
+    if (action === 'retest') return this.f.recordRetest(c, id, parse(S.RecordRetestInput, b));
+    if (action === 'disposition') return this.f.setFindingDisposition(c, id, parse(S.SetFindingDispositionInput, b));
+    return noRoute('POST', `/v1/findings/${raw}`);
+  }
+}
+
 @Controller('v1/policies')
 export class PoliciesController {
   constructor(@Inject(ApiFacade) private readonly f: ApiFacade) {}
@@ -121,4 +140,17 @@ export class MetricsAuditController {
   }
 }
 
-export const REST_CONTROLLERS = [ProjectsController, WorkItemsController, QuestionsController, SpecsController, PlansController, TasksController, InboxController, EvidenceController, PoliciesController, MetricsAuditController];
+/** Admin: outbox dead-letter queue (poison events moved out of the tenant's stream after max attempts). */
+@Controller('v1/admin/outbox/dead-letters')
+export class OutboxDeadLettersController {
+  constructor(@Inject(ApiFacade) private readonly f: ApiFacade) {}
+  @Get() @Roles('admin') list(@CallerCtx() c: Caller, @Query() q: unknown) { return this.f.listDeadLetters(c, parse(S.DeadLettersQuery, q)); }
+  /** POST /v1/admin/outbox/dead-letters/{id}:requeue */
+  @Post(':id') @Roles('admin') action(@CallerCtx() c: Caller, @Param('id') raw: string) {
+    const { id, action } = splitAction(raw);
+    if (action !== 'requeue') noRoute('POST', `/v1/admin/outbox/dead-letters/${raw}`);
+    return this.f.requeueDeadLetter(c, parse(S.DeadLetterId, id));
+  }
+}
+
+export const REST_CONTROLLERS = [ProjectsController, WorkItemsController, QuestionsController, SpecsController, PlansController, TasksController, InboxController, EvidenceController, FindingsController, PoliciesController, MetricsAuditController, OutboxDeadLettersController];

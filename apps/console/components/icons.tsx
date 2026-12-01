@@ -3,7 +3,7 @@ import {
   ListTodo, type LucideIcon, Network, Rocket, ScrollText, Settings2, ShieldCheck, Sparkles, Brain,
 } from 'lucide-react';
 import { SlidersHorizontal } from 'lucide-react';
-import { Layers } from 'lucide-react';
+import { Layers, Plug } from 'lucide-react';
 import type { NavIcon } from '@/lib/nav';
 
 export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
@@ -12,6 +12,7 @@ export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
   aiops: Boxes, evidence: FileCheck2, policies: ShieldCheck, audit: ScrollText, admin: Settings2,
   settings: SlidersHorizontal,
   models: Layers,
+  plugins: Plug,
 };
 
 export { Activity, ClipboardCheck };

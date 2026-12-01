@@ -30,7 +30,7 @@ export function FindingsPanel({ detail, canApply, canConfirm }: { detail: Review
           <>
             <Badge value={run.status} /> <span className="muted">Analysis of r{run.revision}</span>
             <Badge value={run.llmStatus === 'completed' ? 'passed' : run.llmStatus} label={`LLM pass: ${run.llmStatus}`} />
-            {run.summary && (run.summary as { guardUsed?: boolean }).guardUsed === false ? <Badge value="warn" label="guard unreachable — local analyzers" tone="warn" /> : null}
+            {run.summary && (run.summary as { guardUsed?: boolean }).guardUsed === false ? <Badge value="warn" label="guard unreachable, local analyzers used" tone="warn" /> : null}
           </>
         ) : <span className="muted">No analysis run for this revision yet.</span>}
         <span className="ml-auto flex gap-1">{Object.entries(counts).map(([s, n]) => (n ? <Badge key={s} value={s} tone={SEV_TONE[s]} label={`${n} ${s}`} /> : null))}</span>
@@ -41,7 +41,7 @@ export function FindingsPanel({ detail, canApply, canConfirm }: { detail: Review
           <h3 id="h-proposals" className="font-semibold">Pending proposals</h3>
           {detail.proposals.map((p) => (
             <div key={p.revision} className="flex flex-wrap items-center gap-2 text-sm">
-              <span>Revision {p.revision} (from finding {p.findingId ?? '—'}) by {principalLabel(p.createdBy)}: +{p.stats.additions} −{p.stats.deletions}</span>
+              <span>Revision {p.revision} (from finding {p.findingId ?? '-'}) by {principalLabel(p.createdBy)}: +{p.stats.additions} −{p.stats.deletions}</span>
               {canConfirm ? <button type="button" className="btn" disabled={confirm.isPending} onClick={() => confirm.mutate({ changeSetId: detail.changeSet.changeSetId, revision: p.revision })}>Confirm</button> : <span className="muted text-xs">awaiting a human confirmation</span>}
               {canApply ? <button type="button" className="btn-ghost" disabled={discard.isPending} onClick={() => discard.mutate({ changeSetId: detail.changeSet.changeSetId, revision: p.revision })}>Discard</button> : null}
             </div>

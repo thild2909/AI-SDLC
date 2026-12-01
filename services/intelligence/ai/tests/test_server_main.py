@@ -111,3 +111,13 @@ def test_entrypoint_module_importable() -> None:
 
     assert importlib.util.find_spec("msn_ai.__main__") is not None
     assert os.path.exists(os.path.join(os.path.dirname(__import__("msn_ai").__file__), "__main__.py"))
+
+
+def test_memory_manager_scans_through_the_guard_with_local_fallback(deps: Any) -> None:
+    from msn_ai.memory.governance.scanners import GuardScanner, PythonScanner
+    from msn_ai.server_main import memory_scanner
+
+    assert isinstance(deps.memory_manager.scanner, GuardScanner)  # MSN_GUARD_ADDR has a default
+    assert isinstance(memory_scanner(Settings(llm_mode="fake", guard_addr="")), PythonScanner)
+    unreachable = memory_scanner(Settings(llm_mode="fake", guard_addr="127.0.0.1:1"))
+    assert unreachable.scan_text("key AKIAABCDEFGHIJKLMNOP") and unreachable.fallbacks == 1  # never unscanned

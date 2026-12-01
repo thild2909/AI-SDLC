@@ -56,11 +56,15 @@ class SearchHit:
     symbol: str | None
     score: float
     text: str
+    relevance: float | None = None  # second-stage (reranker) relevance in [0, 1]; None = not reranked
 
     def to_dict(self) -> dict[str, Any]:
-        return {"chunk_id": self.chunk_id, "kind": self.kind, "repo_id": self.repo_id, "path": self.path,
-                "start_line": self.start_line, "end_line": self.end_line, "symbol": self.symbol or "",
-                "score": round(self.score, 6), "text": self.text}
+        d: dict[str, Any] = {"chunk_id": self.chunk_id, "kind": self.kind, "repo_id": self.repo_id, "path": self.path,
+                             "start_line": self.start_line, "end_line": self.end_line, "symbol": self.symbol or "",
+                             "score": round(self.score, 6), "text": self.text}
+        if self.relevance is not None:
+            d["relevance"] = round(self.relevance, 6)
+        return d
 
 
 def _cid(*parts: object) -> str:

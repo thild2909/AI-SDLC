@@ -22,6 +22,16 @@ const (
 	// `release_verified` signal (ReleaseWorkflow records smoke/canary/telemetry evidence) and re-evaluate G5/G6.
 	changeAwaitRelease  = "wil-await-release"
 	versionAwaitRelease = workflow.Version(1)
+	// wil-terminal-cleanup: every non-done terminal status (failed, rejected, rolled_back, changes_requested — not
+	// only expired/cancelled) stops the graph thread and cancels open tasks (releasing their leases: LeaseRecovery only
+	// sweeps running lifecycles), and moves the work item to the terminal state valid from where it stands.
+	changeTerminalCleanup  = "wil-terminal-cleanup"
+	versionTerminalCleanup = workflow.Version(1)
+	// wil-replan: during execution a SPEC/plan-level failure attribution (needs_input / graph failure reason) or a
+	// human "replan" escalation decision stops the graph thread, cancels the open tasks, calls PlanWork again with
+	// the failure context and starts a new graph run — at most Options.MaxReplans times, then the escalate path.
+	changeReplan  = "wil-replan"
+	versionReplan = workflow.Version(1)
 )
 
 // WorkItemLifecycle is the durable work-item lifecycle (docs/03 §6.1, §16; docs/00 §5):
@@ -55,6 +65,7 @@ func WorkItemLifecycle(ctx workflow.Context, in model.WorkItemInput) (model.Work
 	}
 
 	err := s.run(runCtx)
+	s.cleanup = workflow.GetVersion(root, changeTerminalCleanup, workflow.DefaultVersion, versionTerminalCleanup)
 	switch {
 	case err == nil:
 	case s.cancelRequested || temporal.IsCanceledError(err) || runCtx.Err() != nil:
@@ -144,7 +155,8 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 		return err
 	}
 	s.phase = model.PhaseInProgress
-	if err := s.execute(ctx); err != nil {
+	s.replanV = workflow.GetVersion(ctx, changeReplan, workflow.DefaultVersion, versionReplan)
+	if err := s.executeWithReplan(ctx); err != nil {
 		return err
 	}
 
@@ -380,7 +392,7 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 	for attempt := 1; ; attempt++ {
 		s.phase = model.PhasePlanning
 		var plan domain.Plan
-		if err := workflow.ExecuteActivity(aiCtx(ctx), a.PlanWork, model.PlanWorkIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Spec: s.spec, Tier: s.tier}).Get(ctx, &plan); err != nil {
+		if err := workflow.ExecuteActivity(aiCtx(ctx), a.PlanWork, model.PlanWorkIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Spec: s.spec, Tier: s.tier, Notes: s.replanNotes}).Get(ctx, &plan); err != nil {
 			return err
 		}
 		findings := domain.ValidatePlan(plan, s.tier, s.spec.ACIDs())
@@ -561,7 +573,11 @@ func (s *lifecycle) escalate(ctx workflow.Context, target, reason string, diagno
 }
 
 func (s *lifecycle) transitionWI(ctx workflow.Context, to, reason string) error {
-	return workflow.ExecuteActivity(platformCtx(ctx), a.TransitionWorkItem, model.WorkItemTransitionIn{TenantID: s.in.Scope.TenantID, WorkItemID: s.in.WorkItemID, To: to, Reason: reason}).Get(ctx, nil)
+	err := workflow.ExecuteActivity(platformCtx(ctx), a.TransitionWorkItem, model.WorkItemTransitionIn{TenantID: s.in.Scope.TenantID, WorkItemID: s.in.WorkItemID, To: to, Reason: reason}).Get(ctx, nil)
+	if err == nil {
+		s.wiStatus = to
+	}
+	return err
 }
 
 func (s *lifecycle) transitionTask(ctx workflow.Context, t *domain.TaskState, to domain.TaskStatus, reason string, gateHash string) error {
@@ -584,7 +600,8 @@ func (s *lifecycle) emit(ctx workflow.Context, typ string, payload map[string]an
 	}
 }
 
-// finish records a terminal outcome; expired/failed runs release their held tasks like a cancellation.
+// finish records a terminal outcome; every non-done run releases its held tasks like a cancellation
+// (wil-terminal-cleanup; before it only expired/cancelled runs did).
 func (s *lifecycle) finish(root workflow.Context, t *terminal) {
 	switch t.status {
 	case model.StatusExpired, model.StatusCancelled:
@@ -594,43 +611,83 @@ func (s *lifecycle) finish(root workflow.Context, t *terminal) {
 		dctx, _ := workflow.NewDisconnectedContext(root)
 		s.escalate(dctx, s.in.WorkItemID, "work item lifecycle failed: "+t.reason, map[string]any{"phase": s.phase})
 	}
+	if s.cleanup >= versionTerminalCleanup && t.status != model.StatusDone {
+		s.compensate(root, t.status, t.reason)
+		return
+	}
 	s.status, s.reason = t.status, t.reason
 	dctx, _ := workflow.NewDisconnectedContext(root)
 	s.emit(dctx, "work_item."+t.status, map[string]any{"phase": s.phase, "reason": t.reason})
 }
 
 // compensate runs on a disconnected context: stop the graph, cancel non-terminal tasks (releasing their leases),
-// cancel the work item, emit the event. Every step is best effort and recorded.
+// settle the work item (cancelled / rejected / rolled_back, see terminalWorkItemState), emit the event. Every step
+// is best effort and recorded.
 func (s *lifecycle) compensate(root workflow.Context, status, reason string) {
 	dctx, _ := workflow.NewDisconnectedContext(root)
 	prevPhase := s.phase
 	s.phase = model.PhaseCompensating
+	s.stopExecution(dctx, reason, false)
+	to, why := "cancelled", "cancelled"
+	if s.cleanup >= versionTerminalCleanup {
+		to, why = s.terminalWorkItemState(status)
+	} else if prevPhase == model.PhaseClarifying || prevPhase == model.PhaseSpecifying || prevPhase == model.PhaseAwaitSpecApproval {
+		if status == model.StatusExpired {
+			to, why = "rejected", "rejected"
+		}
+	}
+	// to == "": already terminal on the platform (rejected / rolled_back / …) or deliberately kept (changes_requested)
+	if to != "" {
+		if err := workflow.ExecuteActivity(bestEffortCtx(dctx), a.TransitionWorkItem, model.WorkItemTransitionIn{TenantID: s.in.Scope.TenantID, WorkItemID: s.in.WorkItemID, To: to, Reason: why}).Get(dctx, nil); err != nil {
+			workflow.GetLogger(dctx).Warn("work item terminal transition failed", "to", to, "error", err)
+		} else {
+			s.wiStatus = to
+		}
+	}
+	s.status, s.reason = status, reason
+	s.emit(dctx, "work_item."+status, map[string]any{"phase": prevPhase, "reason": reason})
+	s.phase = prevPhase
+}
+
+// stopExecution stops the graph thread and cancels the non-terminal tasks (releasing their leases), best effort.
+// Pending tasks are only marked cancelled in the mirror unless includePending (re-plan: the work item stays open, so
+// the old plan's never-started tasks are cancelled on the platform too).
+func (s *lifecycle) stopExecution(ctx workflow.Context, reason string, includePending bool) {
 	if s.threadID != "" {
-		_ = workflow.ExecuteActivity(bestEffortCtx(dctx), a.ResumeGraph, model.ResumeGraphIn{TenantID: s.in.Scope.TenantID, ThreadID: s.threadID, Input: map[string]any{"command": "cancel", "reason": reason}}).Get(dctx, nil)
+		_ = workflow.ExecuteActivity(bestEffortCtx(ctx), a.ResumeGraph, model.ResumeGraphIn{TenantID: s.in.Scope.TenantID, ThreadID: s.threadID, Input: map[string]any{"command": "cancel", "reason": reason}}).Get(ctx, nil)
 	}
 	for _, id := range s.plan.TaskIDs() {
 		t := s.tasks[id]
-		if t == nil || t.Status.Terminal() || t.Status == domain.TaskPending {
+		if t == nil || t.Status.Terminal() || (t.Status == domain.TaskPending && !includePending) {
 			if t != nil && t.Status == domain.TaskPending {
 				t.Status = domain.TaskCancelled
 			}
 			continue
 		}
-		if err := workflow.ExecuteActivity(bestEffortCtx(dctx), a.TransitionTask, model.TaskTransitionIn{TenantID: s.in.Scope.TenantID, TaskID: t.PlatformID, To: string(domain.TaskCancelled), Reason: "cancelled", FencingToken: t.FencingToken}).Get(dctx, nil); err != nil {
-			workflow.GetLogger(dctx).Warn("task cancellation failed", "task", t.ID, "error", err)
+		if err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.TransitionTask, model.TaskTransitionIn{TenantID: s.in.Scope.TenantID, TaskID: t.PlatformID, To: string(domain.TaskCancelled), Reason: "cancelled", FencingToken: t.FencingToken}).Get(ctx, nil); err != nil {
+			workflow.GetLogger(ctx).Warn("task cancellation failed", "task", t.ID, "error", err)
 		}
 		t.Status, t.FencingToken = domain.TaskCancelled, 0
 	}
-	to, why := "cancelled", "cancelled"
-	if prevPhase == model.PhaseClarifying || prevPhase == model.PhaseSpecifying || prevPhase == model.PhaseAwaitSpecApproval {
-		if status == model.StatusExpired {
-			to, why = "rejected", "rejected"
-		}
+}
+
+// terminalWorkItemState picks the platform work-item transition for a non-done terminal status, valid from the
+// state the work item is in (platform work/state-machines.ts): `rejected` only exists from `clarifying`, `releasing`
+// only leaves to done/rolled_back, every pre-release state can be `cancelled`. "" = no transition.
+func (s *lifecycle) terminalWorkItemState(status string) (to, reason string) {
+	switch s.wiStatus {
+	case "done", "rejected", "cancelled", "rolled_back":
+		return "", "" // already settled by the flow that stopped
+	case "releasing":
+		return "rolled_back", "rollback"
 	}
-	if err := workflow.ExecuteActivity(bestEffortCtx(dctx), a.TransitionWorkItem, model.WorkItemTransitionIn{TenantID: s.in.Scope.TenantID, WorkItemID: s.in.WorkItemID, To: to, Reason: why}).Get(dctx, nil); err != nil {
-		workflow.GetLogger(dctx).Warn("work item cancellation transition failed", "error", err)
+	if status == model.StatusChangesRequested {
+		// the release reviewer asked for changes: the item stays in_progress (awaiting_approval → in_progress,
+		// changes_requested) for rework instead of being cancelled; graph and open tasks are still released
+		return "", ""
 	}
-	s.status, s.reason = status, reason
-	s.emit(dctx, "work_item."+status, map[string]any{"phase": prevPhase, "reason": reason})
-	s.phase = prevPhase
+	if s.wiStatus == "clarifying" && (status == model.StatusExpired || status == model.StatusRejected) {
+		return "rejected", "rejected"
+	}
+	return "cancelled", "cancelled"
 }

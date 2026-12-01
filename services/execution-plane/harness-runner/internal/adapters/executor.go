@@ -47,6 +47,8 @@ type Event struct {
 	Options       []string       `json:"options,omitempty"`
 	Summary       string         `json:"summary,omitempty"`
 	EvidenceRefs  []string       `json:"evidence_refs,omitempty"`
+	// Payload is the full JSON object of a completion claim (validated against the role's output schema).
+	Payload map[string]any `json:"payload,omitempty"`
 	TokensIn      int64          `json:"tokens_in,omitempty"`
 	TokensOut     int64          `json:"tokens_out,omitempty"`
 	USD           float64        `json:"usd,omitempty"`
@@ -169,6 +171,26 @@ var (
 		Elicitation: "jsonrpc", Compaction: "external", SubAgents: false, MaxContextTokens: 200_000, ToolHookCoverage: "all_tools",
 	}
 )
+
+// CapabilitiesOf returns the declared manifest of a known adapter id (ok=false for unknown ids).
+func CapabilitiesOf(adapter string) (Capabilities, bool) {
+	switch adapter {
+	case "claude-code":
+		return ClaudeCodeCapabilities, true
+	case "codex":
+		return CodexCapabilities, true
+	case "mock":
+		return MockCapabilities, true
+	}
+	return Capabilities{}, false
+}
+
+// InterceptsAllTools reports whether every tool call of the adapter passes the harness pre-tool hook BEFORE it runs
+// (policy can deny it). Adapters without full coverage execute tools natively and are only audited afterwards.
+func InterceptsAllTools(adapter string) bool {
+	c, ok := CapabilitiesOf(adapter)
+	return ok && c.ToolHookCoverage == "all_tools"
+}
 
 // Drain collects all events of a channel.
 func Drain(ch <-chan Event) []Event {

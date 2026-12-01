@@ -2,7 +2,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AssistantSettingsSchema, defaultAssistantSettings, effectiveMode } from '../lib/settings-assistant';
+import { assistantBackend } from '../lib/server/assistant-backend';
+import { AssistantSettingsSchema, defaultAssistantSettings, effectiveMode, effortFor } from '../lib/settings-assistant';
 import { PROVIDERS, ProviderListSchema, checkApiBase, maskKey, providerSpec } from '../lib/settings-providers';
 import { decodeTrpc } from '../lib/settings-trpc';
 
@@ -85,6 +86,57 @@ describe('assistant settings', () => {
     expect(effectiveMode('autonomous', { allowAutonomous: false })).toBe('supervised');
     expect(effectiveMode('autonomous', { allowAutonomous: true })).toBe('autonomous');
     expect(effectiveMode('supervised', { allowAutonomous: true })).toBe('supervised');
+  });
+});
+
+describe('assistant providers (DeepSeek via the Anthropic-compatible API)', () => {
+  const ds = { ...defaultAssistantSettings(), provider: 'deepseek' as const, model: 'deepseek-flash' };
+  it('validates the model against the provider; old files without provider default to anthropic', () => {
+    expect(defaultAssistantSettings({}).provider).toBe('anthropic');
+    expect(defaultAssistantSettings({ MSN_ASSISTANT_PROVIDER: 'deepseek' })).toMatchObject({ provider: 'deepseek', model: 'deepseek-flash' });
+    expect(AssistantSettingsSchema.safeParse(ds).success).toBe(true);
+    expect(AssistantSettingsSchema.safeParse({ ...ds, model: 'claude-opus-5-5' }).success).toBe(false);
+    expect(AssistantSettingsSchema.safeParse({ ...defaultAssistantSettings(), model: 'deepseek-flash' }).success).toBe(false);
+  });
+  it('maps effort to what DeepSeek accepts (low / high / max)', () => {
+    expect(['low', 'medium', 'high', 'xhigh', 'max'].map((e) => effortFor('deepseek', e as never))).toEqual(['low', 'high', 'high', 'max', 'max']);
+    expect(effortFor('anthropic', 'medium')).toBe('medium');
+  });
+  it('refuses DeepSeek without DEEPSEEK_API_KEY', () => {
+    expect(assistantBackend(ds, { ANTHROPIC_API_KEY: 'sk-ant-x' })).toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
+  });
+  it('routes Claude Code to DeepSeek with every model slot pinned and no Anthropic credential leaking', () => {
+    const b = assistantBackend({ ...ds, model: 'deepseek-v4-pro', effort: 'medium', refusalFallback: true },
+      { PATH: '/bin', ANTHROPIC_API_KEY: 'sk-ant-secret', ANTHROPIC_BASE_URL: 'https://gw', CLAUDE_CODE_USE_BEDROCK: '1', DEEPSEEK_API_KEY: ' sk-ds ' });
+    expect(b.ok).toBe(true);
+    if (!b.ok) return;
+    expect(b).toMatchObject({ model: 'deepseek-v4-pro', effort: 'high', refusalFallback: false, endpoint: 'https://api.deepseek.com/anthropic' });
+    expect(b.env).toMatchObject({
+      PATH: '/bin', ANTHROPIC_BASE_URL: 'https://api.deepseek.com/anthropic', ANTHROPIC_AUTH_TOKEN: 'sk-ds', ANTHROPIC_MODEL: 'deepseek-v4-pro',
+      ANTHROPIC_DEFAULT_OPUS_MODEL: 'deepseek-v4-pro', ANTHROPIC_DEFAULT_SONNET_MODEL: 'deepseek-v4-pro', ANTHROPIC_DEFAULT_HAIKU_MODEL: 'deepseek-flash',
+      CLAUDE_CODE_SUBAGENT_MODEL: 'deepseek-flash', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+    });
+    expect(b.env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(b.env.CLAUDE_CODE_USE_BEDROCK).toBeUndefined();
+    const custom = assistantBackend(ds, { DEEPSEEK_API_KEY: 'k', DEEPSEEK_ANTHROPIC_BASE_URL: 'https://proxy.example/anthropic/' });
+    expect(custom.ok && custom.endpoint).toBe('https://proxy.example/anthropic');
+  });
+  it('uses the key stored under AI providers through the model gateway when no env key is set', () => {
+    const env = { MSN_MODEL_GATEWAY_URL: 'http://localhost:4000/', MSN_MODEL_GATEWAY_TOKEN: 'dev-token-console', ANTHROPIC_API_KEY: 'sk-ant-x' };
+    const b = assistantBackend(ds, env, 'acme');
+    expect(b).toMatchObject({ ok: true, via: 'gateway', endpoint: 'http://localhost:4000', headers: { 'x-msn-tenant-id': 'acme' } });
+    if (!b.ok) return;
+    expect(b.env).toMatchObject({ ANTHROPIC_BASE_URL: 'http://localhost:4000', ANTHROPIC_AUTH_TOKEN: 'dev-token-console', ANTHROPIC_CUSTOM_HEADERS: 'x-msn-tenant-id: acme', ANTHROPIC_MODEL: 'deepseek-flash' });
+    expect(b.env.ANTHROPIC_API_KEY).toBeUndefined();
+    // no tenant → cannot select the stored key
+    expect(assistantBackend(ds, env, null)).toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
+    // an env key still wins (direct to DeepSeek)
+    expect(assistantBackend(ds, { ...env, DEEPSEEK_API_KEY: 'sk-ds' }, 'acme')).toMatchObject({ ok: true, via: 'env', endpoint: 'https://api.deepseek.com/anthropic' });
+  });
+  it('keeps the Claude path unchanged', () => {
+    const b = assistantBackend(defaultAssistantSettings(), { ANTHROPIC_API_KEY: 'sk-ant-x' });
+    expect(b.ok && b.env.ANTHROPIC_API_KEY).toBe('sk-ant-x');
+    expect(b.ok && b.env.ANTHROPIC_BASE_URL).toBeUndefined();
   });
 });
 

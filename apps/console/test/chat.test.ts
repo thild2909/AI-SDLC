@@ -53,3 +53,41 @@ describe('questionsSignature', async () => {
     expect(questionsSignature([{ questionId: 'q1', status: 'open' }])).not.toBe(a);
   });
 });
+
+describe('composer options & attachments', async () => {
+  const { attachmentKind, attachmentsError, enabledToolNames, normalizeOptions, ATTACHMENT_LIMITS } = await import('../lib/chat');
+  it('classifies supported files and rejects the rest', () => {
+    expect(attachmentKind('a.png', 'image/png')).toBe('image');
+    expect(attachmentKind('spec.pdf', '')).toBe('pdf');
+    expect(attachmentKind('main.tsx', '')).toBe('text');
+    expect(attachmentKind('notes.md', 'text/markdown')).toBe('text');
+    expect(attachmentKind('Dockerfile', '')).toBe('text');
+    expect(attachmentKind('photo.heic', 'image/heic')).toBeNull();
+    expect(attachmentKind('app.exe', 'application/octet-stream')).toBeNull();
+  });
+  it('enforces per-file, count and total limits', () => {
+    expect(attachmentsError([{ name: 'a.png', mediaType: 'image/png', size: 1000 }])).toBeNull();
+    expect(attachmentsError([{ name: 'a.png', mediaType: 'image/png', size: ATTACHMENT_LIMITS.imageBytes + 1 }])).toMatch(/too large/);
+    expect(attachmentsError(Array.from({ length: 11 }, (_, i) => ({ name: `${i}.txt`, mediaType: 'text/plain', size: 1 })))).toMatch(/At most/);
+    const big = { name: 'a.pdf', mediaType: 'application/pdf', size: 4 * 1024 * 1024 };
+    expect(attachmentsError([big, { ...big, name: 'b.pdf' }])).toMatch(/total/);
+  });
+  it('normalises options and maps plugins to tools', () => {
+    expect(normalizeOptions({ plugins: ['kpis', 'bogus' as never] }).plugins).toEqual(['kpis']);
+    expect(normalizeOptions(null).plugins.length).toBe(4);
+    const tools = enabledToolNames(['kpis']);
+    expect(tools.has('get_kpis')).toBe(true);
+    expect(tools.has('list_projects')).toBe(true);
+    expect(tools.has('create_work_item')).toBe(false);
+  });
+  it('keeps attachment-only turns and strips content from all but the last turn', async () => {
+    const { trimHistory } = await import('../lib/chat');
+    const img = { name: 'a.png', mediaType: 'image/png', size: 3, kind: 'image' as const, data: 'AAAA' };
+    const out = trimHistory([
+      { role: 'user', text: '', attachments: [img] }, { role: 'assistant', text: 'ok' }, { role: 'user', text: 'again', attachments: [img] },
+    ]);
+    expect(out).toHaveLength(3);
+    expect(out[0]!.attachments![0]!.data).toBeUndefined();
+    expect(out[2]!.attachments![0]!.data).toBe('AAAA');
+  });
+});

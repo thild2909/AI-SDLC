@@ -1,8 +1,8 @@
-"""Apply db/postgres/migrations/*.sql to PostgreSQL (fix-forward, hash-chained) and db/neo4j/*.cypher to Neo4j.
+"""Apply db/postgres/migrations/*.sql to PostgreSQL (fix-forward, hash-chained). The Knowledge Graph lives in
+PostgreSQL too (schema kg, migrations 0008 + 0024), so there is no second database to migrate.
 
 Usage:
   python tools/migrate.py            # uses MSN_DATABASE_URL (default: local compose)
-  python tools/migrate.py --neo4j    # also apply Neo4j constraints
 """
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import psycopg
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MIGRATIONS = ROOT / "db" / "postgres" / "migrations"
-NEO4J = ROOT / "db" / "neo4j"
 DEFAULT_URL = "postgresql://msn:msn_dev_password@localhost:15432/msn"
 
 
@@ -56,35 +55,13 @@ def migrate_postgres(url: str) -> list[str]:
     return applied_now
 
 
-def migrate_neo4j(uri: str, user: str, password: str) -> int:
-    from neo4j import GraphDatabase
-
-    count = 0
-    with GraphDatabase.driver(uri, auth=(user, password)) as driver:
-        for path in sorted(NEO4J.glob("*.cypher")):
-            body = "\n".join(
-                line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("//")
-            )
-            for stmt in [s.strip() for s in body.split(";") if s.strip()]:
-                driver.execute_query(stmt)
-                count += 1
-    return count
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--neo4j", action="store_true")
-    args = ap.parse_args()
+    ap.add_argument("--neo4j", action="store_true", help=argparse.SUPPRESS)  # accepted, no-op (KG is in Postgres)
+    ap.parse_args()
     url = os.environ.get("MSN_DATABASE_URL", DEFAULT_URL)
     done = migrate_postgres(url)
     print(f"postgres: applied {len(done)} migration(s): {', '.join(done) or '-'}")
-    if args.neo4j:
-        n = migrate_neo4j(
-            os.environ.get("MSN_NEO4J_URI", "bolt://localhost:7687"),
-            os.environ.get("MSN_NEO4J_USER", "neo4j"),
-            os.environ.get("MSN_NEO4J_PASSWORD", "msn_dev_password"),
-        )
-        print(f"neo4j: applied {n} statement(s)")
     return 0
 
 

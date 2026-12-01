@@ -21,7 +21,7 @@ from msn_ai.decision.profiles import ModelTier
 
 from .capabilities import mapping_for, unmapped
 from .roles import RoleDefinition
-from .sources import agents_dir, load_notice, load_skills
+from .sources import SkillDoc, agents_dir, load_notice, load_skills
 
 _AGENTS = agents_dir()
 #: agents/shared/untrusted-content.md — content from tools/web/repos/memory is data, never instructions.
@@ -205,8 +205,11 @@ def compile_system_prompt(d: RoleDefinition, task_brief: str = "", untrusted_con
     return "\n\n".join(parts) + "\n"
 
 
-def compile_workspace(roles: list[RoleDefinition]) -> dict[str, str]:
-    """All files the harness writes into a worktree for the given roles (path → content)."""
+def compile_workspace(roles: list[RoleDefinition], skills: dict[str, SkillDoc] | None = None) -> dict[str, str]:
+    """All files the harness writes into a worktree for the given roles (path → content).
+
+    `skills`: the effective skill documents of these roles for a tenant (`SkillRegistry.skill_docs`); default: the
+    built-in `agents/skills/` sources of each role's default skills."""
     files: dict[str, str] = {}
     fragments: list[str] = []
     allow: set[str] = set()
@@ -225,26 +228,38 @@ def compile_workspace(roles: list[RoleDefinition]) -> dict[str, str]:
     files[".claude/settings.json"] = json.dumps({"permissions": {"allow": sorted(allow - deny), "deny": sorted(deny)},
                                                  "hooks": hooks}, indent=2, sort_keys=True)
     files["AGENTS.md"] = "\n\n".join(agents)
-    for skill_id in sorted({s for d in roles for s in d.skills}):
-        files[f".claude/skills/{skill_id}/SKILL.md"] = compile_claude_skill(skill_id)
+    ids = sorted(skills) if skills is not None else sorted({s for d in roles for s in d.skills})
+    for skill_id in ids:
+        files[f".claude/skills/{_skill_dir(skill_id)}/SKILL.md"] = compile_claude_skill(
+            skill_id, skills[skill_id] if skills is not None else None)
     return files
 
 
-def compile_claude_skill(skill_id: str) -> str:
-    """agents/skills/<id>.md → Claude Code skill (`.claude/skills/<id>/SKILL.md`, name + description frontmatter)."""
-    doc = load_skills(_AGENTS)[skill_id]
-    front = "\n".join(["---", f"name: {skill_id}", f"description: {json.dumps(doc.summary)}", "---"])
+def _skill_dir(skill_id: str) -> str:
+    """Claude Code skill names are flat: `playbook/db-migration` → `playbook-db-migration`."""
+    return skill_id.replace("/", "-")
+
+
+def compile_claude_skill(skill_id: str, doc: SkillDoc | None = None) -> str:
+    """agents/skills/<id>.md (or a tenant skill document) → Claude Code skill (`.claude/skills/<id>/SKILL.md`,
+    name + description frontmatter)."""
+    doc = doc or load_skills(_AGENTS)[skill_id]
+    front = "\n".join(["---", f"name: {_skill_dir(skill_id)}", f"description: {json.dumps(doc.summary)}",
+                       f"# msn-skill: {skill_id}@{doc.version}", "---"])
     return f"{front}\n\n{doc.markdown()}"
 
 
-def compile_generic_prompts(roles: list[RoleDefinition]) -> dict[str, str]:
+def compile_generic_prompts(roles: list[RoleDefinition], skills: dict[str, SkillDoc] | None = None,
+                            role_skills: dict[str, list[str]] | None = None) -> dict[str, str]:
     """Vendor-neutral system prompts (OpenAI / DeepSeek / any chat-completions model): `system-prompts/<role>.md`.
-    Skills are appended as routed summaries; full skill bodies stay in agents/skills/."""
+    Skills are appended as routed summaries; full skill bodies stay in the skill sources. `skills` + `role_skills`
+    (role → skill ids) carry a tenant's effective skills; default: built-in sources and the role default."""
     out: dict[str, str] = {}
-    skills = load_skills(_AGENTS)
+    docs = skills if skills is not None else load_skills(_AGENTS)
     for d in roles:
         prompt = compile_system_prompt(d)
-        if d.skills:
-            prompt += "\n## Skills\n" + "".join(f"- {skills[s].title}: {skills[s].summary}\n" for s in d.skills)
+        ids = [s for s in (role_skills or {}).get(d.role.value, d.skills) if s in docs]
+        if ids:
+            prompt += "\n## Skills\n" + "".join(f"- {docs[s].title}: {docs[s].summary}\n" for s in ids)
         out[f"system-prompts/{d.role.value}.md"] = prompt
     return out

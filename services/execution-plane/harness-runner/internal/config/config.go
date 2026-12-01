@@ -42,20 +42,29 @@ type Config struct {
 	PolicyBundleHash     string
 	EgressDefaults       map[string]string
 
-	DefaultAdapter  string
-	DefaultProfile  sandbox.ProfileID
-	AllowMock       bool
-	MockScript      string // "contract" (default): contract-driven mock agent; "default": the factory mock
-	WorkspaceGit    bool   // MSN_HARNESS_WORKSPACE_GIT_INIT: git-init host workspace dirs (no SCM checkout yet)
-	ClaudeBin       string
-	CodexBin        string
-	AllowedModels   []string
-	MaxSessions     int
-	CheckpointEvery int
-	ShutdownGrace   time.Duration
-	InterruptGrace  time.Duration
-	ValidateLease   bool
-	HookProfile     string
+	DefaultAdapter string
+	DefaultProfile sandbox.ProfileID
+	AllowMock      bool
+	MockScript     string // "contract" (default): contract-driven mock agent; "default": the factory mock
+	WorkspaceGit   bool   // MSN_HARNESS_WORKSPACE_GIT_INIT: git-init host workspace dirs (legacy; superseded by SCM)
+	SCM            bool   // MSN_HARNESS_SCM: per-work-item integration repo, upstream-head chaining + merge, published task heads
+	SCMCheckout    bool   // MSN_HARNESS_SCM_CHECKOUT: clone repo_ref into the integration repo (implies SCM)
+	// AllowUnhookedWrites (MSN_HARNESS_ALLOW_UNHOOKED_WRITES): let adapters without pre-tool hooks (codex) run in
+	// writable profiles. Default false: they are confined to read-only profiles.
+	AllowUnhookedWrites bool
+	ClaudeBin           string
+	CodexBin            string
+	AgentRolesDir       string // MSN_HARNESS_AGENT_ROLES_DIR: agents/roles (role → output_schema for completion-claim validation)
+	AllowedModels       []string
+	MaxSessions         int
+	CheckpointEvery     int
+	ShutdownGrace       time.Duration
+	InterruptGrace      time.Duration
+	ValidateLease       bool
+	HookProfile         string
+	// DisabledHooks (MSN_HARNESS_DISABLED_HOOKS, comma separated hook ids): kill switch for optional hooks. Protected
+	// and fail-closed hooks are never disabled (hooks.Disableable; refused ids are logged at startup).
+	DisabledHooks []string
 }
 
 func env(k, def string) string {
@@ -128,8 +137,12 @@ func Load() (*Config, error) {
 		AllowMock:            envBool("MSN_HARNESS_ALLOW_MOCK", false),
 		MockScript:           env("MSN_HARNESS_MOCK_SCRIPT", "contract"),
 		WorkspaceGit:         envBool("MSN_HARNESS_WORKSPACE_GIT_INIT", false),
+		SCM:                  envBool("MSN_HARNESS_SCM", false) || envBool("MSN_HARNESS_SCM_CHECKOUT", false),
+		SCMCheckout:          envBool("MSN_HARNESS_SCM_CHECKOUT", false),
+		AllowUnhookedWrites:  envBool("MSN_HARNESS_ALLOW_UNHOOKED_WRITES", false),
 		ClaudeBin:            env("MSN_HARNESS_CLAUDE_BIN", "claude"),
 		CodexBin:             env("MSN_HARNESS_CODEX_BIN", "codex"),
+		AgentRolesDir:        env("MSN_HARNESS_AGENT_ROLES_DIR", ""),
 		ValidateLease:        envBool("MSN_HARNESS_VALIDATE_LEASE", true),
 		HookProfile:          env("MSN_HARNESS_HOOK_PROFILE", "standard"),
 		Images:               map[sandbox.ProfileID]sandbox.ImageRef{},
@@ -164,6 +177,7 @@ func Load() (*Config, error) {
 	if m := env("MSN_HARNESS_ALLOWED_MODELS", ""); m != "" {
 		c.AllowedModels = strings.Split(m, ",")
 	}
+	c.DisabledHooks = SplitList(env("MSN_HARNESS_DISABLED_HOOKS", ""))
 	for id := range sandbox.Profiles {
 		k := "MSN_HARNESS_IMAGE_" + strings.ToUpper(strings.ReplaceAll(string(id), "-", "_"))
 		if v := env(k, ""); v != "" {
@@ -198,6 +212,17 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("sandbox driver 'fake' is for tests/dev with MSN_HARNESS_ALLOW_MOCK=true only")
 	}
 	return nil
+}
+
+// SplitList splits a comma separated list, trimming spaces and dropping empty items.
+func SplitList(s string) []string {
+	var out []string
+	for _, x := range strings.Split(s, ",") {
+		if x = strings.TrimSpace(x); x != "" {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 func hostname() string {

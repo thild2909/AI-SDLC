@@ -124,6 +124,32 @@ Redirect URI: `<console origin>/api/auth/callback` (also listed in the SSO form'
   Issuer `https://<org>.okta.com/oauth2/default` (custom authorization server). Add a `groups` claim (filter e.g. regex
   `.*`) to the ID token.
 
+## Password sign-in & self-service (migration `0025_password_auth.sql`)
+
+E-mail + password is a second sign-in method next to SSO, controlled per tenant by `admin.auth_policies`
+(Administration → *Sign-in & SSO*: on/off, minimum length 8–128 (default 12), lockout threshold (5) and duration (15 min)).
+Password sign-in can only be turned off while SSO is enabled, so a tenant always keeps a way in.
+
+- **Storage**: `admin.password_credentials` holds one scrypt hash per user (`scrypt$<logN>$<r>$<p>$<salt>$<hash>`,
+  N = 2^17, r = 8, p = 1 — `MSN_ADMIN_SCRYPT_LOGN`; weaker hashes are re-hashed at the next successful sign-in). No
+  plaintext anywhere: inputs pass through `redact()` like every other secret.
+- **Who sets a password**: only the user — when accepting an invitation, through a single-use reset link, or on
+  *My account* (current password required). Admins never see or choose passwords; they issue reset links
+  (`POST /v1/admin/users/{id}:resetPassword`, token `msnrst…` shown once, sha256 stored, 24 h —
+  `MSN_ADMIN_PASSWORD_RESET_TTL_SEC`; issuing a new link revokes older ones). Changing or resetting a password revokes
+  the user's other sessions. Reset links are not bearer credentials.
+- **Policy check** (NIST SP 800-63B style): length, not a single repeated character, not containing the e-mail name,
+  not in a small common-password list.
+- **Sign-in** (`POST /v1/auth/password/login {tenant, email, password}`): one generic 401 for unknown e-mail, wrong
+  password, no password, inactive or locked user, with the same scrypt work on every path (no enumeration, no timing
+  oracle). `lockoutThreshold` consecutive failures lock the account for `lockoutSec` (audited `password_locked`); a reset
+  link unlocks it. Rate limits: per (tenant, e-mail) 10/min and per tenant 300/min in the platform
+  (`MSN_ADMIN_LOGIN_RATE_ACCOUNT|TENANT`), per client IP 20/min in the console (`MSN_TRUST_PROXY=1` to use
+  `x-forwarded-for` behind a trusted proxy). Sessions use `auth_method = 'password'` and the SSO session policy (or the default).
+- **My account** (`/account`, any signed-in directory user): profile, effective roles + project roles + permissions,
+  password set/change, own sessions with *Revoke* and *Sign out other sessions*. Session and password operations need a
+  console session (API and dev tokens are refused with `SESSION_REQUIRED`).
+
 ## Integrations registry
 
 Kinds and their JSON config (zod `IntegrationConfigSchemas`); the secret is a separate write-only field:
@@ -159,23 +185,28 @@ REST (problem+json errors; `{id}:action` custom methods):
 
 | Method | Path | Who |
 |---|---|---|
-| GET | `/v1/auth/sso/info?tenant=` | public: `{ssoEnabled, provider}` |
+| GET | `/v1/auth/sso/info?tenant=` | public: `{ssoEnabled, provider, passwordLogin}` |
+| POST | `/v1/auth/password/login`, `/v1/auth/password/reset/info`, `/v1/auth/password/reset` | public (console server) |
+| GET/PATCH/PUT | `/v1/auth/me/security`, `/v1/auth/me/profile`, `/v1/auth/me/password` | signed-in directory user (password: console session) |
+| GET/POST/DELETE | `/v1/auth/me/sessions`, `/v1/auth/me/sessions/revoke-others`, `/v1/auth/me/sessions/{id}` | console session |
 | POST | `/v1/auth/sso/start`, `/v1/auth/sso/callback` | public (console server) |
 | POST | `/v1/auth/invitations/info`, `/v1/auth/invitations/accept` | public, token in the body |
 | GET/POST | `/v1/auth/me`, `/v1/auth/logout` | any credential |
 | GET | `/v1/admin/permissions` | any user |
-| GET/POST | `/v1/admin/users` (list / invite), `GET /v1/admin/users/{id}`, `PATCH …/{id}/profile`, `POST …/{id}:deactivate\|:reactivate\|:resendInvitation`, `DELETE /v1/admin/sessions/{id}` | admin |
+| GET/POST | `/v1/admin/users` (list / invite), `GET /v1/admin/users/{id}`, `PATCH …/{id}/profile`, `POST …/{id}:deactivate\|:reactivate\|:resendInvitation\|:resetPassword`, `DELETE /v1/admin/sessions/{id}` | admin |
 | GET/POST/DELETE | `/v1/admin/teams`, `/v1/admin/teams/{id}`, `/v1/admin/teams/{id}/members[/{userId}]` | admin |
 | POST/DELETE | `/v1/admin/role-bindings[/{id}]` | admin |
-| GET/PUT/POST | `/v1/admin/sso`, `/v1/admin/sso/test` | admin |
+| GET/PUT/POST | `/v1/admin/sso`, `/v1/admin/sso/test`, `/v1/admin/auth-policy` | admin |
+| GET | `/v1/admin/integrations/directory` (connector directory for the console Plugins page: name, kind, on/off, health; no config or secret metadata) | any signed-in user |
 | GET/POST/PATCH/DELETE | `/v1/admin/integrations[/{id}]`, `POST …/{id}:enable\|:disable\|:test` | admin |
 | GET/POST/DELETE | `/v1/admin/api-tokens[/{id}]` | admin |
 | GET | `/v1/admin/audit?limit&before&targetKind` | admin, auditor |
 
-tRPC: `admin.me`, `admin.updateMyProfile`, `admin.logout`, `admin.permissions`,
-`admin.users.{list,get,invite,resendInvitation,deactivate,reactivate,updateProfile,revokeSession}`,
+tRPC: `admin.me`, `admin.updateMyProfile`, `admin.logout`, `admin.permissions`, `admin.mySecurity`, `admin.mySessions`,
+`admin.revokeMySession`, `admin.revokeMyOtherSessions`, `admin.changeMyPassword`,
+`admin.users.{list,get,invite,resendInvitation,deactivate,reactivate,updateProfile,revokeSession,resetPassword}`,
 `admin.teams.{list,create,delete,addMember,removeMember}`, `admin.roles.{grant,revoke}`,
-`admin.sso.{get,put,startTest}`, `admin.integrations.{list,create,update,setEnabled,delete,test}`,
+`admin.sso.{get,put,startTest,authPolicy,putAuthPolicy}`, `admin.integrations.{directory,list,create,update,setEnabled,delete,test}`,
 `admin.tokens.{list,create,revoke}`, `admin.audit`.
 
 Events (`admin.*`, also in `admin.audit_log`): user_provisioned, user_invited, invitation_reissued,
@@ -183,21 +214,24 @@ user_activated, user_deactivated, user_reactivated, user_profile_updated, user_i
 team_deleted, team_member_added, team_member_removed, role_granted, role_revoked, sso_claims_synced, session_created,
 session_revoked, service_account_created, api_token_created, api_token_revoked, sso_config_updated, sso_enabled,
 sso_disabled, sso_test_completed, integration_created, integration_updated, integration_enabled,
-integration_disabled, integration_deleted, integration_tested.
+integration_disabled, integration_deleted, integration_tested, auth_policy_updated, password_set, password_locked,
+password_reset_issued.
 
 ## Console
 
 - `/login`: tenant field (pre-filled from `MSN_CONSOLE_TENANT`). *Sign in with SSO* appears when the tenant has SSO
-  enabled. *Developer sign-in* (paste a dev token) appears only when `MSN_ENV` is local/dev/test. `MSN_CONSOLE_AUTH_MODE=dev` is unchanged.
-- `/login/invite?token=`: accept an invitation (through SSO if the tenant has it; otherwise the account is activated and signed in).
+  enabled; *e-mail + password* when the tenant allows password sign-in. *Developer sign-in* (paste a dev token) appears only when `MSN_ENV` is local/dev/test. `MSN_CONSOLE_AUTH_MODE=dev` is unchanged.
+- `/login/invite?token=`: accept an invitation — set a password (when allowed) and/or go through SSO.
+- `/login/reset?token=`: set a new password from an admin-issued reset link (signs in, other sessions revoked).
+- `/account`: My account (profile, roles & permissions, password, sessions); the user name in the nav links to it.
 - The session cookie `msn_session` (httpOnly, SameSite=Lax, Secure on https) holds the opaque `msnses` token. Server
   components resolve subject, tenant and roles through `GET /v1/auth/me`, once per request. *Sign out* in the nav
   revokes the session on the platform.
 - `/admin` (admin only; anyone else gets a 403 panel) has these tabs:
-  - **Users**: invite (the link is shown once), role editor (tenant-wide or per project), deactivate/reactivate, resend invitation.
+  - **Users**: invite (the link is shown once), role editor (tenant-wide or per project), deactivate/reactivate, resend invitation, password status (set / locked) and *Reset password* (single-use link shown once).
   - **Teams**: members and team roles.
   - **Roles & permissions**: the server-generated matrix.
-  - **SSO**: config form with a write-only secret, claims-mapping JSON, session policy and *Test login*.
+  - **Sign-in & SSO**: sign-in policy (password on/off, length, lockout); SSO config form with a write-only secret, claims-mapping JSON, session policy and *Test login*.
   - **Integrations**: cards with health, *Test connection*, enable/disable and secret rotation.
   - **API tokens**: the token is shown once; scopes, expiry, last used, revoke.
   - **Audit**: filter by target kind, paging.
@@ -209,6 +243,11 @@ integration_disabled, integration_deleted, integration_tested.
 | platform + tool-gateway | `MSN_ADMIN_KEK`, `MSN_ADMIN_KEK_ID`, `MSN_ADMIN_KEK_PREVIOUS` | dev key (local/dev/test only) | KEK for admin secrets (required in staging/prod) |
 | platform | `MSN_ADMIN_ROLE_CACHE_MS` | 15000 | directory role cache |
 | platform | `MSN_ADMIN_INVITE_TTL_SEC` | 604800 | invitation lifetime |
+| platform | `MSN_ADMIN_PASSWORD_RESET_TTL_SEC` | 86400 | password reset link lifetime |
+| platform | `MSN_ADMIN_SCRYPT_LOGN` | 17 | scrypt cost (log2 N) for password hashes |
+| platform | `MSN_ADMIN_LOGIN_RATE_ACCOUNT`, `MSN_ADMIN_LOGIN_RATE_TENANT` | 10, 300 | password sign-in attempts / minute / replica |
+| console | `MSN_TRUST_PROXY` | unset | `1`: rate-limit sign-in by `x-forwarded-for` (only behind a trusted proxy) |
+| ai | `MSN_PLATFORM_URL`, `MSN_AI_AUTH_CACHE_SEC` | —, 15 | resolve console sessions / API tokens on the AI admin API via `GET /v1/auth/me` |
 | platform | `MSN_TOOL_GATEWAY_ADDR`, `MSN_TOOL_GATEWAY_DEADLINE_MS` | localhost:50081, 20000 | IntegrationAdmin client |
 | tool-gateway | `MSN_TOOL_INTEGRATION_REGISTRY` | true (with the postgres store) | registry-backed connectors |
 | tool-gateway | `MSN_TOOL_INTEGRATION_CACHE_MS` | 30000 | registry cache |
@@ -217,11 +256,13 @@ integration_disabled, integration_deleted, integration_tested.
 
 ## Known limits
 
-- There are no passwords by design. Without SSO, an invitation is a single-use sign-in link; when that session ends,
-  the user needs SSO or a new invitation.
+- There is no self-service "forgot password" e-mail (the platform sends no mail): an admin issues the reset link and
+  delivers it over a trusted channel.
+- Password sign-in has no second factor; tenants that need MFA should require SSO (IdP-enforced MFA) and turn password
+  sign-in off.
 - The role cache is per process. Other platform replicas see role changes after at most `MSN_ADMIN_ROLE_CACHE_MS`.
   Session and token revocation is immediate everywhere.
-- The public sign-in endpoints have no rate limiting of their own; put the gateway/ingress limits in front of them.
+- Sign-in rate limits are in-process (per replica); put gateway/ingress limits in front of the public endpoints too.
 - The tool-gateway's circuit breaker and resource GC reapers (branch/PR cleanup) are still per backend id (env
   credentials), not per tenant. Per-tenant MCP servers are probed by TestConnection but not yet exposed as agent tools
   (catalog discovery is process-wide).

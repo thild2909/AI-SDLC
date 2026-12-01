@@ -12,7 +12,10 @@ import { platformWhoAmI } from '../admin-flows';
 const resolveOpaque = cache(async (token: string): Promise<SessionInfo | null> => {
   const me = await platformWhoAmI(token);
   if (!me) return null;
-  return { mode: 'oidc', token, subject: me.displayName || me.subject, tenant: me.tenantId, roles: me.roles };
+  return {
+    mode: 'oidc', token, subject: me.displayName || me.subject, principalId: me.subject, tenant: me.tenantId, roles: me.roles,
+    projectRoles: me.projectRoles ?? {},
+  };
 });
 
 export async function getSession(): Promise<SessionInfo | null> {
@@ -22,6 +25,27 @@ export async function getSession(): Promise<SessionInfo | null> {
   if (!s || s.mode !== 'oidc' || !s.token) return s;
   if (s.token.split('.').length === 3 && !isOpaqueCredential(s.token)) return s; // JWT: decoded locally (UI hints only)
   return resolveOpaque(s.token);
+}
+
+/**
+ * Session verified by the platform, for route handlers that act on the console server itself (chat, settings, provider
+ * tests) — the platform never sees those calls, so a locally decoded JWT is not enough. Every credential (JWT or opaque)
+ * is resolved via `GET /v1/auth/me`; an unverifiable or unreachable platform yields null (fail closed).
+ */
+export async function getVerifiedSession(): Promise<SessionInfo | null> {
+  const jar = await cookies();
+  const s = sessionFrom(process.env, jar.get(SESSION_COOKIE)?.value);
+  if (!s || s.mode !== 'oidc' || !s.token) return s;
+  return resolveOpaque(s.token).catch(() => null);
+}
+
+/** True when a session cookie is present but the platform no longer accepts it (expired / revoked / forged). */
+export async function hasStaleSession(): Promise<boolean> {
+  const jar = await cookies();
+  const raw = jar.get(SESSION_COOKIE)?.value;
+  const s = sessionFrom(process.env, raw);
+  if (!raw || !s || s.mode !== 'oidc' || !s.token) return false;
+  try { return (await resolveOpaque(s.token)) === null; } catch { return false; /* platform unreachable: not proof of staleness */ }
 }
 
 /** Authorization header value for upstream calls (null when unauthenticated). */

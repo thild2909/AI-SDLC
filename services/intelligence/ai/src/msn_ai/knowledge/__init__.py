@@ -1,4 +1,4 @@
-"""Knowledge (S11): Neo4j Knowledge Graph (engineering + execution evidence graph + anchors), code intelligence on
+"""Knowledge (S11): PostgreSQL Knowledge Graph (engineering + execution evidence graph + anchors), code intelligence on
 tree-sitter, and hybrid RAG (LlamaIndex vector + BM25). Every operation is tenant-scoped."""
 from .graph import (
     DependentHit,

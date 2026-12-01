@@ -162,6 +162,19 @@ branch on it, keep the old branch until no history needs it, and refresh `intern
 `TestWorkflowDeterminismReplay` replays recorded real-Temporal histories; `TestReplayDetectsNonDeterminism` proves the
 check fails on a changed command sequence.
 
+Change ids in use: `wil-await-release`; `wil-terminal-cleanup` (every non-done terminal status — failed, rejected,
+rolled_back, changes_requested — stops the graph, cancels open tasks and settles the work item: `rejected` only from
+`clarifying`, `rolled_back` from `releasing`, `cancelled` otherwise, changes_requested stays `in_progress`);
+`rel-approval-repoll` (ReleaseWorkflow re-reads `GetReleaseApproval` on a 1m…15m backoff when the record was
+unavailable / not final); `rel-rollback-errors` (StartRollback/FinishRollback failures are recorded and escalated);
+`wil-replan` (bounded re-planning during execution: a SPEC/plan-level attribution — `domain.IsSpecAttribution` on a
+`needs_input` node question, a graph failure/interrupt reason or failing gate reasons, e.g. the harness's `SPEC failure:`
+escalation or `ac_contradictory` — or a human `replan` decision on a task/graph escalation (offered in the escalation
+`options` while budget lasts) stops the graph thread, cancels the old plan's open tasks, calls `PlanWork` again with the
+failure context appended to `spec.constraints` as `REPLAN CONTEXT: …` (no notes field in `PlanWorkRequest`), re-seals /
+re-approves the plan and starts a new graph run; `Options.MaxReplans` (default 1, `< 0` disables) bounds it, then the
+existing escalate path applies; an unchanged plan hash fails closed).
+
 ## Contracts the other services must satisfy
 
 **AgentGraphService (Python, LangGraph)** — interrupt protocol:
@@ -286,3 +299,23 @@ ignored, deploy failure → auto rollback, smoke/canary/health failure → rollb
 RollbackWorkflow redeploy/undeploy, freeze timer, pre-checks, cancel, FinalizeWorkItems fallback, T3/T2 lifecycle waits),
 `internal/server/release_server_test.go`, and `-tags integration` (`release_integration_test.go`: happy path via gRPC with
 replay, auto rollback + RollbackWorkflow, local-process driver against an httptest server).
+
+## Tracing (OpenTelemetry, opt-in)
+
+Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set — then `internal/tracing`
+installs an SDK TracerProvider with a batch OTLP exporter; when unset nothing is installed (global no-op provider, no
+gRPC stats handlers, no Temporal interceptor). Shutdown flushes pending spans (5 s budget).
+
+| Env | Default | Meaning |
+|---|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset (tracing off) | collector base URL, e.g. `http://localhost:4318` (HTTP) / `http://localhost:4317` (gRPC) |
+| `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf` | `http/protobuf` or `grpc` |
+| `OTEL_EXPORTER_OTLP_HEADERS` | — | e.g. auth headers for a hosted backend (standard OTel env) |
+| `OTEL_SERVICE_NAME` / `OTEL_RESOURCE_ATTRIBUTES` | `orchestrator` | resource overrides |
+| `OTEL_TRACES_SAMPLER` / `_ARG` | `parentbased_always_on` | standard SDK sampler env |
+
+What is traced: the gRPC `OrchestratorService` server and the outgoing ai / platform clients (`otelgrpc` stats
+handlers, health probes filtered), W3C `traceparent` propagation, and Temporal via `go.temporal.io/sdk/contrib/opentelemetry`
+(StartWorkflow → workflow → activity spans; the trace context rides in Temporal headers, so an activity's outgoing gRPC
+call to the AI service continues the SubmitWorkItem trace). Privacy rule: spans carry ids, methods and status codes
+only — no payloads. See `docs/modules/observability.md`.

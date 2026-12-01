@@ -207,6 +207,8 @@ class CredentialService:
     ring: Keyring
     ttl_s: float = 30.0
     clock: Callable[[], float] = time.monotonic
+    #: staging/prod: a pending change is activated only with an Inbox approval id (attached or passed on activate).
+    require_approval: bool = False
     _cache: dict[str, tuple[float, list[ProviderRecord]]] = field(default_factory=dict)
 
     async def records(self, tenant_id: str) -> list[ProviderRecord]:
@@ -264,13 +266,19 @@ class CredentialService:
         await self.store.save(rec)
         return rec
 
-    async def activate(self, tenant_id: str, provider_id: str, *, version: int, actor: str) -> ProviderRecord:
+    async def activate(self, tenant_id: str, provider_id: str, *, version: int, actor: str,
+                       approval_id: str | None = None) -> ProviderRecord:
         cur = await self.store.get(tenant_id, provider_id)
         if cur is None or cur.pending is None:
             raise CredentialError("no pending change")
         p = cur.pending
         if p.version != version:
             raise CredentialError(f"pending change is version {p.version}, not {version}")
+        if approval_id and p.approval_id and approval_id != p.approval_id:
+            raise CredentialError(f"approval_id does not match the one attached to the pending change ({p.approval_id})")
+        if self.require_approval and not (p.approval_id or approval_id):
+            raise CredentialError("pending change has no approval_id: activation requires an approved Inbox item "
+                                  "in staging/prod")
         if p.op == "clear":
             rec = replace(cur, envelope=None, credential_updated_at=now_iso(), credential_updated_by=actor, version=p.version,
                           pending=None, updated_by=actor)

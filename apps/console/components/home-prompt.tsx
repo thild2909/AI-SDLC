@@ -1,8 +1,10 @@
 'use client';
-import { FileText, GitBranch, Hammer, ListChecks } from 'lucide-react';
+import { FileText, FolderKanban, GitBranch, Hammer, ListChecks, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { Composer, ModeToggle, ProjectSelect } from '@/components/workspace/controls';
+import { useAttachments } from '@/components/workspace/attachments';
+import { Composer, ModeToggle } from '@/components/workspace/controls';
+import { setHandoff, useChatOptions } from '@/components/workspace/store';
 import type { AgentMode } from '@/lib/nav';
 
 const CHIPS = [
@@ -13,15 +15,20 @@ const CHIPS = [
 ];
 
 /** Lovable-style hero prompt: hands the request to the AI Workspace (`/workspace?q=…`). */
-export function HomePrompt({ projects, greeting }: { projects: { projectId: string; name: string }[]; greeting: string }) {
+export function HomePrompt({ projects, greeting, webSearchUnavailable }: { projects: { projectId: string; name: string }[]; greeting: string; webSearchUnavailable?: string | undefined }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [mode, setMode] = useState<AgentMode>('supervised');
   const [projectId, setProjectId] = useState('');
+  const files = useAttachments();
+  const { options, update } = useChatOptions();
   const go = (q: string) => {
-    const p = new URLSearchParams({ q, mode, ...(projectId ? { project: projectId } : {}) });
+    const attached = files.take();
+    setHandoff(attached); // files can't travel in the URL; the workspace picks them up on arrival
+    const p = new URLSearchParams({ q, mode, ...(projectId ? { project: projectId } : {}), ...(attached.length ? { files: '1' } : {}) });
     router.push(`/workspace?${p.toString()}`);
   };
+  const project = projects.find((p) => p.projectId === projectId);
   /** Template chips fill the prompt and put the cursor at its end so the user keeps typing. */
   const prefill = (t: string) => {
     setText(t);
@@ -32,20 +39,33 @@ export function HomePrompt({ projects, greeting }: { projects: { projectId: stri
   };
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">{greeting}</h1>
-      <p className="muted mt-2 text-center">Give the agents a task, ask about delivery, or review what needs you.</p>
-      <div className="mt-8">
+      <h1 className="text-center text-[28px] font-normal tracking-tight">{greeting}</h1>
+      <p className="muted mt-2 text-center text-sm">Give the agents a task, ask about delivery, or review what needs you.</p>
+      <div className="mt-7">
         <Composer
           large value={text} onChange={setText} onSubmit={() => go(text)} autoFocus
           placeholder="Describe what you want to build or ask the AI SDLC agents…"
-          toolbar={<><ProjectSelect projects={projects} value={projectId} onChange={setProjectId} /><ModeToggle mode={mode} onChange={setMode} /></>}
+          attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
+          plus={{
+            projects, projectId, onProject: setProjectId, options, onOptions: update, webSearchUnavailable,
+            ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
+          }}
+          toolbar={<>
+            <ModeToggle mode={mode} onChange={setMode} />
+            {project ? (
+              <span className="inline-flex max-w-48 items-center gap-1 rounded-full bg-hover py-1 pl-2.5 pr-1 text-xs dark:bg-hover-dark">
+                <FolderKanban className="size-3.5 text-zinc-500" aria-hidden /><span className="truncate">{project.name}</span>
+                <button type="button" onClick={() => setProjectId('')} className="rounded-full p-0.5 hover:bg-white dark:hover:bg-bubble-dark" aria-label={`Remove project ${project.name}`}><X className="size-3" aria-hidden /></button>
+              </span>
+            ) : null}
+          </>}
         />
       </div>
       <ul className="mt-4 flex flex-wrap justify-center gap-2">
         {CHIPS.map(({ Icon, label, prompt }) => (
           <li key={label}>
             <button type="button" className="chip" onClick={() => (prompt.endsWith(': ') ? prefill(prompt) : go(prompt))}>
-              <Icon className="size-3.5" aria-hidden />{label}
+              <Icon className="size-4 text-zinc-500" aria-hidden />{label}
             </button>
           </li>
         ))}

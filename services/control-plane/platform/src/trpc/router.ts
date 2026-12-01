@@ -66,7 +66,8 @@ export const appRouter = t.router({
     list: authed.input(S.ListWorkItemsQuery).query(({ ctx, input }) => ctx.facade.listWorkItems(ctx.caller, input)),
     get: authed.input(id).query(({ ctx, input }) => ctx.facade.workItemDetail(ctx.caller, input.id)),
     create: writer.input(S.CreateWorkItemInput).mutation(({ ctx, input }) => ctx.facade.createWorkItem(ctx.caller, input)),
-    cancel: writer.input(z.object({ id: S.Id, reason: z.string().optional() })).mutation(({ ctx, input }) => ctx.facade.cancelWorkItem(ctx.caller, input.id, input.reason)),
+    // reason is required (note-required guard); typed optional only so existing callers compile — a missing/blank reason is rejected by zod
+    cancel: writer.input(z.object({ id: S.Id, reason: z.string().optional() }).refine((v) => !!v.reason?.trim(), { message: 'a cancellation reason is required', path: ['reason'] })).mutation(({ ctx, input }) => ctx.facade.cancelWorkItem(ctx.caller, input.id, input.reason!)),
     start: writer.input(id).mutation(({ ctx, input }) => ctx.facade.startWorkItem(ctx.caller, input.id)),
     questions: authed.input(id).query(({ ctx, input }) => ctx.facade.listQuestions(ctx.caller, input.id)),
     traceability: authed.input(id).query(({ ctx, input }) => ctx.facade.traceability(ctx.caller, input.id)),
@@ -107,6 +108,10 @@ export const appRouter = t.router({
   }),
   metrics: t.router({
     kpi: authed.input(S.KpiQuery).query(({ ctx, input }) => ctx.facade.kpi(ctx.caller, input)),
+  }),
+  outbox: t.router({
+    deadLetters: withRoles('admin').input(S.DeadLettersQuery).query(({ ctx, input }) => ctx.facade.listDeadLetters(ctx.caller, input)),
+    requeue: withRoles('admin').input(z.object({ id: z.number().int().positive() })).mutation(({ ctx, input }) => ctx.facade.requeueDeadLetter(ctx.caller, input.id)),
   }),
   audit: t.router({
     reconstruct: withRoles('lead', 'admin', 'auditor').input(z.object({ executionId: S.Id })).query(({ ctx, input }) => ctx.facade.reconstruct(ctx.caller, input.executionId)),

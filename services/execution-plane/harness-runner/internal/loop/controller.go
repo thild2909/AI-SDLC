@@ -47,6 +47,11 @@ type Config struct {
 	ContextTokens    int32
 	Workdir          string
 	AllowedTools     []string
+	// PermissionMode passed to the adapter session ("plan" ⇒ the vendor CLI's own read-only mode).
+	PermissionMode string
+	// RoleOutputSchemas maps role → output_schema id (agents/roles/*.json; LoadRoleOutputSchemas). Completion claims of
+	// a mapped role are validated against OutputSchemas[id]; nil ⇒ schema unavailable, only citations are checked.
+	RoleOutputSchemas map[string]string
 }
 
 // TaskGates are the task-level gates the harness pre-checks (G4+ are integration/release gates run by the orchestrator).
@@ -161,6 +166,13 @@ func validateContract(ct *commonv1.TaskContract) error {
 // Errors are returned for refusals that happen before any journal exists (bad contract, missing attestation,
 // stale fencing token) and for infrastructure failures (journal / store), which the service maps to outcomes.
 func (c *Controller) RunTask(ctx context.Context, req TaskRequest) (Result, error) {
+	ctx, span := startTaskSpan(ctx, "harness.task.run", req.Contract, req.FencingToken)
+	r, err := c.runTask(ctx, req)
+	endTaskSpan(span, r, err)
+	return r, err
+}
+
+func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, error) {
 	if err := validateContract(req.Contract); err != nil {
 		return Result{}, err
 	}
@@ -211,7 +223,9 @@ func (c *Controller) RunTask(ctx context.Context, req TaskRequest) (Result, erro
 		if _, err := j.Append(ctx, state.KResult, map[string]any{"outcome": string(Refused), "reason": reason, "code": string(code), "inbox_item_id": inbox}); err != nil {
 			return Result{}, err
 		}
-		_ = c.updateRun(ctx, s, string(Refused), false)
+		if err := c.updateRun(ctx, s, string(Refused), false); err != nil {
+			d.Log.Warn("agent run update failed (refused session)", "err", err, "agent_run", s.Run.AgentRunID)
+		}
 		r := c.result(s, Refused, reason)
 		r.ErrorCode, r.InboxItemID = code, inbox
 		c.emit(ctx, s, "harness.session_ended", map[string]any{"outcome": string(Refused), "reason": reason})
@@ -273,9 +287,10 @@ func (c *Controller) RunTask(ctx context.Context, req TaskRequest) (Result, erro
 		}
 	}
 	system, brief := renderContext(ct, pkg, memories)
+	system += c.outputSchemaPrompt(ct)
 	spec := adapters.SessionSpec{SessionID: sessionID, TenantID: ct.Scope.TenantId, ProjectID: ct.Scope.ProjectId, TaskID: ct.TaskId, AgentRunID: agentRunID,
 		Role: contract.RoleName(ct.Role), Model: routing.Model, SandboxID: s.Attestation.SandboxID, AttestationDigest: s.Attestation.Digest,
-		ContextPackageRef: pkg.PackageId, SystemPrompt: system, PolicyProfile: c.Cfg.PolicyProfile, Workdir: c.Cfg.Workdir, AllowedTools: c.Cfg.AllowedTools}
+		ContextPackageRef: pkg.PackageId, SystemPrompt: system, PolicyProfile: c.Cfg.PolicyProfile, Workdir: c.Cfg.Workdir, AllowedTools: c.Cfg.AllowedTools, PermissionMode: c.Cfg.PermissionMode}
 	h, err := d.Executor.Start(ctx, spec)
 	if err != nil {
 		return refuse("executor start failed: "+err.Error(), herr.UpstreamBroken, "")
@@ -358,6 +373,13 @@ func renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextPackage, mem []*a
 // ResumeTask resumes from a checkpoint with a strictly higher fencing token. Side effects that already ran are
 // never re-run: journaled results are replayed; pending ledger entries are reconciled by idempotency key.
 func (c *Controller) ResumeTask(ctx context.Context, req ResumeRequest) (Result, error) {
+	ctx, span := startTaskSpan(ctx, "harness.task.resume", req.Contract, req.FencingToken)
+	r, err := c.resumeTask(ctx, req)
+	endTaskSpan(span, r, err)
+	return r, err
+}
+
+func (c *Controller) resumeTask(ctx context.Context, req ResumeRequest) (Result, error) {
 	if err := validateContract(req.Contract); err != nil {
 		return Result{}, err
 	}
@@ -559,6 +581,9 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 			return Result{}, err
 		}
 		s.Run.TokensIn, s.Run.TokensOut, s.Run.USD = s.Budget.State.Usage.TokensIn, s.Budget.State.Usage.TokensOut, s.Budget.State.Usage.USD
+		// cost accounting: CUMULATIVE usage of this agent run; the platform charges (cumulative − already accrued)
+		// to the agent_run → task → work_item → project → tenant budgets, so replays/duplicates never double-charge
+		c.emit(ctx, s, "usage.recorded", map[string]any{"usage": s.Budget.State.Usage, "turn": turn.TurnIndex, "cumulative": true})
 		if s.nativeBreach != "" {
 			_, _ = s.J.Append(ctx, state.KNativeBreach, map[string]any{"reason": s.nativeBreach})
 			return c.escalate(ctx, s, "native_policy_breach", s.nativeBreach, "", "")
@@ -627,12 +652,13 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 }
 
 // runTurn runs one vendor turn, journaling every event. Executor crashes become error events.
-func (c *Controller) runTurn(ctx context.Context, s *Session, turnIndex int) ([]adapters.Event, error) {
+func (c *Controller) runTurn(ctx context.Context, s *Session, turnIndex int) (events []adapters.Event, err error) {
+	ctx, span := startTurnSpan(ctx, s, turnIndex)
+	defer func() { endTurnSpan(span, events, err) }()
 	tctx, cancel := context.WithCancel(ctx)
 	s.Ctl.setTurnCancel(cancel)
 	defer func() { s.Ctl.setTurnCancel(nil); cancel() }()
 	c.emit(ctx, s, "turn.started", map[string]any{"turn": turnIndex})
-	var events []adapters.Event
 	ch, err := c.D.Executor.RunTurn(tctx, s.H, s.St.NextInput)
 	if err != nil {
 		events = append(events, adapters.Event{Type: adapters.EvError, Code: string(herr.UpstreamBroken), Message: err.Error()})
@@ -696,7 +722,7 @@ func (c *Controller) processTurn(ctx context.Context, s *Session) (*Result, erro
 				c.hook(ctx, s, hooks.ToolAfter, map[string]any{"call_id": e.CallID, "status": e.Status})
 			}
 		case adapters.EvFileWrite:
-			c.hook(ctx, s, hooks.FileAfterWrite, map[string]any{"path": e.Path})
+			c.afterWrite(ctx, s, e.Path)
 		case adapters.EvCompactionStarted:
 			if hr := c.hook(ctx, s, hooks.CompactionBefore, map[string]any{}); hr.Blocked {
 				_, _ = s.J.Append(ctx, state.KHookDispatched, map[string]any{"event": "compaction.before", "blocked": true, "reasons": hr.Reasons})
@@ -749,6 +775,7 @@ type decision struct {
 	Args       map[string]any
 	SE         string
 	ApprovalK  string
+	Output     map[string]any // structured detail returned to the model with a denial (e.g. BAD_INPUT violations)
 }
 
 var seRank = map[string]int{"SE0": 0, "SE1": 1, "SE2": 2, "SE3": 3, "SE4": 4}
@@ -770,6 +797,19 @@ func capAllowed(allowed []string, capability string) bool {
 		}
 	}
 	return false
+}
+
+// validateInput checks a harness-mediated tool call against the tool's input schema before decide(): invalid args
+// ⇒ a BAD_INPUT deny decision (structured feedback, never executed, never sent to policy); "" verdict ⇒ proceed.
+func (c *Controller) validateInput(capability string, args map[string]any) decision {
+	desc, ok := c.D.Tools.Describe(capability, args)
+	if !ok || desc.Input == nil {
+		return decision{}
+	}
+	if vs := ValidateArgs(desc.Input, args); len(vs) > 0 {
+		return badInputDecision(desc, capability, args, vs)
+	}
+	return decision{}
 }
 
 // decide runs the permission pipeline for a tool call (shared by harness-mediated calls and native hooks).
@@ -819,7 +859,9 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 			dd.Feedback = "The command could not be analyzed safely; use simpler commands."
 			return dd
 		}
-		_, _ = s.J.Append(ctx, state.KGuardAnalyzed, map[string]any{"approval_key": approvalKey, "verdict": an.Verdict, "compound": an.Compound, "reasons": an.Reasons, "side_effect_class": an.SideEffectClass})
+		if _, err := s.J.Append(ctx, state.KGuardAnalyzed, map[string]any{"approval_key": approvalKey, "verdict": an.Verdict, "compound": an.Compound, "reasons": an.Reasons, "side_effect_class": an.SideEffectClass}); err != nil {
+			c.D.Log.Warn("journal write failed: guard analysis", "err", err, "approval_key", approvalKey)
+		}
 		if an.SideEffectClass != "" {
 			dd.SE = maxSE(dd.SE, an.SideEffectClass)
 		}
@@ -844,7 +886,13 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 		pargs["__msn_approval"] = map[string]any{"inbox_item_id": inbox, "approval_key": approvalKey}
 	}
 	pd := c.policy(ctx, s, "TOOL_CALL", capability, capability, resource, pargs, dd.SE, "")
-	_, _ = s.J.Append(ctx, state.KPolicyDecided, map[string]any{"phase": "TOOL_CALL", "approval_key": approvalKey, "decision": decisionMap(pd)})
+	if _, err := s.J.Append(ctx, state.KPolicyDecided, map[string]any{"phase": "TOOL_CALL", "approval_key": approvalKey, "decision": decisionMap(pd)}); err != nil {
+		// an unrecorded decision must not authorize a side effect (audit + replay rely on it): fail closed
+		c.D.Log.Warn("journal write failed: policy decision; denying the call", "err", err, "approval_key", approvalKey)
+		dd.Verdict, dd.Reason, dd.Code = "deny", "policy decision could not be journaled (fail-closed): "+err.Error(), herr.PolicyDeny
+		dd.Feedback = "The tool call could not be authorized right now; retry later."
+		return dd
+	}
 	dd.DecisionID = pd.DecisionId
 	v := pd.Verdict
 	if v == "transform" {
@@ -874,6 +922,13 @@ func shellReq(ct *commonv1.TaskContract, cmd string) *guardv1.ShellRequest {
 }
 
 func (c *Controller) handleToolCall(ctx context.Context, s *Session, e adapters.Event) (adapters.ToolResult, string, error) {
+	ctx, span := startToolSpan(ctx, s, e)
+	res, pause, err := c.runToolCall(ctx, s, e)
+	endToolSpan(span, res, pause, err)
+	return res, pause, err
+}
+
+func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Event) (adapters.ToolResult, string, error) {
 	d := c.D
 	ct, st := s.Contract, s.St
 	if r, ok := s.replayResults[e.CallID]; ok {
@@ -884,7 +939,11 @@ func (c *Controller) handleToolCall(ctx context.Context, s *Session, e adapters.
 	if args == nil {
 		args = map[string]any{}
 	}
-	dd := c.decide(ctx, s, e.CallID, e.Capability, args)
+	dd := c.validateInput(e.Capability, args)
+	if dd.Verdict == "" { // schema-valid (or no schema): run the permission pipeline
+		dd = c.decide(ctx, s, e.CallID, e.Capability, args)
+	}
+	recordDecision(ctx, dd)
 	switch dd.Verdict {
 	case "deny":
 		s.mu.Lock()
@@ -968,7 +1027,13 @@ func (c *Controller) handleToolCall(ctx context.Context, s *Session, e adapters.
 		code := herr.CodeOf(err)
 		tr = ToolResult{OK: false, ErrorCode: code, Message: err.Error(), ElapsedMs: int(d.Now().Sub(start).Milliseconds())}
 	}
+	tr = c.screenResult(ctx, s, e, dd, tr) // TOOL_RESULT policy + untrusted-data envelope (sandbox-local output)
 	r, err := c.record(ctx, s, e.CallID, e.Capability, dd, key, sideEffect, tr, false)
+	if err == nil && r.Status == "ok" && IsWriteCapability(e.Capability) {
+		if fb := c.afterWrite(ctx, s, WriteTarget(dd.Args)); len(fb) > 0 {
+			r.Message = strings.TrimSpace(r.Message + "\n" + strings.Join(fb, "\n"))
+		}
+	}
 	return r, "", err
 }
 
@@ -1003,6 +1068,9 @@ func (c *Controller) deny(ctx context.Context, s *Session, e adapters.Event, dd 
 		code = herr.PolicyDeny
 	}
 	r := adapters.ToolResult{CallID: e.CallID, Status: "denied", ErrorCode: string(code), Message: msg}
+	if dd.Output != nil {
+		r.Output = dd.Output
+	}
 	if _, err := s.J.Append(ctx, state.KToolDenied, map[string]any{"call_id": e.CallID, "capability": e.Capability, "tool_id": dd.Desc.ToolID, "side_effect_class": dd.SE,
 		"reason": dd.Reason, "code": string(code), "policy_decision_id": dd.DecisionID, "result": r}); err != nil {
 		return r, err
@@ -1029,6 +1097,7 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 	res := adapters.ToolResult{CallID: callID, Status: "ok"}
 	if tr.OK {
 		res.Output = map[string]any{"trust": tr.Trust, "items": tr.Items, "wrapped": tr.Wrapped}
+		res.Message = tr.Message // e.g. TOOL_RESULT withheld notice
 	} else {
 		res.Status = "error"
 		if tr.ErrorCode == herr.PolicyDeny || tr.ErrorCode == herr.PermissionDenied {
@@ -1054,8 +1123,12 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 	if sideEffect {
 		kind, idem = state.KSideEffectCommit, []string{"se-commit:" + key}
 	}
-	if _, err := s.J.Append(ctx, kind, map[string]any{"call_id": callID, "capability": capability, "tool_id": dd.Desc.ToolID, "side_effect_class": dd.SE,
-		"idempotency_key": key, "ok": tr.OK, "backend": tr.Backend, "invocation_id": tr.InvocationID, "result": res}, idem...); err != nil {
+	jp := map[string]any{"call_id": callID, "capability": capability, "tool_id": dd.Desc.ToolID, "side_effect_class": dd.SE,
+		"idempotency_key": key, "ok": tr.OK, "backend": tr.Backend, "invocation_id": tr.InvocationID, "result": res}
+	if tr.ResultPolicy != nil {
+		jp["result_policy"] = tr.ResultPolicy
+	}
+	if _, err := s.J.Append(ctx, kind, jp, idem...); err != nil {
 		return res, err
 	}
 	var retry *bool
@@ -1206,6 +1279,10 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		return c.handleFailure(ctx, s, fp, prevFP, failure{err: &adapters.Event{Type: adapters.EvError, Code: string(herr.CodeOf(err)), Message: "workspace diff failed: " + err.Error()}})
 	}
 	g := d.Guard.Check(ctx, s, df)
+	if cb := c.checkClaim(ctx, s, claim); len(cb) > 0 { // role output schema + evidence citation existence
+		g.OK = false
+		g.Blockers = append(g.Blockers, cb...)
+	}
 	hr := c.hook(ctx, s, hooks.CompletionClaim, CompletionPayload{Contract: ct, Summary: claim.Summary, Guard: &g})
 	if !g.OK || hr.Blocked {
 		if g.OK {
@@ -1669,6 +1746,9 @@ func (c *Controller) finish(ctx context.Context, s *Session, outcome Outcome, re
 	if outcome == ReadyForVerification {
 		c.emit(ctx, s, "harness.task_ready_for_verification", map[string]any{"evidence_ids": r.EvidenceIDs, "contract_hash": ct.ContractHash})
 	}
+	if s.Budget != nil { // final cumulative usage (wall clock of the last segment included)
+		c.emit(ctx, s, "usage.recorded", map[string]any{"usage": s.Budget.State.Usage, "turn": st.Turn, "cumulative": true, "final": !paused})
+	}
 	typ := "harness.session_ended"
 	if paused {
 		typ = "harness.session_paused"
@@ -1871,6 +1951,7 @@ var emittedToPlatform = map[string]bool{
 	"harness.task_ready_for_verification": true, "harness.escalated": true, "harness.breaker_tripped": true, "harness.recovery": true,
 	"tool.completed": true, "tool.failed": true, "tool.denied": true, "completion.claimed": true, "completion.rejected": true,
 	"failure.attributed": true, "entropy.reported": true, "checkpoint.created": true, "budget.threshold_reached": true,
+	"usage.recorded": true,
 }
 
 func (c *Controller) emit(ctx context.Context, s *Session, typ string, data map[string]any) {

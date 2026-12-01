@@ -644,6 +644,27 @@ class MemoryManager:
         """Task outcome for a retrieval (memory utility A/B: inject vs shadow)."""
         self.store.apply(actor.tenant_id, [SetOutcome(retrieval_id=retrieval_id, outcome=outcome)])
 
+    def record_task_outcome(self, actor: MemoryActor, task_id: str, outcome: TaskOutcome,
+                            retrieval_ids: Sequence[str] = (),
+                            feedback: dict[str, FeedbackSignal] | None = None) -> list[str]:
+        """Learning-loop hook at task end (CaptureTaskEnd): the outcome is recorded on every retrieval that served the
+        task — the explicit `retrieval_ids` (context package telemetry / episode) plus the retrievals logged for the
+        task (`task_contract_ref` = `task_id` or `task_id@contract_hash`). Optional per-memory feedback signals are
+        applied to those retrievals. Tenant-scoped (the actor's tenant only); unknown ids are skipped. Returns the
+        retrieval ids updated."""
+        known = {r.retrieval_id: r for r in self.store.list_retrievals(actor.tenant_id)}
+        ids = [rid for rid in dict.fromkeys(retrieval_ids) if rid in known]
+        if task_id:
+            ids += [rid for rid, r in known.items() if rid not in ids and r.task_id
+                    and (r.task_id == task_id or r.task_id.startswith(f"{task_id}@"))]
+        for rid in ids:
+            self.record_outcome(actor, rid, outcome)
+        for memory_id, signal in (feedback or {}).items():
+            for rid in ids:
+                if any(u.memory_id == memory_id for u in self.store.list_usage(actor.tenant_id, retrieval_id=rid)):
+                    self.feedback(actor, rid, memory_id, signal)
+        return ids
+
     # ================================================================== explain
     def explain(self, actor: MemoryActor, memory_id: str) -> ProvenanceTrail:
         cur = self.must_get(actor, memory_id)

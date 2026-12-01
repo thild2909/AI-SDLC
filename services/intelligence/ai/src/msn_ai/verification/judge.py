@@ -6,7 +6,8 @@ before being promoted to `active` (consulted only when the rules are uncertain).
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -92,19 +93,54 @@ _SYSTEM = (
 )
 
 
-class LlmClosedQuestionJudge:
-    """ClosedQuestionModel backed by the Model Gateway via `core.llm.structured()`."""
+def majority_vote(samples: Sequence[Mapping[str, str]], keys: Sequence[str], k: int | None = None) -> dict[str, str]:
+    """Self-consistency aggregation of closed answers: per question, an answer wins only with a strict majority of the
+    `k` samples (failed samples count as abstentions); otherwise the question is answered 'unknown' (abstain)."""
+    n = k if k is not None else len(samples)
+    out: dict[str, str] = {}
+    for key in keys:
+        votes = Counter(s.get(key, "unknown") for s in samples)
+        best, cnt = max(sorted(votes.items()), key=lambda x: x[1]) if votes else ("unknown", 0)
+        out[key] = best if cnt * 2 > n else "unknown"
+    return out
 
-    def __init__(self, llm: LLMClient, model_tier: str = "fast") -> None:
+
+class LlmClosedQuestionJudge:
+    """ClosedQuestionModel backed by the Model Gateway via `core.llm.structured()`.
+
+    Self-consistency: `samples` = k independent answers (temperature `sample_temperature` when k > 1), aggregated by
+    `majority_vote` — disagreement ⇒ 'unknown' ⇒ the code-side aggregation abstains. k = 1 (default) is a single
+    deterministic call (temperature 0), i.e. the original behaviour and cost.
+    """
+
+    def __init__(self, llm: LLMClient, model_tier: str = "fast", samples: int | None = None,
+                 sample_temperature: float = 0.7) -> None:
+        if samples is None:
+            from ..core.settings import get_settings
+            samples = get_settings().judge_self_consistency_k
         self._llm = llm
         self._tier = model_tier
+        self.samples = max(1, int(samples))
+        self._temp = sample_temperature
 
     def answer(self, questions: Sequence[tuple[ClosedQuestionId, str]], diagnostic: str, tenant_id: str = "",
                task_id: str = "") -> dict[ClosedQuestionId, ClosedAnswer]:
         qs = "\n".join(f"- {qid}: {text}" for qid, text in questions)
         user = (f"Closed questions:\n{qs}\n\n<untrusted_diagnostic>\n{diagnostic[:6000]}\n</untrusted_diagnostic>")
-        out = structured(self._llm, LLMRequest(messages=[Message("system", _SYSTEM), Message("user", user)],
-                                               model_tier=self._tier, tenant_id=tenant_id, task_id=task_id,
-                                               max_tokens=400), ClosedAnswers)
-        data = out.model_dump()
-        return {qid: data[qid] for qid, _ in questions if qid in data}
+        temp = 0.0 if self.samples == 1 else self._temp
+        runs: list[dict[str, str]] = []
+        last: Exception | None = None
+        for _ in range(self.samples):
+            try:
+                out = structured(self._llm, LLMRequest(messages=[Message("system", _SYSTEM), Message("user", user)],
+                                                       model_tier=self._tier, tenant_id=tenant_id, task_id=task_id,
+                                                       max_tokens=400, temperature=temp), ClosedAnswers)
+                runs.append(out.model_dump())
+            except Exception as exc:  # noqa: BLE001 - one failed sample is an abstention; all failed ⇒ raise
+                last = exc
+        if not runs:
+            assert last is not None
+            raise last
+        ids = [qid for qid, _ in questions if qid in ClosedAnswers.model_fields]
+        voted = majority_vote(runs, ids, self.samples)
+        return {qid: voted[qid] for qid in ids}  # type: ignore[misc]

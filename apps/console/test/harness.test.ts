@@ -93,7 +93,7 @@ describe('live events', () => {
     expect(isStructural('state')).toBe(true);
     expect(isStructural('executor.text')).toBe(false);
     expect(liveSummary(ev(1, 'turn.started', { turn: 0 }))).toBe('turn 1 started');
-    expect(liveSummary(ev(1, 'harness.outcome', { outcome: 'OUTCOME_PAUSED', reason: 'ask' }))).toBe('paused — ask');
+    expect(liveSummary(ev(1, 'harness.outcome', { outcome: 'OUTCOME_PAUSED', reason: 'ask' }))).toBe('paused: ask');
     expect(liveSummary(ev(1, 'executor.tool_call_request', { capability: 'fs.write', call_id: 'w1' }))).toBe('fs.write w1');
   });
 });

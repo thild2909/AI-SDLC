@@ -165,7 +165,11 @@ var ShellCapabilities = map[string]bool{"shell.exec": true, "check.run": true, "
 //   - msn.protected-paths      file.before_write  closed  protected config/CI/evaluator paths + ownership paths (H8)
 //   - msn.autonomy-guardrails  tool.before        closed  forbidden actions by autonomy (OM10), compound shell split (AX9)
 //   - msn.completion-guard     completion.claim   closed  TODO/stub/skip/not-run (H7)
+//
+// plus one unprotected, fail-open sensor (operators may disable it via MSN_HARNESS_DISABLED_HOOKS):
+//   - msn.lint-on-write        file.after_write   open    per-language syntax check in the sandbox (standard+)
 func RegisterDefaultHooks(r *hooks.Registry) {
+	registerLintOnWrite(r)
 	r.MustRegister(hooks.Registration{ID: "msn.protected-paths", Version: "1.0.0", Events: []hooks.Event{hooks.FileBeforeWrite}, FailMode: hooks.Closed,
 		Profile: hooks.Minimal, Owner: "platform", Timeout: 2 * time.Second, Priority: 10, Protected: true,
 		Description: "Block writes to protected config/CI/test-runner/evaluator paths and outside ownership paths",

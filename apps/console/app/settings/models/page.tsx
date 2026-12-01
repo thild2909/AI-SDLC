@@ -3,14 +3,16 @@ import { ProviderCard } from '@/components/settings/provider-card';
 import { ErrorPanel, Notice } from '@/components/ui';
 import { isAdmin } from '@/lib/auth';
 import { getSession } from '@/lib/server/session';
-import { loadProviders } from '@/lib/server/settings-status';
+import { readSettings } from '@/lib/server/console-settings';
+import { assistantKeyStatus, loadProviders } from '@/lib/server/settings-status';
+import { ASSISTANT_PROVIDER_SPECS } from '@/lib/settings-assistant';
 import { PROVIDERS, type ProviderView } from '@/lib/settings-providers';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'AI providers · Settings' };
 
 export default async function ProvidersPage() {
-  const [session, providers] = await Promise.all([getSession(), loadProviders()]);
+  const [session, providers, stored] = await Promise.all([getSession(), loadProviders(), readSettings()]);
   const admin = isAdmin(session);
   const backend = providers.state === 'available';
   const items = backend ? providers.items : [];
@@ -20,15 +22,16 @@ export default async function ProvidersPage() {
     return views.length ? views.map((v) => ({ spec, view: v as ProviderView | null })) : [{ spec, view: null as ProviderView | null }];
   });
   const unknown = items.filter((p) => !PROVIDERS.some((s) => s.kind === p.kind));
-  const claudeEnv = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+  const assistantSpec = ASSISTANT_PROVIDER_SPECS[stored.assistant.provider];
+  const assistantKey = (await assistantKeyStatus())[assistantSpec.id];
 
   return (
     <div className="space-y-6">
       <div className="panel flex gap-3 p-4 text-sm">
         <Lock className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden />
         <div className="space-y-1">
-          <p><strong>Keys are write-only.</strong> After saving, a key is encrypted by the platform (envelope encryption) and can never be displayed again — only replaced or removed. Agents reach providers through the model gateway, which reads these credentials.</p>
-          <p className="muted text-xs">"Test key" makes one read-only call (list models) from the console server with the key you typed and discards it. In production, saving or removing a key requires an approval in the Inbox.</p>
+          <p><strong>Keys are write-only.</strong> Saved keys are encrypted and never shown again. You can only replace or remove them.</p>
+          <p className="muted text-xs">"Test key" makes one read-only call with the typed key, without saving it. In production, changing a key needs an approval.</p>
         </div>
       </div>
 
@@ -39,7 +42,7 @@ export default async function ProvidersPage() {
       ) : null}
       {!admin ? <Notice tone="info">You can view provider status. Changing credentials requires the admin role.</Notice> : null}
 
-      <p className="muted text-xs">Workspace assistant (Claude) on this console server: {claudeEnv ? 'credentials provided by the server environment.' : 'no ANTHROPIC_API_KEY on the console server — the AI Workspace chat cannot answer until one is configured.'}</p>
+      <p className="muted text-xs">Workspace assistant ({assistantSpec.label}, set under Workspace assistant) on this console server: {assistantKey.ok ? `key from ${assistantKey.source}.` : `${assistantKey.source}, so the AI Workspace chat cannot answer yet.`}</p>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {cards.map(({ spec, view }) => <ProviderCard key={view?.providerId ?? spec.kind} spec={spec} view={view} backend={backend} canEdit={admin} />)}

@@ -225,3 +225,30 @@ export class PgBudgetStore implements BudgetStore {
       [budgetId, l.tokens ?? null, l.usd ?? null, l.wallClockSec ?? null, l.toolCalls ?? null, reservePct, at]);
   }
 }
+
+/**
+ * PDP budget snapshot over the WHOLE chain (task → work item → project → tenant): per dimension, the scope closest to
+ * exhaustion (highest % of its usable limit) is reported, so a tenant or project cap is enforced on every tool call even
+ * when the task itself has room. No task budget = undefined (nothing to enforce); other failures propagate (the PDP then
+ * fails closed).
+ */
+export async function chainBudget(budgets: Pick<BudgetManager, 'check' | 'get'>, tenantId: string, taskId: string): Promise<{ spentUsd?: number; limitUsd?: number; spentTokens?: number; limitTokens?: number } | undefined> {
+  let res: ChargeResult;
+  try {
+    res = await budgets.check(tenantId, { kind: 'task', id: taskId }, {});
+  } catch (e) {
+    if (e instanceof PlatformError && e.code === 'NOT_FOUND') return undefined;
+    throw e;
+  }
+  const pick = (dim: BudgetDimension) => {
+    let best: DimensionEvaluation | undefined;
+    for (const s of res.evaluations) for (const d of s.dimensions) if (d.dimension === dim && (!best || d.pctOfUsable > best.pctOfUsable)) best = d;
+    return best;
+  };
+  const usd = pick('usd'); const tok = pick('tokens');
+  const task = await budgets.get(tenantId, { kind: 'task', id: taskId }); // spend is reported even without any limit
+  return {
+    ...(usd ? { spentUsd: usd.spent, limitUsd: usd.usable } : task ? { spentUsd: task.spent.usd } : {}),
+    ...(tok ? { spentTokens: tok.spent, limitTokens: tok.usable } : task ? { spentTokens: task.spent.tokens } : {}),
+  };
+}

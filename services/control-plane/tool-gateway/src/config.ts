@@ -39,6 +39,10 @@ const EnvSchema = z.object({
   MSN_TOOL_GOV_RESOURCE_CONCURRENCY: z.coerce.number().int().positive().default(4),
   MSN_TOOL_GOV_MAX_WAIT_MS: z.coerce.number().int().positive().default(10_000),
   MSN_POLICY_TOKEN_MAX_AGE_S: z.coerce.number().int().positive().default(1800),
+  /** Prompt-injection screening of every tool result (flag + TOOL_RESULT policy + tool.result_flagged event). */
+  MSN_TOOL_INJECTION_SCREEN: bool.default(true),
+  /** Screening score at/above which a result is flagged (medium finding = 3, high = 6). */
+  MSN_TOOL_INJECTION_THRESHOLD: z.coerce.number().int().positive().default(3),
   MSN_GITHUB_APP_ID: z.string().optional(),
   MSN_GITHUB_APP_PRIVATE_KEY: z.string().optional(),
   MSN_GITHUB_APP_PRIVATE_KEY_FILE: z.string().optional(),
@@ -51,9 +55,23 @@ const EnvSchema = z.object({
   MSN_JIRA_API_TOKEN: z.string().optional(),
   MSN_JIRA_BEARER_TOKEN: z.string().optional(),
   MSN_HARNESS_SANDBOX_URL: z.string().url().optional(),
+  /** web.search providers, in fallback order (`,`/`;`-separated); only configured ones are registered. */
+  MSN_WEB_SEARCH_PROVIDERS: z.string().default('searxng,brave').transform((s) => s.split(/[;,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))
+    .pipe(z.array(z.enum(['searxng', 'brave']))),
+  MSN_WEB_SEARCH_SEARXNG_URL: z.string().url().optional(),
+  MSN_WEB_SEARCH_BRAVE_API_KEY: z.string().min(1).optional(),
+  MSN_WEB_SEARCH_BRAVE_URL: z.string().url().default('https://api.search.brave.com'),
+  MSN_WEB_SEARCH_DEFAULT_LIMIT: z.coerce.number().int().min(1).max(20).default(10),
   MSN_TOOL_MCP_SERVERS: z.string().optional(),
+  /** Opt-in: inbound gRPC calls must carry `authorization: Bearer <token>` (its callers do not send one yet). */
+  MSN_TOOL_GATEWAY_GRPC_TOKEN: z.string().min(1).optional(),
+  /** Outbound bearer for the platform's PolicyService (the platform requires MSN_GRPC_TOKEN in staging/prod). */
+  MSN_GRPC_TOKEN: z.string().min(1).optional(),
   MSN_LOG_LEVEL: z.enum(['trace', 'debug', 'info', 'warn', 'error', 'fatal', 'silent']).default('info'),
 });
+
+/** Same acceptance rule as the platform's config: long enough and not an obvious dev placeholder. */
+export const isStrongGrpcToken = (t: string | undefined): boolean => !!t && t.trim().length >= 16 && !/dev|changeme|password|secret|example|test/i.test(t);
 
 export type McpServerEnv = z.infer<typeof McpServerSchema>;
 
@@ -76,15 +94,26 @@ export interface GatewayConfig {
   maxResponseBytes: number;
   governor: { globalConcurrency: number; resourceConcurrency: number; maxWaitMs: number };
   policyTokenMaxAgeS: number;
+  injection: { enabled: boolean; threshold: number };
   github?: { appId: string; privateKeyPem: string; apiBase: string; installationId?: number; ghCli: boolean; ghPath: string };
   jira?: { baseUrl: string; email?: string; apiToken?: string; bearerToken?: string };
   harnessSandboxUrl?: string;
+  /** web.search providers (secrets stay here; never echoed in tool output or fingerprints). */
+  webSearch: { order: ('searxng' | 'brave')[]; searxngUrl?: string; braveApiKey?: string; braveUrl: string; defaultLimit: number };
   mcpServers: McpServerEnv[];
   logLevel: string;
+  /** Inbound gRPC bearer token (opt-in). */
+  grpcToken?: string;
+  /** Bearer token sent to the platform PolicyService. */
+  platformGrpcToken?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
   const e = EnvSchema.parse(env);
+  // the platform refuses unauthenticated gRPC in staging/prod: the policy client must present the shared bearer token
+  if (['staging', 'prod'].includes(env['MSN_ENV'] ?? 'local') && !isStrongGrpcToken(e.MSN_GRPC_TOKEN)) {
+    throw new Error('MSN_GRPC_TOKEN (non-dev value, ≥ 16 chars) is required when MSN_ENV is staging/prod');
+  }
   let pem = e.MSN_GITHUB_APP_PRIVATE_KEY;
   if (!pem && e.MSN_GITHUB_APP_PRIVATE_KEY_FILE) pem = readFileSync(e.MSN_GITHUB_APP_PRIVATE_KEY_FILE, 'utf8');
   const mcpServers = e.MSN_TOOL_MCP_SERVERS ? z.array(McpServerSchema).parse(JSON.parse(e.MSN_TOOL_MCP_SERVERS)) : [];
@@ -95,7 +124,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     egressRules: e.MSN_TOOL_EGRESS_RULES, healthTenant: e.MSN_HEALTH_TENANT, healthIntervalS: e.MSN_TOOL_HEALTH_INTERVAL_S,
     healthFreshnessS: e.MSN_TOOL_HEALTH_FRESHNESS_S, gcIntervalS: e.MSN_TOOL_GC_INTERVAL_S, maxResponseBytes: e.MSN_TOOL_MAX_RESPONSE_BYTES,
     governor: { globalConcurrency: e.MSN_TOOL_GOV_GLOBAL_CONCURRENCY, resourceConcurrency: e.MSN_TOOL_GOV_RESOURCE_CONCURRENCY, maxWaitMs: e.MSN_TOOL_GOV_MAX_WAIT_MS },
-    policyTokenMaxAgeS: e.MSN_POLICY_TOKEN_MAX_AGE_S, mcpServers, logLevel: e.MSN_LOG_LEVEL,
+    policyTokenMaxAgeS: e.MSN_POLICY_TOKEN_MAX_AGE_S, injection: { enabled: e.MSN_TOOL_INJECTION_SCREEN, threshold: e.MSN_TOOL_INJECTION_THRESHOLD }, mcpServers, logLevel: e.MSN_LOG_LEVEL,
+    webSearch: { order: [...new Set(e.MSN_WEB_SEARCH_PROVIDERS)], braveUrl: e.MSN_WEB_SEARCH_BRAVE_URL, defaultLimit: e.MSN_WEB_SEARCH_DEFAULT_LIMIT },
   };
   if (e.MSN_REDIS_ENABLED) cfg.redisUrl = e.MSN_REDIS_URL;
   if (e.MSN_GITHUB_APP_ID && pem) {
@@ -109,5 +139,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     if (e.MSN_JIRA_BEARER_TOKEN) cfg.jira.bearerToken = e.MSN_JIRA_BEARER_TOKEN;
   }
   if (e.MSN_HARNESS_SANDBOX_URL) cfg.harnessSandboxUrl = e.MSN_HARNESS_SANDBOX_URL;
+  if (e.MSN_WEB_SEARCH_SEARXNG_URL) cfg.webSearch.searxngUrl = e.MSN_WEB_SEARCH_SEARXNG_URL;
+  if (e.MSN_WEB_SEARCH_BRAVE_API_KEY) cfg.webSearch.braveApiKey = e.MSN_WEB_SEARCH_BRAVE_API_KEY;
+  if (e.MSN_TOOL_GATEWAY_GRPC_TOKEN) cfg.grpcToken = e.MSN_TOOL_GATEWAY_GRPC_TOKEN;
+  if (e.MSN_GRPC_TOKEN) cfg.platformGrpcToken = e.MSN_GRPC_TOKEN;
   return cfg;
 }

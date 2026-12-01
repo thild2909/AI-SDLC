@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import atexit
 import itertools
 import uuid
 from collections.abc import Callable, Iterator
@@ -11,9 +12,6 @@ import pytest
 from msn_ai.knowledge.graph import KnowledgeGraph
 from msn_ai.knowledge.memory_store import InMemoryKgStore
 from msn_ai.knowledge.model import KgStore
-
-NEO4J_URI = "bolt://localhost:7687"
-NEO4J_AUTH = ("neo4j", "msn_dev_password")
 
 
 class FakeClock:
@@ -39,30 +37,38 @@ class KgEnv:
     store: KgStore
 
 
-_neo4j_store: object | None = None
+_pg_store: object | None = None
 
 
-def neo4j_store_or_skip() -> object:
-    global _neo4j_store
-    if _neo4j_store is None:
+def pg_store_or_skip() -> object:
+    global _pg_store
+    if _pg_store is None:
         try:
-            from msn_ai.knowledge.neo4j_store import Neo4jKgStore
-            s = Neo4jKgStore.connect(NEO4J_URI, *NEO4J_AUTH)
-            s._driver.verify_connectivity()
+            import psycopg
+
+            from msn_ai.core.settings import get_settings
+            from msn_ai.knowledge.pg_store import PgKgStore
+
+            url = get_settings().database_url
+            with psycopg.connect(url, connect_timeout=3) as conn:
+                if conn.execute("SELECT to_regclass('kg.nodes')").fetchone()[0] is None:  # type: ignore[index]
+                    raise RuntimeError("schema kg missing (run tools/migrate.py)")
+            s = PgKgStore.connect(url, max_size=2)
+            atexit.register(s.close)
         except Exception as exc:  # noqa: BLE001
-            pytest.skip(f"neo4j not reachable: {exc}")
-        _neo4j_store = s
-    return _neo4j_store
+            pytest.skip(f"postgres KG not reachable: {exc}")
+        _pg_store = s
+    return _pg_store
 
 
-@pytest.fixture(params=["memory", pytest.param("neo4j", marks=pytest.mark.integration)])
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.integration)])
 def make_env(request: pytest.FixtureRequest) -> Iterator[Callable[[], KgEnv]]:
     created: list[tuple[object, str]] = []
     seq = itertools.count(1)
 
     def factory() -> KgEnv:
         tenant = f"t_kg_{uuid.uuid4().hex[:10]}"
-        store: KgStore = InMemoryKgStore() if request.param == "memory" else neo4j_store_or_skip()  # type: ignore[assignment]
+        store: KgStore = InMemoryKgStore() if request.param == "memory" else pg_store_or_skip()  # type: ignore[assignment]
         clock = FakeClock()
         kg = KnowledgeGraph(store, clock=clock, new_id=lambda: f"node_{tenant}_{next(seq):04d}")
         created.append((store, tenant))

@@ -72,7 +72,7 @@ describe('work-item timeline', () => {
     expect(t.steps.some((s) => s.state === 'current')).toBe(false);
   });
   it('formats durations', () => {
-    expect(formatDuration(null)).toBe('—');
+    expect(formatDuration(null)).toBe('-');
     expect(formatDuration(42_000)).toBe('42s');
     expect(formatDuration(5 * 60_000 + 3000)).toBe('5m 3s');
     expect(formatDuration(3 * 3600_000 + 60_000)).toBe('3h 1m');

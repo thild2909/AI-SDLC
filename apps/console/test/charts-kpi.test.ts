@@ -11,7 +11,7 @@ describe('KPI definitions', () => {
   it('formats each KPI kind and keeps unknowns distinct from zero', () => {
     expect(formatKpi('rate', 0.5)).toBe('50%');
     expect(formatKpi('rate', 0)).toBe('0%');
-    expect(formatKpi('rate', null)).toBe('—');
+    expect(formatKpi('rate', null)).toBe('-');
     expect(formatKpi('usd', 1.234)).toBe('$1.23');
     expect(formatKpi('minutes', 90)).toBe('90m');
   });

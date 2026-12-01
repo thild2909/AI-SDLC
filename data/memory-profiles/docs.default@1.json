@@ -1,0 +1,46 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "docs.default",
+  "version": 1,
+  "role": "docs",
+  "description": "Documentation sync / technical writing. Only approved organisation conventions; glossary keeps terminology consistent.",
+  "forms": [
+    "semantic",
+    "procedural"
+  ],
+  "domains": [
+    {
+      "domain": "glossary",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "project",
+      "k": 4
+    },
+    {
+      "domain": "architecture",
+      "k": 3
+    },
+    {
+      "domain": "decision",
+      "k": 3,
+      "status_in": [
+        "approved"
+      ]
+    },
+    {
+      "domain": "organization",
+      "k": 3,
+      "status_in": [
+        "approved"
+      ]
+    }
+  ],
+  "token_budget_share": 0.15,
+  "abstain_below_score": 0.4,
+  "writable_domains": [
+    "glossary",
+    "project"
+  ]
+}

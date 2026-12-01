@@ -34,7 +34,7 @@ export function NodePanel({ projectId, kind, model, nodeId, onSelect, roles, onC
       </div>
       {node.technology ? <p><span className="muted">Technology:</span> {node.technology}</p> : null}
       {node.description ? <p className="whitespace-pre-wrap break-words">{node.description}</p> : null}
-      {node.tags.length ? <p className="flex flex-wrap gap-1">{node.tags.map((t) => <span key={t} className="rounded bg-zinc-100 px-1.5 py-0.5 text-xs dark:bg-zinc-800">{t}</span>)}</p> : null}
+      {node.tags.length ? <p className="flex flex-wrap gap-1">{node.tags.map((t) => <span key={t} className="rounded bg-bubble px-1.5 py-0.5 text-xs dark:bg-bubble-dark">{t}</span>)}</p> : null}
 
       {Array.isArray(columns) && columns.length ? (
         <div className="-mx-1 overflow-x-auto" role="region" aria-label="Columns" tabIndex={0}>
@@ -67,7 +67,7 @@ export function NodePanel({ projectId, kind, model, nodeId, onSelect, roles, onC
           : !links.data?.items.length ? <p className="muted">No code linked to this element yet.</p> : (
             <ul className="space-y-2">
               {links.data.items.map((l) => (
-                <li key={l.linkId} className="rounded-md border border-zinc-200 p-2 dark:border-zinc-800">
+                <li key={l.linkId} className="rounded-md border border-line p-2 dark:border-line-dark">
                   <p><span className="font-medium">{l.repo}</span> <span className="muted text-xs">· {l.source}</span></p>
                   {l.paths.length ? <ul className="mt-1">{l.paths.map((p) => <li key={p} className="mono break-all">{p}</li>)}</ul> : null}
                   {l.owners.length ? <p className="mt-1 text-xs"><span className="muted">Owners:</span> {l.owners.join(', ')}</p> : <p className="muted mt-1 text-xs">No owners recorded.</p>}

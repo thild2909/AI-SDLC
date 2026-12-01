@@ -1,4 +1,5 @@
 # ERD modeling
+<!-- msn:skill version=1.0.0 keywords="schema, migration, table, erd" paths="**/migrations/**, **/*.sql" -->
 
 Model persistent data as tables, columns and foreign keys, grounded in the migrations of the repository.
 

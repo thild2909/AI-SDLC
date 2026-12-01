@@ -4,7 +4,8 @@ Agent definitions are vendor-neutral Markdown (the end models are Claude, OpenAI
 
     agents/roles/<role>.md      prose: H1, description paragraph, `## Goals`, instruction sections, `## Completion criteria`
     agents/roles/<role>.json    typed metadata (capabilities, tiers, profiles, skills), schema agents/schema/role.schema.json
-    agents/skills/<skill>.md    H1 title, summary paragraph (router entry), body (guidance)
+    agents/skills/<skill>.md    H1 title, optional `<!-- msn:skill version=… keywords="…" paths="…" -->` marker,
+                                summary paragraph (router entry), body (guidance, loaded when routed)
     agents/shared/*.md          shared prose: platform-rules section, completion + untrusted-content notices, output contract
 
 Instruction sections carry their id and ownership in a marker comment right below the heading:
@@ -137,16 +138,53 @@ def role_files(root: Path) -> list[str]:
     return sorted(md)
 
 
+DEFAULT_SKILL_VERSION = "1.0.0"
+_SKILL_MARKER_RE = re.compile(r"^<!--\s*msn:skill\s+(?P<attrs>.*?)\s*-->$")
+_SKILL_ATTR_RE = re.compile(r'([a-z_]+)=(?:"([^"]*)"|(\S+))')
+_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+
+
 @dataclass(frozen=True)
 class SkillDoc:
+    """`agents/skills/<id>.md`:
+
+        # Title
+        <!-- msn:skill version=1.1.0 keywords="flaky test, retry" paths="**/*.tf, .github/workflows/**" -->   (optional)
+
+        Summary paragraph (router entry, always loaded for the role).
+
+        Body (guidance; loaded as a skill reference only when routed by `keywords` / `paths`).
+    """
+
     skill_id: str
     title: str
     summary: str
     body: str
     path: Path
+    version: str = DEFAULT_SKILL_VERSION
+    keywords: tuple[str, ...] = ()
+    paths: tuple[str, ...] = ()
 
     def markdown(self) -> str:
         return f"# {self.title}\n\n{self.summary}\n\n{self.body}\n"
+
+
+def _csv(v: str) -> tuple[str, ...]:
+    return tuple(x.strip() for x in v.split(",") if x.strip())
+
+
+def parse_skill_marker(line: str, path: Path) -> dict[str, Any] | None:
+    m = _SKILL_MARKER_RE.match(line.strip())
+    if m is None:
+        return None
+    attrs = {k: (q if q is not None and q != "" else u) or "" for k, q, u in _SKILL_ATTR_RE.findall(m["attrs"])}
+    unknown = set(attrs) - {"version", "keywords", "paths"}
+    if unknown:
+        raise AgentSourceError(f"{path}: unknown msn:skill attribute(s) {sorted(unknown)}")
+    version = attrs.get("version", DEFAULT_SKILL_VERSION)
+    if not _SEMVER_RE.match(version):
+        raise AgentSourceError(f"{path}: msn:skill version {version!r} is not semver (x.y.z)")
+    return {"version": version, "keywords": _csv(attrs.get("keywords", "")), "paths": _csv(attrs.get("paths", ""))}
 
 
 def load_skill(skill_id: str, root: Path) -> SkillDoc:
@@ -155,11 +193,17 @@ def load_skill(skill_id: str, root: Path) -> SkillDoc:
     if not text.startswith("# "):
         raise AgentSourceError(f"{path}: must start with an H1 title")
     title, _, rest = text.partition("\n")
-    paras = rest.strip().split("\n\n", 1)
+    rest = rest.strip()
+    first, _, after = rest.partition("\n")
+    meta = parse_skill_marker(first, path)
+    if meta is not None:
+        rest = after.strip()
+    paras = rest.split("\n\n", 1)
     summary = paras[0].strip()
     if not summary or summary.startswith("#"):
         raise AgentSourceError(f"{path}: missing summary paragraph below the H1")
-    return SkillDoc(skill_id, title[2:].strip(), summary, paras[1].strip() if len(paras) > 1 else "", path)
+    return SkillDoc(skill_id, title[2:].strip(), summary, paras[1].strip() if len(paras) > 1 else "", path,
+                    **(meta or {}))
 
 
 @lru_cache(maxsize=8)

@@ -12,7 +12,7 @@ import { BUDGET_FIELDS, formatDim, parseLimits, previewBudget, type BudgetKey, t
 import { trpc } from '@/lib/trpc/react';
 
 const DIM: Record<BudgetKey, string> = { tokens: 'tokens', usd: 'usd', wallClockSec: 'wall_clock_sec', toolCalls: 'tool_calls' };
-const fmt = (k: BudgetKey, v: number | undefined | null) => (v === undefined || v === null ? '—' : formatDim(DIM[k], v));
+const fmt = (k: BudgetKey, v: number | undefined | null) => (v === undefined || v === null ? '-' : formatDim(DIM[k], v));
 
 export function BudgetEditor({ initial, canOperate }: { initial: BudgetView; canOperate: boolean }) {
   const utils = trpc.useUtils();
@@ -26,7 +26,7 @@ export function BudgetEditor({ initial, canOperate }: { initial: BudgetView; can
   const preview = previewBudget(proposed, current, v.tierDefault);
   const set = trpc.harness.budgets.set.useMutation({
     onSuccess: async (r) => {
-      setDone(r.status === 'applied' ? 'Limits applied (recorded as an intervention).' : `Above the ${v.riskTier} default (${r.aboveDefault.join(', ')}): sent to the Inbox for an approver — applied once approved.`);
+      setDone(r.status === 'applied' ? 'Limits applied (recorded as an intervention).' : `Above the ${v.riskTier} default (${r.aboveDefault.join(', ')}): sent to the Inbox. Applied once approved.`);
       setRaw({}); setReason('');
       await utils.harness.budgets.get.invalidate(v.scope);
       await utils.harness.budgets.list.invalidate();
@@ -43,7 +43,7 @@ export function BudgetEditor({ initial, canOperate }: { initial: BudgetView; can
       <KeyValues items={[
         ['Scope', <span key="s">{v.scope.kind.replace('_', ' ')} <span className="mono">{v.scope.id}</span></span>],
         ['Task', <Link key="t" href={`/tasks/${encodeURIComponent(v.taskId)}`} className="mono">{v.taskId}</Link>],
-        ['Risk tier / role', <span key="r"><Level value={v.riskTier} /> {v.role ?? '—'}</span>],
+        ['Risk tier / role', <span key="r"><Level value={v.riskTier} /> {v.role ?? '-'}</span>],
         ['Pending change', v.pending ? <span key="p"><Badge value="awaiting_approval" /> <Link href="/inbox">Inbox item {v.pending.inboxItemId}</Link> · requested by {v.pending.requestedBy} · <Time iso={v.pending.createdAt} /></span> : 'none'],
       ]} />
       <div className="-mx-4 overflow-x-auto px-4" role="region" aria-label="Budget limits" tabIndex={0}>
@@ -55,7 +55,7 @@ export function BudgetEditor({ initial, canOperate }: { initial: BudgetView; can
               <tr key={f.key}>
                 <th scope="row" className="text-left font-medium">{f.label}</th>
                 <td className="tabular-nums">{v.budget ? (v.budget.limits[f.key] !== undefined ? fmt(f.key, v.budget.limits[f.key]) : 'unlimited') : 'not set'}</td>
-                <td className="tabular-nums">{v.budget ? fmt(f.key, v.budget.spent[f.key]) : '—'}</td>
+                <td className="tabular-nums">{v.budget ? fmt(f.key, v.budget.spent[f.key]) : '-'}</td>
                 <td className="tabular-nums">{fmt(f.key, v.planned?.[f.key])}</td>
                 <td className="tabular-nums">{fmt(f.key, v.tierDefault[f.key])}</td>
                 {canOperate ? (

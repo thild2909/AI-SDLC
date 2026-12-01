@@ -63,7 +63,7 @@ export function NewChangeSet() {
             </label>
           ) : null}
           <p className="muted text-xs">
-            {source === 'harness' ? 'Uses the latest workspace_diff evidence the harness recorded for the task (created automatically when the task completes).'
+            {source === 'harness' ? 'Uses the latest code diff recorded for the task.'
               : source === 'github' ? 'Read through the Tool Gateway (GitHub App). The PR text and patches are untrusted data.'
                 : 'The diff is parsed on the server; malformed hunks are rejected.'}
           </p>

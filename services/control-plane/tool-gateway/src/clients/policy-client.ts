@@ -16,23 +16,27 @@ interface PolicyDecisionMsg {
 
 export class GrpcPolicyEnforcer implements PolicyEnforcer {
   readonly client: grpc.Client;
-  constructor(address: string, private readonly timeoutMs = 3_000, credentials = grpc.credentials.createInsecure()) {
+  constructor(address: string, private readonly timeoutMs = 3_000, credentials = grpc.credentials.createInsecure(), private readonly bearerToken?: string) {
     const Ctor = serviceCtor(PLATFORM_PROTO, 'msn.platform.v1.PolicyService');
     this.client = new Ctor(address, credentials);
   }
 
   async evaluate(req: ToolPolicyRequest): Promise<ToolPolicyResult> {
     const { tool, args, ctx } = req;
+    const result = req.phase === 'TOOL_RESULT';
     const msg = {
-      phase: 'TOOL_CALL',
+      phase: req.phase,
       scope: { tenant_id: ctx.tenantId, project_id: ctx.projectId ?? '', principal: ctx.principal ?? '', role: roleToProto(ctx.role) },
       session_id: ctx.sessionId ?? '', task_id: ctx.taskId ?? '',
-      capability: tool.capability, action: 'invoke', resource: tool.toolId,
-      args: toStruct(args), effects: tool.effects, side_effect_class: sideEffectToProto(tool.sideEffectClass),
+      capability: tool.capability, action: result ? 'result' : 'invoke', resource: tool.toolId,
+      // TOOL_RESULT: only the screening summary (never the raw output) — the PDP reads attrs.injection
+      args: toStruct(result ? { tool_id: tool.toolId, injection: req.screening ?? {} } : args), effects: tool.effects, side_effect_class: sideEffectToProto(tool.sideEffectClass),
       // shell-like tools: the command is analysed by the policy engine (guard AnalyzeShell) as content
-      content: typeof args['command'] === 'string' ? (args['command'] as string) : '',
+      content: !result && typeof args['command'] === 'string' ? (args['command'] as string) : '',
     };
-    const d = await unary<typeof msg, PolicyDecisionMsg>(this.client, 'Evaluate', msg, this.timeoutMs);
+    const md = new grpc.Metadata();
+    if (this.bearerToken) md.set('authorization', `Bearer ${this.bearerToken}`);
+    const d = await unary<typeof msg, PolicyDecisionMsg>(this.client, 'Evaluate', msg, this.timeoutMs, md);
     const verdict = d.verdict;
     if (verdict !== 'allow' && verdict !== 'ask' && verdict !== 'deny' && verdict !== 'transform') {
       return { verdict: 'deny', reason: `unknown verdict '${verdict}' (fail-closed)`, ...(d.decision_id ? { decisionId: d.decision_id } : {}) };

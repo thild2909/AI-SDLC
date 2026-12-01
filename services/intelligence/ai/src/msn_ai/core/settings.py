@@ -12,9 +12,6 @@ class Settings(BaseSettings):
 
     env: str = Field(default="local", description="local | test | staging | prod")
     database_url: str = "postgresql://msn:msn_dev_password@localhost:15432/msn"
-    neo4j_uri: str = "bolt://localhost:7687"
-    neo4j_user: str = "neo4j"
-    neo4j_password: SecretStr = SecretStr("msn_dev_password")
     redis_url: str = "redis://:msn_dev_password@localhost:56379/0"
     nats_url: str = "nats://localhost:4222"
 
@@ -34,6 +31,39 @@ class Settings(BaseSettings):
     http_port: int = 8090
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 256  # matches memory.memory_units.embedding vector(256)
+    rag_embedder: str = Field(default="", description="RAG embedder: hashing | gateway | '' (auto: MSN_EMBEDDING_MODE, "
+                                                       "else hashing when llm_mode=fake, gateway otherwise)")
+
+    # RAG reranking + evidence check (knowledge/rag/rerank.py)
+    rag_rerank_mode: str = Field(default="rule", description="off | rule | model (model falls back to rule)")
+    rag_rerank_model_tier: str = "fast"
+    rag_rerank_max_candidates: int = 20  # candidates sent to the model reranker (rest keep the rule order)
+    rag_rerank_batch: int = 10           # passages per model call
+    rag_rerank_max_calls: int = 2        # hard cap on model calls per search (cost cap)
+    rag_rerank_passage_chars: int = 1200  # passage truncation for the model reranker
+    rag_relevance_threshold: float = 0.2  # hits below are dropped; none left ⇒ insufficient evidence
+    rag_min_term_coverage: float = 0.5    # fraction of query terms/symbols the kept hits must cover
+
+    # Groundedness / claim verification (verification/groundedness.py)
+    groundedness_mode: str = Field(default="rule", description="rule | model (model falls back to rule)")
+    groundedness_model_tier: str = "fast"
+    groundedness_max_claims: int = 30     # claims judged by the model (rest: rule verdict)
+    groundedness_min_score: float = 0.8   # grounded ⇔ supported/claims ≥ this
+    judge_self_consistency_k: int = 1     # closed-question judge samples (majority vote, abstain on disagreement)
+
+    # Decision Plane (decision/wiring.py): ONE plane per process, shared by product + agents
+    decision_modes: str = Field(default="", description="per-point modes 'risk_tier=shadow,model_tier=active,…'; "
+                                                        "unlisted points: shadow with a model, else off")
+    decision_store: str = Field(default="", description="postgres | memory | '' (auto: postgres when the memory "
+                                                        "store is Postgres)")
+    decision_model_tier: str = "fast"     # closed-question judge tier at the Model Gateway
+    decision_model_timeout_sec: float = 10.0
+
+    # Safety (core/safety.py): Context Engine quarantine threshold for tool/RAG/graph/memory content (≤0 disables)
+    injection_threshold: float = 0.5
+
+    # Memory maintenance (server_main.MemorySweeper): per-tenant MemoryManager.sweep() every N seconds (0 = disabled)
+    memory_sweep_interval_sec: float = 3600.0
 
     # Repo-level sources loaded at runtime. Empty = discover by walking up to the repo root (see core.repo).
     agents_dir: str = Field(default="", description="agents/ (role + skill Markdown, role JSON metadata)")

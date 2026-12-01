@@ -1,24 +1,13 @@
-import {
-  BookOpen, Bot, ClipboardList, Code2, FileSearch, FlaskConical, GitPullRequest, Lightbulb, Network, ShieldCheck, Workflow,
-} from 'lucide-react';
+import { Bot, Sparkles } from 'lucide-react';
 import Link from 'next/link';
-import { CapabilityGrid, ModuleHeader, NotConnected } from '@/components/module-page';
+import { AiConnectionNotice, AiError } from '@/components/agents/ai-state';
+import { CapabilityGrid, ModuleHeader } from '@/components/module-page';
+import { Section } from '@/components/ui';
+import { ROLE_LABELS, skillAnchor } from '@/lib/agents';
+import { aiConnection, skillsApi, type RoleSkills } from '@/lib/server/ai';
 
+export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Agents' };
-
-/** Agent catalog of the AI SDLC (target architecture). Runtime metrics need an agent registry API on the platform. */
-const AGENTS = [
-  { name: 'Product Agent', role: 'Analyses requirements and business value', Icon: Lightbulb, stage: 'Requirement' },
-  { name: 'Business Analyst Agent', role: 'Clarifies domain rules, asks clarification questions', Icon: ClipboardList, stage: 'Clarifying' },
-  { name: 'Architect Agent', role: 'Designs architecture, APIs and data model', Icon: Network, stage: 'Specified' },
-  { name: 'Planner Agent', role: 'Decomposes work into a task DAG with dependencies', Icon: Workflow, stage: 'Planned' },
-  { name: 'Coding Agent', role: 'Implements tasks in an isolated sandbox', Icon: Code2, stage: 'In progress' },
-  { name: 'Code Review Agent', role: 'Reviews diffs for correctness and conventions', Icon: GitPullRequest, stage: 'Verifying' },
-  { name: 'Testing Agent', role: 'Writes and runs unit, integration and E2E tests', Icon: FlaskConical, stage: 'Verifying' },
-  { name: 'Security Agent', role: 'Security scanning, secrets and dependency checks', Icon: ShieldCheck, stage: 'Verifying' },
-  { name: 'Verification Agent', role: 'Checks acceptance criteria against evidence (gates G0–G6)', Icon: FileSearch, stage: 'Awaiting approval' },
-  { name: 'Documentation Agent', role: 'Generates and updates technical documentation', Icon: BookOpen, stage: 'Releasing' },
-];
 
 const MODEL_TIERS = [
   { tier: 'Fast', model: 'claude-haiku-5-5', use: 'classification, routing, small edits' },
@@ -26,31 +15,57 @@ const MODEL_TIERS = [
   { tier: 'Frontier', model: 'claude-opus-5-5', use: 'architecture, hard debugging, high-risk tiers' },
 ];
 
-export default function Agents() {
+/** Agent catalogue: the role definitions of the AI service (agents/roles/*) with each role's effective skills. */
+export default async function Agents() {
+  const conn = await aiConnection();
+  let roles: RoleSkills[] | null = null;
+  let error: unknown = null;
+  if (conn.state === 'connected') {
+    try { roles = (await skillsApi.roles()).items; } catch (e) { error = e; }
+  }
   return (
     <>
       <ModuleHeader layer="AI Operations & Control" title="Agents" Icon={Bot}
-        subtitle="Agents are managed as versioned, permissioned workers — role, instructions, tools, model, memory scope, budgets and measured performance — not as standalone chatbots." />
-      <NotConnected>
-        <strong>Runtime metrics not connected.</strong> The platform does not expose an agent registry API yet, so success/failure rates, versions and
-        execution history per agent are not shown. Task-level execution is available on each <Link href="/work">work item</Link> and <Link href="/evidence">evidence</Link> page.
-      </NotConnected>
+        subtitle="Versioned workers with a role, instructions, skills, model tier and sandbox."
+        actions={<Link href="/agents/skills" className="btn-secondary"><Sparkles className="size-4" aria-hidden />Skills</Link>} />
+      <div className="mb-6 space-y-3 empty:hidden">
+        <AiConnectionNotice conn={conn} />
+        {error ? <AiError error={error} context="agent roles" /> : null}
+      </div>
 
-      <section className="mb-8" aria-label="Agent catalog">
-        <h2 className="mb-3">Agent catalog</h2>
-        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {AGENTS.map((a) => (
-            <li key={a.name} className="panel flex gap-3 p-4">
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-950 dark:text-brand-300"><a.Icon className="size-4" aria-hidden /></span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">{a.name}</p>
-                <p className="muted text-xs">{a.role}</p>
-                <p className="mt-2 inline-flex rounded-full bg-zinc-100 px-2 py-0.5 text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">Lifecycle: {a.stage}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Section id="h-catalog" title="Agent catalogue" className="mb-8">
+        {roles ? (
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {roles.map((r) => (
+              <li key={r.role} className="panel flex flex-col gap-2 p-4">
+                <div className="flex items-baseline justify-between gap-2">
+                  <Link href={`/agents/${r.role}`} className="text-sm font-semibold">{ROLE_LABELS[r.role]}</Link>
+                  <span className="mono muted">{r.role}@{r.version}</span>
+                </div>
+                <p className="muted line-clamp-2 text-xs">{r.description}</p>
+                <p className="flex flex-wrap gap-1 text-[11px]">
+                  <Tag>{r.modelTierHint}</Tag><Tag>{r.sideEffectCeiling}</Tag><Tag>{r.sandboxProfile}</Tag>{r.canWrite ? null : <Tag>read-only</Tag>}
+                </p>
+                <div>
+                  <p className="muted mb-1 text-[11px] uppercase tracking-wide">Skills{r.bindingVersion > 0 ? ' · customised' : ''}</p>
+                  <p className="flex flex-wrap gap-1">
+                    {r.skills.length === 0 ? <span className="muted text-xs">none</span> : r.skills.map((s) => (
+                      <Link key={s} href={`/agents/skills#${skillAnchor(s)}`} className={`rounded-full px-2 py-0.5 text-[11px] no-underline ${r.added.includes(s) ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'}`}>{s}</Link>
+                    ))}
+                    {r.removed.map((s) => <span key={s} className="rounded-full px-2 py-0.5 text-[11px] text-zinc-400 line-through" title="removed from the role default">{s}</span>)}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <ul className="grid gap-3 opacity-80 sm:grid-cols-2 xl:grid-cols-3">
+            {Object.entries(ROLE_LABELS).map(([id, label]) => (
+              <li key={id} className="panel p-4"><p className="text-sm font-semibold">{label}</p><p className="mono muted">{id}</p></li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
       <section className="panel mb-8 p-5" aria-label="Model routing">
         <h2>Model routing tiers</h2>
@@ -61,14 +76,16 @@ export default function Agents() {
         </table>
       </section>
 
-      <CapabilityGrid title="Agent detail page (planned)" items={[
-        { title: 'Role & system instructions', detail: 'Versioned instructions with diff between versions and rollout per project.' },
-        { title: 'Skills, tools & permissions', detail: 'Allowed tools per agent, enforced by harness tool policies.' },
-        { title: 'Model & context configuration', detail: 'Model tier, context template, memory scope.' },
+      <CapabilityGrid title="Planned" items={[
+        { title: 'Instruction versions', detail: 'Diff between role instruction versions and rollout per project.' },
         { title: 'Token & execution budget', detail: 'Per-task token, time and cost limits with alerts.' },
-        { title: 'Performance', detail: 'Success / failure rate, verified success, evaluation results.' },
+        { title: 'Performance', detail: 'Success / failure rate, verified success, evaluation results per role and skill.' },
         { title: 'Execution history', detail: 'Every run with trace, checkpoints and evidence.' },
       ]} />
     </>
   );
+}
+
+function Tag({ children }: { children: string }) {
+  return <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">{children}</span>;
 }

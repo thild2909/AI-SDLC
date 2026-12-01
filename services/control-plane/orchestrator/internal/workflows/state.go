@@ -33,6 +33,9 @@ type lifecycle struct {
 	in      model.WorkItemInput
 	opt     model.Options
 	version workflow.Version
+	cleanup workflow.Version // wil-terminal-cleanup marker, read when the main flow returns
+
+	wiStatus string // last platform work-item status this run transitioned to (successfully)
 
 	phase, status, reason string
 	pending               []string
@@ -60,6 +63,10 @@ type lifecycle struct {
 	expired   []model.LeaseExpiredSignal
 
 	releaseVerified []model.SignalPayload
+
+	replanV     workflow.Version // wil-replan marker, read when execution starts
+	replans     int
+	replanNotes []string
 
 	seq int
 
@@ -212,7 +219,7 @@ func (s *lifecycle) describe() model.DescribeState {
 		Phase: s.phase, Status: s.status, PendingSignals: append([]string{}, s.pending...), Tier: s.tier, Autonomy: s.autonomy,
 		Ambiguity: s.ambiguity, Threshold: s.threshold, ClarifyRounds: s.rounds, SpecID: s.spec.SpecID, SpecVersion: s.spec.Version,
 		PlanHash: s.plan.PlanHash, ThreadID: s.threadID, OpenInboxItems: append([]string{}, s.openInbox...), Reason: s.reason,
-		Ignored: append([]model.IgnoredSignalNote{}, s.ignored...),
+		Ignored: append([]model.IgnoredSignalNote{}, s.ignored...), Replans: s.replans,
 	}
 	if !s.cancelRequested && s.status == model.StatusRunning {
 		d.PendingSignals = append(d.PendingSignals, model.SignalCancel)

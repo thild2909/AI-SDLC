@@ -19,6 +19,8 @@ import { DirectoryService } from './directory.service.js';
 import { IdentityService, RoleCache } from './identity.js';
 import { IntegrationsService } from './integrations.service.js';
 import { OidcClient } from './oidc.js';
+import { DEFAULT_SCRYPT } from './password.js';
+import { PasswordService } from './password.service.js';
 import { SecretVault } from './secrets.js';
 import { SsoService } from './sso.service.js';
 import { GrpcIntegrationGatewayClient, type IntegrationGatewayClient } from './toolgateway.client.js';
@@ -35,6 +37,12 @@ export const AdminEnvSchema = z.object({
   MSN_ADMIN_KEK_PREVIOUS: z.string().optional(),
   MSN_ADMIN_ROLE_CACHE_MS: z.coerce.number().int().min(0).max(300_000).default(15_000),
   MSN_ADMIN_INVITE_TTL_SEC: z.coerce.number().int().min(300).max(30 * 86_400).default(7 * 86_400),
+  MSN_ADMIN_PASSWORD_RESET_TTL_SEC: z.coerce.number().int().min(300).max(7 * 86_400).default(86_400),
+  /** scrypt cost (log2 N) for password hashes; 17 = OWASP default. Lower only for tests (min 10). */
+  MSN_ADMIN_SCRYPT_LOGN: z.coerce.number().int().min(10).max(20).default(17),
+  /** password sign-in attempts per minute and replica: per (tenant, e-mail) and per tenant */
+  MSN_ADMIN_LOGIN_RATE_ACCOUNT: z.coerce.number().int().min(1).max(1000).default(10),
+  MSN_ADMIN_LOGIN_RATE_TENANT: z.coerce.number().int().min(1).max(100_000).default(300),
   MSN_TOOL_GATEWAY_ADDR: z.string().default('localhost:50081'),
   MSN_TOOL_GATEWAY_DEADLINE_MS: z.coerce.number().int().positive().default(20_000),
 });
@@ -71,11 +79,17 @@ export class AdminBootstrap implements OnModuleInit, OnApplicationShutdown {
       useFactory: (db: Db, events: PgEventSink, vault: SecretVault, gateway: IntegrationGatewayClient, log: pino.Logger) => new IntegrationsService({ db, events, vault, gateway, warn: (m, d) => log.warn(d ?? {}, m) }),
     },
     {
-      provide: AdminFacade, inject: [Db, DirectoryService, IdentityService, SsoService, IntegrationsService],
-      useFactory: (db: Db, directory: DirectoryService, identity: IdentityService, sso: SsoService, integrations: IntegrationsService) => new AdminFacade({ db, directory, identity, sso, integrations }),
+      provide: PasswordService, inject: [Db, PgEventSink, IdentityService, SsoService, ADMIN_CONFIG],
+      useFactory: (db: Db, events: PgEventSink, identity: IdentityService, sso: SsoService, a: AdminConfig) =>
+        new PasswordService({ db, events, identity, sso, resetTtlSec: a.MSN_ADMIN_PASSWORD_RESET_TTL_SEC, scrypt: { ...DEFAULT_SCRYPT, logN: a.MSN_ADMIN_SCRYPT_LOGN },
+          limits: { perAccount: a.MSN_ADMIN_LOGIN_RATE_ACCOUNT, perTenant: a.MSN_ADMIN_LOGIN_RATE_TENANT } }),
+    },
+    {
+      provide: AdminFacade, inject: [Db, DirectoryService, IdentityService, SsoService, IntegrationsService, PasswordService],
+      useFactory: (db: Db, directory: DirectoryService, identity: IdentityService, sso: SsoService, integrations: IntegrationsService, passwords: PasswordService) => new AdminFacade({ db, directory, identity, sso, integrations, passwords }),
     },
     AdminBootstrap,
   ],
-  exports: [AdminFacade, DirectoryService, IdentityService, SsoService, IntegrationsService, SecretVault, RoleCache],
+  exports: [AdminFacade, DirectoryService, IdentityService, SsoService, IntegrationsService, PasswordService, SecretVault, RoleCache],
 })
 export class AdminModule {}

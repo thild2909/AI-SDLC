@@ -1,4 +1,5 @@
 # Docs sync
+<!-- msn:skill version=1.0.0 keywords="docs, documentation, api change" paths="docs/**, **/README.md, **/openapi*.yaml" -->
 
 Keep documentation in sync with API, schema and behaviour changes in the task.
 

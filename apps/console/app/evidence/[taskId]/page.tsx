@@ -22,10 +22,10 @@ export default async function TaskEvidence({ params }: { params: Promise<{ taskI
           <KeyValues items={[
             ['Overall', <Badge key="o" value={d.overallStatus} />],
             ['Tier', <Level key="t" value={d.tier} />],
-            ['Spec', d.specId ? `${d.specId} v${d.specVersion}` : '—'],
+            ['Spec', d.specId ? `${d.specId} v${d.specVersion}` : '-'],
             ['Commit', <Mono key="c">{d.commitSha}</Mono>],
-            ['Runtime', [d.runtime.agent, d.runtime.model, d.runtime.harnessVersion && `harness ${d.runtime.harnessVersion}`, d.runtime.adapterVersion && `adapter ${d.runtime.adapterVersion}`].filter(Boolean).join(' · ') || '—'],
-            ['Context digest', d.runtime.contextDigest ? <Mono key="cd">{d.runtime.contextDigest}</Mono> : '—'],
+            ['Runtime', [d.runtime.agent, d.runtime.model, d.runtime.harnessVersion && `harness ${d.runtime.harnessVersion}`, d.runtime.adapterVersion && `adapter ${d.runtime.adapterVersion}`].filter(Boolean).join(' · ') || '-'],
+            ['Context digest', d.runtime.contextDigest ? <Mono key="cd">{d.runtime.contextDigest}</Mono> : '-'],
             ['Bundle hash', <Mono key="bh">{d.bundleHash}</Mono>],
             ['Generated', <Time key="g" iso={d.generatedAt} />],
           ]} />

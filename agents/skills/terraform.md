@@ -1,4 +1,5 @@
 # Terraform
+<!-- msn:skill version=1.0.0 keywords="terraform, infrastructure, iac" paths="**/*.tf, **/*.tfvars, **/terragrunt.hcl" -->
 
 Change infrastructure-as-code safely and produce a reviewed plan, never an apply.
 

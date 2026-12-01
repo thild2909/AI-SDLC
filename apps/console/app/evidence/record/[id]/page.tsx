@@ -25,8 +25,8 @@ export default async function EvidenceRecord({ params }: { params: Promise<{ id:
             ['Confidence / authority', `${e.confidence} / ${e.authority}`],
             ['Subject', `${e.subject.kind}:${e.subject.id}`],
             ['Producer', `${e.producer.principal}${e.producer.agentRunId ? ` · run ${e.producer.agentRunId}` : ''}`],
-            ['Environment', `${e.environment.commit ?? '—'} · ${e.environment.runner ?? '—'} · attestation ${e.environment.sandboxAttestation ?? 'none'}`],
-            ['Coverage', e.coverage ? `${e.coverage.status} (${e.coverage.examined ?? '?'} / ${e.coverage.total ?? '?'})` : '—'],
+            ['Environment', `${e.environment.commit ?? '-'} · ${e.environment.runner ?? '-'} · attestation ${e.environment.sandboxAttestation ?? 'none'}`],
+            ['Coverage', e.coverage ? `${e.coverage.status} (${e.coverage.examined ?? '?'} / ${e.coverage.total ?? '?'})` : '-'],
             ['Untrusted content', e.carriesUntrustedContent ? 'yes' : 'no'],
             ['Created', <Time key="c" iso={e.createdAt} />],
           ]} />
@@ -38,7 +38,7 @@ export default async function EvidenceRecord({ params }: { params: Promise<{ id:
             <table className="tbl">
               <thead><tr><th scope="col">Target</th><th scope="col">Role</th><th scope="col">Bound</th><th scope="col">Withdrawn</th></tr></thead>
               <tbody>{e.bindings.map((b, i) => (
-                <tr key={i}><td className="mono">{b.targetKind}:{b.targetId}</td><td>{b.role}</td><td><Time iso={b.boundAt} /></td><td>{b.withdrawnAt ? <><Time iso={b.withdrawnAt} /> {b.withdrawnReason}</> : '—'}</td></tr>
+                <tr key={i}><td className="mono">{b.targetKind}:{b.targetId}</td><td>{b.role}</td><td><Time iso={b.boundAt} /></td><td>{b.withdrawnAt ? <><Time iso={b.withdrawnAt} /> {b.withdrawnReason}</> : '-'}</td></tr>
               ))}</tbody>
             </table>
           </TableWrap>

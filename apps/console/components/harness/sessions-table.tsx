@@ -25,7 +25,7 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
       <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => e.preventDefault()} aria-label="Filter sessions">
         <fieldset className="flex flex-wrap gap-1" aria-label="State">
           {(['active', 'waiting', 'ended', 'all'] as const).map((f) => (
-            <button key={f} type="button" className={f === filter ? 'btn !py-1 text-xs' : 'btn-secondary !py-1 text-xs'} aria-pressed={f === filter} onClick={() => { setFilter(f); setCursor(undefined); }}>
+            <button key={f} type="button" className="pill py-1 text-xs" aria-pressed={f === filter} onClick={() => { setFilter(f); setCursor(undefined); }}>
               {f === 'active' ? 'Active' : f === 'waiting' ? 'Paused / escalated' : f === 'ended' ? 'Ended' : 'All'}
             </button>
           ))}
@@ -48,11 +48,11 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
                 <td><Link href={`/harness/sessions/${encodeURIComponent(s.sessionId)}`} className="mono font-medium">{s.sessionId}</Link><div className="muted line-clamp-1 max-w-xs text-xs" title={s.goal}>{s.goal || s.taskId}</div></td>
                 <td><Badge value={stateBadge(s.state)} label={s.state.replace(/_/g, ' ')} />{s.live ? <span className="sr-only"> (running now)</span> : null}</td>
                 <td className="text-xs">{phaseLabel(s.loopPhase)}</td>
-                <td className="text-xs">{s.agentRole || '—'}<div className="muted"><Mono>{s.adapter}</Mono></div></td>
+                <td className="text-xs">{s.agentRole || '-'}<div className="muted"><Mono>{s.adapter}</Mono></div></td>
                 <td><Level value={s.riskTier} /></td>
                 <td className="tabular-nums">{s.turn}{s.repairLoops ? <span className="muted text-xs"> · {s.repairLoops} repair</span> : null}</td>
                 <td className="text-xs tabular-nums">
-                  {s.spent ? `${formatDim('tokens', s.spent.tokens)} tok · ${formatDim('usd', s.spent.usd)}` : '—'}
+                  {s.spent ? `${formatDim('tokens', s.spent.tokens)} tok · ${formatDim('usd', s.spent.usd)}` : '-'}
                   {s.limit ? <div className="muted">of {formatDim('tokens', s.limit.tokens)} · {formatDim('usd', s.limit.usd)}</div> : null}
                 </td>
                 <td><Time iso={s.createdAt} /></td>

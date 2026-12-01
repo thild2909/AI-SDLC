@@ -8,8 +8,15 @@
  *    The platform verifies it on every call (server-side session store: max age, idle timeout, revocation).
  * The bearer token never reaches the browser: client components call `/api/trpc`, which adds it server-side.
  */
+import { can, rolesSatisfy, type Principal } from './permissions';
+
 export type AuthMode = 'dev' | 'oidc';
-export interface SessionInfo { mode: AuthMode; token?: string; subject: string; tenant: string | null; roles: string[] }
+export interface SessionInfo {
+  mode: AuthMode; token?: string; subject: string; tenant: string | null; roles: string[];
+  /** Stable principal id (platform subject); `subject` may be a display name. */ principalId?: string;
+  /** Roles bound on individual projects (platform role bindings with a projectId), resolved via /v1/auth/me. */
+  projectRoles?: Record<string, string[]>;
+}
 export type Env = Record<string, string | undefined>;
 
 export const SESSION_COOKIE = 'msn_session';
@@ -73,13 +80,15 @@ export function devLoginAllowed(env: Env): boolean {
   return env.NODE_ENV !== 'production';
 }
 
-export const hasRole = (s: Pick<SessionInfo, 'roles'> | null | undefined, ...roles: string[]) => !!s && roles.some((r) => s.roles.includes(r));
-export const isAdmin = (s: Pick<SessionInfo, 'roles'> | null | undefined) => hasRole(s, 'admin', 'platform-admin');
-/** Mirrors the platform's tRPC role guards (UI hints only; the platform enforces). */
-export const canWrite = (s: Pick<SessionInfo, 'roles'> | null | undefined) => hasRole(s, 'member', 'lead', 'approver', 'admin');
-export const canApprove = (s: Pick<SessionInfo, 'roles'> | null | undefined) => hasRole(s, 'approver', 'lead', 'admin');
-export const canManageProjects = (s: Pick<SessionInfo, 'roles'> | null | undefined) => hasRole(s, 'lead', 'admin');
-export const canAudit = (s: Pick<SessionInfo, 'roles'> | null | undefined) => hasRole(s, 'lead', 'admin', 'auditor');
+type WithRoles = Principal | null | undefined;
+/** Any of `roles`, with the platform's implication rules (admin ⊃ lead ⊃ member, admin ⊃ approver, platform-admin ⊃ all). */
+export const hasRole = (s: WithRoles, ...roles: string[]) => !!s && rolesSatisfy(s.roles, roles);
+export const isAdmin = (s: WithRoles) => hasRole(s, 'admin');
+/** Mirror the platform's guards via lib/permissions (UI hints only; the platform enforces). `projectId` adds project roles. */
+export const canWrite = (s: WithRoles, projectId?: string | null) => can(s, 'work.write', projectId);
+export const canApprove = (s: WithRoles, projectId?: string | null) => can(s, 'specs.approve', projectId);
+export const canManageProjects = (s: WithRoles, projectId?: string | null) => can(s, 'projects.manage', projectId);
+export const canAudit = (s: WithRoles) => can(s, 'audit.reconstruct');
 
 /**
  * Strict CSP with a per-request nonce. `style-src 'unsafe-inline'` is needed for React `style` attributes only.
@@ -90,7 +99,7 @@ export function buildCsp(nonce: string, dev = false, upgradeInsecure = !dev): st
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    "img-src 'self' data: blob:",
     "font-src 'self'",
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
     "frame-ancestors 'none'",

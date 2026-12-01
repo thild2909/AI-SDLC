@@ -19,7 +19,7 @@ export function buildExecutionChain(r: ReconstructionLike): ChainEntry[] {
   const out: ChainEntry[] = [
     ...r.events.map((e) => ({ key: `ev:${e.eventId}`, at: e.occurredAt, kind: 'event' as const, title: e.eventType, detail: `${e.actor}${e.entryHash ? ` · #${e.entryHash.slice(0, 10)}` : ''}`, status: null, seq: e.seq ?? null })),
     ...r.agentRuns.map((a) => ({ key: `run:${a.agentRunId}`, at: a.startedAt, kind: 'agent_run' as const, title: `agent run ${a.agentRunId}`, detail: `${a.adapter} · ${a.model} · $${a.usd.toFixed(4)}${a.endedAt ? '' : ' · open'}`, status: a.status, seq: null })),
-    ...r.policyDecisions.map((d) => ({ key: `pd:${d.decisionId}`, at: d.createdAt, kind: 'policy' as const, title: `${d.phase} ${d.resource}`, detail: `${d.decidedBy}${d.reason ? ` — ${d.reason}` : ''}`, status: d.verdict, seq: null })),
+    ...r.policyDecisions.map((d) => ({ key: `pd:${d.decisionId}`, at: d.createdAt, kind: 'policy' as const, title: `${d.phase} ${d.resource}`, detail: `${d.decidedBy}${d.reason ? `: ${d.reason}` : ''}`, status: d.verdict, seq: null })),
     ...r.toolCalls.map((t) => ({ key: `tc:${t.toolCallId}`, at: t.createdAt, kind: 'tool' as const, title: t.capability, detail: `${t.sideEffectClass}${t.errorCode ? ` · ${t.errorCode}` : ''}${t.policyDecisionId ? ` · policy ${t.policyDecisionId}` : ''}`, status: t.status, seq: null })),
     ...r.checkpoints.map((c) => ({ key: `cp:${c.checkpointId}`, at: c.createdAt, kind: 'checkpoint' as const, title: `${c.kind} checkpoint #${c.sequence}`, detail: c.checkpointId, status: null, seq: null })),
   ];

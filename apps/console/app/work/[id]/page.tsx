@@ -39,7 +39,8 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
     w.spec && version ? settle(client.specs.version.query({ specId: w.spec.specId, version })) : Promise.resolve(null),
     w.planId ? settle(client.plans.get.query({ id: w.planId })) : Promise.resolve(null),
   ]);
-  const writer = canWrite(session); const approver = canApprove(session);
+  // project-scoped role bindings count on this work item's project (platform hasProjectRole)
+  const writer = canWrite(session, w.projectId); const approver = canApprove(session, w.projectId);
   const arch = await settle(client.architecture.forWorkItem.query({ workItemId: id }));
 
   return (
@@ -57,7 +58,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             <Badge value={w.status} />
             <span>Risk <Level value={w.riskTier} /> <span className="muted">({w.riskDecidedBy})</span></span>
             <span>Autonomy <Level value={w.autonomy} /></span>
-            <span>Ambiguity {w.ambiguityScore === null ? '—' : w.ambiguityScore.toFixed(2)}</span>
+            <span>Ambiguity {w.ambiguityScore === null ? '-' : w.ambiguityScore.toFixed(2)}</span>
             <span className="muted">created <Time iso={w.createdAt} /> by {w.createdBy}</span>
             <Link href={`/evidence?workItemId=${encodeURIComponent(w.workItemId)}`}>Traceability & evidence →</Link>
             <Link href={`/analytics?scope=${encodeURIComponent(`work_item:${w.workItemId}`)}`}>KPIs →</Link>
@@ -78,7 +79,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
               <nav aria-label="Spec versions" className="flex flex-wrap gap-2">
                 {w.spec.versions.map((v) => (
                   <Link key={v.version} href={`/work/${encodeURIComponent(id)}?v=${v.version}`} aria-current={v.version === version ? 'page' : undefined}
-                    className={`rounded-md border px-2 py-1 text-sm no-underline ${v.version === version ? 'border-indigo-600 font-semibold' : 'border-zinc-300 dark:border-zinc-700'}`}>
+                    className={`rounded-full border px-2.5 py-1 text-sm text-ink no-underline hover:no-underline dark:text-zinc-100 ${v.version === version ? 'border-transparent bg-hover font-medium dark:bg-hover-dark' : 'border-line hover:bg-sidebar dark:border-line-dark dark:hover:bg-sidebar-dark'}`}>
                     v{v.version} <Badge value={v.status} />
                   </Link>
                 ))}
@@ -89,8 +90,8 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
                   <KeyValues items={[
                     ['Version', <span key="v">v{spec.data.version} <Badge value={spec.data.status} /></span>],
                     ['Content hash', <Mono key="h">{spec.data.contentHash}</Mono>],
-                    ['Replay score', spec.data.replayScore === null ? '—' : spec.data.replayScore.toFixed(2)],
-                    ['Approved', spec.data.approvedBy ? <span key="a">{spec.data.approvedBy} · <Time iso={spec.data.approvedAt} /></span> : '—'],
+                    ['Replay score', spec.data.replayScore === null ? '-' : spec.data.replayScore.toFixed(2)],
+                    ['Approved', spec.data.approvedBy ? <span key="a">{spec.data.approvedBy} · <Time iso={spec.data.approvedAt} /></span> : '-'],
                     ['Goal', spec.data.body.goal],
                   ]} />
                   {approver && (spec.data.status === 'draft' || spec.data.status === 'in_review') ? <ApproveSpecButton specId={spec.data.specId} version={spec.data.version} /> : null}
@@ -118,7 +119,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
                       <h3 className="mb-2">Amendments</h3>
                       {spec.data.amendments.length === 0 ? <Empty>No amendments touch this version.</Empty> : (
                         <ol className="space-y-2 text-sm">{spec.data.amendments.map((a) => (
-                          <li key={a.amendmentId} className="rounded-md border border-zinc-200 p-2 dark:border-zinc-700">
+                          <li key={a.amendmentId} className="rounded-md border border-line p-2 dark:border-line-dark">
                             <p><span className="mono">{a.acId}</span> {a.kind} · v{a.fromVersion} → v{a.toVersion} · {a.approvedBy} · <Time iso={a.createdAt} /></p>
                             <p className="muted text-xs line-through">{a.beforeText}</p>
                             <p className="text-xs">{a.afterText || '(removed)'}</p>

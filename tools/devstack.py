@@ -1,6 +1,6 @@
 """MSN AI SDLC local dev stack: build, start, stop, status and logs for every service as a local process.
 
-Infrastructure (Postgres, Neo4j, Redis, NATS, Temporal, S3) comes from deploy/local/compose.yaml and must already be
+Infrastructure (Postgres, Redis, NATS, Temporal, S3) comes from deploy/local/compose.yaml and must already be
 running. Usage (from the repo root, with the uv venv):
 
     .venv/Scripts/python.exe tools/devstack.py build            # go build, cargo build --release, pnpm build
@@ -53,12 +53,20 @@ DEV_TOKENS = ("dev-acme=acme:ann:admin|lead|member,dev-acme-approver=acme:bob:ap
 SERVICE_TOKEN = "dev-service-token"
 GATEWAY_MOCK_CONFIG = {
     "providers": [{"id": "mock", "kind": "ollama", "api_base": "http://127.0.0.1:9", "region": "local", "zdr": True,
-                   "posture": 100}],
+                   "posture": 100},
+                  # Real DeepSeek (only usable when the tenant stored a key under Settings → AI providers, provider id
+                  # "deepseek", or DEEPSEEK_API_KEY is set). Used by the console Workspace assistant through /v1/messages.
+                  {"id": "deepseek", "kind": "deepseek", "api_base": "https://api.deepseek.com", "api_key_env": "DEEPSEEK_API_KEY"}],
     "models": {
         "mock-chat": {"deployments": [{"provider": "mock", "model": "mock-chat", "litellm_params": {
             "mock_response": "{\"note\": \"offline mock deployment (devstack)\"}"}}]},
         "mock-embed": {"mode": "embedding", "deployments": [{"provider": "mock", "model": "mock-embed",
                                                               "litellm_params": {"mock_response": [0.0]}}]},
+        # DeepSeek's Anthropic-compatible endpoint, called natively (anthropic/ provider) so Claude Code's thinking,
+        # tool_use and streaming pass through unchanged; the key is the tenant's stored DeepSeek credential.
+        **{m: {"deployments": [{"provider": "deepseek", "model": m, "litellm_params": {
+            "model": f"anthropic/{m}", "api_base": "https://api.deepseek.com/anthropic"}}]}
+           for m in ("deepseek-flash", "deepseek-v4-pro")},
     },
     "tiers": {"msn-fast": ["mock-chat"], "msn-balanced": ["mock-chat"], "msn-frontier": ["mock-chat"],
               "msn-local": ["mock-chat"], "msn-embed": ["mock-embed"]},
@@ -93,13 +101,17 @@ def _sandbox_image() -> str:
 def services() -> dict[str, Svc]:
     common = {"MSN_ENV": "local", "MSN_DATABASE_URL": DB_URL, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
     sandbox = os.environ.get("MSN_DEVSTACK_SANDBOX", "docker")
+    # override when 50061 is taken (on Windows an editor/IDE can hold it as an ephemeral port)
+    hport = os.environ.get("MSN_DEVSTACK_HARNESS_PORT", "50061")
     harness_env = {
-        **common, "MSN_HARNESS_PORT": "50061", "MSN_HARNESS_METRICS_PORT": "9465", "MSN_HARNESS_HOOK_PORT": "8461",
+        **common, "MSN_HARNESS_PORT": hport, "MSN_HARNESS_METRICS_PORT": "9465", "MSN_HARNESS_HOOK_PORT": "8461",
         "MSN_PLATFORM_GRPC_ADDR": "localhost:50071", "MSN_TOOL_GATEWAY_GRPC_ADDR": "localhost:50081",
         "MSN_GUARD_GRPC_ADDR": "localhost:50091", "MSN_AI_GRPC_ADDR": "localhost:50051",
         "MSN_HARNESS_ALLOW_MOCK": "true", "MSN_HARNESS_MOCK_SCRIPT": "contract", "MSN_HARNESS_DEFAULT_ADAPTER": "mock",
         "MSN_HARNESS_SANDBOX_DRIVER": sandbox, "MSN_HARNESS_ALLOW_WEAKER_ISOLATION": "true",
         "MSN_HARNESS_WORKSPACE_ROOT": str(WS), "MSN_HARNESS_WORKSPACE_GIT_INIT": "true",
+        # per-work-item integration repo: dependants/verifier start from upstream results (no repo_ref clone locally)
+        "MSN_HARNESS_SCM": "true",
         "MSN_HARNESS_ATTESTATION_KEY": "devstack-attestation-key-0001",
         "MSN_HARNESS_MAX_SESSIONS": "8", "MSN_HARNESS_SHUTDOWN_GRACE": "20s", "MSN_HARNESS_INTERRUPT_GRACE": "5s",
     }
@@ -114,13 +126,13 @@ def services() -> dict[str, Svc]:
         "model-gateway": Svc("model-gateway", [PY, "-m", "msn_model_gateway"], ROOT,
                              {**common, "MSN_MODEL_GATEWAY_PORT": "4000", "MSN_MODEL_GATEWAY_HOST": "127.0.0.1",
                               "MSN_MODEL_GATEWAY_CONFIG_FILE": str(STATE / "model-gateway.mock.json"),
-                              "MSN_MODEL_GATEWAY_SERVICE_TOKENS": "ai:dev-token,harness:dev-token-harness",
+                              "MSN_MODEL_GATEWAY_SERVICE_TOKENS": "ai:dev-token,harness:dev-token-harness,console:dev-token-console",
                               "MSN_GUARD_ADDR": "localhost:50091"},
                              ["http://localhost:4000/readyz"], ["guard"]),
         "platform": Svc("platform", ["node", str(ROOT / "services/control-plane/platform/dist/main.js")], ROOT / "services/control-plane/platform",
                         {**common, "MSN_PLATFORM_HTTP_PORT": "8080", "MSN_PLATFORM_GRPC_PORT": "50071",
                          "MSN_AUTH_DEV_TOKENS": DEV_TOKENS, "MSN_SERVICE_TOKEN": SERVICE_TOKEN,
-                         "MSN_GUARD_ADDR": "localhost:50091", "MSN_ORCHESTRATOR_ADDR": "localhost:50101",
+                         "MSN_GUARD_ADDR": "localhost:50091", "MSN_ORCHESTRATOR_ADDR": "localhost:50101", "MSN_HARNESS_ADDR": f"localhost:{hport}",
                          "MSN_GRPC_CLIENT_DEADLINE_MS": "10000", "MSN_INBOX_SWEEP_INTERVAL_MS": "15000",
                          "MSN_SHUTDOWN_DRAIN_MS": "1000", "MSN_PROTO_DIR": str(ROOT / "api" / "proto")},
                         ["http://localhost:8080/readyz", "tcp://localhost:50071"], ["guard"]),
@@ -133,14 +145,16 @@ def services() -> dict[str, Svc]:
         "ai": Svc("ai", [PY, "-m", "msn_ai"], ROOT,
                   {**common, "MSN_GRPC_PORT": "50051", "MSN_HTTP_PORT": "8090", "MSN_LLM_MODE": "gateway",
                    "MSN_MODEL_GATEWAY_URL": "http://localhost:4000", "MSN_MODEL_GATEWAY_TOKEN": "dev-token",
-                   "MSN_EMBEDDING_MODE": "hashing", "MSN_HARNESS_ADDR": "localhost:50061",
+                   "MSN_EMBEDDING_MODE": "hashing", "MSN_HARNESS_ADDR": f"localhost:{hport}",
                    "MSN_PLATFORM_ADDR": "localhost:50071", "MSN_GUARD_ADDR": "localhost:50091",
+                   # console sessions / API tokens on the AI admin API are resolved by the platform (/v1/auth/me)
+                   "MSN_PLATFORM_URL": "http://localhost:8080",
                    "MSN_AGENT_BUILDER_ADAPTER": "mock", "MSN_AGENT_VERIFIER_ADAPTER": "mock",
                    "MSN_AUTH_DEV_TOKENS": DEV_TOKENS, "MSN_SERVICE_TOKEN": SERVICE_TOKEN},
                   ["http://localhost:8090/healthz", "grpc://localhost:50051/msn.ai.v1.AgentGraphService"],
                   ["model-gateway"], timeout=180),
         "harness-runner": Svc("harness-runner", [str(BIN / f"harness-runner{EXE}")], ROOT / "services/execution-plane/harness-runner",
-                              harness_env, ["http://localhost:9465/readyz", "grpc://localhost:50061"],
+                              harness_env, ["http://localhost:9465/readyz", f"grpc://localhost:{hport}"],
                               ["platform", "tool-gateway", "guard", "ai"]),
         "orchestrator": Svc("orchestrator", [str(BIN / f"orchestrator{EXE}"), "all"], ROOT / "services/control-plane/orchestrator",
                             {**common, "MSN_ORCHESTRATOR_PORT": "50101", "MSN_ORCHESTRATOR_METRICS_PORT": "9464",
@@ -272,7 +286,7 @@ def cmd_build(_: argparse.Namespace) -> None:
 
 
 def migrate() -> None:
-    r = subprocess.run([PY, str(ROOT / "tools/migrate.py"), "--neo4j"], cwd=ROOT, capture_output=True, text=True)
+    r = subprocess.run([PY, str(ROOT / "tools/migrate.py")], cwd=ROOT, capture_output=True, text=True)
     print(r.stdout.strip() or r.stderr.strip())
     if r.returncode != 0:
         raise SystemExit("migrations failed")

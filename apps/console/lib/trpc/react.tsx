@@ -3,7 +3,7 @@
  * Client-side tRPC (@trpc/react-query). Calls go to the console's own `/api/trpc` proxy, which attaches the session's
  * bearer token server-side (the token never reaches the browser and the CSP keeps `connect-src 'self'`).
  */
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { httpBatchLink, loggerLink } from '@trpc/client';
 import { createTRPCReact } from '@trpc/react-query';
 import { useState, type ReactNode } from 'react';
@@ -12,8 +12,18 @@ import type { AppRouter } from './types';
 
 export const trpc = createTRPCReact<AppRouter>();
 
+let redirecting = false;
+function onAuthError(err: unknown) {
+  if (redirecting || (err as { data?: { code?: string } | null }).data?.code !== 'UNAUTHORIZED') return;
+  redirecting = true;
+  window.location.assign(`/api/auth/expired?next=${encodeURIComponent(window.location.pathname)}`);
+}
+
 export function TrpcProvider({ children }: { children: ReactNode }) {
   const [queryClient] = useState(() => new QueryClient({
+    // The platform rejected the session (expired / revoked): clear it and go to /login.
+    queryCache: new QueryCache({ onError: onAuthError }),
+    mutationCache: new MutationCache({ onError: onAuthError }),
     defaultOptions: {
       queries: {
         staleTime: 5_000,

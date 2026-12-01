@@ -7,6 +7,8 @@ import { HomePrompt } from '@/components/home-prompt';
 import { ErrorPanel, Level } from '@/components/ui';
 import { settle, type Result } from '@/lib/errors';
 import { formatDateTime, formatRate, formatRelative, formatUsd, humanize, slaState } from '@/lib/format';
+import { readSettings } from '@/lib/server/console-settings';
+import { webSearchUnavailable } from '@/lib/settings-assistant';
 import { api } from '@/lib/server/trpc';
 import { getSession } from '@/lib/server/session';
 import type { InboxItem, KpiReport, WorkItemRow } from '@/lib/trpc/types';
@@ -22,11 +24,12 @@ export default async function Overview() {
   const session = await getSession();
   const client = await api();
   const to = new Date(); const from = new Date(to.getTime() - 7 * 86_400_000);
-  const [projects, work, inbox, kpi] = await Promise.all([
+  const [projects, work, inbox, kpi, settings] = await Promise.all([
     settle(client.projects.list.query()),
     settle(client.workItems.list.query({ limit: 100 })),
     settle(client.inbox.list.query({ status: 'open', limit: 50 })),
     settle(client.metrics.kpi.query({ scope: 'tenant', from: from.toISOString(), to: to.toISOString() })),
+    readSettings(),
   ]);
   const hour = new Date().getHours();
   const name = session?.subject && session.subject !== 'unknown' ? `, ${session.subject.split(/[@.]/)[0]}` : '';
@@ -38,13 +41,13 @@ export default async function Overview() {
 
   return (
     <div className="space-y-10">
-      <section className="hero-glow -mx-4 -mt-4 rounded-b-[2.5rem] px-4 pb-10 pt-12 md:-mx-8 md:-mt-8 md:px-8 md:pt-20">
-        <HomePrompt projects={projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : []} greeting={greeting} />
+      <section className="px-0 pb-4 pt-10 md:pt-24">
+        <HomePrompt projects={projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : []} greeting={greeting} webSearchUnavailable={webSearchUnavailable(settings.assistant.provider, process.env)} />
       </section>
 
       <section aria-labelledby="h-pulse">
         <div className="mb-3 flex items-end justify-between">
-          <h2 id="h-pulse" className="text-lg">Engineering pulse <span className="muted text-sm font-normal">· last 7 days</span></h2>
+          <h2 id="h-pulse" className="text-xl font-medium">Engineering pulse <span className="muted text-sm font-normal">· last 7 days</span></h2>
           <Link href="/analytics" className="text-sm">Analytics <ArrowRight className="inline size-3.5" aria-hidden /></Link>
         </div>
         <Widgets projects={projects.ok ? projects.data.items.filter((p) => p.status === 'active' || !p.status).length : null} items={work.ok ? items : null} open={inbox.ok ? open : null} kpi={kpi} />
@@ -72,22 +75,22 @@ function Widgets({ projects, items, open, kpi }: { projects: number | null; item
   const running = items?.filter((w) => RUNNING.has(w.status)).length ?? null;
   const approvals = open?.filter((i) => i.kind === 'approval').length ?? null;
   const risks = open === null || items === null ? null : open.filter((i) => i.kind === 'escalation').length + items.filter((w) => FAILED.has(w.status)).length;
-  const tiles: { label: string; value: string; sub: string; Icon: LucideIcon; tone: string; href: string }[] = [
-    { label: 'Active projects', value: fmt(projects), sub: 'in this tenant', Icon: FolderKanban, tone: 'from-sky-500 to-blue-600', href: '/projects' },
-    { label: 'Work in progress', value: fmt(running), sub: 'agents working on these', Icon: Loader2, tone: 'from-brand-500 to-indigo-600', href: '/work?status=in_progress' },
-    { label: 'Tasks verified', value: k ? `${k.verifiedTasks}/${k.tasks}` : '—', sub: k ? `${k.claimedTasks} claimed done by agents` : 'KPIs unavailable', Icon: CheckCircle2, tone: 'from-emerald-500 to-teal-600', href: '/analytics' },
-    { label: 'Pending approvals', value: fmt(approvals), sub: open ? `${open.length} open inbox items` : 'inbox unavailable', Icon: Hand, tone: 'from-amber-500 to-orange-600', href: '/inbox' },
-    { label: 'Cost / verified task', value: k ? formatUsd(k.costPerVerifiedTaskUsd) : '—', sub: 'LLM + sandbox + CI', Icon: CircleDollarSign, tone: 'from-zinc-500 to-zinc-700', href: '/analytics' },
-    { label: 'Quality (verified success)', value: k ? formatRate(k.verifiedSuccessRate) : '—', sub: k ? `claimed ${formatRate(k.taskCompletionRate)}` : 'KPIs unavailable', Icon: Gauge, tone: 'from-teal-500 to-emerald-600', href: '/analytics' },
-    { label: 'Delivery progress', value: done !== null && total ? `${Math.round((done / total) * 100)}%` : '—', sub: done !== null && total !== null ? `${done} of ${total} work items done` : 'work items unavailable', Icon: TrendingUp, tone: 'from-indigo-500 to-violet-600', href: '/work' },
-    { label: 'Risk alerts', value: fmt(risks), sub: 'escalations + rollbacks/rejections', Icon: ShieldAlert, tone: 'from-rose-500 to-red-600', href: '/inbox?kind=escalation' },
+  const tiles: { label: string; value: string; sub: string; Icon: LucideIcon; href: string }[] = [
+    { label: 'Active projects', value: fmt(projects), sub: 'in this tenant', Icon: FolderKanban, href: '/projects' },
+    { label: 'Work in progress', value: fmt(running), sub: 'agents working on these', Icon: Loader2, href: '/work?status=in_progress' },
+    { label: 'Tasks verified', value: k ? `${k.verifiedTasks}/${k.tasks}` : '-', sub: k ? `${k.claimedTasks} claimed done by agents` : 'KPIs unavailable', Icon: CheckCircle2, href: '/analytics' },
+    { label: 'Pending approvals', value: fmt(approvals), sub: open ? `${open.length} open inbox items` : 'inbox unavailable', Icon: Hand, href: '/inbox' },
+    { label: 'Cost / verified task', value: k ? formatUsd(k.costPerVerifiedTaskUsd) : '-', sub: 'LLM + sandbox + CI', Icon: CircleDollarSign, href: '/analytics' },
+    { label: 'Quality (verified success)', value: k ? formatRate(k.verifiedSuccessRate) : '-', sub: k ? `claimed ${formatRate(k.taskCompletionRate)}` : 'KPIs unavailable', Icon: Gauge, href: '/analytics' },
+    { label: 'Delivery progress', value: done !== null && total ? `${Math.round((done / total) * 100)}%` : '-', sub: done !== null && total !== null ? `${done} of ${total} work items done` : 'work items unavailable', Icon: TrendingUp, href: '/work' },
+    { label: 'Risk alerts', value: fmt(risks), sub: 'escalations + rollbacks/rejections', Icon: ShieldAlert, href: '/inbox?kind=escalation' },
   ];
   return (
     <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {tiles.map((t) => (
         <li key={t.label}>
-          <Link href={t.href} className="panel group flex items-start gap-3 p-4 text-inherit no-underline transition hover:-translate-y-0.5 hover:no-underline hover:shadow-md">
-            <span className={`grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${t.tone} text-white shadow-sm`}><t.Icon className="size-4" aria-hidden /></span>
+          <Link href={t.href} className="panel group flex items-start gap-3 p-4 text-inherit no-underline transition-colors hover:bg-sidebar hover:no-underline dark:hover:bg-sidebar-dark">
+            <span className="icon-tile"><t.Icon className="size-[18px]" strokeWidth={1.75} aria-hidden /></span>
             <span className="min-w-0">
               <span className="muted block text-xs font-medium">{t.label}</span>
               <span className="block text-2xl font-semibold tabular-nums tracking-tight">{t.value}</span>
@@ -100,11 +103,11 @@ function Widgets({ projects, items, open, kpi }: { projects: number | null; item
   );
 }
 
-const fmt = (n: number | null) => (n === null ? '—' : String(n));
+const fmt = (n: number | null) => (n === null ? '-' : String(n));
 
 function PanelHeader({ id, title, subtitle, href, linkLabel, count }: { id: string; title: string; subtitle: string; href: string; linkLabel: string; count?: number | undefined }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+    <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-5 py-4 dark:border-line-dark">
       <div className="min-w-0">
         <h2 id={id} className="flex items-center gap-2">
           {title}
@@ -112,7 +115,7 @@ function PanelHeader({ id, title, subtitle, href, linkLabel, count }: { id: stri
         </h2>
         <p className="muted mt-0.5 text-xs">{subtitle}</p>
       </div>
-      <Link href={href} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm no-underline hover:bg-zinc-100 hover:no-underline dark:hover:bg-zinc-800">
+      <Link href={href} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm no-underline hover:bg-hover hover:no-underline dark:hover:bg-hover-dark">
         {linkLabel} <ArrowRight className="size-3.5" aria-hidden />
       </Link>
     </div>
@@ -120,7 +123,7 @@ function PanelHeader({ id, title, subtitle, href, linkLabel, count }: { id: stri
 }
 
 function RelTime({ iso, now }: { iso: string | null | undefined; now: Date }) {
-  if (!iso) return <span>—</span>;
+  if (!iso) return <span>-</span>;
   return <time dateTime={iso} title={formatDateTime(iso)} className="whitespace-nowrap">{formatRelative(iso, now)}</time>;
 }
 
@@ -145,7 +148,7 @@ function AiActivity({ items, projectNames, now }: { items: WorkItemRow[]; projec
       <div className="px-5 pt-4">
         <ul className="grid grid-cols-3 gap-2">
           {groups.map((g) => (
-            <li key={g.key} className={`rounded-xl px-3 py-2 ring-1 ring-inset ${g.rows.length ? g.chip : 'bg-zinc-50 ring-zinc-200 dark:bg-zinc-800/40 dark:ring-zinc-800'}`}>
+            <li key={g.key} className={`rounded-xl px-3 py-2 ring-1 ring-inset ${g.rows.length ? g.chip : 'bg-sidebar ring-line dark:bg-zinc-800/40 dark:ring-line-dark'}`}>
               <span className={`flex items-center gap-1.5 text-xs font-medium ${g.rows.length ? g.accent : 'muted'}`}>
                 <g.Icon className={`size-3.5 ${g.key === 'running' && g.rows.length ? 'animate-spin [animation-duration:2.5s]' : ''}`} aria-hidden />{g.title}
               </span>
@@ -154,19 +157,19 @@ function AiActivity({ items, projectNames, now }: { items: WorkItemRow[]; projec
           ))}
         </ul>
         {total ? (
-          <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" aria-hidden>
+          <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-bubble dark:bg-bubble-dark" aria-hidden>
             {groups.map((g) => g.rows.length ? <span key={g.key} className={g.dot} style={{ width: `${(g.rows.length / total) * 100}%` }} /> : null)}
           </div>
         ) : null}
       </div>
 
       {total === 0 ? (
-        <p className="muted m-5 rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm dark:border-zinc-700">The AI is idle — start something from the prompt above.</p>
+        <p className="muted m-5 rounded-xl bg-sidebar p-6 text-center text-sm dark:bg-sidebar-dark">The AI is idle. Start something from the prompt above.</p>
       ) : (
         <div className="space-y-4 px-5 pb-5 pt-4">
           {groups.map((g) => g.rows.length === 0 ? null : (
             <div key={g.key}>
-              <h3 className={`mb-1 text-xs font-semibold uppercase tracking-wide ${g.accent}`}>{g.title}</h3>
+              <h3 className={`mb-1 text-[13px] font-medium ${g.accent}`}>{g.title}</h3>
               <ul className="-mx-2">
                 {g.rows.slice(0, 5).map((w) => <ActivityRow key={w.workItemId} w={w} g={g} project={projectNames.get(w.projectId)} now={now} />)}
               </ul>
@@ -188,13 +191,13 @@ function ActivityRow({ w, g, project, now }: { w: WorkItemRow; g: Group; project
   return (
     <li>
       <Link href={`/work/${encodeURIComponent(w.workItemId)}`}
-        className="group flex items-center gap-3 rounded-lg px-2 py-2 text-inherit no-underline transition hover:bg-zinc-50 hover:no-underline dark:hover:bg-zinc-800/50">
+        className="group flex items-center gap-3 rounded-lg px-2 py-2 text-inherit no-underline transition hover:bg-sidebar hover:no-underline dark:hover:bg-sidebar-dark">
         <span className="relative flex size-2 shrink-0" aria-hidden>
           {g.key === 'running' ? <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 ${g.dot}`} /> : null}
           <span className={`relative inline-flex size-2 rounded-full ${g.dot}`} />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="line-clamp-1 text-sm font-medium group-hover:text-brand-700 dark:group-hover:text-brand-300">{w.title}</span>
+          <span className="line-clamp-1 text-sm font-medium group-hover:underline">{w.title}</span>
           <span className="muted flex flex-wrap items-center gap-x-1.5 text-xs">
             {project ? <><span className="max-w-[12rem] truncate">{project}</span><span aria-hidden>·</span></> : null}
             <span className="font-mono">{shortId(w.workItemId)}</span><span aria-hidden>·</span>
@@ -247,7 +250,7 @@ function Attention({ items, now }: { items: InboxItem[]; now: Date }) {
       <nav aria-label="Inbox by kind" className="flex flex-wrap gap-1.5 px-5 pt-4">
         {kinds.map(({ k, n }) => (
           <Link key={k} href={`/inbox?kind=${k}`}
-            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs no-underline ring-1 ring-inset hover:no-underline ${n ? 'font-medium text-inherit ring-zinc-300 hover:bg-zinc-50 dark:ring-zinc-700 dark:hover:bg-zinc-800' : 'muted ring-zinc-200 dark:ring-zinc-800'}`}>
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs no-underline ring-1 ring-inset hover:no-underline ${n ? 'font-medium text-inherit ring-line hover:bg-sidebar dark:ring-line-dark dark:hover:bg-hover-dark' : 'muted ring-line dark:ring-line-dark'}`}>
             {KIND_META[k]!.label}<span className="tabular-nums">{n}</span>
           </Link>
         ))}
@@ -258,7 +261,7 @@ function Attention({ items, now }: { items: InboxItem[]; now: Date }) {
           const sla = slaState(i.slaDueAt, now);
           return (
             <li key={i.inboxItemId}>
-              <Link href={`/inbox?kind=${i.kind}`} className="group flex gap-3 rounded-xl p-2 text-inherit no-underline transition hover:bg-zinc-50 hover:no-underline dark:hover:bg-zinc-800/50">
+              <Link href={`/inbox?kind=${i.kind}`} className="group flex gap-3 rounded-xl p-2 text-inherit no-underline transition hover:bg-sidebar hover:no-underline dark:hover:bg-sidebar-dark">
                 <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${meta.icon}`}><meta.Icon className="size-4" aria-hidden /><span className="sr-only">{i.kind}</span></span>
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-sm leading-snug" title={i.title}>{text}</span>
@@ -266,7 +269,7 @@ function Attention({ items, now }: { items: InboxItem[]; now: Date }) {
                     <span className={`inline-flex items-center gap-1 ${SLA_TONE[sla.tone]}`}><Clock className="size-3" aria-hidden />
                       <time dateTime={i.slaDueAt} title={`SLA ${formatDateTime(i.slaDueAt)}`}>{sla.label}</time></span>
                     {i.workItemId ? <><span className="muted" aria-hidden>·</span><span className="muted font-mono">{shortId(i.workItemId)}</span></> : null}
-                    {count > 1 ? <><span className="muted" aria-hidden>·</span><span className="rounded bg-zinc-100 px-1.5 font-medium tabular-nums dark:bg-zinc-800">×{count}</span></> : null}
+                    {count > 1 ? <><span className="muted" aria-hidden>·</span><span className="rounded bg-bubble px-1.5 font-medium tabular-nums dark:bg-bubble-dark">×{count}</span></> : null}
                   </span>
                 </span>
               </Link>
@@ -275,7 +278,7 @@ function Attention({ items, now }: { items: InboxItem[]; now: Date }) {
         })}
       </ul>
       {rows.length > shown.length ? (
-        <Link href="/inbox" className="block border-t border-zinc-100 px-5 py-2.5 text-center text-sm no-underline hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50">
+        <Link href="/inbox" className="block border-t border-zinc-100 px-5 py-2.5 text-center text-sm no-underline hover:bg-sidebar dark:border-line-dark dark:hover:bg-sidebar-dark">
           View all {items.length} in inbox
         </Link>
       ) : null}

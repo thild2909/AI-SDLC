@@ -24,7 +24,7 @@ export function ReleaseActionsPanel({ releaseId, version, actions, targets, pend
   const [reason, setReason] = useState('');
   const done = (m: string) => { setMsg(m); setDialog(null); router.refresh(); };
   const submit = trpc.deployments.releases.submit.useMutation({ onSuccess: (r) => done(`Submitted to ${r.environmentName ?? 'the environment'}: the release workflow runs pre-checks and requests approval.`) });
-  const decide = trpc.deployments.releases.decide.useMutation({ onSuccess: (r) => done(r.awaitingSecondApprover ? 'Approval recorded — waiting for a second, different approver.' : 'Decision recorded.') });
+  const decide = trpc.deployments.releases.decide.useMutation({ onSuccess: (r) => done(r.awaitingSecondApprover ? 'Approval recorded. Waiting for a second approver.' : 'Decision recorded.') });
   const cancel = trpc.deployments.releases.cancel.useMutation({ onSuccess: () => done('Cancellation requested.') });
   const rollback = trpc.deployments.releases.rollback.useMutation({ onSuccess: (r) => done(`Rollback started (${r.plan?.strategy ?? 'plan'}).`) });
   const target = targets.find((t) => t.environmentId === envId);
@@ -42,11 +42,11 @@ export function ReleaseActionsPanel({ releaseId, version, actions, targets, pend
           <label className="flex flex-col gap-1 text-sm">Deploy to
             <select value={envId} onChange={(e) => setEnvId(e.target.value)} aria-describedby="submit-hint">
               <option value="" disabled>Choose an environment</option>
-              {targets.map((t) => <option key={t.environmentId} value={t.environmentId} disabled={!t.allowed}>{t.name} ({t.kind}){t.allowed ? '' : ` — ${t.reason}`}</option>)}
+              {targets.map((t) => <option key={t.environmentId} value={t.environmentId} disabled={!t.allowed}>{t.name} ({t.kind}){t.allowed ? '' : `: ${t.reason}`}</option>)}
             </select>
           </label>
           <button className="btn" disabled={!envId || !target?.allowed || pending}>Submit for deployment</button>
-          <p id="submit-hint" className="muted w-full text-xs">Environments follow the promotion path; pre-checks (gates of every work item, tier limit, freeze windows) run on submit and again in the workflow.</p>
+          <p id="submit-hint" className="muted w-full text-xs">Environments follow the promotion path. Checks (gates, tier limit, freeze windows) run before deploying.</p>
         </form>
       ) : null}
 
@@ -73,12 +73,12 @@ export function ReleaseActionsPanel({ releaseId, version, actions, targets, pend
 
       <ConfirmDialog open={dialog === 'reject'} title={`Reject ${version}?`} confirmLabel="Reject release" pending={decide.isPending} onClose={() => setDialog(null)}
         onConfirm={() => decide.mutate({ id: releaseId, decision: 'reject', rationale })}>
-        <p>A rejection is final for this run: the release workflow stops and the release can be fixed and submitted again.</p>
+        <p>Rejecting stops this run. The release can be fixed and submitted again.</p>
         <p className="muted">Rationale: “{rationale}”</p>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === 'cancel'} title={`Cancel ${version}?`} confirmLabel="Cancel release" pending={cancel.isPending} onClose={() => setDialog(null)}
         onConfirm={() => cancel.mutate({ id: releaseId })}>
-        <p>A draft is cancelled immediately; a run waiting for approval is cancelled through its workflow. Running deployments cannot be cancelled — roll them back instead.</p>
+        <p>Drafts and runs waiting for approval can be cancelled. A running deployment cannot; roll it back instead.</p>
       </ConfirmDialog>
       <ConfirmDialog open={dialog === 'rollback'} title={`Roll back ${version}?`} confirmLabel="Roll back now" pending={rollback.isPending} confirmDisabled={!reason.trim() || !rb}
         onClose={() => setDialog(null)} onConfirm={() => rb && rollback.mutate({ id: releaseId, environmentId: rb.environmentId, reason })}>

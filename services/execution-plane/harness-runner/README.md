@@ -36,6 +36,10 @@ Reference design: `../../../docs/architecture/06-harness-reference-architecture.
   resume, before every turn and on every sandbox exec. Missing/tampered/foreign/expired ⇒ `SANDBOX_NOT_ATTESTED`
   (refuse at start, pause mid-run). `isolation=none` needs `MSN_HARNESS_ALLOW_UNISOLATED=true` and is still refused
   by the verifier unless explicitly allowed.
+* **Tool input schemas:** every sandbox-local tool declares an input schema (`ToolDescriptor.Input`: required fields,
+  JSON types, size bounds — `loop/toolschema.go`). A harness-mediated call is validated *before* the permission
+  pipeline; invalid ⇒ `denied` result with code `BAD_INPUT`, a field-by-field message and structured `output`
+  (`violations`, `input_schema`); never executed, never sent to policy, no attribution / repair attempt.
 * **Permission boundary:** every harness-mediated tool call: describe (unknown ⇒ deny) → allowed capabilities →
   `tool.before` hooks (autonomy guardrails, compound shell split) → `file.before_write` (protected / ownership paths)
   → `guard.AnalyzeShell` for shell commands → `PolicyService.Evaluate(TOOL_CALL)`; strictest verdict wins. Deny ⇒ fed
@@ -50,7 +54,15 @@ Reference design: `../../../docs/architecture/06-harness-reference-architecture.
   pause, deny ⇒ FAILED `BUDGET_EXHAUSTED`), ≥100% ⇒ escalate `BUDGET_EXHAUSTED` without asking.
 * **Completion guard:** only explicit `<msn:completion>{...}</msn:completion>` markers are claims. TODO/stub/skip/
   removed tests/protected paths (local scan + `guard.AuditEntropy`) and required checks not `passed` (`not_run ≠
-  passed`) reject the claim. Then entropy thresholds, then `EvidenceService.EvaluateGates` (task gates G1–G3; G2 for T0).
+  passed`) reject the claim. The claim JSON must satisfy the role's `output_schema` (`agents/roles/<role>.json`, loaded
+  from `MSN_HARNESS_AGENT_ROLES_DIR`; schemas ported from `msn_ai/agents/outputs.py` except spec-body@1/work-plan@1),
+  and every evidence id it cites (`evidence_refs`, `evidence[].evidence_id`, `*.evidence_ids`) must have been recorded
+  for the task (journal `evidence.recorded`); unknown ids reject the claim and the feedback lists them. Then entropy
+  thresholds, then `EvidenceService.EvaluateGates` (task gates G1–G3; G2 for T0).
+* **Errors:** `herr` retryable class = TIMEOUT, UPSTREAM_TRANSIENT, UPSTREAM_BROKEN, RATE_LIMITED, BUSY (aligned with
+  the orchestrator; `Code.RetryBackoff`: exponential, rate limit hardest, capped 60s); permission / policy / login /
+  consent / approval / bad input are never retried. gRPC errors carry the typed `msn.common.v1.Error` in the status
+  details (exact code + retryable flag for callers).
 * **Attribution before retry:** every failure → `AttributionService.Attribute`; unavailable ⇒ escalate (no retry).
   Recovery: repair (structured JSON feedback, tool output clipped, injected context framed as data), `reset_env` for
   ENV and TEST_DEFECT, `reset_data`, `inject_context`, `switch_model`, `rebuild_context`, `fallback_backend`;
@@ -104,6 +116,7 @@ Tests: `go vet ./... && go test ./... && go test -tags integration ./...` (integ
 | `MSN_HARNESS_ALLOWED_MODELS` | — | tenant data-policy allowlist (comma) |
 | `MSN_HARNESS_MAX_SESSIONS` / `MSN_HARNESS_CHECKPOINT_EVERY_TURNS` | 4 / 5 | |
 | `MSN_HARNESS_SHUTDOWN_GRACE` / `MSN_HARNESS_INTERRUPT_GRACE` | 60s / 15s | SIGTERM drain |
+| `MSN_HARNESS_AGENT_ROLES_DIR` | — | `agents/roles` dir: role → `output_schema` for completion-claim validation (unset ⇒ only citations are checked) |
 | `MSN_HARNESS_VALIDATE_LEASE` | true | `WorkService.ValidateFencing` (cached 5s) in addition to the DB fence |
 | `MSN_HARNESS_EGRESS_ORG` / `MSN_HARNESS_PREVIEW_HOST` / `MSN_HARNESS_CLOUD_API_HOST` | — | egress rule variables (org is taken from `repo_ref` when present) |
 
@@ -195,3 +208,27 @@ At ready-for-verification the loop records `workspace_diff` evidence (`{base_com
 truncated}`; the diff is capped at 4 MiB on whole-file boundaries so it always parses). The platform stores the diff as a
 CAS artifact and the reviews module turns it into a change set + review evidence for G4/GD (docs/modules/reviews.md).
 Test: `internal/loop/workspace_diff_test.go`.
+
+## Tracing (OpenTelemetry, opt-in)
+
+Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; then `internal/tracing`
+installs an SDK TracerProvider + batch OTLP exporter (`OTEL_EXPORTER_OTLP_PROTOCOL` = `http/protobuf` (default) |
+`grpc`; `OTEL_SERVICE_NAME`, `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_TRACES_SAMPLER` are the
+standard SDK env). Unset ⇒ global no-op provider, no stats handlers: every span call in the loop is a no-op.
+Shutdown flushes pending spans after the drain.
+
+What is traced:
+- gRPC server (`HarnessService`, `HarnessAdminService`) and every sibling client (platform, tool-gateway, guard, ai) via
+  `otelgrpc` stats handlers with W3C `traceparent` propagation (health probes filtered). A session runs detached from
+  the StartTask/Resume RPC; it records that RPC's span context and continues the same trace.
+- `harness.task.run` / `harness.task.resume` (one per run): `msn.tenant_id`, `msn.project_id`, `msn.task_id`, `msn.role`,
+  `msn.risk_tier`, `msn.fencing_token`, and at the end `msn.outcome`, `msn.error_code`, `msn.turns`, `msn.attempts`,
+  `msn.tokens_in/out`, `msn.cost_usd`, `msn.tool_calls`, `msn.model`, `msn.agent_run_id`, `msn.session_id`.
+- `harness.turn` (one per vendor turn): turn index, model / tier, event counts, tool-call requests, completion
+  claims, tokens and cost reported in the turn, executor error code.
+- `harness.tool_call` (one per non-native tool call): `msn.capability`, `msn.tool_call_id`, `msn.verdict`
+  (allow | ask | deny), `msn.side_effect_class`, `msn.policy_decision_id`, `msn.deny_code`, `msn.tool_status`,
+  `msn.awaiting_approval`; the policy / guard / tool-gateway gRPC calls are its children.
+
+Privacy rule (tested in `internal/loop/tracing_test.go`): no prompt, tool arguments, tool output, file content, claim
+text or free-text reasons in attributes; errors are recorded by `herr` code only. See `docs/modules/observability.md`.

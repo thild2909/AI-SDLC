@@ -1,4 +1,4 @@
-"""In-memory KgStore with behaviour identical to the Neo4j store (shared contract tests)."""
+"""In-memory KgStore with behaviour identical to the Postgres store (shared contract tests)."""
 from __future__ import annotations
 
 import threading

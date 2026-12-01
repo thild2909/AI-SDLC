@@ -56,18 +56,19 @@ export function classifyMcpTool(t: McpToolInfo): { effects: Effect[]; sideEffect
   return { effects, sideEffectClass: 'SE3', riskLevel: 'high' };
 }
 
-export function mcpToolSpec(server: McpServerConfig, t: McpToolInfo): ToolSpec {
+/** `ids` overrides the namespace / backend (tenant-registered servers: `mcpt.<server>` served by a per-integration backend). */
+export function mcpToolSpec(server: McpServerConfig, t: McpToolInfo, ids?: { namespace: string; backendId: string }): ToolSpec {
   const c = classifyMcpTool(t);
-  const cap = mcpCapability(server.name, t.name);
+  const cap = ids ? `${ids.namespace}.${sanitizeToolName(t.name)}` : mcpCapability(server.name, t.name);
   return defineTool({
     toolId: cap, capability: cap, version: '1.0.0',
     summaryForAgent: `[MCP ${server.name}] ${(t.description ?? t.annotations?.title ?? t.name).slice(0, 500)}`,
     input: jsonSchemaInput(t.inputSchema && typeof t.inputSchema === 'object' ? t.inputSchema : { type: 'object' }),
     effects: c.effects, sideEffectClass: c.sideEffectClass, riskLevel: c.riskLevel, dataClassification: 'internal',
-    backends: [{ id: mcpBackendId(server.name), trust: server.trust ?? 'medium', posture: server.posture ?? 2 }],
+    backends: [{ id: ids?.backendId ?? mcpBackendId(server.name), trust: server.trust ?? 'medium', posture: server.posture ?? 2 }],
     timeoutMs: server.timeoutMs ?? 30_000,
     retry: c.sideEffectClass === 'SE0' ? { max: 1, on: ['TIMEOUT', 'UPSTREAM_TRANSIENT'] } : { max: 0, on: [] },
-    toolset: `mcp.${server.name}`, owner: `mcp:${server.name}`,
+    toolset: ids?.namespace ?? `mcp.${server.name}`, owner: `mcp:${server.name}`,
   });
 }
 

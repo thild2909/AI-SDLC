@@ -1,4 +1,3 @@
-import { GitPullRequest } from 'lucide-react';
 import Link from 'next/link';
 import { NewChangeSet } from '@/components/reviews/new-change-set';
 import { Badge, Empty, ErrorPanel, Level, Mono, PageHeader, TableWrap, Time } from '@/components/ui';
@@ -22,12 +21,12 @@ export default async function Reviews({ searchParams }: { searchParams: Promise<
   const list = await settle(client.reviews.list.query(f.input));
   const tab = (label: string, patch: Record<string, string | undefined>, current: boolean) => (
     <Link key={label} href={`/reviews${withParams(sp, patch)}`} aria-current={current ? 'page' : undefined}
-      className={`rounded-md px-3 py-1.5 text-sm no-underline ${current ? 'bg-indigo-600 text-white dark:bg-indigo-500' : 'bg-white ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700'}`}>{label}</Link>
+      className="pill">{label}</Link>
   );
   return (
     <>
-      <PageHeader title={<span className="inline-flex items-center gap-2"><GitPullRequest aria-hidden="true" className="size-6" /> Code & Reviews</span>}
-        subtitle="Change sets from harness workspace diffs and GitHub pull requests: diff, inline threads, Code Review Agent findings, AC traceability and security evidence (G4/GD)."
+      <PageHeader title="Code & Reviews"
+        subtitle="Code changes from agents and pull requests, with review findings and security checks."
         actions={canWrite(session) ? <NewChangeSet /> : null} />
       <nav aria-label="Status" className="mb-2 flex flex-wrap gap-2">
         {REVIEW_STATUSES.map((s) => tab(s === 'active' ? 'Active' : s.replace('_', ' ').replace(/^./, (c) => c.toUpperCase()), { status: s }, f.status === s))}
@@ -45,7 +44,7 @@ export default async function Reviews({ searchParams }: { searchParams: Promise<
         </form>
       </div>
       {!list.ok ? <ErrorPanel error={list.error} context="reviews.list" /> : list.data.items.length === 0 ? (
-        <Empty>{f.needsMyReview ? 'Nothing is waiting for your review.' : 'No change sets match. A change set is created automatically when a harness task completes, or with “New change set”.'}</Empty>
+        <Empty>{f.needsMyReview ? 'Nothing is waiting for your review.' : 'No change sets match. They are created when an agent task finishes, or with “New change set”.'}</Empty>
       ) : (
         <TableWrap label="Change sets">
           <table className="tbl">
@@ -65,7 +64,7 @@ export default async function Reviews({ searchParams }: { searchParams: Promise<
                   <td><Level value={c.riskTier} /></td>
                   <td className="text-xs">{approvalSummary(c.approval)}</td>
                   <td className="mono whitespace-nowrap"><span className="text-emerald-700 dark:text-emerald-300">+{c.stats.additions}</span> <span className="text-red-700 dark:text-red-300">−{c.stats.deletions}</span> · {c.stats.files} file(s)</td>
-                  <td>{c.openThreads ? <Badge value="open" label={`${c.openThreads} open`} /> : <span className="muted">—</span>}</td>
+                  <td>{c.openThreads ? <Badge value="open" label={`${c.openThreads} open`} /> : <span className="muted">-</span>}</td>
                   <td><Time iso={c.updatedAt} /></td>
                 </tr>
               ))}

@@ -72,8 +72,8 @@ describe('formatRelative / slaState', () => {
     expect(formatRelative('2026-12-01T09:48:00Z', now)).toBe('12m ago');
     expect(formatRelative('2026-12-01T13:00:00Z', now)).toBe('in 3h');
     expect(formatRelative('2026-11-28T10:00:00Z', now)).toBe('3d ago');
-    expect(formatRelative('nope', now)).toBe('—');
-    expect(formatRelative(null, now)).toBe('—');
+    expect(formatRelative('nope', now)).toBe('-');
+    expect(formatRelative(null, now)).toBe('-');
   });
   it('classifies SLA urgency', async () => {
     const { slaState } = await import('../lib/format');

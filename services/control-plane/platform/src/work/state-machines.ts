@@ -53,7 +53,7 @@ export const WORK_ITEM_TRANSITIONS: readonly TransitionDef<WorkItemStatus, WorkI
   { from: 'releasing', to: 'done', actors: ['orchestrator', 'system'], reasons: ['g6_passed'], guard: (c) => needGate('G6')(c) ?? (c.evidenceIds && c.evidenceIds.length > 0 ? null : 'release evidence required') },
   { from: 'releasing', to: 'rolled_back', actors: ['orchestrator', 'human', 'system'], reasons: ['rollback'], guard: needNote('rollback') },
   { from: 'rolled_back', to: 'in_progress', actors: ['orchestrator', 'human'], reasons: ['rework'] },
-  ...(['intake', 'discovery', 'clarifying', 'specified', 'planned', 'in_progress', 'verifying', 'awaiting_approval'] as const).map((from) => (
+  ...(['intake', 'discovery', 'clarifying', 'specified', 'planned', 'in_progress', 'verifying', 'awaiting_approval', 'releasing', 'rolled_back'] as const).map((from) => (
     { from, to: 'cancelled' as const, actors: ['orchestrator', 'human'] as const, reasons: ['cancelled'], guard: needNote('cancellation') })),
 ];
 export const WORK_ITEM_TERMINAL: ReadonlySet<WorkItemStatus> = new Set(['done', 'rejected', 'cancelled']);

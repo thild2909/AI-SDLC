@@ -110,7 +110,7 @@ func TestClaudeParserMaxTurnsAndErrors(t *testing.T) {
 	if e := mk(`API Error: 529 {"type":"overloaded_error"}`); e.Code != "UPSTREAM_TRANSIENT" || !e.Retryable {
 		t.Fatalf("529: %+v", e)
 	}
-	if e := mk("API Error: 429 rate limit"); e.Code != "RATE_LIMITED" || e.Retryable {
+	if e := mk("API Error: 429 rate limit"); e.Code != "RATE_LIMITED" || !e.Retryable { // retried with backoff (herr)
 		t.Fatalf("429: %+v", e)
 	}
 	if e := mk("Invalid API key · Please run /login"); e.Code != "NEED_LOGIN" {
@@ -166,6 +166,33 @@ func TestClaudeExecutorRunsThroughSpawnerWithChunkedOutput(t *testing.T) {
 	}
 	if sp.Invocations[0].Cmd != "claude" || sp.Invocations[0].Opts.Cwd != "/workspace" {
 		t.Fatalf("invocation %+v", sp.Invocations[0])
+	}
+}
+
+// LastState holds the per-turn parser state of live sessions only: Terminate drops it (no unbounded growth).
+func TestCLIExecutorsDropLastStateOnTerminate(t *testing.T) {
+	line := []string{`{"type":"system","subtype":"init","session_id":"x"}`}
+	cl := NewClaudeCode(NewFakeSpawner(FakeScript{Lines: line}), "", "", nil)
+	cx := NewCodex(NewFakeSpawner(FakeScript{Lines: line}), "", "", nil, nil)
+	for _, ex := range []Executor{cl, cx} {
+		h, _ := ex.Start(context.Background(), SessionSpec{SessionID: "s", Model: "m"})
+		ch, err := ex.RunTurn(context.Background(), h, TurnInput{Message: "x"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		Drain(ch)
+		if err := ex.Terminate(context.Background(), h, "done"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cl.mu.Lock()
+	nl := len(cl.LastState)
+	cl.mu.Unlock()
+	cx.mu.Lock()
+	nx := len(cx.LastState)
+	cx.mu.Unlock()
+	if nl != 0 || nx != 0 {
+		t.Fatalf("LastState not dropped: claude=%d codex=%d", nl, nx)
 	}
 }
 
@@ -237,7 +264,7 @@ func TestCodexParserFailedFixture(t *testing.T) {
 	if evs[0].Code != "UPSTREAM_TRANSIENT" || !evs[0].Retryable {
 		t.Fatalf("reconnecting: %+v", evs[0])
 	}
-	if evs[1].Code != "RATE_LIMITED" || evs[1].Retryable || evs[2].Type != EvTurnComplete {
+	if evs[1].Code != "RATE_LIMITED" || !evs[1].Retryable || evs[2].Type != EvTurnComplete {
 		t.Fatalf("turn.failed: %+v", evs[1:])
 	}
 }

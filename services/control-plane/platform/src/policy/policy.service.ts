@@ -13,6 +13,7 @@ import type { DecisionLog, DecisionQuery } from './decision-log.js';
 import { PolicyEngine } from './engine.js';
 import type { PolicyStateStore } from './state.js';
 import type { PolicyBudgetSnapshot, PolicyContext, PolicyEvaluation } from './types.js';
+import { withSpan } from '../common/telemetry.js';
 
 export interface PolicyRequestInput {
   phase: string; tenantId: string; projectId?: string; principal: string; role?: AgentRole; sessionId: string; taskId?: string;
@@ -79,13 +80,18 @@ export class PgApprovalLookup {
   };
 }
 
+/** Pseudo-session in policy.session_state that counts uses of an inbox approval (no extra table needed). */
+export const approvalUseKey = (inboxItemId: string) => `approval-use:${inboxItemId}`;
+
 export type BudgetResolver = (tenantId: string, taskId: string) => Promise<PolicyBudgetSnapshot | undefined>;
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT']);
 const strArr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
 
 export interface PolicyServiceDeps {
   guard: GuardClient; stateStore: PolicyStateStore; decisionLog: DecisionLog; settingsStore: PolicySettingsStore;
-  budgetResolver?: BudgetResolver; approvalLookup?: ApprovalLookup; clock?: Clock; policyTimeoutMs?: number; guardTimeoutMs?: number;
+  budgetResolver?: BudgetResolver; approvalLookup?: ApprovalLookup;
+  /** Task → its work item's risk tier (used for TOOL_RESULT when the caller sends no tier). */
+  riskTierResolver?: (tenantId: string, taskId: string) => Promise<RiskTier | undefined>; clock?: Clock; policyTimeoutMs?: number; guardTimeoutMs?: number;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
 }
 
@@ -121,6 +127,11 @@ export class PolicyService {
     if (req.projectId) ctx.projectId = req.projectId;
     if (req.role) ctx.role = req.role;
     if (req.riskTier) ctx.riskTier = req.riskTier;
+    else if (req.phase === 'TOOL_RESULT' && req.taskId && this.d.riskTierResolver) {
+      // the Tool Gateway does not know the work item's tier: resolve it from the task (result screening is per tier)
+      const tier = await this.d.riskTierResolver(req.tenantId, req.taskId).catch(() => undefined);
+      if (tier) ctx.riskTier = tier;
+    }
     if (req.capability) {
       const effects = (req.effects ?? []).filter((e): e is z.infer<typeof Effect> => Effect.options.includes(e as z.infer<typeof Effect>));
       ctx.tool = { toolId: typeof args.tool_id === 'string' ? args.tool_id : req.resource || req.capability, capability: req.capability, sideEffectClass: req.sideEffectClass ?? 'SE4', effects };
@@ -150,7 +161,13 @@ export class PolicyService {
     if (typeof args.max_tool_calls === 'number') task.maxToolCalls = args.max_tool_calls;
     if (Object.keys(task).length) ctx.task = task;
     if (req.taskId && this.d.budgetResolver) {
-      const b = await this.d.budgetResolver(req.tenantId, req.taskId).catch(() => undefined);
+      const b = await this.d.budgetResolver(req.tenantId, req.taskId).catch((e: unknown) => {
+        // never silently disable budget rules: the budget policy denies (fail-closed) when the ledger is unreadable
+        const message = e instanceof Error ? e.message : String(e);
+        ctx.budgetUnavailable = message;
+        this.d.logger?.warn('budget lookup failed; budget-governed phases deny', { tenantId: req.tenantId, taskId: req.taskId, phase: req.phase, message });
+        return undefined;
+      });
       if (b) ctx.budget = { ...b, ...(typeof args.estimated_usd === 'number' ? { estimatedUsd: args.estimated_usd } : {}), ...(typeof args.estimated_tokens === 'number' ? { estimatedTokens: args.estimated_tokens } : {}) };
     }
     if (args.attrs && typeof args.attrs === 'object') ctx.attrs = args.attrs as Record<string, unknown>;
@@ -158,7 +175,22 @@ export class PolicyService {
     return ctx;
   }
 
-  async evaluate(req: PolicyRequestInput): Promise<PolicyEvaluation> {
+  /** Traced PDP entry (span `platform.policy.evaluate`: phase, action/capability, verdict, deciding policies — never args/content). */
+  evaluate(req: PolicyRequestInput): Promise<PolicyEvaluation> {
+    return withSpan('platform.policy.evaluate', {
+      'msn.tenant_id': req.tenantId, 'msn.task_id': req.taskId, 'msn.policy.phase': req.phase, 'msn.policy.action': req.action,
+      'msn.policy.capability': req.capability, 'msn.policy.side_effect_class': req.sideEffectClass, 'msn.policy.role': req.role,
+    }, async (span) => {
+      const ev = await this.evaluateUntraced(req);
+      span.setAttributes({
+        'msn.policy.verdict': ev.verdict, 'msn.policy.decided_by': ev.decision.decidedBy, 'msn.policy.deciding': ev.decision.decidingPolicies,
+        'msn.policy.decision_id': ev.decision.decisionId, 'msn.policy.labels': ev.decision.labels, 'msn.policy.held': ev.held, 'msn.policy.errors': ev.errors.length,
+      });
+      return ev;
+    });
+  }
+
+  private async evaluateUntraced(req: PolicyRequestInput): Promise<PolicyEvaluation> {
     const phase = PolicyPhase.safeParse(req.phase);
     if (!phase.success) throw new PlatformError('BAD_INPUT', `unknown policy phase '${req.phase}'`, 'INVALID_INPUT');
     if (!req.tenantId) throw new PlatformError('BAD_INPUT', 'tenant required', 'INVALID_INPUT');
@@ -176,9 +208,14 @@ export class PolicyService {
       if (!st) why = `approval ${itemId} not found for this tenant`;
       else if (st.kind !== 'approval') why = `inbox item ${itemId} is a ${st.kind}, not an approval`;
       else if (st.action && st.action !== req.action && st.action !== req.capability) why = `approval ${itemId} was granted for '${st.action}', not '${req.capability ?? req.action}'`;
-      else if (st.packageArgsHash && callArgs !== undefined && st.packageArgsHash !== hashObject(callArgs)) why = `approval ${itemId} was granted for different arguments`;
+      else if (st.packageArgsHash && callArgs === undefined) why = `approval ${itemId} is bound to arguments but the call presents none (fail-closed)`;
+      else if (st.packageArgsHash && st.packageArgsHash !== hashObject(callArgs)) why = `approval ${itemId} was granted for different arguments`;
       else if (st.itemStatus === 'open') { verdict = 'ask'; why = `approval ${itemId} pending`; }
-      else if (st.decision === 'approved') { verdict = 'allow'; why = `approved via inbox ${itemId}`; }
+      else if (st.decision === 'approved') {
+        // single use: an approval authorizes exactly one re-evaluation (atomic counter in policy.session_state)
+        const uses = (await this.d.stateStore.apply(req.tenantId, approvalUseKey(itemId), [{ op: 'incr', counter: 'uses', by: 1 }])).counters.uses ?? 0;
+        if (uses <= 1) { verdict = 'allow'; why = `approved via inbox ${itemId}`; } else why = `approval ${itemId} was already used (single use)`;
+      }
       else why = `approval ${itemId} ${st.decision ?? st.itemStatus}`;
     } else if (!itemId) why = '__msn_approval without inbox_item_id';
     if (verdict === 'ask') return ev;

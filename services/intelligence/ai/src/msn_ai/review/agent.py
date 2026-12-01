@@ -77,6 +77,28 @@ def _filter_llm(review: LlmReview, files: list[DiffFile], deterministic: list[Fi
     return out
 
 
+def ground_findings(llm_findings: list[Finding], files: list[DiffFile]) -> list[Finding]:
+    """Mark LLM findings against the diff with the groundedness rule twin (no extra model call): evidence = the cited
+    file's diff (new side + removed lines) plus the finding's own suggested patch (symbols it proposes are suggestions,
+    not claims about the code). A finding naming symbols absent from that evidence is `grounded=False` (likely
+    hallucinated); otherwise `grounded=True`. Findings are marked, never dropped — the reviewer decides."""
+    from msn_ai.verification.groundedness import Claim, Evidence, GroundednessVerifier
+
+    if not llm_findings:
+        return llm_findings
+    by_path = {f.path: f for f in files}
+    verifier = GroundednessVerifier(mode="rule", support_threshold=0.0)
+    out: list[Finding] = []
+    for x in llm_findings:
+        df = by_path.get(x.file)
+        diff_text = "\n".join([*(t for _, t, _ in df.new_side()), *(t for _, t in df.removed())]) if df else ""
+        ev = [Evidence(x.file, f"{x.file}\n{diff_text}\n{x.suggested_patch}")]
+        rep = verifier.verify(ev, claims=[Claim("f", f"{x.title}. {x.rationale}", (x.file,))])
+        missing = tuple(r.split(":", 1)[1] for r in rep.claims[0].reasons if r.startswith("unknown_symbol:"))
+        out.append(x.model_copy(update={"grounded": not missing, "ungrounded_symbols": missing}))
+    return out
+
+
 class CodeReviewAgent:
     def __init__(self, llm: LLMClient, guard: GuardPort, *, advisories: Callable[[], tuple[Advisory, ...]] | None = None,
                  nonce: Callable[[], str] = lambda: secrets.token_hex(12)) -> None:
@@ -113,7 +135,7 @@ class CodeReviewAgent:
                 req = LLMRequest(messages=build_messages(inp, files, deterministic, nonce), model_tier="frontier", tenant_id=inp.tenant_id,
                                  task_id=inp.task_id, max_tokens=4096)
                 review = structured(self.llm, req, LlmReview)
-                findings += _filter_llm(review, files, deterministic)
+                findings += ground_findings(_filter_llm(review, files, deterministic), files)
                 llm_status, llm_model = "completed", "gateway:msn-frontier"
             except Exception as exc:  # noqa: BLE001 - the LLM pass is advisory; deterministic results stand
                 llm_status, llm_error = "failed", f"{type(exc).__name__}: {str(exc)[:300]}"

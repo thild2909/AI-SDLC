@@ -40,7 +40,7 @@ export default async function ChangeSetPage({ params, searchParams }: { params: 
             ['Approval', <span key="a"><Badge value={d.approval.state === 'pending' ? 'pending' : d.approval.state} /> {approvalSummary(d.approval)}</span>],
             ['Revision', <span key="r">r{d.revision.revision} of {d.revisions.length}{viewingOld ? ' (not current)' : ''} · <span className="mono">+{d.revision.stats.additions} −{d.revision.stats.deletions}</span> in {d.revision.stats.files} file(s)</span>],
             ['Task', cs.taskId ? <span key="t"><Link href={`/evidence/${encodeURIComponent(cs.taskId)}`}><Mono>{cs.taskId}</Mono></Link>{cs.workItemId ? <> · <Link href={`/work/${encodeURIComponent(cs.workItemId)}`}>work item</Link></> : null}</span> : <span className="muted">not linked (gates are per task)</span>],
-            ['Commits', <span key="c" className="mono">{d.revision.baseCommit ?? cs.baseCommit ?? '—'} → {cs.headCommit ?? 'workspace'}</span>],
+            ['Commits', <span key="c" className="mono">{d.revision.baseCommit ?? cs.baseCommit ?? '-'} → {cs.headCommit ?? 'workspace'}</span>],
             ['Open threads', String(d.threads.filter((t) => t.status === 'open').length)],
           ]} />
           {d.revision.limitations.length ? <div className="mt-2"><Notice tone="warn">{d.revision.limitations.join(' · ')}</Notice></div> : null}
@@ -50,10 +50,10 @@ export default async function ChangeSetPage({ params, searchParams }: { params: 
           {viewingOld ? <Notice tone="info">You are viewing revision {d.revision.revision}. <Link href={`/reviews/${encodeURIComponent(id)}${withParams(sp, { rev: undefined })}`}>Go to the current revision</Link> to review.</Notice> : <ReviewActions detail={d} />}
         </Section>
       </div>
-      <nav aria-label="Change set sections" className="mb-4 flex flex-wrap gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-800">
+      <nav aria-label="Change set sections" className="mb-4 flex flex-wrap gap-1 border-b border-line dark:border-line-dark">
         {DETAIL_TABS.map((t) => (
           <Link key={t} href={`/reviews/${encodeURIComponent(id)}${withParams(sp, { tab: t === 'diff' ? undefined : t })}`} aria-current={tab === t ? 'page' : undefined}
-            className={`rounded-md px-3 py-1.5 text-sm no-underline ${tab === t ? 'bg-indigo-600 text-white dark:bg-indigo-500' : 'bg-white ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700'}`}>
+            className="tab">
             {TAB_LABEL[t]}{t === 'findings' && d.findings.filter((f) => f.status === 'open').length ? ` (${d.findings.filter((f) => f.status === 'open').length})` : ''}
           </Link>
         ))}
@@ -110,7 +110,7 @@ async function SecurityTab({ client, id }: { client: ServerApi; id: string }) {
   return (
     <div className="space-y-4">
       <Section id="h-sec" title={<>Security & docs evidence <span className="muted text-sm font-normal">(revision r{s.data.revision})</span></>}>
-        {s.data.missing.length ? <div className="mb-3"><Notice tone="warn">Not run for this revision: {s.data.missing.join(', ')} — gates needing them stay blocked (not run ≠ passed).</Notice></div> : null}
+        {s.data.missing.length ? <div className="mb-3"><Notice tone="warn">Not run for this revision: {s.data.missing.join(', ')}. Gates that need them stay blocked (not run is not passed).</Notice></div> : null}
         {!s.data.taskId ? <div className="mb-3"><Notice tone="info">Not linked to a task: results are recorded but not bound to task gates.</Notice></div> : null}
         <TableWrap label="Security checks">
           <table className="tbl">
@@ -118,8 +118,8 @@ async function SecurityTab({ client, id }: { client: ServerApi; id: string }) {
             <tbody>{rows.map((r) => (
               <tr key={r.method}>
                 <th scope="row" className="mono text-left">{r.method}</th><td className="mono">{r.gate}</td><td><Badge value={r.result} /></td>
-                <td className="mono text-xs">{r.check ? `${r.check.examined}/${r.check.total}` : '—'}</td>
-                <td>{r.check ? r.check.findingsCount : '—'}</td>
+                <td className="mono text-xs">{r.check ? `${r.check.examined}/${r.check.total}` : '-'}</td>
+                <td>{r.check ? r.check.findingsCount : '-'}</td>
                 <td className="text-xs">{r.check?.evidenceId ? <Link href={`/evidence/record/${encodeURIComponent(r.check.evidenceId)}`} className="mono">{r.check.evidenceId.slice(0, 16)}… v{r.check.evidenceVersion}</Link> : <span className="muted">none</span>}</td>
                 <td className="text-xs">{r.check?.summary ?? ''}</td>
               </tr>
@@ -130,7 +130,7 @@ async function SecurityTab({ client, id }: { client: ServerApi; id: string }) {
       <Section id="h-secf" title="Security findings">
         {s.data.findings.length === 0 ? <Empty>No security findings on this revision.</Empty> : (
           <ul className="space-y-1 text-sm">{s.data.findings.map((f) => (
-            <li key={f.findingId}><Badge value={f.severity === 'critical' || f.severity === 'high' ? 'failed' : 'warn'} label={f.severity} /> <span className="mono">{f.ruleId}</span> — {f.title} <span className="mono muted">{f.filePath}{f.line ? `:${f.line}` : ''}</span></li>
+            <li key={f.findingId}><Badge value={f.severity === 'critical' || f.severity === 'high' ? 'failed' : 'warn'} label={f.severity} /> <span className="mono">{f.ruleId}</span> · {f.title} <span className="mono muted">{f.filePath}{f.line ? `:${f.line}` : ''}</span></li>
           ))}</ul>
         )}
       </Section>

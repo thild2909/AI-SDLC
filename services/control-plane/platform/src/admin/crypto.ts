@@ -87,7 +87,7 @@ export function open(ring: Keyring, tenantId: string, purpose: string, env: Enve
 }
 
 // ------------------------------------------------------------------ opaque credentials
-export type CredentialKind = 'msnses' | 'msnpat' | 'msninv';
+export type CredentialKind = 'msnses' | 'msnpat' | 'msninv' | 'msnrst';
 export interface ParsedCredential { kind: CredentialKind; tenantId: string; id: string; secret: string }
 
 export const sha256hex = (s: string) => createHash('sha256').update(s, 'utf8').digest('hex');
@@ -102,7 +102,7 @@ export function parseCredential(token: string): ParsedCredential | null {
   const parts = token.split('.');
   if (parts.length !== 4) return null;
   const [kind, t, id, secret] = parts as [string, string, string, string];
-  if (kind !== 'msnses' && kind !== 'msnpat' && kind !== 'msninv') return null;
+  if (kind !== 'msnses' && kind !== 'msnpat' && kind !== 'msninv' && kind !== 'msnrst') return null;
   if (!/^[a-z]{2,5}_[0-9a-z]{26}$/.test(id) || !/^[A-Za-z0-9_-]{40,64}$/.test(secret)) return null;
   const tenantId = unb64u(t).toString('utf8');
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(tenantId)) return null;

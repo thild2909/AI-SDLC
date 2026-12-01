@@ -22,6 +22,9 @@ const Tenant = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/);
 const StartInput = z.object({ tenant: Tenant, redirectUri: z.string().url(), returnTo: z.string().max(500).optional(), invitationToken: z.string().max(400).optional() }).strict();
 const CallbackInput = z.object({ state: z.string().min(10).max(400), code: z.string().max(4000).optional(), error: z.string().max(200).optional(), errorDescription: z.string().max(1000).optional() }).strict();
 const TokenInput = z.object({ token: z.string().min(10).max(400) }).strict();
+const AcceptInput = z.object({ token: z.string().min(10).max(400), password: A.PasswordValue.optional() }).strict();
+const PasswordLoginInput = z.object({ tenant: Tenant, email: z.string().trim().toLowerCase().max(320), password: A.PasswordValue }).strict();
+const ResetInput = z.object({ token: z.string().min(10).max(400), password: A.PasswordValue }).strict();
 
 @Controller('v1/auth')
 export class AuthController {
@@ -30,9 +33,21 @@ export class AuthController {
   @Post('sso/start') @Public() @HttpCode(200) start(@Body() b: unknown) { const i = parse(StartInput, b); return this.f.ssoStart(i.tenant, { redirectUri: i.redirectUri, returnTo: i.returnTo, invitationToken: i.invitationToken }); }
   @Post('sso/callback') @Public() @HttpCode(200) callback(@Body() b: unknown, @Headers('user-agent') ua?: string) { return this.f.ssoCallback({ ...parse(CallbackInput, b), userAgent: ua }); }
   @Post('invitations/info') @Public() @HttpCode(200) invitation(@Body() b: unknown) { return this.f.invitationInfo(parse(TokenInput, b).token); }
-  @Post('invitations/accept') @Public() @HttpCode(200) accept(@Body() b: unknown, @Headers('user-agent') ua?: string) { return this.f.acceptInvitation(parse(TokenInput, b).token, ua); }
+  @Post('invitations/accept') @Public() @HttpCode(200) accept(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(AcceptInput, b); return this.f.acceptInvitation(i.token, ua, i.password); }
+  // password sign-in (public): generic 401 on any failure; reset links are issued by admins (POST /v1/admin/users/{id}:resetPassword)
+  @Post('password/login') @Public() @HttpCode(200) passwordLogin(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(PasswordLoginInput, b); return this.f.passwordLogin(i.tenant, i.email, i.password, ua); }
+  @Post('password/reset/info') @Public() @HttpCode(200) resetInfo(@Body() b: unknown) { return this.f.passwordResetInfo(parse(TokenInput, b).token); }
+  @Post('password/reset') @Public() @HttpCode(200) reset(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(ResetInput, b); return this.f.completePasswordReset(i.token, i.password, ua); }
   @Get('me') me(@AuthCtx() a: AuthContext) { return this.f.me(a); }
   @Post('logout') @HttpCode(200) logout(@AuthCtx() a: AuthContext) { return this.f.logout(a); }
+  // self-service (any signed-in directory user; session-bound operations need a console session)
+  @Get('me/security') mySecurity(@AuthCtx() a: AuthContext) { return this.f.mySecurity(a); }
+  @Patch('me/profile') myProfile(@AuthCtx() a: AuthContext, @Body() b: unknown) { return this.f.updateMyProfile(a, parse(A.ProfileInput, b)); }
+  @Put('me/password') myPassword(@AuthCtx() a: AuthContext, @Body() b: unknown) { return this.f.changeMyPassword(a, parse(A.ChangePasswordInput, b)); }
+  @Get('me/activity') myActivity(@AuthCtx() a: AuthContext, @Query('days') days?: string, @Query('tz') tz?: string) { return this.f.myActivity(a, parse(A.ActivityQuery, { ...(days ? { days: Number(days) } : {}), ...(tz ? { tz } : {}) })); }
+  @Get('me/sessions') mySessions(@AuthCtx() a: AuthContext) { return this.f.mySessions(a); }
+  @Post('me/sessions/revoke-others') @HttpCode(200) revokeOthers(@AuthCtx() a: AuthContext) { return this.f.revokeMyOtherSessions(a); }
+  @Delete('me/sessions/:id') revokeMine(@AuthCtx() a: AuthContext, @Param('id') id: string) { return this.f.revokeMySession(a, id); }
 }
 
 @Controller('v1/admin')
@@ -49,6 +64,7 @@ export class AdminController {
     if (action === 'deactivate') return this.f.deactivate(a, id, parse(z.object({ reason: z.string().max(300).optional() }), b).reason);
     if (action === 'reactivate') return this.f.reactivate(a, id);
     if (action === 'resendInvitation') return this.f.resendInvitation(a, id);
+    if (action === 'resetPassword') return this.f.issuePasswordReset(a, id);
     return noRoute('POST', `/v1/admin/users/${raw}`);
   }
   @Delete('sessions/:id') @Roles(...rolesFor('admin.users.manage')) revokeSession(@AuthCtx() a: AuthContext, @Param('id') id: string) { return this.f.revokeSession(a, id); }
@@ -64,8 +80,11 @@ export class AdminController {
 
   @Get('sso') @Roles(...rolesFor('admin.sso.manage')) sso(@AuthCtx() a: AuthContext) { return this.f.ssoConfig(a); }
   @Put('sso') @Roles(...rolesFor('admin.sso.manage')) putSso(@AuthCtx() a: AuthContext, @Body() b: unknown) { return this.f.putSso(a, parse(A.PutSsoConfigInput, b)); }
+  @Get('auth-policy') @Roles(...rolesFor('admin.sso.manage')) authPolicy(@AuthCtx() a: AuthContext) { return this.f.authPolicy(a); }
+  @Put('auth-policy') @Roles(...rolesFor('admin.sso.manage')) putAuthPolicy(@AuthCtx() a: AuthContext, @Body() b: unknown) { return this.f.putAuthPolicy(a, parse(A.PutAuthPolicyInput, b)); }
   @Post('sso/test') @HttpCode(200) @Roles(...rolesFor('admin.sso.manage')) ssoTest(@AuthCtx() a: AuthContext, @Body() b: unknown) { return this.f.ssoTest(a, parse(z.object({ redirectUri: z.string().url() }), b).redirectUri); }
 
+  @Get('integrations/directory') integrationDirectory(@AuthCtx() a: AuthContext) { return this.f.integrationDirectory(a); }
   @Get('integrations') @Roles(...rolesFor('admin.integrations.manage')) integrations(@AuthCtx() a: AuthContext) { return this.f.listIntegrations(a); }
   @Post('integrations') @HttpCode(201) @Roles(...rolesFor('admin.integrations.manage')) createIntegration(@AuthCtx() a: AuthContext, @Body() b: unknown) { return this.f.createIntegration(a, parse(A.CreateIntegrationInput, b)); }
   @Patch('integrations/:id') @Roles(...rolesFor('admin.integrations.manage')) updateIntegration(@AuthCtx() a: AuthContext, @Param('id') id: string, @Body() b: unknown) {

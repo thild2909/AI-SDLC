@@ -169,6 +169,12 @@ func TestCanLeaseFrontierAndOwnership(t *testing.T) {
 	ok, why = CanLease(p, st, "T-3")
 	require.False(t, ok)
 	require.Contains(t, why, "repair limit")
+	// a human "retry" after escalation re-opens the task as `ready` (platform escalated → ready): leasable again,
+	// and it keeps holding its ownership paths
+	st["T-3"].Status = TaskReady
+	ok, why = CanLease(p, st, "T-3")
+	require.True(t, ok, why)
+	require.True(t, TaskReady.HoldsOwnership())
 
 	ok, _ = CanLease(p, st, "T-9")
 	require.False(t, ok)

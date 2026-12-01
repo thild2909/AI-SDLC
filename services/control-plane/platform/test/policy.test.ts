@@ -188,9 +188,39 @@ describe('approval re-evaluation convention (args.__msn_approval, harness contra
     expect((await svc.evaluate(req({ inbox_item_id: 'missing', approval_key: 'k1' }))).verdict).toBe('deny');
   });
 
+  it('an approval bound to arguments fails closed when the call presents none, and is single use', async () => {
+    const argsHash = hashObject({ title: 'x' });
+    const { svc } = mk({ ok: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'pr.open', packageArgsHash: argsHash } });
+    const noArgs = { ...req({ inbox_item_id: 'ok', approval_key: 'k1' }) };
+    noArgs.args = { call: 'k1', __msn_approval: { inbox_item_id: 'ok', approval_key: 'k1' } } as never;
+    const missing = await svc.evaluate(noArgs);
+    expect(missing.verdict).toBe('deny');
+    expect(missing.decision.reason).toMatch(/presents none \(fail-closed\)/);
+    expect((await svc.evaluate(req({ inbox_item_id: 'ok', approval_key: 'k1' }))).verdict).toBe('allow');
+    const again = await svc.evaluate(req({ inbox_item_id: 'ok', approval_key: 'k1' }));
+    expect(again.verdict).toBe('deny');
+    expect(again.decision.reason).toMatch(/already used/);
+  });
+
   it('a fresh deny always wins over an approval', async () => {
     const { svc } = mk({ ok: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'code.edit' } });
     const r = await svc.evaluate({ phase: 'TOOL_CALL', tenantId: 't1', principal: 'a', sessionId: 's', action: 'call', resource: 'x', capability: 'code.edit', autonomy: 'L2', args: { __msn_approval: { inbox_item_id: 'ok' } } });
     expect(r.verdict).toBe('deny');
+  });
+});
+
+describe('budget lookup failures fail closed (never silently disable budget rules)', () => {
+  it('TOOL_CALL / LLM_REQUEST deny with budget:unavailable and the failure is logged; phases without the budget rule are unaffected', async () => {
+    const warnings: string[] = [];
+    const svc = new PolicyService({ guard: new FakeGuardClient(), stateStore: new InMemoryPolicyStateStore(), decisionLog: new InMemoryDecisionLog(), settingsStore: new InMemoryPolicySettingsStore(),
+      budgetResolver: async () => { throw new Error('ledger down'); }, logger: { warn: (m) => { warnings.push(m); } } });
+    const base = { tenantId: 't1', principal: 'agent:developer', sessionId: 'sb', taskId: 'task-1', action: 'call', resource: 'r', autonomy: 'L2' as const };
+    const tool = await svc.evaluate({ ...base, phase: 'TOOL_CALL', capability: 'code.read', sideEffectClass: 'SE0' });
+    expect(tool.verdict).toBe('deny');
+    expect(tool.decision.labels).toContain('budget:unavailable');
+    expect(tool.decision.reason).toMatch(/ledger down/);
+    expect((await svc.evaluate({ ...base, phase: 'LLM_REQUEST' })).verdict).toBe('deny');
+    expect(warnings.some((w) => /budget lookup failed/.test(w))).toBe(true);
+    expect((await svc.evaluate({ ...base, phase: 'LLM_RESPONSE' })).decision.labels).not.toContain('budget:unavailable');
   });
 });

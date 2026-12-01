@@ -58,7 +58,8 @@ class EvaluationServicer(ai_pb2_grpc.EvaluationServiceServicer):  # type: ignore
             _abort(context, grpc.StatusCode.INVALID_ARGUMENT, str(exc))
         if request.trials < 0:
             _abort(context, grpc.StatusCode.INVALID_ARGUMENT, "trials must be ≥ 1")
-        baseline = self.d.reports.latest(self.d.tenant_id, cfg.id, heldout=False)
+        # Gate baseline: a real (non-simulated) run only — simulated scores must never anchor the promotion gate.
+        baseline = self.d.reports.latest(self.d.tenant_id, cfg.id, heldout=False, simulated=False)
         try:
             rep = run_benchmark(self.d.runner, cfg, tasks, request.trials or 3,
                                 scenarios=select_scenarios(None) if request.se_memory else (),

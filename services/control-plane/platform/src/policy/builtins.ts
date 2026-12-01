@@ -187,6 +187,7 @@ export class BudgetPolicy implements Policy {
   readonly description = 'Deny when the budget would be exceeded; ask once spend crosses the threshold';
   constructor(private readonly askAtFraction = 0.8) {}
   evaluate({ ctx }: PolicyInput): PolicyOutcome | null {
+    if (ctx.budgetUnavailable !== undefined) return { verdict: 'deny', reason: `budget unavailable (fail-closed): ${ctx.budgetUnavailable}`, labels: ['budget:unavailable'], decidedBy: 'system' };
     const b = ctx.budget;
     if (!b) return null;
     let ask: string | undefined;

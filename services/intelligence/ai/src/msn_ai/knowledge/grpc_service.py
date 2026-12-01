@@ -13,7 +13,7 @@ from msn.common.v1 import common_pb2
 from ..core.settings import Settings, get_settings
 from .graph import KnowledgeGraph
 from .model import KgError
-from .rag.embedder import Embedder, GatewayEmbedder, HashingEmbedder
+from .rag.embedder import Embedder, embedder_from_settings
 from .rag.index import CodeSearchIndex
 from .service import KnowledgeService
 
@@ -68,11 +68,11 @@ class KnowledgeDeps:
 
     @classmethod
     def from_settings(cls, settings: Settings | None = None, embedder: Embedder | None = None) -> KnowledgeDeps:
-        from .neo4j_store import Neo4jKgStore
+        from .pg_store import PgKgStore
 
         s = settings or get_settings()
-        store = Neo4jKgStore.connect(s.neo4j_uri, s.neo4j_user, s.neo4j_password.get_secret_value())
-        emb = embedder or (HashingEmbedder(s.embedding_dim) if s.llm_mode == "fake" else GatewayEmbedder(s))
+        store = PgKgStore.connect(s.database_url)
+        emb = embedder or embedder_from_settings(s)
         return cls(KnowledgeService(KnowledgeGraph(store), CodeSearchIndex(emb)))
 
 
@@ -111,8 +111,14 @@ class KnowledgeServicer(ai_pb2_grpc.KnowledgeServiceServicer):  # type: ignore[m
 
     def Search(self, request: ai_pb2.SearchRequest, context: grpc.ServicerContext) -> ai_pb2.SearchResult:
         tenant = _tenant(request.scope, context)
-        hits = _call(context, lambda: self.svc.search(tenant, request.query, request.k, list(request.kinds)))
-        return ai_pb2.SearchResult(hits=[to_struct(h.to_dict()) for h in hits])
+        res = _call(context, lambda: self.svc.search_with_evidence(tenant, request.query, request.k,
+                                                                   list(request.kinds)))
+        # SearchResult has no envelope field for the evidence check (proto change requested); it travels as trailing
+        # metadata: x-msn-evidence = sufficient | insufficient, x-msn-evidence-reason, x-msn-reranker.
+        context.set_trailing_metadata((("x-msn-evidence", "sufficient" if res.evidence.sufficient else "insufficient"),
+                                       ("x-msn-evidence-reason", res.evidence.reason),
+                                       ("x-msn-reranker", res.reranker)))
+        return ai_pb2.SearchResult(hits=[to_struct(h.to_dict()) for h in res.hits])
 
     def RecordExecution(self, request: struct_pb2.Struct, context: grpc.ServicerContext) -> common_pb2.Error:
         payload = json_format.MessageToDict(request)

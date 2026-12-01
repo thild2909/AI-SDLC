@@ -223,7 +223,8 @@ def register(server: Any, deps: Any) -> Iterable[str]:
     """Mount ContextService + ContextInspectionService. Uses `deps.context_engine` / `deps.context_sources` /
     `deps.context_registry` / `deps.context_manifests` when present; otherwise builds an engine wired to
     `deps.memory_manager` (if any) through ManagerMemoryRetriever, the default template registry and a manifest store
-    (Postgres when the process has settings, else in-memory)."""
+    (Postgres when the process has settings, else in-memory). Without `deps.context_sources` the built-in sources are
+    wrapped in `SkillContextSources` over `deps.skill_registry` (default: built-in skills only)."""
     engine = getattr(deps, "context_engine", None)
     if engine is None:
         from .memory_adapter import ManagerMemoryRetriever
@@ -240,8 +241,15 @@ def register(server: Any, deps: Any) -> Iterable[str]:
             manifests = PgManifestStore()
         else:
             manifests = InMemoryManifestStore()
-    builder = ContextBuilder(engine, getattr(deps, "context_sources", None), registry, manifests)
-    servicer = ContextServicer(engine, getattr(deps, "context_sources", None), registry, manifests)
+    sources = getattr(deps, "context_sources", None)
+    if sources is None:
+        # Skills: the role's effective skills (built-in + tenant registry) feed the skills/references slots.
+        from msn_ai.agents.skills import SkillContextSources, SkillRegistry
+
+        skill_registry = getattr(deps, "skill_registry", None) or SkillRegistry()
+        sources = SkillContextSources(BuiltinContextSources(), skill_registry)
+    builder = ContextBuilder(engine, sources, registry, manifests)
+    servicer = ContextServicer(engine, sources, registry, manifests)
     servicer.builder = builder
     ai_pb2_grpc.add_ContextServiceServicer_to_server(servicer, server)
     ci_pb2_grpc.add_ContextInspectionServiceServicer_to_server(ContextInspectionServicer(builder), server)

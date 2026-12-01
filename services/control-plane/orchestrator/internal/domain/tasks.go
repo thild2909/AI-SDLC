@@ -8,6 +8,7 @@ type TaskStatus string
 
 const (
 	TaskPending    TaskStatus = "pending"
+	TaskReady      TaskStatus = "ready"  // re-opened by a human decision after escalation (platform escalated → ready)
 	TaskLeased     TaskStatus = "leased" // lease granted to the graph thread; harness may run under the token
 	TaskVerifying  TaskStatus = "verifying"
 	TaskNeedsFix   TaskStatus = "needs_fix"
@@ -26,7 +27,7 @@ func (s TaskStatus) Terminal() bool {
 // HoldsOwnership reports whether a task in this status holds its ownership paths (scheduler conflict checks).
 func (s TaskStatus) HoldsOwnership() bool {
 	switch s {
-	case TaskLeased, TaskVerifying, TaskNeedsFix, TaskRecovering, TaskEscalated:
+	case TaskReady, TaskLeased, TaskVerifying, TaskNeedsFix, TaskRecovering, TaskEscalated:
 		return true
 	}
 	return false
@@ -59,7 +60,7 @@ func CanLease(p Plan, states map[string]*TaskState, taskID string) (bool, string
 		return false, fmt.Sprintf("task %s has no state", taskID)
 	}
 	switch st.Status {
-	case TaskPending, TaskNeedsFix, TaskRecovering:
+	case TaskPending, TaskReady, TaskNeedsFix, TaskRecovering:
 	case TaskLeased:
 		return true, "" // idempotent re-request: renew
 	default:

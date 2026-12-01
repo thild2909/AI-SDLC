@@ -50,9 +50,9 @@ export function RunnerCards({ h }: { h: RunnerHealth }) {
           <KeyValues items={[
             ['Adapters', h.adapters.join(', ') + ` (default ${h.defaultAdapter})`],
             ['State store', h.store],
-            ['Policy bundle', h.policyBundleHash ? <Mono key="p">{h.policyBundleHash}</Mono> : '—'],
-            ['Hooks', `${h.hooks.length} registered · profile ${h.hookProfile ?? '—'}`],
-            ['Hook manifest', h.hooksManifestDigest ? <Mono key="m">{h.hooksManifestDigest.slice(0, 16)}</Mono> : '—'],
+            ['Policy bundle', h.policyBundleHash ? <Mono key="p">{h.policyBundleHash}</Mono> : '-'],
+            ['Hooks', `${h.hooks.length} registered · profile ${h.hookProfile ?? '-'}`],
+            ['Hook manifest', h.hooksManifestDigest ? <Mono key="m">{h.hooksManifestDigest.slice(0, 16)}</Mono> : '-'],
           ]} />
         </div>
       </div>

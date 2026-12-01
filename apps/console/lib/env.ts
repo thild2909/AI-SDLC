@@ -28,8 +28,18 @@ export type ConsoleEnv = z.infer<typeof ConsoleEnv>;
 export function readEnv(env: Record<string, string | undefined> = process.env): ConsoleEnv {
   // empty strings count as unset
   const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
-  return ConsoleEnv.parse(clean);
+  return withLocalDefaults(ConsoleEnv.parse(clean));
 }
+/**
+ * Local / dev stack defaults (tools/devstack.py ports): the AI service HTTP API listens on :8090. Without this an unset
+ * MSN_AI_URL silently disabled /memory and /agents. staging / prod must set it explicitly (no default there).
+ */
+export const LOCAL_AI_URL = 'http://localhost:8090';
+function withLocalDefaults(e: ConsoleEnv): ConsoleEnv {
+  if (!e.MSN_AI_URL && (e.MSN_ENV === 'local' || e.MSN_ENV === 'dev')) return { ...e, MSN_AI_URL: LOCAL_AI_URL };
+  return e;
+}
+
 export function envError(env: Record<string, string | undefined> = process.env): string | null {
   const clean = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v !== ''));
   const r = ConsoleEnv.safeParse(clean);

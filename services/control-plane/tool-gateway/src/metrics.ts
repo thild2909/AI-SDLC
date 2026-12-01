@@ -44,12 +44,13 @@ export class Metrics {
   readonly breakerOpen = new Gauge('msn_tool_breaker_open', 'Backends currently paused by the circuit breaker');
   readonly warnings = new Counter('msn_tool_warnings_total', 'Gateway warnings (audit/ownership/guard fallbacks)');
   readonly grpcRequests = new Counter('msn_tool_grpc_requests_total', 'gRPC requests by method and status');
+  readonly resultsFlagged = new Counter('msn_tool_results_flagged_total', 'Tool results flagged by the prompt-injection screen (by capability, severity, policy verdict)');
 
   render(extra: { breaker?: { backendId: string; status: string }[] } = {}): string {
     if (extra.breaker) {
       this.breakerOpen.values.clear();
       for (const b of extra.breaker) this.breakerOpen.set({ backend: b.backendId, status: b.status }, 1);
     }
-    return [this.invocations, this.attempts, this.duration, this.breakerOpen, this.warnings, this.grpcRequests].map((m) => m.render()).join('\n') + '\n';
+    return [this.invocations, this.attempts, this.duration, this.breakerOpen, this.warnings, this.grpcRequests, this.resultsFlagged].map((m) => m.render()).join('\n') + '\n';
   }
 }

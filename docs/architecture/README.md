@@ -16,6 +16,7 @@
 | 07 | [`07-memory-engineering-architecture.md`](07-memory-engineering-architecture.md) | **Memory Engineering:** 5 form × 16 domain, 6 store, lifecycle 7 bước, Memory API, retrieval, consolidation, forgetting, evaluation, SE-Memory benchmark | Knowledge, Platform |
 | 08 | [`08-data-model-and-contracts.md`](08-data-model-and-contracts.md) | DDL PostgreSQL (RLS), REST API, gRPC/internal contracts, event catalog | Mọi kỹ sư |
 | 09 | [`09-build-plan.md`](09-build-plan.md) | **Kế hoạch build:** 17 sprint/34 tuần, 8 milestone, cấu trúc monorepo, chuẩn kỹ thuật, test, CI/CD, DoD, đội ngũ, KPI | PM, Tech lead |
+| 11 | [`11-repo-strengths-verification.md`](11-repo-strengths-verification.md) | Đối chiếu điểm mạnh 8 repo với code v3: đã có / bổ sung (discovery, two-graph anchoring, instinct→skill qua Loop C, research assessment) / gap register P0–P2 | Architect, Tech lead |
 
 ## Tóm tắt điều hành
 1. **Chiến lược:** giá trị của MSN là *Persistent Project Intelligence* có evidence. Harness Engineering và Memory Engineering là hai lõi sản phẩm. Model được dùng qua lớp trung lập vendor.

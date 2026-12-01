@@ -37,11 +37,12 @@ export class Metrics {
   readonly policyDecisions = new Counter('msn_policy_decisions_total', 'Policy decisions by phase and verdict');
   readonly outboxPublished = new Counter('msn_outbox_published_total', 'Outbox rows published to NATS');
   readonly outboxFailed = new Counter('msn_outbox_failed_total', 'Outbox publish failures');
+  readonly outboxDeadLettered = new Counter('msn_outbox_dead_lettered_total', 'Outbox rows moved to the dead-letter queue after max attempts');
   readonly gateEvaluations = new Counter('msn_gate_evaluations_total', 'Gate evaluations by gate and status');
   private readonly started = Date.now();
   render(extra: Record<string, number> = {}): string {
     const gauges = Object.entries({ process_uptime_seconds: (Date.now() - this.started) / 1000, process_resident_memory_bytes: process.memoryUsage().rss, ...extra })
       .map(([n, v]) => `# TYPE ${n} gauge\n${n} ${v}`);
-    return [this.httpDuration, this.grpcDuration, this.policyDecisions, this.outboxPublished, this.outboxFailed, this.gateEvaluations].map((m) => m.render()).concat(gauges).join('\n') + '\n';
+    return [this.httpDuration, this.grpcDuration, this.policyDecisions, this.outboxPublished, this.outboxFailed, this.outboxDeadLettered, this.gateEvaluations].map((m) => m.render()).concat(gauges).join('\n') + '\n';
   }
 }

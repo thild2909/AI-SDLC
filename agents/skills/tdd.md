@@ -1,4 +1,5 @@
 # Test-driven development
+<!-- msn:skill version=1.0.0 keywords="test, bug, fix, acceptance criterion" -->
 
 Write a failing test that captures the acceptance criterion, make it pass minimally, then refactor.
 

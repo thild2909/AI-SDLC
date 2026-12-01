@@ -52,7 +52,7 @@ export class IdentityService implements AuthExtension {
     if (!c) return null;
     if (c.kind === 'msnses') return this.validateSession(c.tenantId, c.id, c.secret);
     if (c.kind === 'msnpat') return this.validateApiToken(c.tenantId, c.id, c.secret);
-    throw new PlatformError('NEED_LOGIN', 'an invitation is not a bearer credential');
+    throw new PlatformError('NEED_LOGIN', 'invitation and password-reset links are not bearer credentials');
   }
 
   async resolve(ctx: AuthContext, claims?: Record<string, unknown>): Promise<AuthContext> {
@@ -85,7 +85,7 @@ export class IdentityService implements AuthExtension {
   }
 
   // ---------------------------------------------------------------- sessions
-  async createSession(tx: SqlExecutor, tenantId: string, userId: string, method: 'sso' | 'invite', policy: SessionPolicy, userAgent?: string): Promise<{ sessionToken: string; sessionId: string; expiresAt: string }> {
+  async createSession(tx: SqlExecutor, tenantId: string, userId: string, method: 'sso' | 'invite' | 'password', policy: SessionPolicy, userAgent?: string): Promise<{ sessionToken: string; sessionId: string; expiresAt: string }> {
     const sessionId = adminId('ses');
     const { token, hash } = mintCredential('msnses', tenantId, sessionId);
     const now = this.now();

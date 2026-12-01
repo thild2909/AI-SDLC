@@ -25,7 +25,7 @@ export default async function HarnessBudgets({ searchParams }: { searchParams: P
     <div className="space-y-6">
       <Section id="h-scope" title="Budget settings">
         <div className="space-y-4">
-          <p className="muted text-sm">Limits per task and per agent run are enforced by the policy engine on every tool call and agent start (deny when exhausted, ask at the threshold). Lowering or staying within the risk-tier default applies immediately; raising any dimension above the default needs an approver in the Inbox.</p>
+          <p className="muted text-sm">Spending limits per task and per agent run, checked on every tool call. Lowering a limit applies at once; raising it above the default needs an approval.</p>
           <BudgetScopePicker kind={kind} id={id} />
           {view === null ? null : !view.ok ? <ErrorPanel error={view.error} context="harness.budgets.get" /> : <BudgetEditor initial={view.data} canOperate={operator} />}
         </div>

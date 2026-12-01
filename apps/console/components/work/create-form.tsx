@@ -52,7 +52,7 @@ export function CreateWorkItemForm({ projects, defaultProjectId }: { projects: {
             <option value="">Auto (rule-based floor)</option>
             {TIERS.map((t) => <option key={t}>{t}</option>)}
           </select>
-          <span id="tier-help" className="muted text-xs">Project floor {floor ?? '—'}; a requested tier below the rule-based floor is raised.</span>
+          <span id="tier-help" className="muted text-xs">Project floor {floor ?? '-'}; a requested tier below the rule-based floor is raised.</span>
         </label>
         <label className="flex flex-col gap-1">Autonomy
           <select name="autonomy" defaultValue="" aria-describedby="aut-help">
@@ -62,7 +62,7 @@ export function CreateWorkItemForm({ projects, defaultProjectId }: { projects: {
           <span id="aut-help" className="muted text-xs">Capped by the tier&apos;s maximum autonomy.</span>
         </label>
       </div>
-      <label className="flex flex-col gap-1">Touched paths <span className="muted text-xs">one per line — feeds the risk floor (auth, payment, migrations, secrets…)</span>
+      <label className="flex flex-col gap-1">Touched paths <span className="muted text-xs">one per line. Used to set the risk tier (auth, payment, migrations, secrets…)</span>
         <textarea name="touchedPaths" rows={3} className="font-mono" />
       </label>
       <div className="grid gap-4 sm:grid-cols-2">

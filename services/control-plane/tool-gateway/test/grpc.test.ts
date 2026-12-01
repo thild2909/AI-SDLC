@@ -8,6 +8,8 @@ import { AppModule, GrpcLifecycle } from '../src/app.module.js';
 import { GUARD_PROTO, LOADER_OPTIONS, PLATFORM_PROTO, serviceCtor, TOOLS_PROTO, unary } from '../src/clients/proto.js';
 import { fromStruct, toStruct } from '../src/clients/struct.js';
 import { ToolGatewayGrpcServer } from '../src/grpc/server.js';
+import { GrpcPolicyEnforcer } from '../src/clients/policy-client.js';
+import { loadConfig } from '../src/config.js';
 import { buildRuntime, type Runtime } from '../src/runtime.js';
 import { json, mockFetch } from '../src/testing/fakes.js';
 import { allowEgress, allowPolicy, scanner, silent, testConfig } from './helpers.js';
@@ -22,6 +24,7 @@ async function startServer(build: (s: grpc.Server) => void): Promise<{ server: g
 }
 
 const policyRequests: Any[] = [];
+const policyAuth: string[] = [];
 const guardScans: string[] = [];
 const egressRequests: Any[] = [];
 
@@ -31,6 +34,7 @@ function fakePolicy(s: grpc.Server) {
   s.addService(Svc.service, {
     Evaluate: (call: grpc.ServerUnaryCall<Any, Any>, cb: grpc.sendUnaryData<Any>) => {
       policyRequests.push(call.request);
+      policyAuth.push(String(call.metadata.get('authorization')[0] ?? ''));
       const cap = call.request['capability'];
       const verdict = cap === 'issue.get' ? 'deny' : cap === 'repo.read' ? 'ask' : 'allow';
       cb(null, { decision_id: `pd_${policyRequests.length}`, verdict, reason: `fake:${verdict}`, decided_by: 'DECIDED_BY_RULE', deciding_policies: ['fake'] });
@@ -176,6 +180,34 @@ describe('gRPC round trip: ToolGateway server ⇄ fake PolicyService + GuardServ
     const text = rt.metrics.render();
     expect(text).toMatch(/msn_tool_invocations_total\{capability="web.fetch",code="",ok="true"\} \d+/);
     expect(text).toMatch(/msn_tool_grpc_requests_total\{method="Invoke",status="OK"\}/);
+  });
+
+  it('opt-in bearer token: calls without / with a wrong `authorization` are UNAUTHENTICATED; the right token passes', async () => {
+    const secured = new ToolGatewayGrpcServer(rt.gateway, rt.metrics, { token: 's3cure-gw-token-0123456789' });
+    const port = await secured.start('127.0.0.1', 0);
+    const Ctor = serviceCtor(TOOLS_PROTO, 'msn.tools.v1.ToolGateway');
+    const c = new Ctor(`127.0.0.1:${port}`, grpc.credentials.createInsecure());
+    const md = (v: string) => { const m = new grpc.Metadata(); m.set('authorization', v); return m; };
+    try {
+      const req = { scope, task_id: 'task-1', enabled_toolsets: [] };
+      await expect(unary(c, 'Catalog', req, 5000)).rejects.toMatchObject({ code: grpc.status.UNAUTHENTICATED });
+      await expect(unary(c, 'Catalog', req, 5000, md('Bearer wrong'))).rejects.toMatchObject({ code: grpc.status.UNAUTHENTICATED });
+      const ok = await unary<Any, Any>(c, 'Catalog', req, 5000, md('Bearer s3cure-gw-token-0123456789'));
+      expect(ok['tools'].length).toBeGreaterThan(0);
+    } finally { c.close(); await secured.stop(); }
+  });
+
+  it('policy client sends MSN_GRPC_TOKEN as a bearer to the platform; staging/prod require a non-dev token', async () => {
+    const p = new GrpcPolicyEnforcer(`127.0.0.1:${policySrv.port}`, 5000, undefined, 'platform-bearer-0123456789');
+    try {
+      await p.evaluate({ phase: 'TOOL_CALL', tool: rt.gateway.registry.get('web.fetch')!, args: { url: 'https://docs.test/x' }, ctx: { tenantId: 't1' } });
+      expect(policyAuth.at(-1)).toBe('Bearer platform-bearer-0123456789');
+    } finally { p.close(); }
+    const base = { MSN_TOOL_STORE: 'memory', MSN_REDIS_ENABLED: 'false' };
+    expect(() => loadConfig({ ...base, MSN_ENV: 'prod' })).toThrow(/MSN_GRPC_TOKEN/);
+    expect(() => loadConfig({ ...base, MSN_ENV: 'staging', MSN_GRPC_TOKEN: 'msn_dev_token_0000' })).toThrow(/MSN_GRPC_TOKEN/);
+    expect(loadConfig({ ...base, MSN_ENV: 'prod', MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' }).platformGrpcToken).toBe('b7Qz1xR9kLmN4pVw2sYt8uHc');
+    expect(loadConfig({ ...base, MSN_TOOL_GATEWAY_GRPC_TOKEN: 'abc' }).grpcToken).toBe('abc');
   });
 
   it('policy service unreachable ⇒ POLICY_DENY (TOOL_CALL is fail-closed)', async () => {

@@ -18,7 +18,7 @@ export default async function NewRelease({ searchParams }: { searchParams: Promi
   return (
     <>
       <p className="mb-2 text-sm"><Link href="/deployments">← Deployments</Link></p>
-      <PageHeader title="New release" subtitle="A draft release bundles release-approved work items and artifact digests. Submitting it to an environment starts the release workflow." />
+      <PageHeader title="New release" subtitle="Bundle approved work items into a release, then deploy it to an environment." />
       {!canWriteRelease(session?.roles ?? []) ? <Empty>Your role cannot create releases (member, lead, approver or admin required).</Empty>
         : !projects.ok ? <ErrorPanel error={projects.error} context="projects.list" />
           : projects.data.items.length === 0 ? <Empty>No project yet. <Link href="/projects">Create a project</Link> first.</Empty>

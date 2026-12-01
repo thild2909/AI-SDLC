@@ -14,6 +14,7 @@ import { iso } from '../common/util.js';
 import { AgentRole, SideEffectClass, type WorkflowDescriptor } from '../common/contracts.js';
 import type { OrchestratorClient, SignalName, WorkflowRef } from '../clients/orchestrator.client.js';
 import type { EventSink } from '../events/sink.js';
+import { TargetKind } from '../evidence/core.js';
 import type { EvidenceService } from '../evidence/evidence.service.js';
 import { principalRef, type InboxService } from '../inbox/inbox.service.js';
 import type { InterventionLogger } from '../inbox/interventions.js';
@@ -25,6 +26,7 @@ import type { SpecService } from '../work/specs.service.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
 import type { TaskTransitionContext, WorkItemTransitionContext } from '../work/state-machines.js';
+import { annotateActiveSpan, withSpan } from '../common/telemetry.js';
 
 export interface Orchestration { workItemId: string; workflowId?: string; runId?: string; status: 'submitted' | 'pending_submit'; lastError?: string; submittedAt?: string }
 
@@ -42,7 +44,9 @@ export class OrchestrationStore {
   }
 }
 
-export interface IntakeInput { projectId: string; kind: WorkItemKind; title: string; description?: string; riskTier?: RiskTier; autonomy?: AutonomyLevel; touchedPaths?: string[]; repoRef?: string; baseCommit?: string }
+export interface IntakeInput { projectId: string; kind: WorkItemKind; title: string; description?: string; riskTier?: RiskTier; autonomy?: AutonomyLevel; touchedPaths?: string[]; repoRef?: string; baseCommit?: string;
+  /** Pre-allocated id (idempotent create: the id claimed under the client's idempotency key). */
+  workItemId?: string }
 
 export type ApprovalListener = (tenantId: string, approval: ApprovalRow, inboxItemId: string, actor: string, comment: string) => Promise<boolean>;
 
@@ -62,7 +66,7 @@ export class LifecycleService {
     const project = await this.d.projects.require(tenantId, input.projectId);
     const lead = by.roles.some((r) => ['lead', 'admin', 'platform-admin'].includes(r));
     const wi = await this.d.workItems.create(tenantId, {
-      projectId: project.projectId, kind: input.kind, title: input.title, riskFloor: project.defaultRiskFloor, createdBy: principalRef(by),
+      projectId: project.projectId, kind: input.kind, title: input.title, riskFloor: project.defaultRiskFloor, createdBy: principalRef(by), ...(input.workItemId ? { workItemId: input.workItemId } : {}),
       ...(input.description ? { description: input.description } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}),
       ...(input.autonomy ? { requestedAutonomy: input.autonomy } : {}), ...(input.riskTier && lead ? { riskTier: input.riskTier, riskOverrideBy: principalRef(by) } : {}),
     }, { kind: by.kind === 'human' ? 'human' : 'system', id: by.id });
@@ -133,6 +137,22 @@ export class LifecycleService {
       delete tctx.fencingToken; // verdict transitions are not execution-plane writes; the lease is released right after
     }
     return this.d.workflows.transitionTask(tenantId, taskId, to, tctx);
+  }
+
+  /**
+   * Completion-guard signal derived from platform data: the harness records `harness_completion` evidence (bound to the
+   * task, produced by system:harness) only after its completion guard, entropy audit and task gates passed. When the
+   * task carries a contract hash, the evidence must be for that contract (not a stale earlier contract).
+   */
+  async harnessCompletionRecorded(tenantId: string, taskId: string): Promise<boolean> {
+    const task = await this.d.workflows.getTask(tenantId, taskId);
+    for (const b of await this.d.evidence.bindings(tenantId, { targetKind: TargetKind.TASK, targetId: taskId })) {
+      const ev = await this.d.evidence.get(tenantId, b.evidenceId);
+      if (!ev || ev.method !== 'harness_completion' || ev.result !== 'passed' || ev.producer.principal !== 'system:harness') continue;
+      if (task.contractHash && (ev.params as Record<string, unknown>).contract_hash !== task.contractHash) continue;
+      return true;
+    }
+    return false;
   }
 
   // ------------------------------------------------------------------ work-item transitions (WorkService.TransitionWorkItem)
@@ -207,6 +227,12 @@ export class LifecycleService {
 
   async cancelWorkItem(tenantId: string, workItemId: string, by: Principal, reason: string) {
     const wi = await this.d.workItems.transition(tenantId, workItemId, 'cancelled', { actor: { kind: 'human', id: by.id }, reason: 'cancelled', note: reason });
+    // nothing about a cancelled work item stays actionable: its open questions / approvals / escalations are cancelled too
+    for (const item of await this.d.inbox.list(tenantId, { workItemId, status: 'open' })) {
+      try { await this.d.inbox.cancel(tenantId, item.itemId, principalRef(by), `work item cancelled: ${reason}`); } catch (e) {
+        this.d.logger?.warn('inbox item cancellation failed', { tenantId, workItemId, itemId: item.itemId, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
     await this.signal(tenantId, workItemId, 'cancel', { reason }, principalRef(by));
     return wi;
   }
@@ -228,8 +254,18 @@ export class LifecycleService {
   }
 
   /** POST /inbox/{id}:decide — approvals (approve|reject), questions (answer), escalations (resolve). */
-  async decide(tenantId: string, itemId: string, by: Principal, body: { decision: 'approve' | 'reject' | 'answer' | 'resolve'; optionId?: string; answer?: string; rationale?: string; reasonCode?: string; packageHash?: string }) {
+  decide(tenantId: string, itemId: string, by: Principal, body: { decision: 'approve' | 'reject' | 'answer' | 'resolve'; optionId?: string; answer?: string; rationale?: string; reasonCode?: string; packageHash?: string }) {
+    // span `platform.inbox.decide`: item id/kind, decision, resulting status — never the answer/rationale text
+    return withSpan('platform.inbox.decide', { 'msn.tenant_id': tenantId, 'msn.inbox.item_id': itemId, 'msn.inbox.decision': body.decision }, async (span) => {
+      const r = await this.decideUntraced(tenantId, itemId, by, body);
+      span.setAttributes({ 'msn.inbox.status': r.status, 'msn.inbox.awaiting_second_approver': r.awaitingSecondApprover });
+      return r;
+    });
+  }
+
+  private async decideUntraced(tenantId: string, itemId: string, by: Principal, body: { decision: 'approve' | 'reject' | 'answer' | 'resolve'; optionId?: string; answer?: string; rationale?: string; reasonCode?: string; packageHash?: string }) {
     const item = await this.d.inbox.getItem(tenantId, itemId);
+    annotateActiveSpan({ 'msn.inbox.kind': item.kind, 'msn.task_id': item.taskId, 'msn.work_item_id': item.workItemId });
     let awaitingSecondApprover = false;
     if (item.kind === 'approval') {
       if (body.decision !== 'approve' && body.decision !== 'reject') throw new PlatformError('BAD_INPUT', 'approvals are decided with approve|reject');

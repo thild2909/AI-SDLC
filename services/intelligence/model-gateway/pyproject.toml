@@ -3,7 +3,25 @@ name = "msn-model-gateway"
 version = "0.1.0"
 description = "MSN Model Gateway: LiteLLM router + MSN plugins (tenant policy, redaction, budgets, ZDR routing)"
 requires-python = ">=3.12"
-dependencies = ["litellm>=1.55", "fastapi>=0.115", "uvicorn[standard]>=0.32", "pydantic>=2.9", "pydantic-settings>=2.6", "redis>=5.2", "httpx>=0.28", "structlog>=24.4", "cryptography>=43", "psycopg[binary,pool]>=3.2"]
+dependencies = [
+    "litellm>=1.55",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "redis>=5.2",
+    "httpx>=0.28",
+    "structlog>=24.4",
+    "cryptography>=43",
+    "psycopg[binary,pool]>=3.2",
+    "opentelemetry-api>=1.28",
+    "opentelemetry-sdk>=1.28",
+    "opentelemetry-exporter-otlp-proto-http>=1.28",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.28",
+    "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "opentelemetry-instrumentation-httpx>=0.66b2",
+    "opentelemetry-instrumentation-grpc>=0.66b2",
+]
 
 [dependency-groups]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "respx>=0.21"]

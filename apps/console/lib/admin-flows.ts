@@ -4,7 +4,11 @@
  */
 import { readEnv } from './env';
 
-export interface WhoAmI { tenantId: string; subject: string; userId: string | null; email: string | null; displayName: string; roles: string[]; credential: string | null; sessionExpiresAt: string | null; isAdmin: boolean }
+export interface WhoAmI {
+  tenantId: string; subject: string; userId: string | null; email: string | null; displayName: string; roles: string[];
+  /** Roles bound per project (`{ projectId: roles[] }`); absent on older platforms. */ projectRoles?: Record<string, string[]>;
+  credential: string | null; sessionExpiresAt: string | null; isAdmin: boolean;
+}
 export interface PlatformProblem { status: number; detail: string; code?: string; reason?: string }
 
 export class PlatformAuthError extends Error {
@@ -34,7 +38,7 @@ export async function platformWhoAmI(token: string): Promise<WhoAmI | null> {
     throw e;
   }
 }
-export const ssoInfo = (tenant: string) => call<{ tenantId: string; ssoEnabled: boolean; provider: string | null }>(`/v1/auth/sso/info?tenant=${encodeURIComponent(tenant)}`);
+export const ssoInfo = (tenant: string) => call<{ tenantId: string; ssoEnabled: boolean; provider: string | null; passwordLogin?: boolean }>(`/v1/auth/sso/info?tenant=${encodeURIComponent(tenant)}`);
 export const ssoStart = (body: { tenant: string; redirectUri: string; returnTo?: string; invitationToken?: string }) =>
   call<{ authorizationUrl: string; state: string; expiresAt: string }>('/v1/auth/sso/start', { method: 'POST', body });
 export type CallbackResult =
@@ -42,9 +46,16 @@ export type CallbackResult =
   | { purpose: 'test'; tenantId: string; ok: boolean; detail: Record<string, unknown> };
 export const ssoCallback = (body: { state: string; code?: string; error?: string; errorDescription?: string }, userAgent?: string) =>
   call<CallbackResult>('/v1/auth/sso/callback', { method: 'POST', body, ...(userAgent ? { userAgent } : {}) });
-export const invitationInfo = (token: string) => call<{ tenantId: string; email: string | null; ssoEnabled: boolean; provider: string | null }>('/v1/auth/invitations/info', { method: 'POST', body: { token } });
-export const acceptInvitation = (token: string, userAgent?: string) =>
-  call<{ tenantId: string; userId: string; sessionToken: string; expiresAt: string }>('/v1/auth/invitations/accept', { method: 'POST', body: { token }, ...(userAgent ? { userAgent } : {}) });
+export const invitationInfo = (token: string) => call<{ tenantId: string; email: string | null; ssoEnabled: boolean; provider: string | null; passwordLogin: boolean; minPasswordLength: number }>('/v1/auth/invitations/info', { method: 'POST', body: { token } });
+export interface SessionGrant { tenantId: string; userId: string; sessionToken: string; expiresAt: string }
+export const acceptInvitation = (token: string, userAgent?: string, password?: string) =>
+  call<SessionGrant>('/v1/auth/invitations/accept', { method: 'POST', body: { token, ...(password ? { password } : {}) }, ...(userAgent ? { userAgent } : {}) });
+/** Password sign-in (tenant policy permitting). Any failure is a generic 401; 429 when rate limited. */
+export const passwordLogin = (body: { tenant: string; email: string; password: string }, userAgent?: string) =>
+  call<SessionGrant>('/v1/auth/password/login', { method: 'POST', body, ...(userAgent ? { userAgent } : {}) });
+export const passwordResetInfo = (token: string) => call<{ tenantId: string; email: string | null; minPasswordLength: number }>('/v1/auth/password/reset/info', { method: 'POST', body: { token } });
+export const completePasswordReset = (token: string, password: string, userAgent?: string) =>
+  call<SessionGrant>('/v1/auth/password/reset', { method: 'POST', body: { token, password }, ...(userAgent ? { userAgent } : {}) });
 export const platformLogout = (token: string) => call<{ revoked: boolean }>('/v1/auth/logout', { method: 'POST', token });
 
 /** Public base URL of the console: MSN_CONSOLE_URL, else the request origin. */

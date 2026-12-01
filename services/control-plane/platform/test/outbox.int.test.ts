@@ -51,7 +51,45 @@ describe.skipIf(!up)('outbox → NATS JetStream', () => {
     const pending = await store.listOutbox(tenant, { unpublishedOnly: true });
     expect(pending).toHaveLength(2);
     expect(pending[0]!.lastError).toBe('sink unavailable');
+    expect((await new OutboxPublisher(store, sink, { tenantId: tenant }).drain()).published).toBe(0); // in backoff: the whole tenant stream waits
+    expect(pending[0]!.nextAttemptAt).toBeDefined();
+    await db.withTenant(tenant, (tx) => tx.query(`UPDATE events.outbox SET next_attempt_at = now() - interval '1 second' WHERE published_at IS NULL`));
     expect((await new OutboxPublisher(store, sink, { tenantId: tenant }).drain()).published).toBe(2);
     expect(sink.received.map((x) => x.payload.eventType)).toEqual(['work_item.created', 'work_item.state_changed']);
+  });
+
+  it('a poison row is moved to the dead-letter queue after maxAttempts (stream continues), is tenant-isolated and can be requeued once', async () => {
+    const tenant = uniqueTenant('dlq');
+    const other = uniqueTenant('dlq');
+    await store.append({ eventType: 'poison.event', tenantId: tenant, actor: 'test', payload: { n: 1 } });
+    await store.append({ eventType: 'work_item.created', tenantId: tenant, actor: 'test', payload: { n: 2 } });
+    const sink = new InMemoryOutboxSink();
+    const orig = sink.publish.bind(sink);
+    let poisoned = true;
+    sink.publish = async (r) => { if (poisoned && r.payload.eventType === 'poison.event') throw new Error('rejected by broker'); return orig(r); };
+    const dead: string[] = [];
+    const pub = new OutboxPublisher(store, sink, { tenantId: tenant, maxAttempts: 2, backoffBaseMs: 0, onDeadLetter: (d) => dead.push(d.eventType) });
+    expect(await pub.publishOnce()).toMatchObject({ published: 0, failed: 1, deadLettered: 0 });
+    const held = await store.listOutbox(tenant, { unpublishedOnly: true });
+    expect(held.map((r) => r.attempts)).toEqual([1, 0]); // the held-back row was not attempted
+    const r2 = await pub.publishOnce();
+    expect(r2).toMatchObject({ deadLettered: 1, published: 1 });
+    expect(dead).toEqual(['poison.event']);
+    expect(await store.listOutbox(tenant, { unpublishedOnly: true })).toHaveLength(0);
+
+    const dlq = await store.listDeadLetters(tenant, { pendingOnly: true });
+    expect(dlq).toHaveLength(1);
+    expect(dlq[0]).toMatchObject({ tenantId: tenant, eventType: 'poison.event', attempts: 2 });
+    expect(dlq[0]!.lastError).toMatch(/dead-lettered after 2 attempt\(s\): rejected by broker/);
+    expect(await store.listDeadLetters(other)).toHaveLength(0); // RLS
+    expect(await store.requeueDeadLetter(other, dlq[0]!.dlqId, 'eve')).toBeNull();
+
+    const rq = await store.requeueDeadLetter(tenant, dlq[0]!.dlqId, 'user:ann');
+    expect(rq!.dlq).toMatchObject({ requeuedBy: 'user:ann', requeuedOutboxId: rq!.outboxId });
+    await expect(store.requeueDeadLetter(tenant, dlq[0]!.dlqId, 'user:ann')).rejects.toThrow(/already requeued/);
+    expect(await store.listDeadLetters(tenant, { pendingOnly: true })).toHaveLength(0);
+    poisoned = false;
+    expect((await pub.drain()).published).toBe(1);
+    expect(sink.received.filter((x) => x.payload.eventType === 'poison.event').map((x) => x.eventId)).toEqual([dlq[0]!.eventId]);
   });
 });

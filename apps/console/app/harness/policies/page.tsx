@@ -24,11 +24,11 @@ export default async function HarnessPolicies() {
                     const rows = matrix.data.rows.filter((r) => r.group === g);
                     if (!rows.length) return [];
                     return [
-                      <tr key={`g-${g}`}><th colSpan={matrix.data.tiers.length + 1} scope="colgroup" className="bg-zinc-50 dark:bg-zinc-800/50">{ROW_GROUP_LABEL[g]}</th></tr>,
+                      <tr key={`g-${g}`}><th colSpan={matrix.data.tiers.length + 1} scope="colgroup" className="bg-sidebar dark:bg-zinc-800/50">{ROW_GROUP_LABEL[g]}</th></tr>,
                       ...rows.map((r) => (
                         <tr key={r.key}>
                           <th scope="row" className="text-left text-sm font-medium normal-case tracking-normal">{r.label}</th>
-                          {r.cells.map((c) => <td key={c.tier} title={`${c.policyId}: ${c.reason}`}><Badge value={c.verdict} tone={verdictTone(c.verdict)} label={c.verdict} /><span className="sr-only"> — {c.reason}</span></td>)}
+                          {r.cells.map((c) => <td key={c.tier} title={`${c.policyId}: ${c.reason}`}><Badge value={c.verdict} tone={verdictTone(c.verdict)} label={c.verdict} /><span className="sr-only">: {c.reason}</span></td>)}
                         </tr>
                       )),
                     ];

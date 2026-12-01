@@ -18,6 +18,7 @@ services/execution-plane/harness-runner/internal/adapters/mockscript.go):
 """
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -84,17 +85,24 @@ def test_t1_happy_path(platform: Platform, driver: Driver) -> None:
     assert captured, f"no memory captured for {task_ids}"
     assert all(m["lifecycleStatus"] in ("candidate", "observed") for m in captured)
 
-    # execution nodes in the KG (Neo4j): work_item ─SPAWNS→ task ─SPAWNS→ agent_run ─YIELDS→ evidence
-    from neo4j import GraphDatabase
+    # execution nodes in the KG (Postgres schema kg): work_item ─SPAWNS→ task ─SPAWNS→ agent_run ─YIELDS→ evidence
+    import psycopg
 
-    with GraphDatabase.driver("bolt://localhost:7687", auth=("neo4j", "msn_dev_password")) as drv:
+    kg_sql = """
+        SELECT count(DISTINCT r.node_id) AS runs, count(DISTINCT ev.node_id) AS evidence
+        FROM kg.nodes w
+        JOIN kg.edges e1 ON e1.from_id = w.node_id AND e1.rel = 'SPAWNS'
+        JOIN kg.nodes t ON t.node_id = e1.to_id AND t.tenant_id = 'acme' AND t.identity_key = %(task)s
+        JOIN kg.edges e2 ON e2.from_id = t.node_id AND e2.rel = 'SPAWNS'
+        JOIN kg.nodes r ON r.node_id = e2.to_id AND r.kind = 'agent_run'
+        JOIN kg.edges e3 ON e3.from_id = r.node_id AND e3.rel = 'YIELDS'
+        JOIN kg.nodes ev ON ev.node_id = e3.to_id AND ev.kind = 'evidence'
+        WHERE w.tenant_id = 'acme' AND w.identity_key = %(wi)s"""
+    db_url = os.environ.get("MSN_DATABASE_URL", "postgresql://msn:msn_dev_password@localhost:15432/msn")
+    with psycopg.connect(db_url) as conn:
         for t in tasks:
-            recs, _, _ = drv.execute_query(
-                "MATCH (w:KgNode {tenantId: 'acme', identityKey: $wi})-[:SPAWNS]->(t:KgNode {tenantId: 'acme', "
-                "identityKey: $task})-[:SPAWNS]->(r:KgNode {kind: 'agent_run'})-[:YIELDS]->(e:KgNode {kind: 'evidence'}) "
-                "RETURN count(DISTINCT r) AS runs, count(DISTINCT e) AS evidence",
-                wi=f"work_item:{wi}", task=f"task:{t['taskId']}")
-            assert recs and recs[0]["runs"] >= 1 and recs[0]["evidence"] >= 1, (t["taskId"], recs)
+            rec = conn.execute(kg_sql, {"wi": f"work_item:{wi}", "task": f"task:{t['taskId']}"}).fetchone()
+            assert rec and rec[0] >= 1 and rec[1] >= 1, (t["taskId"], rec)
 
 
 # ------------------------------------------------------------------------------------------------- (b)

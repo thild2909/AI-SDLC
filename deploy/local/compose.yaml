@@ -15,19 +15,6 @@ services:
       interval: 5s
       retries: 20
 
-  neo4j:
-    image: neo4j:5-community
-    environment:
-      NEO4J_AUTH: neo4j/msn_dev_password
-      NEO4J_PLUGINS: '["apoc"]'
-      NEO4J_server_memory_heap_max__size: 1G
-    ports: ["7474:7474", "7687:7687"]
-    volumes: ["neo4j-data:/data"]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:7474 >/dev/null || exit 1"]
-      interval: 10s
-      retries: 30
-
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--requirepass", "msn_dev_password"]
@@ -76,9 +63,17 @@ services:
     ports: ["58333:8333"]
     volumes: ["s3-data:/data"]
 
+  # Free, self-hosted metasearch for the Workspace assistant's web search with non-Claude models (no API key).
+  # Console: MSN_SEARXNG_URL=http://localhost:8888
+  searxng:
+    image: searxng/searxng:latest
+    environment:
+      SEARXNG_BASE_URL: http://localhost:8888/
+    ports: ["8888:8080"]
+    volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]
+
 volumes:
   pg-data: {}
-  neo4j-data: {}
   nats-data: {}
   temporal-db: {}
   s3-data: {}

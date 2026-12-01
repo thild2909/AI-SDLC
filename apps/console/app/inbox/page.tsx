@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Inbox' };
 
 const KINDS = ['question', 'approval', 'escalation'] as const;
-const STATUSES = ['open', 'decided', 'expired'] as const;
+const STATUSES = ['open', 'decided', 'expired', 'cancelled'] as const;
 
 export default async function Inbox({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
@@ -18,11 +18,11 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Se
   const session = await getSession();
   const tab = (label: string, patch: Record<string, string | undefined>, current: boolean) => (
     <Link key={label} href={`/inbox${withParams(sp, patch)}`} aria-current={current ? 'page' : undefined}
-      className={`rounded-md px-3 py-1.5 text-sm no-underline ${current ? 'bg-indigo-600 text-white dark:bg-indigo-500' : 'bg-white ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700'}`}>{label}</Link>
+      className="pill">{label}</Link>
   );
   return (
     <>
-      <PageHeader title="Human inbox" subtitle="Questions, approvals and escalations. Every decision is recorded as an intervention (docs/06 §8)." />
+      <PageHeader title="Human inbox" subtitle="Questions, approvals and escalations waiting for a person. Every decision is recorded." />
       <nav aria-label="Kind" className="mb-2 flex flex-wrap gap-2">
         {tab('All', { kind: undefined }, !kind)}
         {KINDS.map((k) => tab(`${k[0]!.toUpperCase()}${k.slice(1)}s`, { kind: k }, kind === k))}

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
 )
 
 // ---------------------------------------------------------------- completion marker protocol
@@ -22,6 +24,7 @@ var markerRe = regexp.MustCompile(`(?s)<msn:completion>(.*?)</msn:completion>`)
 type CompletionMarker struct {
 	Summary      string
 	EvidenceRefs []string
+	Payload      map[string]any // the whole JSON object (role output schema fields)
 }
 
 // ExtractCompletionMarker returns (marker, found, valid).
@@ -38,7 +41,7 @@ func ExtractCompletionMarker(text string) (CompletionMarker, bool, bool) {
 	if !ok {
 		return CompletionMarker{}, true, false
 	}
-	out := CompletionMarker{Summary: s, EvidenceRefs: []string{}}
+	out := CompletionMarker{Summary: s, EvidenceRefs: []string{}, Payload: v}
 	refs, _ := v["evidence_refs"].([]any)
 	if refs == nil {
 		refs, _ = v["evidenceRefs"].([]any)
@@ -116,9 +119,8 @@ func ClaudeResultErrorCode(subtype, text string) string {
 	return "UPSTREAM_BROKEN"
 }
 
-func retryableCode(c string) bool {
-	return c == "TIMEOUT" || c == "UPSTREAM_TRANSIENT" || c == "UPSTREAM_BROKEN"
-}
+// retryableCode: the herr retryable class (RATE_LIMITED / BUSY retried with backoff; never permission / policy).
+func retryableCode(c string) bool { return herr.Code(c).Retryable() }
 
 func num(v any) float64 {
 	f, _ := v.(float64)
@@ -270,7 +272,7 @@ func ParseClaudeStreamLine(line string, st *ClaudeStreamState) []Event {
 			if !valid {
 				st.InvalidMarkers++
 			} else {
-				out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs})
+				out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs, Payload: mk.Payload})
 			}
 		}
 		out = append(out, Event{Type: EvTurnComplete})
@@ -485,5 +487,10 @@ func (e *ClaudeCodeExecutor) Resume(_ context.Context, ref CheckpointRef) (*Sess
 }
 func (e *ClaudeCodeExecutor) Terminate(_ context.Context, h *SessionHandle, _ string) error {
 	e.terminate(h)
+	if h != nil {
+		e.mu.Lock()
+		delete(e.LastState, h.SessionID) // per-turn parser state of an ended session
+		e.mu.Unlock()
+	}
 	return nil
 }

@@ -1,4 +1,5 @@
 # CI pipelines
+<!-- msn:skill version=1.0.0 keywords="ci, pipeline, workflow" paths=".github/workflows/**, .gitlab-ci.yml, **/Jenkinsfile" -->
 
 Modify build and CI pipelines without weakening checks, caching correctness or security scanning.
 

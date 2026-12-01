@@ -189,13 +189,13 @@ describe('GitHub through the full runtime (registry + router + fallback + owners
     ]));
     rt = await runtime(githubEnv(), { fetch: m.fetch, procRunner: cliOk({}) });
     const gw = rt.gateway;
-    const br = await gw.invoke('git.branch.create', { repo: 'acme/app', branch: 'msn/task-1' }, ctx);
+    const br = await gw.invoke('git.branch.create', { repo: 'acme/app', branch: 'msn/task-1' }, { ...ctx, idempotencyKey: 'k-br', fencingToken: 1 });
     expect(br).toMatchObject({ ok: true, items: [{ branch: 'msn/task-1', from: 'main' }], autoEnabledToolsets: ['scm_write'] });
-    expect((await gw.invoke('git.commit', { repo: 'acme/app', branch: 'msn/task-1', message: 'm', files: [{ path: 'a.ts', content: 'x' }] }, ctx)).ok).toBe(true);
+    expect((await gw.invoke('git.commit', { repo: 'acme/app', branch: 'msn/task-1', message: 'm', files: [{ path: 'a.ts', content: 'x' }] }, { ...ctx, idempotencyKey: 'k-commit', fencingToken: 1 })).ok).toBe(true);
     const denied = await gw.invoke('git.commit', { repo: 'acme/app', branch: 'msn/task-1', message: 'm', files: [{ path: 'a.ts', content: 'x' }] }, { ...ctx, taskId: 'task-2' });
     expect(denied.error!.code).toBe('PERMISSION_DENIED');
     expect((await gw.invoke('git.commit', { repo: 'acme/app', branch: 'main', message: 'm', files: [{ path: 'a.ts', content: 'x' }] }, ctx)).error!.code).toBe('PERMISSION_DENIED');
-    const pr = await gw.invoke('pr.open', { repo: 'acme/app', head: 'msn/task-1', title: 'feat' }, ctx);
+    const pr = await gw.invoke('pr.open', { repo: 'acme/app', head: 'msn/task-1', title: 'feat' }, { ...ctx, idempotencyKey: 'k-pr', fencingToken: 1 });
     expect(pr).toMatchObject({ ok: true, items: [{ number: 7, base: 'main' }] });
     expect((await gw.ownership.listActive('t1', 'task-1')).map((r) => `${r.kind}:${r.externalRef}`).sort()).toEqual(['branch:acme/app:msn/task-1', 'pr:acme/app#7']);
     expect(m.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/git/commits'))).toHaveLength(1);
@@ -208,7 +208,7 @@ describe('GitHub through the full runtime (registry + router + fallback + owners
       { method: 'GET', url: /\/actions\/runs\/99$/, respond: () => json({ id: 99, name: 'CI', status: 'in_progress', conclusion: null, head_branch: 'b', head_sha: 'c', html_url: 'u', created_at: 'x', updated_at: 'y', run_attempt: 2 }) },
     ]));
     rt = await runtime(githubEnv({ MSN_GH_CLI_ENABLED: 'false' }), { fetch: m.fetch });
-    const d = await rt.gateway.invoke('ci.dispatch', { repo: 'acme/app', workflow: 'ci.yml', ref: 'msn/task-1', inputs: { level: 'full' } }, ctx);
+    const d = await rt.gateway.invoke('ci.dispatch', { repo: 'acme/app', workflow: 'ci.yml', ref: 'msn/task-1', inputs: { level: 'full' } }, { ...ctx, idempotencyKey: 'k-ci', fencingToken: 1 });
     expect(d).toMatchObject({ ok: true, backend: 'github_actions', items: [{ dispatched: true }] });
     expect(JSON.parse(m.calls.find((c) => c.url.endsWith('/dispatches'))!.body!)).toEqual({ ref: 'msn/task-1', inputs: { level: 'full' } });
     const s = await rt.gateway.invoke('ci.run_status', { repo: 'acme/app', workflow: 'ci.yml', branch: 'msn/task-1' }, ctx);

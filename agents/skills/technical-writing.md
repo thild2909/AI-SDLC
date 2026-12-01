@@ -1,4 +1,5 @@
 # Technical writing
+<!-- msn:skill version=1.0.0 keywords="docs, documentation, guide, readme" paths="docs/**, **/*.md" -->
 
 Write clear, task-oriented documentation that matches the current code.
 

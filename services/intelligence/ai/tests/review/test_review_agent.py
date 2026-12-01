@@ -289,3 +289,23 @@ def test_grpc_review_and_feedback_roundtrip() -> None:
             assert e.value.code() == grpc.StatusCode.INVALID_ARGUMENT
     finally:
         server.stop(0)
+
+
+def test_llm_findings_are_marked_grounded_or_ungrounded_against_the_diff() -> None:
+    llm = FakeLLM(default={"findings": [
+        {"severity": "high", "category": "correctness", "file": "src/a.ts", "line": 2, "title": "Unbounded loop",
+         "rationale": "`computeTotal` iterates with `i<=n` and reads past the end of `items`"},
+        {"severity": "medium", "category": "security", "file": "src/a.ts", "line": 1, "title": "Unsafe call",
+         "rationale": "`sanitizeHtmlInput` is bypassed before `renderTemplate` runs"},
+        {"severity": "low", "category": "style", "file": "src/a.ts", "line": 1, "title": "Prefer a guard",
+         "rationale": "use `assertPositive` here", "suggested_patch":
+         "--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,1 +1,2 @@\n+assertPositive(n);\n let n = 3;\n"},
+    ]})
+    diff = diff_of("src/a.ts", ["let n = 3;", "function computeTotal(items) { for (i=0;i<=n;i++) sum += items[i]; }"], new=True)
+    r = agent(llm).review(inp(diff + diff_of("test/a.test.ts", ["it('a')"], new=True)))
+    by = {f.title: f for f in r.findings if f.source == "llm"}
+    assert by["Unbounded loop"].grounded is True and by["Unbounded loop"].ungrounded_symbols == ()
+    assert by["Unsafe call"].grounded is False  # names symbols that are nowhere in the diff (hallucinated)
+    assert set(by["Unsafe call"].ungrounded_symbols) == {"sanitizeHtmlInput", "renderTemplate"}
+    assert by["Prefer a guard"].grounded is True  # a symbol it proposes in its own patch is a suggestion, not a claim
+    assert all(f.grounded is None for f in r.findings if f.source != "llm")  # deterministic findings are not judged

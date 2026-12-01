@@ -6,7 +6,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { isAdmin, isSameOrigin } from '@/lib/auth';
 import { testProvider } from '@/lib/server/provider-test';
-import { getSession } from '@/lib/server/session';
+import { getVerifiedSession } from '@/lib/server/session';
 import { PROVIDER_KINDS } from '@/lib/settings-providers';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!isSameOrigin(req.method, req.headers.get('origin'), req.headers.get('sec-fetch-site'), req.headers.get('host'))) {
     return NextResponse.json({ error: 'cross-origin request refused' }, { status: 403 });
   }
-  const session = await getSession();
+  const session = await getVerifiedSession();
   if (!session) return NextResponse.json({ error: 'unauthenticated' }, { status: 401 });
   if (!isAdmin(session)) return NextResponse.json({ error: 'admin role required' }, { status: 403 });
   const parsed = Body.safeParse(await req.json().catch(() => null));

@@ -6,6 +6,7 @@
 import * as grpc from '@grpc/grpc-js';
 import { errorCodeToProto } from '../clients/enums.js';
 import { loadProto } from '../clients/proto.js';
+import { bearerMatches } from '../grpc/auth.js';
 import { classifyError, GatewayError, type ErrorCode } from '../core/errors.js';
 import { GitHubAppAuth } from '../connectors/github/app-auth.js';
 import type { HttpClient } from '../connectors/http.js';
@@ -117,11 +118,17 @@ export class IntegrationAdminService {
 interface Scope { tenant_id?: string }
 export const INTEGRATIONS_PROTO = 'msn/tools/v1/integrations.proto';
 
-export function addIntegrationAdminService(server: grpc.Server, svc: IntegrationAdminService): void {
+export function addIntegrationAdminService(server: grpc.Server, svc: IntegrationAdminService, token?: string): void {
   const pkg = loadProto(INTEGRATIONS_PROTO) as unknown as { msn: { tools: { v1: { IntegrationAdmin: grpc.ServiceClientConstructor } } } };
   const fail = (cb: grpc.sendUnaryData<unknown>, code: grpc.status, msg: string) => cb({ code, details: msg, name: 'Error', message: msg, metadata: new grpc.Metadata() } as grpc.ServiceError, null);
+  const denied = (call: grpc.ServerUnaryCall<unknown, unknown>, cb: grpc.sendUnaryData<unknown>) => {
+    if (!token || bearerMatches(call.metadata, token)) return false;
+    fail(cb, grpc.status.UNAUTHENTICATED, 'missing or invalid gRPC bearer token');
+    return true;
+  };
   server.addService(pkg.msn.tools.v1.IntegrationAdmin.service, {
     TestConnection: (call: grpc.ServerUnaryCall<{ scope?: Scope; integration_id: string }, unknown>, cb: grpc.sendUnaryData<unknown>) => {
+      if (denied(call, cb)) return;
       const tenant = call.request.scope?.tenant_id;
       if (!tenant || !call.request.integration_id) { fail(cb, grpc.status.INVALID_ARGUMENT, 'scope.tenant_id and integration_id are required'); return; }
       svc.testConnection(tenant, call.request.integration_id).then(
@@ -130,6 +137,7 @@ export function addIntegrationAdminService(server: grpc.Server, svc: Integration
       );
     },
     InvalidateRegistry: (call: grpc.ServerUnaryCall<{ scope?: Scope }, unknown>, cb: grpc.sendUnaryData<unknown>) => {
+      if (denied(call, cb)) return;
       cb(null, { dropped: svc.invalidate(call.request.scope?.tenant_id || undefined) });
     },
   });

@@ -15,11 +15,11 @@ export function DiagramSvg({ kind, model, marks, selected, highlight, onSelect, 
   const l = layoutDiagram(kind, model, { ...(marks ? { marks } : {}), ...(compact ? { maxPerColumn: 8 } : {}) });
   const hl = new Set(highlight ?? []);
   const key = (id: string) => (e: KeyboardEvent<SVGGElement>) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect?.(id); } };
-  if (!model.nodes.length) return <p className="muted rounded-md border border-dashed border-zinc-300 p-4 text-center text-sm dark:border-zinc-700">This diagram has no elements.</p>;
+  if (!model.nodes.length) return <p className="muted rounded-xl bg-sidebar p-6 text-center text-sm dark:bg-sidebar-dark">This diagram has no elements.</p>;
   return (
     <figure className="min-w-0">
-      {l.truncated ? <p role="status" className="mb-2 text-xs text-amber-800 dark:text-amber-300">{l.truncated} more elements are not drawn (very large model) — they are listed in the side panel search.</p> : null}
-      <div className="max-h-[70vh] overflow-auto rounded-lg border border-zinc-200 bg-zinc-50/60 dark:border-zinc-800 dark:bg-zinc-950/40" role="region" aria-label={`${label ?? KIND_LABEL[kind]} (scrollable)`} tabIndex={0}>
+      {l.truncated ? <p role="status" className="mb-2 text-xs text-amber-800 dark:text-amber-300">{l.truncated} more elements are not drawn (large model). Find them with the side panel search.</p> : null}
+      <div className="max-h-[70vh] overflow-auto rounded-lg border border-line bg-zinc-50/60 dark:border-line-dark dark:bg-zinc-950/40" role="region" aria-label={`${label ?? KIND_LABEL[kind]} (scrollable)`} tabIndex={0}>
         <svg width={l.width} height={l.height} viewBox={`0 0 ${l.width} ${l.height}`} role="group" aria-label={`${label ?? KIND_LABEL[kind]}: ${l.nodes.length} elements, ${l.edges.length} relations`} className="text-[11px]">
           <defs>
             {(['unchanged', 'added', 'removed', 'changed'] as const).map((m) => (
@@ -45,7 +45,7 @@ export function DiagramSvg({ kind, model, marks, selected, highlight, onSelect, 
             return (
               <g key={n.id} role="button" tabIndex={onSelect ? 0 : -1} aria-pressed={isSel} aria-label={`${n.node.label} (${st.badge})${c.label ? `, ${c.label}` : ''}`}
                 onClick={() => onSelect?.(n.id)} onKeyDown={key(n.id)} className={onSelect ? 'cursor-pointer outline-none [&:focus-visible>rect]:stroke-[3px]' : ''}>
-                <title>{`${n.node.label} — ${n.node.type}${n.node.technology ? ` · ${n.node.technology}` : ''}${n.node.description ? `\n${n.node.description}` : ''}`}</title>
+                <title>{`${n.node.label} · ${n.node.type}${n.node.technology ? ` · ${n.node.technology}` : ''}${n.node.description ? `\n${n.node.description}` : ''}`}</title>
                 <rect x={n.x} y={n.y} width={n.w} height={n.h} rx={st.rx} strokeWidth={isSel ? 3 : isHl ? 2.5 : 1.4} strokeDasharray={st.dashed ? '5 3' : undefined}
                   className={`${c.fill} ${isSel ? 'stroke-indigo-600 dark:stroke-indigo-400' : isHl ? 'stroke-pink-500' : c.stroke}`} />
                 <text x={n.x + 10} y={n.y + 18} className={`${c.text} text-[12px] font-semibold`}>{`${c.glyph ? `${c.glyph} ` : ''}${fitText(n.node.label, chars - 2)}`}</text>

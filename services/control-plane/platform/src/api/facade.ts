@@ -6,9 +6,11 @@
 import type { z } from 'zod';
 import { PlatformError } from '../common/errors.js';
 import type { Principal } from '../common/tx.js';
-import { paginate } from '../common/util.js';
+import { hashObject, newId, paginate } from '../common/util.js';
+import type { RequestIdempotencyStore } from '../work/request-idempotency.js';
 import type { PgEventStore } from '../events/event-store.js';
 import type { EvidenceService } from '../evidence/evidence.service.js';
+import type { FindingsService } from '../evidence/findings.js';
 import { requiredApprovals, principalRef, type InboxService } from '../inbox/inbox.service.js';
 import type { ApprovalPackage, EscalationPayload, InboxItem, QuestionPayload } from '../inbox/types.js';
 import type { AuditService } from '../kpi/audit.service.js';
@@ -20,11 +22,15 @@ import type { SpecService } from '../work/specs.service.js';
 import type { TaskRecord, WorkItemRecord } from '../work/types.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
-import type * as S from './schemas.js';
+import * as S from './schemas.js';
 
 export interface FacadeDeps {
   projects: ProjectService; workItems: WorkItemService; specs: SpecService; workflows: WorkflowService; evidence: EvidenceService; inbox: InboxService;
   policy: PolicyService; kpi: KpiService; audit: AuditService; lifecycle: LifecycleService; events: PgEventStore;
+  /** Client idempotency keys for create APIs (workItems.create `idempotencyKey`); absent ⇒ keys are ignored. */
+  idempotency?: RequestIdempotencyStore;
+  /** Findings lifecycle (0027); absent ⇒ findings endpoints answer NOT_FOUND. */
+  findings?: FindingsService;
 }
 export interface Caller { tenantId: string; principal: Principal; roles: string[] }
 
@@ -63,14 +69,41 @@ export class ApiFacade {
     return { ...workItemView(wi), timeline, spec, planId: wf?.workflowId ?? null, tasks };
   }
 
+  /**
+   * Create a work item. With `idempotencyKey` (and the idempotency store wired) a retried create returns the work item
+   * the first request created (`replayed: true`) — tenant-scoped, unique per (tenant, key); the same key with a
+   * different request body is a CONFLICT (IDEMPOTENCY_KEY_REUSED).
+   */
   async createWorkItem(c: Caller, input: z.infer<typeof S.CreateWorkItemInput>) {
+    const { idempotencyKey, ...req } = input;
+    if (!idempotencyKey || !this.d.idempotency) return { ...(await this.intakeWorkItem(c, req)), replayed: false };
+    const requestHash = hashObject(req);
+    const fresh = newId('wi');
+    const claim = await this.d.idempotency.claim(c.tenantId, 'work_items.create', idempotencyKey, { resourceId: fresh, requestHash, createdBy: principalRef(c.principal) });
+    if (claim.claimed) return { ...(await this.intakeWorkItem(c, req, fresh)), replayed: false };
+    if (claim.existing.requestHash !== requestHash) throw new PlatformError('CONFLICT', `idempotency key '${idempotencyKey}' was already used for a different work item request`, 'IDEMPOTENCY_KEY_REUSED');
+    const id = claim.existing.resourceId;
+    const replay = async () => ({ ...(await this.workItemDetail(c, id)), orchestration: null, replayed: true });
+    try { return await replay(); } catch (e) {
+      if ((e as { code?: string }).code !== 'NOT_FOUND') throw e;
+    }
+    // the first request claimed the key but has not created the item (still in flight, or it failed): create it under the claimed id
+    try { return { ...(await this.intakeWorkItem(c, req, id)), replayed: false }; } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === 'BUSY' || code === '23505') return replay(); // lost the race to the in-flight first request
+      throw e;
+    }
+  }
+
+  private async intakeWorkItem(c: Caller, input: Omit<z.infer<typeof S.CreateWorkItemInput>, 'idempotencyKey'>, workItemId?: string) {
     const r = await this.d.lifecycle.intake(c.tenantId, c.principal, {
+      ...(workItemId ? { workItemId } : {}),
       projectId: input.projectId, kind: input.kind, title: input.title, ...(input.description ? { description: input.description } : {}), ...(input.riskTier ? { riskTier: input.riskTier } : {}),
       ...(input.autonomy ? { autonomy: input.autonomy } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}), ...(input.repoRef ? { repoRef: input.repoRef } : {}), ...(input.baseCommit ? { baseCommit: input.baseCommit } : {}),
     });
     return { ...(await this.workItemDetail(c, r.workItem.workItemId)), orchestration: r.orchestration };
   }
-  async cancelWorkItem(c: Caller, id: string, reason?: string) { await this.d.lifecycle.cancelWorkItem(c.tenantId, id, c.principal, reason ?? 'cancelled via API'); return this.workItemDetail(c, id); }
+  async cancelWorkItem(c: Caller, id: string, reason: string) { await this.d.lifecycle.cancelWorkItem(c.tenantId, id, c.principal, S.CancelReason.parse(reason)); return this.workItemDetail(c, id); }
   async startWorkItem(c: Caller, id: string) { const o = await this.d.lifecycle.submit(c.tenantId, id, c.principal); return { ...(await this.workItemDetail(c, id)), orchestration: o }; }
 
   // ------------------------------------------------------------------ clarification
@@ -79,7 +112,7 @@ export class ApiFacade {
     const label = q.options?.find((o) => o.id === i.response?.optionId)?.label;
     return {
       questionId: i.itemId, workItemId: i.workItemId ?? null, taskId: i.taskId ?? null, text: q.question, options: q.options ?? [], recommendedOptionId: q.recommendedOptionId ?? null,
-      recommendationRationale: q.recommendationRationale ?? null, blocking: q.blocking ?? true, status: i.status === 'open' ? ('open' as const) : i.status === 'expired' ? ('expired' as const) : ('answered' as const),
+      recommendationRationale: q.recommendationRationale ?? null, blocking: q.blocking ?? true, status: i.status === 'open' ? ('open' as const) : i.status === 'expired' ? ('expired' as const) : i.status === 'cancelled' ? ('cancelled' as const) : ('answered' as const),
       answer: i.response ? [label, i.response.text].filter(Boolean).join(': ') || null : null, createdAt: i.createdAt,
     };
   }
@@ -151,7 +184,7 @@ export class ApiFacade {
   // ------------------------------------------------------------------ inbox
   async inboxItem(c: Caller, i: InboxItem) {
     const base = { inboxItemId: i.itemId, title: i.title, workItemId: i.workItemId ?? null, taskId: i.taskId ?? null, createdAt: i.createdAt, slaDueAt: i.slaDueAt, expiresAt: i.expiresAt, escalationLevel: i.escalationLevel,
-      status: i.status === 'open' ? ('open' as const) : i.status === 'expired' ? ('expired' as const) : ('decided' as const) };
+      status: i.status === 'open' ? ('open' as const) : i.status === 'expired' ? ('expired' as const) : i.status === 'cancelled' ? ('cancelled' as const) : ('decided' as const) };
     if (i.kind === 'question') return { ...base, kind: 'question' as const, question: this.question(i) };
     if (i.kind === 'escalation') {
       const e = i.payload as EscalationPayload;
@@ -169,7 +202,7 @@ export class ApiFacade {
     };
   }
   async listInbox(c: Caller, q: z.infer<typeof S.ListInboxQuery>) {
-    let items = await this.d.inbox.list(c.tenantId, { ...(q.kind ? { kind: q.kind } : {}), ...(q.status === 'open' || q.status === 'expired' ? { status: q.status } : {}) });
+    let items = await this.d.inbox.list(c.tenantId, { ...(q.kind ? { kind: q.kind } : {}), ...(q.status === 'open' || q.status === 'expired' || q.status === 'cancelled' ? { status: q.status } : {}) });
     if (q.status === 'decided') items = items.filter((i) => i.status === 'answered' || i.status === 'decided');
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     const page = paginate(items, q.cursor, q.limit);
@@ -191,6 +224,28 @@ export class ApiFacade {
     return { ...e, integrity, bindings };
   }
   async traceability(c: Caller, workItemId: string) { await this.d.workItems.get(c.tenantId, workItemId); return this.d.evidence.traceability(c.tenantId, workItemId); }
+
+  // ------------------------------------------------------------------ findings (0027: orthogonal disposition / verification, retests)
+  private findingsSvc() { if (!this.d.findings) throw new PlatformError('NOT_FOUND', 'findings are not enabled'); return this.d.findings; }
+  private actorOf(c: Caller) { return { kind: c.principal.kind === 'service' ? 'system' as const : c.principal.kind, id: c.principal.id }; }
+  async listFindings(c: Caller, workItemId: string) { await this.d.workItems.get(c.tenantId, workItemId); return { items: await this.findingsSvc().list(c.tenantId, workItemId), nextCursor: null as string | null }; }
+  async reportFinding(c: Caller, workItemId: string, input: z.infer<typeof S.ReportFindingInput>) {
+    await this.d.workItems.get(c.tenantId, workItemId);
+    const { taskId, fingerprint, acceptanceRefs, publication, ...rest } = input;
+    return this.findingsSvc().report(c.tenantId, { ...rest, workItemId, ...(taskId ? { taskId } : {}), ...(fingerprint ? { fingerprint } : {}), ...(acceptanceRefs ? { acceptanceRefs } : {}), ...(publication ? { publication } : {}) }, this.actorOf(c));
+  }
+  async finding(c: Caller, findingId: string) {
+    const f = await this.findingsSvc().get(c.tenantId, findingId);
+    if (!f) throw new PlatformError('NOT_FOUND', `finding ${findingId} not found`);
+    return { ...f, retests: await this.findingsSvc().retests(c.tenantId, findingId) };
+  }
+  recordRetest(c: Caller, findingId: string, input: z.infer<typeof S.RecordRetestInput>) {
+    const { commitSha, runAt, ...rest } = input;
+    return this.findingsSvc().recordRetest(c.tenantId, findingId, { ...rest, ...(commitSha ? { commitSha } : {}), ...(runAt ? { runAt } : {}) }, this.actorOf(c));
+  }
+  setFindingDisposition(c: Caller, findingId: string, input: z.infer<typeof S.SetFindingDispositionInput>) {
+    return this.findingsSvc().setDisposition(c.tenantId, findingId, { disposition: input.disposition, ...(input.reason ? { reason: input.reason } : {}) }, this.actorOf(c));
+  }
   evaluateTaskGates(c: Caller, taskId: string, input: z.infer<typeof S.EvaluateGatesInput>) {
     return this.d.evidence.evaluateGates(c.tenantId, { taskId }, { ...(input.gates ? { gates: input.gates } : {}), ...(input.waivers ? { waivers: input.waivers } : {}) });
   }
@@ -203,6 +258,20 @@ export class ApiFacade {
   }
   kpi(c: Caller, q: z.infer<typeof S.KpiQuery>) { return this.d.kpi.report(c.tenantId, q.scope, { ...(q.from ? { from: q.from } : {}), ...(q.to ? { to: q.to } : {}) }); }
   reconstruct(c: Caller, executionId: string) { return this.d.audit.reconstruct(c.tenantId, executionId); }
+
+  // ------------------------------------------------------------------ outbox dead-letter queue (admin)
+  async listDeadLetters(c: Caller, q: z.infer<typeof S.DeadLettersQuery>) {
+    return { items: await this.d.events.listDeadLetters(c.tenantId, { pendingOnly: q.status !== 'all', ...(q.limit ? { limit: q.limit } : {}) }), nextCursor: null as string | null };
+  }
+  async requeueDeadLetter(c: Caller, dlqId: number) {
+    let r;
+    try { r = await this.d.events.requeueDeadLetter(c.tenantId, dlqId, principalRef(c.principal)); } catch (e) {
+      if ((e as { code?: string }).code === 'ALREADY_REQUEUED') throw new PlatformError('CONFLICT', (e as Error).message, 'ALREADY_REQUEUED');
+      throw e;
+    }
+    if (!r) throw new PlatformError('NOT_FOUND', `dead letter ${dlqId} not found`, 'NOT_FOUND');
+    return { ...r.dlq, requeuedOutboxId: r.outboxId };
+  }
 }
 
 export type ApiFacadeType = ApiFacade;

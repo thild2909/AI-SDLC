@@ -40,6 +40,7 @@ from .metering import (
     UsageStore,
 )
 from .metrics import GatewayMetrics
+from .tracing import flush_tracing, init_tracing, instrument_fastapi
 from .persistence import (
     InMemoryOverrideStore,
     InMemoryUsageLedger,
@@ -116,7 +117,8 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
         ledger, overrides = ledger or d_ledger, overrides or d_overrides
     if credentials is None:
         store = InMemoryCredentialStore() if s.model_gateway_persistence == "memory" else PgCredentialStore(s.database_url)
-        credentials = CredentialService(store, load_keyring(environ, s.env), ttl_s=s.model_gateway_override_ttl_s)
+        credentials = CredentialService(store, load_keyring(environ, s.env), ttl_s=s.model_gateway_override_ttl_s,
+                                        require_approval=s.env in ("staging", "prod"))
     gw = Gateway(cfg, usage=usage or _usage_store(s), events=events or _event_sink(s), redactor=redactor or Redactor(guard),
                  metrics=metrics, clock=clock, environ=environ, ledger=ledger, overrides=overrides, credentials=credentials)
     state = {"draining": False}
@@ -134,8 +136,12 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
                     await closer()
                 except Exception:  # noqa: BLE001
                     pass
+        flush_tracing()  # export pending spans before exit (no-op when tracing is off)
 
     app = FastAPI(title="MSN Model Gateway", version=__version__, lifespan=lifespan)
+    # OpenTelemetry: only when OTEL_EXPORTER_OTLP_ENDPOINT is set (idempotent; spans carry no message content)
+    init_tracing("model-gateway")
+    instrument_fastapi(app)
     app.state.gateway = gw
     app.state.auth = auth
     app.state.settings = s

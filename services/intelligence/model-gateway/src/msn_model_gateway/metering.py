@@ -75,6 +75,9 @@ def cost_usd(cfg: GatewayConfig, c: Candidate, u: Usage, mode: str = "chat") -> 
         usd = (u.input_tokens * p.input_per_1m + u.cache_read_tokens * cached + u.cache_write_tokens * write
                + u.output_tokens * p.output_per_1m) / 1_000_000
         return round(usd, 8)
+    if not _litellm_priced(c, mode):
+        _warn_unpriced(c, mode)
+        return 0.0
     try:
         import litellm
 
@@ -84,7 +87,46 @@ def cost_usd(cfg: GatewayConfig, c: Candidate, u: Usage, mode: str = "chat") -> 
         )
         return round(float(prompt_cost) + float(completion_cost), 8)
     except Exception:  # noqa: BLE001 – unknown model in LiteLLM's map → unpriced (still metered in tokens)
+        _warn_unpriced(c, mode)
         return 0.0
+
+
+def _litellm_priced(c: Candidate, mode: str) -> bool:
+    """LiteLLM knows a non-zero cost for the model. A zero/absent cost does not count: LiteLLM's Router registers every
+    deployment it serves with zero costs, so `cost_per_token` silently answers 0.0 for models it cannot price.
+    Free models (local) therefore need an explicit `Price(input_per_1m=0, ...)` in the config price table."""
+    try:
+        import litellm
+
+        info = litellm.get_model_info(litellm_model_string(c, mode))
+    except Exception:  # noqa: BLE001 – not in LiteLLM's map
+        return False
+    return bool(info.get("input_cost_per_token") or info.get("output_cost_per_token"))
+
+
+#: (model, metric) pairs already warned about as unpriced — log once per process, not per request.
+_UNPRICED_WARNED: set[tuple[str, str]] = set()
+
+
+def _warn_unpriced(c: Candidate, mode: str) -> None:
+    key = (c.logical or c.id, mode)
+    if key not in _UNPRICED_WARNED:
+        _UNPRICED_WARNED.add(key)
+        log.warning("model has no price (config table or LiteLLM map); cost metered as 0 USD", model=key[0],
+                    deployment=c.id, metric=mode)
+
+
+def is_priced(cfg: GatewayConfig, c: Candidate, mode: str = "chat") -> bool:
+    """True when `cost_usd` attributes a real cost: a config price (may be 0 for free models) or a LiteLLM map price."""
+    if price_for(cfg, c) is not None or _litellm_priced(c, mode):
+        return True
+    _warn_unpriced(c, mode)
+    return False
+
+
+def usd_budgeted(policy: TenantPolicy, task: str | None) -> bool:
+    """A USD limit applies to this request (tenant budget, or the task budget when the request carries a task)."""
+    return bool((policy.budget and policy.budget.usd) or (task and policy.task_budget and policy.task_budget.usd))
 
 
 # ---------------------------------------------------------------- usage store

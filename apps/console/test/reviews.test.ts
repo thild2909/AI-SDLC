@@ -72,6 +72,6 @@ describe('labels', () => {
     expect(principalLabel('agent:reviewer')).toBe('reviewer (agent)');
     expect(principalLabel('github:octo')).toBe('octo (GitHub)');
     expect(matrixCell({ P2: ['ev_1', 'ev_2'], P1: [] }, 'P2')).toBe('2');
-    expect(matrixCell({ P1: [] }, 'P1')).toBe('—');
+    expect(matrixCell({ P1: [] }, 'P1')).toBe('-');
   });
 });

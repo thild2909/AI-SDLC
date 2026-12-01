@@ -11,6 +11,7 @@ import pytest
 from google.protobuf import struct_pb2
 from msn.ai.v1 import ai_pb2, ai_pb2_grpc
 from msn.common.v1 import common_pb2
+from msn_ai.verification.grpc_service import failure_input_from_request
 
 from msn_ai.core.vocabulary import DecidedBy, RiskTier
 from msn_ai.verification import (
@@ -252,3 +253,17 @@ def test_grpc_repair_limit_escalates(stub: tuple[ai_pb2_grpc.AttributionServiceS
 
 def test_failing_test_parse() -> None:
     assert FailingTest("x").test_id == "x"
+
+
+def test_harness_check_result_field_is_read() -> None:
+    """The harness sends {"source": "checks", "check_id", "result"} (no "status"): not_run/skipped are not failures."""
+    contract = common_pb2.TaskContract(task_id="T-9", scope=common_pb2.TenantScope(tenant_id="t1"),
+                                       risk_tier=common_pb2.RISK_TIER_T1)
+    req = ai_pb2.AttributionRequest(contract=contract, attempt=1, check_results=[
+        _struct({"source": "checks", "kind": "unit_test", "check_id": "unit", "result": "not_run"}),
+        _struct({"source": "checks", "kind": "lint", "check_id": "lint", "result": "skipped"})])
+    fi, *_ = failure_input_from_request(req)
+    assert fi.source == "command"  # nothing failed (was: "test", every reported check counted as failed)
+    failed = ai_pb2.AttributionRequest(contract=contract, attempt=1, check_results=[
+        _struct({"source": "checks", "kind": "unit_test", "check_id": "unit", "result": "failed"})])
+    assert failure_input_from_request(failed)[0].source == "test"

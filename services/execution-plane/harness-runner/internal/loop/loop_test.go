@@ -30,7 +30,7 @@ func TestHappyPathReadyForVerification(t *testing.T) {
 	h := build(t, hopts{turns: []adapters.MockTurn{
 		turn(text("reading"), tool("fs.read", map[string]any{"path": "src/auth/login.ts"}, "c1"), write("src/auth/login.ts", good, "c2"), usage(1000, 200, 0.01)),
 		turn(tool("test.run", map[string]any{"command": "npm test"}, "c3"), usage(500, 100, 0.005)),
-		turn(claim("login implemented; unit + api tests pass", "ev_local_1")),
+		turn(claim("login implemented; unit + api tests pass", "ev_1")), // ev_1 = the test.run check_result evidence (cited ids must exist)
 	}})
 	r := h.run(t, 1)
 	if r.Outcome != ReadyForVerification {
@@ -58,7 +58,7 @@ func TestHappyPathReadyForVerification(t *testing.T) {
 	if r.Usage.Tokens != 1800 {
 		t.Fatalf("tokens %d", r.Usage.Tokens)
 	}
-	if len(r.EvidenceIDs) < 3 || !contains(r.EvidenceIDs, "ev_local_1") || !contains(r.EvidenceIDs, "ev_gate_G1") {
+	if len(r.EvidenceIDs) < 3 || !contains(r.EvidenceIDs, "ev_1") || !contains(r.EvidenceIDs, "ev_gate_G1") {
 		t.Fatalf("evidence %v", r.EvidenceIDs)
 	}
 	kinds := h.evidence.Kinds()
@@ -157,6 +157,32 @@ func TestPolicyErrorFailsClosed(t *testing.T) {
 		t.Fatal("tool executed although policy evaluation failed")
 	}
 	if tr := h.exec.Inputs[1].Input.ToolResults[0]; tr.Status != "denied" || !strings.Contains(tr.Message, "fail-closed") {
+		t.Fatalf("%+v", tr)
+	}
+}
+
+// journalFailStore fails every TOOL_CALL journal append of one kind (the write is not stored).
+type journalFailStore struct {
+	state.Store
+	kind string
+}
+
+func (f *journalFailStore) AppendJournal(ctx context.Context, a state.JournalAppend, token int64, at time.Time, id string) (state.JournalEntry, error) {
+	if m, _ := a.Payload.(map[string]any); a.Kind == f.kind && m["phase"] == "TOOL_CALL" {
+		return state.JournalEntry{}, errors.New("journal unavailable")
+	}
+	return f.Store.AppendJournal(ctx, a, token, at, id)
+}
+
+// A policy decision that cannot be journaled never authorizes the call (audit/replay rely on it): fail closed.
+func TestUnjournaledPolicyDecisionDeniesCall(t *testing.T) {
+	h := build(t, hopts{store: &journalFailStore{Store: state.NewMemStore(), kind: state.KPolicyDecided},
+		turns: []adapters.MockTurn{turn(write("src/auth/login.ts", good, "w1")), turn(claim("x"))}})
+	_ = h.run(t, 1)
+	if len(h.tools.invocations) != 0 {
+		t.Fatalf("tool executed although its policy decision was not journaled: %v", h.tools.caps())
+	}
+	if tr := h.exec.Inputs[1].Input.ToolResults[0]; tr.Status != "denied" || tr.ErrorCode != "POLICY_DENY" || !strings.Contains(tr.Message, "could not be authorized") {
 		t.Fatalf("%+v", tr)
 	}
 }
@@ -686,7 +712,7 @@ func pushScript() []adapters.MockTurn {
 	return []adapters.MockTurn{
 		turn(write("src/auth/login.ts", good, "w1"), usage(1000, 100, 0.01)),
 		turn(tool("scm.push", map[string]any{"branch": "msn/wi_1/t_101"}, "push1")),
-		turn(claim("pushed", "ev_push")),
+		turn(claim("pushed")),
 	}
 }
 
@@ -957,5 +983,49 @@ func TestNativeHookDecisions(t *testing.T) {
 	tr := h.ctl.NativeHook(context.Background(), s, hooks.WireRequest{VendorEvent: "PreToolUse", Truncated: true})
 	if tr.Verdict != hooks.Deny {
 		t.Fatal("truncated input must fail closed")
+	}
+}
+
+// Cost accounting: every turn (and the session end) reports the CUMULATIVE usage of the agent run, so the platform can
+// charge (cumulative − accrued) idempotently on the agent_run → task → … → tenant budgets.
+func TestUsageRecordedIsCumulativePerTurnAndAtEnd(t *testing.T) {
+	h := build(t, hopts{turns: []adapters.MockTurn{
+		turn(text("reading"), tool("fs.read", map[string]any{"path": "src/auth/login.ts"}, "c1"), write("src/auth/login.ts", good, "c2"), usage(1000, 200, 0.01)),
+		turn(tool("test.run", map[string]any{"command": "npm test"}, "c3"), usage(500, 100, 0.005)),
+		turn(claim("login implemented; unit + api tests pass", "ev_1")),
+	}})
+	r := h.run(t, 1)
+	if r.Outcome != ReadyForVerification {
+		t.Fatalf("outcome %s: %s", r.Outcome, r.Reason)
+	}
+	var tokens []int64
+	final := false
+	for i, typ := range h.busEvents {
+		if typ != "usage.recorded" {
+			continue
+		}
+		d := h.busData[i]
+		if d["cumulative"] != true {
+			t.Fatalf("usage must be cumulative: %v", d)
+		}
+		u, ok := d["usage"].(BudgetUsage)
+		if !ok {
+			t.Fatalf("usage payload %T", d["usage"])
+		}
+		tokens = append(tokens, u.Tokens)
+		if f, _ := d["final"].(bool); f {
+			final = true
+		}
+	}
+	if len(tokens) < 3 || !final {
+		t.Fatalf("expected one report per turn + a final one, got %v (final=%v)", tokens, final)
+	}
+	for i := 1; i < len(tokens); i++ {
+		if tokens[i] < tokens[i-1] {
+			t.Fatalf("cumulative usage must never decrease: %v", tokens)
+		}
+	}
+	if tokens[len(tokens)-1] != r.Usage.Tokens {
+		t.Fatalf("final report %d != session usage %d", tokens[len(tokens)-1], r.Usage.Tokens)
 	}
 }

@@ -375,6 +375,20 @@ describe.skipIf(!up)('admin module (Postgres, REST + tRPC)', () => {
     expect(gw.calls.at(-1)).toEqual({ tenantId: A, integrationId: jiraId });
     gw.results.delete(jiraId);
     expect((await http('POST', `/v1/admin/integrations/${jiraId}:test`, { token: 'root' })).json.health.status).toBe('healthy');
+    // connector directory: any member sees name / kind / on-off / health, never config or secret metadata
+    // usage (Most used): agent calls through the gateway in the last 30 days, attributed via the backend id
+    for (const [i, at] of [[1, 'now()'], [2, 'now()'], [3, "now() - interval '40 days'"]] as const) {
+      await q(`INSERT INTO tools.invocations (invocation_id, tenant_id, tool_id, capability, backend, side_effect_class, input_hash, ok, trust, elapsed_ms, created_at)
+               VALUES ($1, $2, 'issue.get', 'issue.get', 'jira', 'SE0', 'h', true, 'internal', 5, ${at})`, [`inv_dir_${i}`, A]);
+    }
+    const dir = await http('GET', '/v1/admin/integrations/directory', { token: 'vic' });
+    expect(dir.status).toBe(200);
+    expect(dir.json.canManage).toBe(false);
+    expect(dir.json.items.find((i: { integrationId: string }) => i.integrationId === jiraId)).toEqual({ integrationId: jiraId, kind: 'jira', name: 'Jira Cloud', enabled: true, health: 'healthy', updatedAt: expect.any(String), uses30d: 2, lastUsedAt: expect.any(String) });
+    expect(dir.body).not.toContain('acme.atlassian.net');
+    expect(dir.body).not.toContain('hasSecret');
+    expect((await trpc('admin.integrations.directory', 'root')).data).toMatchObject({ canManage: true });
+    expect((await http('GET', '/v1/admin/integrations/directory')).status).toBe(401);
     // rotate secret: write-only, health reset
     const rot = await http('PATCH', `/v1/admin/integrations/${jiraId}`, { token: 'root', body: { secret: 'rotated-token-xyz' } });
     expect(rot.json).toMatchObject({ hasSecret: true, health: { status: 'unknown' } });

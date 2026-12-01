@@ -21,6 +21,9 @@ function defaultProtoDir(): string {
   return resolve(here, '../../../../../api/proto');
 }
 
+/** Inbound gRPC bearer token acceptable outside local/dev/test: long enough and not an obvious dev placeholder. */
+export const isStrongGrpcToken = (t: string | undefined): boolean => !!t && t.trim().length >= 16 && !/dev|changeme|password|secret|example|test/i.test(t);
+
 export const EnvSchema = z.object({
   MSN_ENV: z.enum(['local', 'dev', 'test', 'staging', 'prod']).default('local'),
   MSN_VERSION: z.string().default('0.1.0'),
@@ -40,6 +43,11 @@ export const EnvSchema = z.object({
   MSN_NATS_STREAM: z.string().default('MSN_EVENTS'),
   MSN_OUTBOX_INTERVAL_MS: int(1000),
   MSN_OUTBOX_BATCH: int(100),
+  /** Publish attempts per outbox row before it is moved to events.outbox_dead_letters (the tenant's stream continues). */
+  MSN_OUTBOX_MAX_ATTEMPTS: z.coerce.number().int().positive().default(10),
+  /** Exponential backoff between attempts of one row: base·2^(n-1), capped. */
+  MSN_OUTBOX_BACKOFF_BASE_MS: int(1000),
+  MSN_OUTBOX_BACKOFF_MAX_MS: int(300_000),
   MSN_INBOX_SWEEP_INTERVAL_MS: int(60_000),
 
   MSN_PROTO_DIR: z.string().default(defaultProtoDir()),
@@ -56,7 +64,7 @@ export const EnvSchema = z.object({
   /** harness-ops: harness-runner (HarnessAdminService + HarnessService control RPCs) address and per-call deadline. */
   MSN_HARNESS_ADDR: z.string().default('localhost:50061'),
   MSN_HARNESS_DEADLINE_MS: int(5000),
-  /** When set, inbound gRPC calls must carry `authorization: Bearer <token>` (mTLS is the production plan). */
+  /** When set, inbound gRPC calls must carry `authorization: Bearer <token>` (mTLS is the production plan). Required in staging/prod. */
   MSN_GRPC_TOKEN: z.string().optional(),
 
   MSN_BLOB_DRIVER: z.enum(['s3', 'fs']).default('s3'),
@@ -85,6 +93,9 @@ export const EnvSchema = z.object({
 }).superRefine((c, ctx) => {
   if (c.MSN_AUTH_DEV_TOKENS && !['local', 'dev', 'test'].includes(c.MSN_ENV)) {
     ctx.addIssue({ code: 'custom', path: ['MSN_AUTH_DEV_TOKENS'], message: 'dev tokens are only allowed when MSN_ENV is local/dev/test' });
+  }
+  if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_GRPC_TOKEN)) {
+    ctx.addIssue({ code: 'custom', path: ['MSN_GRPC_TOKEN'], message: 'a non-dev gRPC bearer token (≥ 16 chars) is required when MSN_ENV is staging/prod' });
   }
 });
 

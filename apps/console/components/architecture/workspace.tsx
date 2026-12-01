@@ -51,7 +51,7 @@ export function ArchitectureWorkspace({ projects, init, roles }: { projects: Arr
         <div role="tablist" aria-label="Architecture sections" className="flex gap-1">
           {(['documents', 'adrs'] as const).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
-              className={`rounded-lg px-3 py-1.5 text-sm ${tab === t ? 'bg-zinc-900 text-white dark:bg-white dark:text-zinc-900' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}>{t === 'documents' ? 'Documents & diagrams' : 'Decisions (ADRs)'}</button>
+              className="pill">{t === 'documents' ? 'Documents & diagrams' : 'Decisions (ADRs)'}</button>
           ))}
         </div>
         {roles.canWrite ? (
@@ -75,7 +75,7 @@ export function ArchitectureWorkspace({ projects, init, roles }: { projects: Arr
                 {docs.data.items.map((d) => (
                   <li key={d.documentId}>
                     <button type="button" onClick={() => setDocumentId(d.documentId)} aria-current={documentId === d.documentId}
-                      className={`w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-inset ${documentId === d.documentId ? 'bg-indigo-50 ring-indigo-300 dark:bg-indigo-950/50 dark:ring-indigo-700' : 'ring-zinc-200 hover:bg-zinc-50 dark:ring-zinc-800 dark:hover:bg-zinc-800/60'}`}>
+                      className={`w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-inset ${documentId === d.documentId ? 'bg-hover ring-transparent dark:bg-hover-dark' : 'ring-line hover:bg-sidebar dark:ring-line-dark dark:hover:bg-sidebar-dark'}`}>
                       <span className="block break-words font-medium">{d.title}</span>
                       <span className="muted mt-0.5 flex flex-wrap items-center gap-1.5 text-xs"><Level value={d.riskTier} /> {d.currentVersion ? `v${d.currentVersion}` : 'no current version'} · {d.diagramCount} diagram{d.diagramCount === 1 ? '' : 's'}
                         {d.pendingVersion ? <Badge value={archStatusKey('pending_approval')} label={`v${d.pendingVersion} pending`} /> : null}</span>
@@ -114,10 +114,10 @@ function GenerateForm({ projectId, documentId, onDone }: { projectId: string; do
   }
   return (
     <form onSubmit={submit} className="card space-y-3" aria-label="Generate architecture from repository">
-      <p className="text-sm">The Architect Agent extracts real models from the repository: ERD from <span className="mono">db/postgres/migrations/*.sql</span>, API from <span className="mono">api/proto/**/*.proto</span>, containers from the services layout and the gRPC clients between services. Deterministic — no LLM involved.</p>
+      <p className="text-sm">Builds diagrams straight from the repository: ERD from <span className="mono">db/postgres/migrations/*.sql</span>, API from <span className="mono">api/proto/**/*.proto</span>, containers from the services layout. No LLM involved.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">Repository (configured in the AI service) <input name="repo" required defaultValue="msn-aisdlc" className="font-mono" /></label>
-        <label className="flex flex-col gap-1 text-sm">Title (new document) <input name="title" maxLength={300} placeholder="<repo> — generated architecture" /></label>
+        <label className="flex flex-col gap-1 text-sm">Title (new document) <input name="title" maxLength={300} placeholder="<repo> architecture" /></label>
       </div>
       <Kinds name="kinds" kinds={REPO_KINDS} defaults={['erd', 'api', 'c4_container']} />
       <div className="flex flex-wrap gap-4 text-sm">
@@ -127,7 +127,7 @@ function GenerateForm({ projectId, documentId, onDone }: { projectId: string; do
       </div>
       <div className="flex items-center gap-2"><button className="btn-brand" disabled={m.isPending}>{m.isPending ? 'Generating…' : 'Generate'}</button><MutationStatus error={m.error} pending={m.isPending} /></div>
       {m.data ? <Notice tone={m.data.warnings.length ? 'warn' : 'ok'}>
-        {m.data.unchanged ? 'Repository unchanged since the current version — no new version.' : `Saved v${m.data.version?.version} (${m.data.generator}); ${m.data.links} code link${m.data.links === 1 ? '' : 's'} updated.`}
+        {m.data.unchanged ? 'Repository unchanged since the current version. No new version created.' : `Saved v${m.data.version?.version} (${m.data.generator}); ${m.data.links} code link${m.data.links === 1 ? '' : 's'} updated.`}
         {m.data.warnings.length ? <><br />Warnings: {m.data.warnings.join(' · ')} <button type="button" className="underline" onClick={() => onDone(m.data!.document.documentId)}>Open document</button></> : null}
       </Notice> : null}
     </form>
@@ -144,7 +144,7 @@ function DraftForm({ workItemId, documentId, onDone }: { workItemId: string | nu
   }
   return (
     <form onSubmit={submit} className="card space-y-3" aria-label="Draft architecture from a work item">
-      <p className="text-sm">The Architect Agent drafts C4 / sequence diagrams and ADR proposals from the work item and its latest spec through the Model Gateway. The spec is passed as data; the output is validated before it is stored, ADRs stay <em>proposed</em> until accepted via the Inbox.</p>
+      <p className="text-sm">The Architect Agent drafts diagrams and decisions (ADRs) from the work item spec. ADRs stay <em>proposed</em> until approved.</p>
       <label className="flex flex-col gap-1 text-sm sm:max-w-md">Work item id <input name="wi" required defaultValue={workItemId ?? ''} className="font-mono" placeholder="wi_…" /></label>
       <Kinds name="kinds" kinds={DRAFT_KINDS} defaults={['c4_context', 'c4_container', 'sequence']} />
       <div className="flex flex-wrap gap-4 text-sm">

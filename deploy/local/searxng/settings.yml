@@ -1,0 +1,14 @@
+# SearXNG for the Workspace assistant's console-side web search (apps/console/lib/server/web-search.ts).
+# Local development only. Free, self-hosted metasearch: no API key, no per-query cost.
+use_default_settings: true
+server:
+  # Local-only placeholder; use a random value (SEARXNG_SECRET env) anywhere else.
+  secret_key: "msn-local-dev-searxng-secret-change-me"
+  # The bot limiter needs a Valkey/Redis instance; the only client here is the console server on localhost.
+  limiter: false
+  image_proxy: false
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json # the console calls /search?format=json

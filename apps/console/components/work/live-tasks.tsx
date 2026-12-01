@@ -15,7 +15,7 @@ export function LiveTasks({ workItemId, initial, canSteer }: { workItemId: strin
   const q = trpc.workItems.get.useQuery({ id: workItemId }, { refetchInterval: 5000, refetchIntervalInBackground: false });
   const tasks = q.data?.tasks ?? initial;
   const [selected, setSelected] = useState<string | null>(() => initial.find((t) => ACTIVE.has(t.status))?.taskId ?? null);
-  if (tasks.length === 0) return <p className="muted text-sm">No tasks yet — they appear once the plan is sealed.</p>;
+  if (tasks.length === 0) return <p className="muted text-sm">No tasks yet. They appear once the plan is ready.</p>;
   const sel = tasks.find((t) => t.taskId === selected) ?? null;
   return (
     <div className="space-y-4">
@@ -25,9 +25,9 @@ export function LiveTasks({ workItemId, initial, canSteer }: { workItemId: strin
           <thead><tr><th scope="col">Task</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Verification</th><th scope="col">Proof</th><th scope="col">SE</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
           <tbody>
             {tasks.map((t) => (
-              <tr key={t.taskId} className={t.taskId === selected ? 'bg-indigo-50/60 dark:bg-indigo-950/40' : ''}>
+              <tr key={t.taskId} className={t.taskId === selected ? 'bg-hover dark:bg-hover-dark' : ''}>
                 <td><Link href={`/tasks/${encodeURIComponent(t.taskId)}`} className="font-medium">{t.title}</Link><div className="mono muted">{t.nodeId}</div></td>
-                <td>{t.role ?? '—'}</td>
+                <td>{t.role ?? '-'}</td>
                 <td><Badge value={t.status} /></td>
                 <td><Badge value={t.verificationStatus} /></td>
                 <td><Level value={t.proofLevel} /></td>
@@ -44,7 +44,7 @@ export function LiveTasks({ workItemId, initial, canSteer }: { workItemId: strin
       </div>
       {sel ? (
         <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
-          <div><h3 className="mb-2 text-sm">Live events — {sel.title}</h3><EventStream taskId={sel.taskId} compact /></div>
+          <div><h3 className="mb-2 text-sm">Live events: {sel.title}</h3><EventStream taskId={sel.taskId} compact /></div>
           <div><h3 className="mb-2 text-sm">Steer</h3>{canSteer ? <SteerForm taskId={sel.taskId} disabled={['completed', 'cancelled', 'failed'].includes(sel.status)} /> : <p className="muted text-sm">Requires member, lead, approver or admin.</p>}</div>
         </div>
       ) : null}

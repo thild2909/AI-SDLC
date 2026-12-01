@@ -90,8 +90,8 @@ export function securityRows<C extends { method: string; result: string }>(check
   });
 }
 
-/** Matrix cell label: number of evidence items at that proof level (or "—"). */
-export const matrixCell = (cells: Record<string, string[]>, level: string) => (cells[level]?.length ? String(cells[level]!.length) : '—');
+/** Matrix cell label: number of evidence items at that proof level (or "-"). */
+export const matrixCell = (cells: Record<string, string[]>, level: string) => (cells[level]?.length ? String(cells[level]!.length) : '-');
 
 export function approvalSummary(a: { state: string; approvers: string[]; missing: number; required: { approvals: number; twoPerson: boolean; humanApproverRole: boolean } }): string {
   if (a.state === 'approved') return `Approved by ${a.approvers.join(', ')}`;

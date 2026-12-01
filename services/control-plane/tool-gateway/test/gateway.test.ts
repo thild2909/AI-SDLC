@@ -136,7 +136,7 @@ describe('ToolGateway — retry, fallback, final codes', () => {
     const a = new FakeBackend('gh', [{ hang: true }]);
     const b = new FakeBackend('gl', [[1]]);
     const { gw } = setup({ backends: [a, b], spec: { toolId: 'pr.create', capability: 'pr.create', sideEffectClass: 'SE2', effects: ['mutates_target'], timeoutMs: 20, input: z.object({}) } });
-    const env = await gw.invoke('pr.create', {}, ctx);
+    const env = await gw.invoke('pr.create', {}, { ...ctx, idempotencyKey: 'k-timeout', fencingToken: 1 });
     expect(env.error!.code).toBe('TIMEOUT');
     expect(env.error!.message).toMatch(/may have taken effect/);
     expect(a.calls).toHaveLength(1);
@@ -462,9 +462,9 @@ describe('ToolGateway — ownership ledger integration', () => {
   });
   it('a branch created through the gateway is owned by the task; other tasks are denied', async () => {
     const { gh, gw } = scm();
-    expect((await gw.invoke('git.branch.create', { branch: 'msn/task1' }, ctx)).ok).toBe(true);
+    expect((await gw.invoke('git.branch.create', { branch: 'msn/task1' }, { ...ctx, idempotencyKey: 'k-br', fencingToken: 1 })).ok).toBe(true);
     expect((await gw.ownership.listActive('t1', 'task1')).map((r) => r.externalRef)).toEqual(['o/r:msn/task1']);
-    expect((await gw.invoke('git.commit', { branch: 'msn/task1' }, ctx)).ok).toBe(true);
+    expect((await gw.invoke('git.commit', { branch: 'msn/task1' }, { ...ctx, idempotencyKey: 'k-commit', fencingToken: 1 })).ok).toBe(true);
     expect((await gw.invoke('git.commit', { branch: 'msn/task1' }, { ...ctx, taskId: 'task2' })).error!.code).toBe('PERMISSION_DENIED');
     expect((await gw.invoke('git.commit', { branch: 'msn/task1' }, { ...ctx, taskId: undefined })).error!.code).toBe('PERMISSION_DENIED');
     expect(gh.calls).toHaveLength(2);
@@ -539,6 +539,20 @@ describe('ToolGateway — idempotency, fencing & Reconcile', () => {
     const replay = await ambiguous.gw.invoke('pr.open', { title: 't' }, k);
     expect(replay).toMatchObject({ ok: false, replayed: true, error: { code: 'TIMEOUT' } });
     expect(ambiguous.gh.calls).toHaveLength(1);
+  });
+  it('a non-idempotent SE2+ write without an idempotency key is rejected before any backend call; idempotent writes and reads are not', async () => {
+    const gh = new FakeBackend('gh', [[{ number: 7 }], [{ ok: 1 }]]);
+    const registry = new ToolRegistry();
+    registry.register({ toolId: 'pr.open', capability: 'pr.open', version: '1.0.0', summaryForAgent: 'p', sideEffectClass: 'SE2', riskLevel: 'medium', effects: ['mutates_target'], input: z.object({}), backends: [{ id: 'gh', trust: 'high' }] });
+    registry.register({ toolId: 'label.set', capability: 'label.set', version: '1.0.0', summaryForAgent: 'l', sideEffectClass: 'SE2', riskLevel: 'medium', effects: ['mutates_target', 'idempotent'], input: z.object({}), backends: [{ id: 'gh', trust: 'high' }] });
+    const gw = new ToolGateway({ registry, backends: [gh] });
+    const env = await gw.invoke('pr.open', {}, ctx);
+    expect(env.error).toMatchObject({ code: 'BAD_INPUT' });
+    expect(env.error!.message).toMatch(/idempotency_key/);
+    expect(gh.calls).toHaveLength(0);
+    expect((await gw.invoke('pr.open', {}, { ...ctx, idempotencyKey: 'k-pr', fencingToken: 1 })).ok).toBe(true);
+    expect((await gw.invoke('label.set', {}, ctx)).ok).toBe(true);
+    expect(gh.calls).toHaveLength(2);
   });
   it('a policy denial does not consume the idempotency key', async () => {
     const gh = new FakeBackend('gh', [[{ number: 7 }]]);

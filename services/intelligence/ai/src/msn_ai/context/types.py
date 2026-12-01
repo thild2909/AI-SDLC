@@ -25,7 +25,9 @@ class InstructionDelivery(StrEnum):
 
 Framing = Literal["instruction", "reference", "data"]
 Transform = Literal["truncated", "summarized", "digest"]
-LedgerOp = Literal["truncate", "summarize", "merge", "drop", "dedupe", "neutralize"]
+#: "quarantine": content scored above the injection/jailbreak threshold (core.safety) was KEPT but re-framed as
+#: untrusted data with an explicit warning — never silently dropped.
+LedgerOp = Literal["truncate", "summarize", "merge", "drop", "dedupe", "neutralize", "quarantine"]
 
 
 class _M(BaseModel):
@@ -97,7 +99,7 @@ class GraphFact(_M):
 
 
 class GraphProvider(Protocol):
-    """KG neighbour facts (implemented by msn_ai.knowledge on Neo4j)."""
+    """KG neighbour facts (implemented by msn_ai.knowledge on PostgreSQL)."""
 
     def neighbors(self, node_id: str, rels: list[str] | None, depth: int) -> list[GraphFact]: ...
 

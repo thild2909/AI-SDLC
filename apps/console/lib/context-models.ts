@@ -6,9 +6,9 @@
 import type { Tone } from './status';
 
 export const CM_TABS = [
-  { id: 'templates', label: 'Context templates' },
-  { id: 'inspection', label: 'Context inspection' },
-  { id: 'models', label: 'Models' },
+  { id: 'templates', label: 'Templates' },
+  { id: 'inspection', label: 'Inspect a build' },
+  { id: 'models', label: 'Models & routing' },
   { id: 'usage', label: 'Usage & cost' },
   { id: 'tools', label: 'Tools & MCP' },
 ] as const;
@@ -92,9 +92,9 @@ export function spendRows(groups: Array<{ key: string; costUsd: number; share: n
   return groups.slice(0, limit).map((g) => ({ label: g.key, value: g.costUsd, share: g.share }));
 }
 
-export const formatTokens = (n: number | null | undefined) => (n == null ? '—' : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
-export const formatMs = (n: number | null | undefined) => (n == null ? '—' : n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${Math.round(n)} ms`);
-export const pct = (v: number | null | undefined) => (v == null ? '—' : `${Math.round(v * 1000) / 10}%`);
+export const formatTokens = (n: number | null | undefined) => (n == null ? '-' : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+export const formatMs = (n: number | null | undefined) => (n == null ? '-' : n >= 1000 ? `${(n / 1000).toFixed(2)} s` : `${Math.round(n)} ms`);
+export const pct = (v: number | null | undefined) => (v == null ? '-' : `${Math.round(v * 1000) / 10}%`);
 
 /** Routing override text → object (admin JSON editor). */
 export function parseOverride(text: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {

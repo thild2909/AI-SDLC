@@ -20,10 +20,9 @@ sidebar (`lib/nav.ts`, `components/nav.tsx`). Key surfaces:
 | `/reviews`, `/reviews/[id]` | Code & Reviews (docs/modules/reviews.md): change sets (filters status / project / needs my review, new from task diff, GitHub PR or pasted diff); detail with unified + side-by-side diff, inline threads, AI findings (Apply with confirmation / Reject with reason), AC × proof-level traceability, security & docs checks (G4/GD), activity; approve / request changes gated by RBAC + tier rules. Logic `lib/reviews.ts`, tests `test/reviews.test.ts`. |
 
 Chat: `POST /api/chat` (same-origin, session required) streams NDJSON `ChatEvent`s (`lib/chat.ts`). `lib/server/assistant.ts` uses the
-Anthropic TypeScript SDK beta tool runner (streaming, adaptive thinking, effort `medium`, server-side refusal fallback
-`fallbacks: "default"`) with tools over the platform tRPC API, called with the user's own token. Credentials:
-`ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN` / `ant auth login` profile); `ANTHROPIC_BASE_URL` may point at the model gateway;
-`MSN_ASSISTANT_MODEL` overrides the model (default `claude-opus-5-5`). Conversations are stored in the browser (localStorage).
+Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`, formerly the Claude Code SDK; platform tools as an in-process MCP server, built-in Claude Code tools disabled; streaming, adaptive thinking, effort `medium`, refusal `fallbackModel`) with tools over the platform tRPC API, called with the user's own token. Credentials:
+`ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN`), inherited by the spawned Claude Code process; `ANTHROPIC_BASE_URL` may point at the model gateway;
+`MSN_ASSISTANT_MODEL` overrides the model (default `claude-opus-5-5`). Provider (Settings → Workspace assistant, or `MSN_ASSISTANT_PROVIDER`): Claude, or **DeepSeek** through its Anthropic-compatible API — same Agent SDK harness, Claude Code pointed at `https://api.deepseek.com/anthropic` (override `DEEPSEEK_ANTHROPIC_BASE_URL`) with `DEEPSEEK_API_KEY` and every model slot pinned to `deepseek-flash` / `deepseek-v4-pro`; effort maps to DeepSeek's low/high/max; no refusal fallback (`lib/server/assistant-backend.ts`). Conversations are stored in the browser (localStorage).
 
 ## Run
 
@@ -99,7 +98,6 @@ Port: 3000.
 
 ## Gaps / deviations
 
-- OIDC authorization-code + PKCE login is a placeholder (no flow sets `msn_session` yet).
 - Memory admin: the AI service has no HTTP memory API and there is no platform proxy contract (`/v1/memory*` is not served by
   the platform) — the page is a typed stub with a not-connected state; transition/forget forms will be added with the API.
 - No repository list procedure on the platform (added repos are confirmed inline only).

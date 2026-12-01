@@ -17,7 +17,7 @@ export default async function Architecture({ searchParams }: { searchParams: Pro
   return (
     <>
       <ModuleHeader layer="Engineering Workspace" title="Architecture & Diagrams" Icon={Network}
-        subtitle="System designs per project — C4, sequence, data-flow, ERD and API diagrams with immutable versions, visual diffs, decisions (ADRs) and links to the real source code. Generated from the repository or drafted by the Architect Agent." />
+        subtitle="Versioned diagrams (C4, sequence, data flow, ERD, API) and decisions (ADRs), linked to the source code." />
       {!projects.ok ? <ErrorPanel error={projects.error} context="projects.list" /> : (
         <ArchitectureWorkspace
           projects={projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name }))}

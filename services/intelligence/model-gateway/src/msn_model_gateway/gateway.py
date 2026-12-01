@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -32,9 +33,11 @@ from .metering import (
     cost_usd,
     crossed,
     envelope,
+    is_priced,
     task_key,
     tenant_key,
     tenant_period,
+    usd_budgeted,
 )
 from .metrics import GatewayMetrics
 from .overrides import ActiveOverride, effective_config, effective_policy
@@ -42,6 +45,7 @@ from .persistence import InMemoryOverrideStore, InMemoryUsageLedger, OverrideSto
 from .ratelimit import RateLimiter
 from .redaction import Redactor, RedactionReport, redact_text
 from .routing import Candidate, ModelCatalog, RoutePlan, RoutingError, estimate_input_tokens, plan_route
+from .tracing import annotate, request_span
 
 log = structlog.get_logger(__name__)
 Endpoint = Literal["chat", "messages", "embeddings"]
@@ -229,12 +233,26 @@ class Gateway:
             if e.status == 403:
                 self.metrics.denials.inc({"tenant": tenant, "reason": "policy"})
             raise GatewayError(e.status, e.code, f"{e.message}: {'; '.join(e.reasons)}" if e.reasons else e.message) from None
+        if usd_budgeted(policy, principal.task_id):
+            plan = self._priced_only(tenant, plan, self.cfg, "embedding" if endpoint == "embeddings" else "chat")
         ctx = RequestCtx(self, uuid.uuid4().hex, endpoint, tenant, principal.task_id, policy, plan, self.clock(),
                          attribution={k: v for k, v in principal.extra.items() if isinstance(v, str) and v},
                          override_version=active.version if active else 0, est_tokens=est, router=rt.router)
         if holder is not None:
             holder.append(ctx)
         return ctx
+
+    def _priced_only(self, tenant: str, plan: RoutePlan, cfg: GatewayConfig, mode: str) -> RoutePlan:
+        """A USD budget can only be enforced on priced models: unpriced candidates are dropped (fail closed)."""
+        keep = [c for c in plan.candidates if is_priced(cfg, c, mode)]
+        if len(keep) == len(plan.candidates):
+            return plan
+        if not keep:
+            raise self._deny(tenant, "unpriced_model", 403, "permission_error",
+                             f"model '{plan.requested}' has no price configured and the tenant has a USD budget; "
+                             "add it to the gateway price table")
+        dropped = [(c.id, "unpriced under USD budget") for c in plan.candidates if c not in keep]
+        return dataclasses.replace(plan, candidates=keep, rejected=[*plan.rejected, *dropped])
 
     async def _redact(self, ctx: RequestCtx, body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
         out, report = await self.redactor.redact_request(body, secrets=ctx.policy.redact_secrets, pii=ctx.policy.redact_pii, fields=fields)
@@ -369,6 +387,10 @@ class Gateway:
             if n:
                 self.metrics.tokens.inc({**lbl, "token_type": ttype}, n)
         usd = cost_usd(self.cfg, served, usage, mode)
+        # request span (non-streamed) / HTTP server span (streamed, metered at end of stream): usage numbers only
+        annotate({"gen_ai.usage.input_tokens": usage.prompt_total, "gen_ai.usage.output_tokens": usage.output_tokens,
+                  "msn.cache_read_tokens": usage.cache_read_tokens, "msn.cost_usd": usd, "msn.provider": served.provider.id,
+                  "msn.deployment": served.id, "msn.metered_outcome": outcome})
         self.metrics.cost.inc(lbl, usd)
         self.metrics.latency.observe(now - ctx.started, lbl)
         self.metrics.requests.inc({"endpoint": ctx.endpoint, **lbl, "outcome": outcome})
@@ -473,11 +495,30 @@ class Gateway:
     async def _ledgered(self, endpoint: Endpoint, principal: Principal, body: dict[str, Any],
                         fn: Callable[[list[RequestCtx]], Awaitable[Result]]) -> Result:
         holder: list[RequestCtx] = []
-        try:
-            return await fn(holder)
-        except GatewayError as e:
-            await self._record_failure(endpoint, principal, body, holder[0] if holder else None, e)
-            raise
+        requested = body.get("model")
+        async with request_span(endpoint, principal.tenant_id or "", requested if isinstance(requested, str) else "") as span:
+            try:
+                res = await fn(holder)
+            except GatewayError as e:
+                await self._record_failure(endpoint, principal, body, holder[0] if holder else None, e)
+                raise
+            finally:
+                if span is not None and holder:
+                    self._trace_route(span, holder[0])
+            if span is not None:
+                annotate({"msn.outcome": "ok", "msn.stream": res.stream is not None}, span)
+            return res
+
+    def _trace_route(self, span: Any, ctx: RequestCtx) -> None:
+        """Route facts on the request span: ids, counts and flags only — never message content."""
+        served = ctx.served or ctx.current
+        primary = ctx.plan.candidates[0] if ctx.plan.candidates else None
+        annotate({"msn.tenant_id": ctx.tenant_id, "msn.task_id": ctx.task_id, "msn.request_id": ctx.request_id,
+                  "msn.model_tier": self._tier_of(ctx.plan.requested), "msn.provider": served.provider.id if served else None,
+                  "msn.deployment": served.id if served else None, "gen_ai.response.model": served.deployment.model if served else None,
+                  "msn.attempts": len(ctx.attempts), "msn.failover": bool(served and primary and served.id != primary.id),
+                  "msn.redactions": ctx.redaction.total, "msn.candidates": len(ctx.plan.candidates),
+                  "msn.agent_role": ctx.attribution.get("agent_role")}, span)
 
     def _response_scan(self, ctx: RequestCtx, texts: list[str]) -> list[str]:
         """LLM_RESPONSE: count (and if the tenant asks, redact) secrets/PII in model output."""
@@ -491,6 +532,14 @@ class Gateway:
             self.metrics.redactions.inc({"tenant": ctx.tenant_id, "phase": "LLM_RESPONSE", "kind": kind}, n)
         return out
 
+    def _reject_stream_if_redacting(self, ctx: RequestCtx, stream: bool) -> None:
+        """Streamed output cannot be redacted reliably (a secret may span chunks and is already sent when detected),
+        so a tenant with `redact_response` must use non-streamed calls. Rejected before any upstream call."""
+        if stream and ctx.policy.redact_response:
+            raise self._deny(ctx.tenant_id, "redact_response_stream", 400, "invalid_request_error",
+                             "stream=true is not allowed for this tenant: response redaction (redact_response) "
+                             "requires a non-streamed request")
+
     # ------------------------------------------------------------------ endpoints
     async def chat_completions(self, principal: Principal, body: dict[str, Any]) -> Result:
         return await self._ledgered("chat", principal, body, lambda h: self._chat_completions(principal, body, h))
@@ -501,6 +550,7 @@ class Gateway:
         ctx = await self._prepare(principal, "chat", body, holder)
         body = await self._redact(ctx, body, ("messages",))
         stream = body.get("stream") is True
+        self._reject_stream_if_redacting(ctx, stream)
         client_wants_usage = bool((body.get("stream_options") or {}).get("include_usage"))
         params = {k: v for k, v in body.items() if k in CHAT_PARAMS}
         if stream:
@@ -518,7 +568,8 @@ class Gateway:
                         m["content"] = t
             await self.meter(ctx, Usage.from_openai(resp.usage), stream=False)
             return Result(self._headers(ctx), body=out)
-        return await self._stream_result(ctx, resp, self._chat_frames(ctx, client_wants_usage))
+        texts: list[str] = []
+        return await self._stream_result(ctx, resp, self._chat_frames(ctx, client_wants_usage, texts), texts)
 
     async def messages(self, principal: Principal, body: dict[str, Any], anthropic_beta: str | None = None) -> Result:
         return await self._ledgered("messages", principal, body,
@@ -533,6 +584,7 @@ class Gateway:
         ctx = await self._prepare(principal, "messages", body, holder)
         body = await self._redact(ctx, body, ("messages", "system"))
         stream = body.get("stream") is True
+        self._reject_stream_if_redacting(ctx, stream)
         params = {k: v for k, v in body.items() if k in MESSAGES_PARAMS}
         md = body.get("metadata")
         if isinstance(md, dict) and isinstance(md.get("user_id"), str):
@@ -550,7 +602,8 @@ class Gateway:
                     b["text"] = t
             await self.meter(ctx, Usage.from_anthropic(out.get("usage")), stream=False)
             return Result(self._headers(ctx), body=out)
-        return await self._stream_result(ctx, resp, self._anthropic_frames(ctx))
+        texts: list[str] = []
+        return await self._stream_result(ctx, resp, self._anthropic_frames(ctx, texts), texts)
 
     async def embeddings(self, principal: Principal, body: dict[str, Any]) -> Result:
         return await self._ledgered("embeddings", principal, body, lambda h: self._embeddings(principal, body, h))
@@ -578,9 +631,11 @@ class Gateway:
         return Result(self._headers(ctx), body=out)
 
     # ------------------------------------------------------------------ streaming
-    async def _stream_result(self, ctx: RequestCtx, stream: Any, framer: Callable[[Any], AsyncIterator[tuple[bytes, Usage | None]]]) -> Result:
+    async def _stream_result(self, ctx: RequestCtx, stream: Any, framer: Callable[[Any], AsyncIterator[tuple[bytes, Usage | None]]],
+                             texts: list[str] | None = None) -> Result:
         """Pre-fetch the first chunk (so failover before first byte is complete and headers name the served route),
-        then stream the rest; breaker success is recorded at the first chunk, metering at the end."""
+        then stream the rest; breaker success is recorded at the first chunk, metering at the end. `texts` collects the
+        streamed output text (filled by the framer); its secrets/PII are counted (LLM_RESPONSE) once the stream ends."""
         token = CURRENT_REQUEST.set(ctx)
         frames = framer(stream)
         try:
@@ -619,6 +674,8 @@ class Gateway:
                 yield _sse_error(ctx.endpoint, "upstream stream interrupted")
             finally:
                 self._release(ctx)
+                if texts:  # count only: redact_response tenants never reach a stream (_reject_stream_if_redacting)
+                    self._response_scan(ctx, ["".join(texts)])
                 await self.meter(ctx, usage, stream=True, outcome=outcome)
 
         return Result(headers, stream=body())
@@ -632,11 +689,17 @@ class Gateway:
         self.metrics.errors.inc({"tenant": ctx.tenant_id, "provider": cand.provider.id, "model": cand.logical or cand.id, "kind": "stream_error"})
         log.warning("stream ended abnormally", request_id=ctx.request_id, error=_err_message(exc)[:200])
 
-    def _chat_frames(self, ctx: RequestCtx, client_wants_usage: bool) -> Callable[[Any], AsyncIterator[tuple[bytes, Usage | None]]]:  # noqa: ARG002
+    def _chat_frames(self, ctx: RequestCtx, client_wants_usage: bool,  # noqa: ARG002
+                     texts: list[str] | None = None) -> Callable[[Any], AsyncIterator[tuple[bytes, Usage | None]]]:
         async def frames(stream: Any) -> AsyncIterator[tuple[bytes, Usage | None]]:
             async for chunk in stream:
                 d = chunk.model_dump(exclude_none=True) if hasattr(chunk, "model_dump") else dict(chunk)
                 d = {k: v for k, v in d.items() if not k.startswith("_")}
+                if texts is not None:
+                    for c in d.get("choices") or []:
+                        content = (c.get("delta") or {}).get("content") if isinstance(c, dict) else None
+                        if isinstance(content, str) and content:
+                            texts.append(content)
                 u = Usage.from_openai(d.get("usage")) if d.get("usage") else None
                 if u is not None and not d.get("choices") and not client_wants_usage:
                     yield b"", u
@@ -647,9 +710,10 @@ class Gateway:
             yield b"data: [DONE]\n\n", None
         return frames
 
-    def _anthropic_frames(self, ctx: RequestCtx) -> Callable[[Any], AsyncIterator[tuple[bytes, Usage | None]]]:  # noqa: ARG002
+    def _anthropic_frames(self, ctx: RequestCtx,  # noqa: ARG002
+                          texts: list[str] | None = None) -> Callable[[Any], AsyncIterator[tuple[bytes, Usage | None]]]:
         async def frames(stream: Any) -> AsyncIterator[tuple[bytes, Usage | None]]:
-            tap = AnthropicUsageTap()
+            tap = AnthropicUsageTap(texts)
             if isinstance(stream, dict):  # provider/mock answered non-streamed: replay it as an Anthropic SSE sequence
                 for data in _message_as_sse(stream):
                     yield data, tap.feed(data)
@@ -758,9 +822,11 @@ def _sse_error(endpoint: str, message: str) -> bytes:
 class AnthropicUsageTap:
     """Incremental SSE parser over Anthropic event-stream bytes; extracts usage from message_start / message_delta."""
 
-    def __init__(self) -> None:
+    def __init__(self, texts: list[str] | None = None) -> None:
         self._buf = ""
         self.usage = Usage()
+        #: When given, `text_delta` fragments are appended (response secret/PII counting).
+        self.texts = texts
 
     def feed(self, data: bytes) -> Usage | None:
         self._buf += data.decode("utf-8", errors="replace").replace("\r\n", "\n")
@@ -781,4 +847,8 @@ class AnthropicUsageTap:
             elif ev.get("type") == "message_delta" and ev.get("usage"):
                 self.usage = _merge_usage(self.usage, Usage.from_anthropic(ev["usage"]))
                 changed = True
+            elif ev.get("type") == "content_block_delta" and self.texts is not None:
+                delta = ev.get("delta") or {}
+                if delta.get("type") == "text_delta" and isinstance(delta.get("text"), str):
+                    self.texts.append(delta["text"])
         return self.usage if changed else None

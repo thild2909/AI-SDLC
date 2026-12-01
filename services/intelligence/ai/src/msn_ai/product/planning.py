@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 from msn_ai.core.vocabulary import AgentRole, RiskTier, SideEffect, at_least
@@ -36,7 +37,7 @@ def needs_contract_first(spec: SpecDraft, tier: RiskTier, slices: int) -> bool:
     return at_least(tier, RiskTier.T3) or slices > 1 or (at_least(tier, RiskTier.T2) and api_like)
 
 
-def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str) -> WorkPlan:
+def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str, touched_paths: Sequence[str] = ()) -> WorkPlan:
     acs = spec.acceptance
     groups = [acs[i:i + SLICE_SIZE] for i in range(0, len(acs), SLICE_SIZE)]
     contract_first = needs_contract_first(spec, tier, len(groups))
@@ -92,7 +93,131 @@ def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str) -> WorkPlan:
                                  title="Code review against the spec and architecture rules",
                                  depends_on=list(builders), acceptance_refs=all_ac,
                                  budget=tier_budget(tier, AgentRole.REVIEWER)))
-    return with_verifier(WorkPlan(tasks=tasks, risk_tier=tier))
+    plan = with_devops(WorkPlan(tasks=tasks, risk_tier=tier), spec, tier, touched_paths)
+    return with_verifier(plan)
+
+
+# ------------------------------------------------------------------ DevOps scheduling (infra changes)
+INFRA_PATH = re.compile(r"(^|/)Dockerfile[^/]*$|(^|/)(deploy|deployment|helm|charts|terraform|infra|k8s|kubernetes)(/|$)"
+                        r"|\.tf$|(^|/)\.github/workflows/|docker-compose[^/]*\.ya?ml$|(^|/)compose\.ya?ml$", re.IGNORECASE)
+INFRA_TEXT = re.compile(r"\b(dockerfile|docker[- ]compose|helm(?:\s+chart)?|terraform|kubernetes|k8s manifests?|"
+                        r"github actions|ci (?:pipeline|workflow)|\.github/workflows|deploy(?:ment)? (?:config|manifests?|"
+                        r"pipeline|scripts?))\b", re.IGNORECASE)
+DEVOPS_ID = "T-devops"
+_DEFAULT_INFRA_GLOBS: tuple[tuple[str, str], ...] = (
+    # no leading "**" globs: ownership_conflict treats an empty prefix as "everything" (would serialise all writers)
+    ("dockerfile", "Dockerfile"), ("compose", "docker-compose.yml"), ("helm", "deploy/helm/**"),
+    ("terraform", "deploy/terraform/**"), ("kubernetes", "deploy/k8s/**"), ("k8s", "deploy/k8s/**"),
+    ("github actions", ".github/workflows/**"), ("ci pipeline", ".github/workflows/**"),
+    ("ci workflow", ".github/workflows/**"), (".github/workflows", ".github/workflows/**"), ("deploy", "deploy/**"),
+)
+
+
+def infra_paths(touched_paths: Sequence[str]) -> list[str]:
+    return [p for p in touched_paths if INFRA_PATH.search(p.replace("\\", "/").removeprefix("./"))]
+
+
+def _infra_ownership(paths: Sequence[str], text: str) -> list[str]:
+    if paths:
+        out = []
+        for p in paths:
+            p = p.replace("\\", "/").removeprefix("./")
+            out.append(p if "/" not in p or re.search(r"\.[A-Za-z0-9]+$", p) else f"{p.rstrip('/')}/**")
+        return list(dict.fromkeys(out))
+    low = text.lower()
+    globs = [g for key, g in _DEFAULT_INFRA_GLOBS if key in low]
+    return list(dict.fromkeys(globs)) or ["deploy/**"]
+
+
+def with_devops(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, touched_paths: Sequence[str] = ()) -> WorkPlan:
+    """Schedule a DevOps task when the change touches infrastructure (Dockerfile, deploy/, helm, terraform,
+    .github/workflows, compose) — by touched paths or explicit mentions in the spec — so the DevOps role (and its
+    sandbox/capabilities) does that part instead of a developer. Idempotent (no-op when a DevOps task exists)."""
+    if any(t.role is AgentRole.DEVOPS for t in plan.tasks):
+        return plan
+    infra = infra_paths(touched_paths)
+    text = "\n".join([spec.goal, *spec.constraints, *spec.rules, *(a.statement for a in spec.acceptance)])
+    if not infra and not INFRA_TEXT.search(text):
+        return plan
+    all_ac = [a.ac_id for a in spec.acceptance]
+    refs = [a.ac_id for a in spec.acceptance if INFRA_TEXT.search(a.statement)] or all_ac
+    gate = [t.id for t in plan.tasks if t.output_contract or t.id == "T-threat"]
+    task = PlannedTask(id=DEVOPS_ID, role=AgentRole.DEVOPS, side_effect_class=SideEffect.SE1,
+                       title="Update infrastructure / CI / deployment configuration for the change"
+                             + (f" ({', '.join(infra[:5])})" if infra else ""),
+                       depends_on=gate, acceptance_refs=refs, ownership_paths=_infra_ownership(infra, text),
+                       budget=tier_budget(tier, AgentRole.DEVOPS))
+    tasks = [*plan.tasks, task]
+    # reviewers / security review of the combined diff must also wait for the infra change
+    for t in tasks:
+        if t.id in ("T-review", "T-secreview"):
+            t.depends_on = list(dict.fromkeys([*t.depends_on, DEVOPS_ID]))
+    return WorkPlan(tasks=tasks, risk_tier=plan.risk_tier)
+
+
+# ------------------------------------------------------------------ priority / critical path
+PRIORITY_NOTE = "priority="
+CRITICAL_PATH_NOTE = "critical_path="
+
+
+def prioritize(plan: WorkPlan) -> WorkPlan:
+    """Longest-path (critical path) ordering hints. Weight of a task = its wall-clock budget (≥1); a task's rank is
+    the heaviest path from it to any sink. Priority 1 = start first; ties keep topological order. Tasks on the
+    heaviest chain are flagged `on_critical_path`. The DAG and dependencies are unchanged."""
+    order = plan.topological_order()
+    by_id = {t.id: t for t in plan.tasks}
+    children: dict[str, list[str]] = {t.id: [] for t in plan.tasks}
+    for t in plan.tasks:
+        for d in set(t.depends_on):
+            children[d].append(t.id)
+    weight = {t.id: max(1, t.budget.wall_clock_sec) for t in plan.tasks}
+    rest: dict[str, int] = {}
+    nxt: dict[str, str | None] = {}
+    for tid in reversed(order):
+        best = max(children[tid], key=lambda c: (rest[c], -order.index(c)), default=None)
+        rest[tid] = weight[tid] + (rest[best] if best else 0)
+        nxt[tid] = best
+    pos = {tid: i for i, tid in enumerate(order)}
+    ranked = sorted(order, key=lambda tid: (-rest[tid], pos[tid]))
+    roots = [tid for tid in order if not by_id[tid].depends_on]
+    path: list[str] = []
+    cur = max(roots, key=lambda r: (rest[r], -pos[r])) if roots else None
+    while cur is not None:
+        path.append(cur)
+        cur = nxt[cur]
+    crit = set(path)
+    tasks = [t.model_copy(update={"priority": ranked.index(t.id) + 1, "on_critical_path": t.id in crit})
+             for t in plan.tasks]
+    return plan.model_copy(update={"tasks": tasks})
+
+
+def ordering_notes(plan: WorkPlan) -> list[str]:
+    """`priority=T-contract:1,T-01-dev:2,…` and `critical_path=T-contract>T-01-dev>T-verify` (free-form notes; the
+    proto PlannedTask has no ordering field)."""
+    ranked = sorted((t for t in plan.tasks if t.priority), key=lambda t: t.priority)
+    if not ranked:
+        return []
+    crit = [tid for tid in plan.topological_order() if plan.task(tid).on_critical_path]
+    return [PRIORITY_NOTE + ",".join(f"{t.id}:{t.priority}" for t in ranked), CRITICAL_PATH_NOTE + ">".join(crit)]
+
+
+def apply_ordering_notes(plan: WorkPlan, notes: Sequence[str]) -> WorkPlan:
+    """Inverse of `ordering_notes` (plan_from_pb). Unknown ids / malformed notes are ignored."""
+    prio: dict[str, int] = {}
+    crit: set[str] = set()
+    for n in notes:
+        if n.startswith(PRIORITY_NOTE):
+            for part in n[len(PRIORITY_NOTE):].split(","):
+                tid, _, p = part.rpartition(":")
+                if tid and p.isdigit():
+                    prio[tid] = int(p)
+        elif n.startswith(CRITICAL_PATH_NOTE):
+            crit = {x for x in n[len(CRITICAL_PATH_NOTE):].split(">") if x}
+    if not prio and not crit:
+        return plan
+    tasks = [t.model_copy(update={"priority": prio.get(t.id, t.priority), "on_critical_path": t.id in crit})
+             for t in plan.tasks]
+    return plan.model_copy(update={"tasks": tasks})
 
 
 VERIFY_ID = "T-verify"
@@ -281,7 +406,8 @@ def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str
             break
     agreed = rounds[-1].resolved
     pm = pre_mortem(current, tier) if required else []
-    notes = [f"risk_tier={tier.value}",
+    current = prioritize(current)
+    notes = [f"risk_tier={tier.value}", *ordering_notes(current),
              *(f"round {r.round}: architect {r.architect}; critic: {'; '.join(r.critic) or 'no findings'}"
                for r in rounds),
              *(f"pre-mortem: {p}" for p in pm)]

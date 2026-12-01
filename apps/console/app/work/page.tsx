@@ -57,7 +57,7 @@ export default async function WorkItems({ searchParams }: { searchParams: Promis
                     <td><Badge value={w.status} /></td>
                     <td><Level value={w.riskTier} title={`decided by ${w.riskDecidedBy}`} /></td>
                     <td><Level value={w.autonomy} /></td>
-                    <td className="tabular-nums">{w.ambiguityScore === null ? '—' : w.ambiguityScore.toFixed(2)}</td>
+                    <td className="tabular-nums">{w.ambiguityScore === null ? '-' : w.ambiguityScore.toFixed(2)}</td>
                     <td>{projectName.get(w.projectId) ?? <span className="mono">{w.projectId}</span>}</td>
                     <td><Time iso={w.updatedAt} /></td>
                   </tr>

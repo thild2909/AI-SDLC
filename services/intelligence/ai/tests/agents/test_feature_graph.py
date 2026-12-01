@@ -298,3 +298,60 @@ def test_grpc_background_mode_poll(env: Env) -> None:
     finally:
         ch.close()
         server.stop(None)
+
+
+def test_verdicts_reach_the_execution_graph_hook_and_a_failing_hook_changes_nothing(env: Env) -> None:
+    from msn_ai.agents import FeatureGraphRunner, GraphDeps
+    from msn_ai.agents.harness import GrpcHarness
+    from msn_ai.decision import default_plane
+
+    seen: list[tuple[str, str, int, str]] = []
+
+    def hook(state: Any, t: Any, rec: dict[str, Any], verdict: dict[str, Any]) -> None:
+        seen.append((t.id, t.role.value, int(rec.get("attempt", 0)), verdict["verdict"]))
+        raise RuntimeError("kg down")  # best effort: must not change the graph's decision
+
+    runner = FeatureGraphRunner(deps=GraphDeps(harness=GrpcHarness(env.channel), plane=default_plane(),
+                                               on_verdict=hook), checkpointer=env.checkpointer)
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    view = runner.start(_req(plan, acs))
+    view = runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 7))
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-01-dev": {"verdict": "needs_fix", "guidance": "g"}}})
+    view = runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 9))
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-01-dev": {"verdict": "passed"}}})
+    view = runner.resume(TENANT, view.thread_id, _lease("T-verify", 10))
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-verify": {"verdict": "passed"}}})
+    assert view.status == "completed"
+    assert [s for s in dict.fromkeys(seen)] == [("T-01-dev", "developer", 1, "needs_fix"),
+                                                ("T-01-dev", "developer", 2, "passed"),
+                                                ("T-verify", "verifier", 1, "passed")]
+
+
+def test_dependants_start_from_upstream_heads_fan_in_lists_all(env: Env) -> None:
+    """SCM chaining: a dependant's base_commit = its upstreams' published heads (the harness merges several), so the
+    verifier sees what the builders produced; a root task starts from the work item's base commit."""
+    plan = manual_plan([task("A"), task("B"), task("V", AgentRole.VERIFIER, deps=["A", "B"])])
+    acs = [AcceptanceCriterion(ac_id="AC-1", statement="the change works end to end", given="g", when="w", then="t",
+                               verification_methods=["unit_test"], min_proof_level="P2")]
+    env.harness.heads.update({"A": "sha-a", "B": "sha-b"})
+    runner = env.runner()
+    view = runner.start(_req(plan, acs))
+    view = runner.resume(TENANT, view.thread_id, {"leases": {
+        "A": {"task_id": "p-A", "fencing_token": 3, "expires_at": "2099"},
+        "B": {"task_id": "p-B", "fencing_token": 4, "expires_at": "2099"}}})
+    assert env.harness.started("A")[0].contract.base_commit == "abc123"  # root: work item base
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"A": {"verdict": "passed"}, "B": {"verdict": "passed"}}})
+    view = runner.resume(TENANT, view.thread_id, _lease("V", 9))
+    assert env.harness.started("V")[0].contract.base_commit == "sha-a,sha-b"
+
+
+def test_role_adapter_binding_respects_hook_coverage() -> None:
+    from msn_ai.agents.graph import GraphConfig, adapter_for, parse_role_adapters
+
+    cfg = GraphConfig(role_adapters=parse_role_adapters("reviewer=codex, developer=codex, qa=claude-code, bogus=x"))
+    assert dict(cfg.role_adapters) == {"reviewer": "codex", "developer": "codex", "qa": "claude-code"}
+    dev, rev, qa = task("D"), task("R", AgentRole.REVIEWER), task("Q", AgentRole.QA)
+    assert adapter_for(rev, RiskTier.T1, cfg) == "codex"            # read-only role: unhooked adapter allowed
+    assert adapter_for(dev, RiskTier.T1, cfg) == "claude-code"      # writing role: never bound to an unhooked adapter
+    assert adapter_for(qa, RiskTier.T1, cfg) == "claude-code"
+    assert adapter_for(task("V", AgentRole.VERIFIER), RiskTier.T2, cfg) == "codex"  # cross-vendor verifier unchanged

@@ -4,6 +4,7 @@ package herr
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	"google.golang.org/grpc/codes"
@@ -35,10 +36,55 @@ const (
 	Internal           Code = "INTERNAL"
 )
 
-// Retryable reports whether the code is in the retryable class (docs/03 §12.3).
+// Retryable reports whether the code is in the retryable class (docs/03 §12.3). Aligned with the orchestrator's
+// activity classification (orchestrator internal/activities/errors.go): rate limiting and a busy callee are transient
+// and retried with backoff (RetryBackoff); permission / policy / login / consent / approval denials are never retried
+// (invariant 4), whatever a callee hints.
 func (c Code) Retryable() bool {
-	return c == Timeout || c == UpstreamTransient || c == UpstreamBroken
+	switch c {
+	case Timeout, UpstreamTransient, UpstreamBroken, RateLimited, Busy:
+		return true
+	}
+	return false
 }
+
+// NeverRetry reports the codes that must not be retried even when a callee flags them retryable.
+func (c Code) NeverRetry() bool {
+	switch c {
+	case PermissionDenied, PolicyDeny, NeedLogin, BadInput, ConsentRequired, ApprovalRequired, SandboxNotAttested,
+		StaleFencingToken, BudgetExhausted, BlockedSpec:
+		return true
+	}
+	return false
+}
+
+// RetryBackoff is the wait before retry attempt n (1-based) of a retryable code: exponential from a per-code base
+// (rate limiting backs off hardest), capped at maxRetryBackoff. 0 for codes that are not retried.
+func (c Code) RetryBackoff(attempt int) time.Duration {
+	if !c.Retryable() {
+		return 0
+	}
+	base := 500 * time.Millisecond
+	switch c {
+	case RateLimited:
+		base = 2 * time.Second
+	case Busy:
+		base = time.Second
+	}
+	if attempt < 1 {
+		attempt = 1
+	}
+	d := base
+	for i := 1; i < attempt && d < maxRetryBackoff; i++ {
+		d *= 2
+	}
+	if d > maxRetryBackoff {
+		d = maxRetryBackoff
+	}
+	return d
+}
+
+const maxRetryBackoff = time.Minute
 
 // Proto converts to the generated enum (INTERNAL when unknown).
 func (c Code) Proto() commonv1.ErrorCode {
@@ -155,5 +201,11 @@ func GRPC(err error) error {
 	if errors.As(err, &e) {
 		msg = string(e.Code) + ": " + e.Message
 	}
-	return status.Error(gc, msg)
+	// the typed msn.common.v1.Error rides in the status details: callers (orchestrator Classify) take the exact code
+	// and retryable flag from it instead of guessing from the transport code
+	st := status.New(gc, msg)
+	if d, derr := st.WithDetails(ToProto(err)); derr == nil {
+		return d.Err()
+	}
+	return st.Err()
 }

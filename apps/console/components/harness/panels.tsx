@@ -20,7 +20,7 @@ export function PhaseRail({ phase, state }: { phase: string; state: string }) {
           const current = i === cur;
           return (
             <li key={p} aria-current={current ? 'step' : undefined}
-              className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${current ? TONE_BADGE.info : i < cur ? TONE_BADGE.muted : 'text-zinc-500 ring-zinc-200 dark:ring-zinc-800'}`}>
+              className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${current ? TONE_BADGE.info : i < cur ? TONE_BADGE.muted : 'text-zinc-500 ring-line dark:ring-line-dark'}`}>
               {current ? '● ' : ''}{phaseLabel(p)}
             </li>
           );
@@ -33,7 +33,7 @@ export function PhaseRail({ phase, state }: { phase: string; state: string }) {
 
 function ToolCallRow({ c }: { c: HarnessToolCall }) {
   return (
-    <li className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-800">
+    <li className="rounded-lg border border-line p-2 dark:border-line-dark">
       <details>
         <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm">
           <Badge value={c.status} tone={callTone(c)} />
@@ -49,12 +49,12 @@ function ToolCallRow({ c }: { c: HarnessToolCall }) {
         <div className="mt-2 space-y-2 text-xs">
           <KeyValues items={[
             ['Call id', <Mono key="c">{c.callId}</Mono>],
-            ['Policy decision', c.policyDecisionId ? <span key="p"><Mono>{c.policyDecisionId}</Mono>{c.decidingPolicies.length ? ` by ${c.decidingPolicies.join(', ')}` : ''}</span> : '—'],
-            ['Policy reason', c.policyReason ?? '—'],
-            ['Hooks', c.hookReasons.length ? c.hookReasons.join('; ') : '—'],
-            ['Result', c.errorCode ? `${c.errorCode}${c.message ? ` — ${c.message}` : ''}` : c.message ?? c.status],
-            ['Backend', c.backend ?? '—'],
-            ['Idempotency key', c.idempotencyKey ? <Mono key="i">{c.idempotencyKey.slice(0, 24)}…</Mono> : '—'],
+            ['Policy decision', c.policyDecisionId ? <span key="p"><Mono>{c.policyDecisionId}</Mono>{c.decidingPolicies.length ? ` by ${c.decidingPolicies.join(', ')}` : ''}</span> : '-'],
+            ['Policy reason', c.policyReason ?? '-'],
+            ['Hooks', c.hookReasons.length ? c.hookReasons.join('; ') : '-'],
+            ['Result', c.errorCode ? `${c.errorCode}${c.message ? `: ${c.message}` : ''}` : c.message ?? c.status],
+            ['Backend', c.backend ?? '-'],
+            ['Idempotency key', c.idempotencyKey ? <Mono key="i">{c.idempotencyKey.slice(0, 24)}…</Mono> : '-'],
             ['Requested / completed', <span key="t"><Time iso={c.requestedAt} /> → <Time iso={c.completedAt} /></span>],
           ]} />
           {c.args ? <DataBlock label="Arguments" value={c.args} /> : null}
@@ -69,7 +69,7 @@ function StepCard({ s }: { s: HarnessStep }) {
   const st = stepStats(s);
   const phases = stepPhases(s);
   return (
-    <li className="rounded-xl border border-zinc-200 p-3 dark:border-zinc-800">
+    <li className="rounded-xl border border-line p-3 dark:border-line-dark">
       <div className="flex flex-wrap items-center gap-2">
         <h3>Turn {s.turn}</h3>
         {phases.map((p) => <span key={p} className="chip !px-2 !py-0.5">{phaseLabel(p)}</span>)}
@@ -85,7 +85,7 @@ function StepCard({ s }: { s: HarnessStep }) {
           <summary className="muted cursor-pointer text-xs">{s.events.length} loop event{s.events.length === 1 ? '' : 's'} (verify / attribute / recover / checkpoints)</summary>
           <ol className="mt-1 space-y-0.5 font-mono text-xs">
             {s.events.map((e) => (
-              <li key={e.seq} className="grid grid-cols-[3rem_5.5rem_1fr] gap-2"><span className="muted">#{e.seq}</span><span>{e.phase ? phaseLabel(e.phase) : '—'}</span><span className="break-words">{e.summary}</span></li>
+              <li key={e.seq} className="grid grid-cols-[3rem_5.5rem_1fr] gap-2"><span className="muted">#{e.seq}</span><span>{e.phase ? phaseLabel(e.phase) : '-'}</span><span className="break-words">{e.summary}</span></li>
             ))}
           </ol>
         </details>
@@ -102,7 +102,7 @@ export function LoopTimeline({ d }: { d: Pick<HarnessSession, 'steps' | 'lifecyc
           {d.lifecycle.map((e) => <li key={e.seq} className="grid grid-cols-[3rem_6.5rem_1fr] gap-2"><span className="muted">#{e.seq}</span><span>{e.kind}</span><span className="break-words">{e.summary}</span></li>)}
         </ol>
       ) : null}
-      {d.steps.length === 0 ? <Empty>No turns recorded yet — the journal fills as the agent runs.</Empty> : <ol className="space-y-2" aria-label="Loop steps">{d.steps.map((s) => <StepCard key={s.turn} s={s} />)}</ol>}
+      {d.steps.length === 0 ? <Empty>No turns yet. They appear as the agent runs.</Empty> : <ol className="space-y-2" aria-label="Loop steps">{d.steps.map((s) => <StepCard key={s.turn} s={s} />)}</ol>}
     </div>
   );
 }
@@ -144,7 +144,7 @@ export function BudgetMeters({ dims }: { dims: HarnessSession['budget'] }) {
         return (
           <div key={m.name} className="text-sm">
             <div className="flex justify-between gap-2"><span>{m.label}</span><span className="tabular-nums">{m.used} / {m.limit}{d.limit > 0 ? ` · ${m.pct}%` : ''}</span></div>
-            <div className="h-1.5 rounded bg-zinc-200 dark:bg-zinc-800" role="meter" aria-label={`${m.label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(m.barPct)} aria-valuetext={`${m.used} of ${m.limit} (${m.status})`}>
+            <div className="h-1.5 rounded bg-zinc-200 dark:bg-bubble-dark" role="meter" aria-label={`${m.label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(m.barPct)} aria-valuetext={`${m.used} of ${m.limit} (${m.status})`}>
               <div className={`h-1.5 rounded ${m.tone === 'bad' ? 'bg-red-600' : m.tone === 'warn' ? 'bg-amber-500' : m.tone === 'muted' ? 'bg-zinc-400' : 'bg-indigo-600 dark:bg-indigo-400'}`} style={{ width: `${m.barPct}%` }} />
             </div>
           </div>
@@ -163,10 +163,10 @@ export function SandboxPanel({ s }: { s: HarnessSession['sandbox'] }) {
     <div className="space-y-3">
       <KeyValues items={[
         ['Sandbox', s.sandboxId ? <span key="s"><Mono>{s.sandboxId}</Mono> <Badge value={s.status} tone={s.live ? 'info' : 'muted'} label={s.live ? `live (${s.status})` : s.status} /></span> : <Badge value={s.status} tone="muted" label={`${s.status} · ${s.source}`} />],
-        ['Driver / isolation', `${s.driver ?? '—'} · ${s.isolation ?? '—'} (profile minimum ${s.minIsolation ?? '—'})`],
+        ['Driver / isolation', `${s.driver ?? '-'} · ${s.isolation ?? '-'} (profile minimum ${s.minIsolation ?? '-'})`],
         ['Profile', <span key="p"><Mono>{s.profileId}</Mono> · {s.cpus} CPU · {s.memoryMb} MB · TTL {Math.round(s.ttlSec / 60)} min · {s.readOnlyWorkspace ? 'read-only' : 'writable'} workspace · {s.sideEffects.join(', ')}</span>],
         ['Image', s.imageRef ? <span key="i"><Mono>{s.imageRef}</Mono>{s.imageDigest ? <> @ <Mono title={s.imageDigest}>{s.imageDigest.slice(0, 19)}…</Mono></> : null}</span> : <span className="text-red-700 dark:text-red-300">no pinned image</span>],
-        ['Network', `${s.networkMode ?? '—'}`],
+        ['Network', `${s.networkMode ?? '-'}`],
         ['Credential proxy', <Badge key="c" value={s.credentialProxy} tone={proxyTone} />],
       ]} />
       <div>
@@ -176,8 +176,8 @@ export function SandboxPanel({ s }: { s: HarnessSession['sandbox'] }) {
             ['Status', <Badge key="v" value={a.verified ? 'verified' : 'invalid'} tone={a.verified ? 'ok' : 'bad'} label={a.verified ? 'verified' : 'not verifiable now'} />],
             ['Digest', <Mono key="d">{a.digest}</Mono>],
             ['Signed', a.signed ? `yes (${a.signatureKeyId ?? 'key'})` : 'no (digest only)'],
-            ['Policy bundle', a.policyBundleHash ? <Mono key="pb">{a.policyBundleHash}</Mono> : '—'],
-            ['Kernel', a.kernel ?? '—'],
+            ['Policy bundle', a.policyBundleHash ? <Mono key="pb">{a.policyBundleHash}</Mono> : '-'],
+            ['Kernel', a.kernel ?? '-'],
             ['Issued / expires', <span key="t"><Time iso={a.issuedAt} /> → <Time iso={a.expiresAt} /></span>],
             ...(a.problems.length ? [['Notes', <ul key="n" className="list-disc pl-4">{a.problems.map((p, i) => <li key={i}>{p}</li>)}</ul>] as [ReactNode, ReactNode]] : []),
           ]} />
@@ -192,18 +192,18 @@ export function SandboxPanel({ s }: { s: HarnessSession['sandbox'] }) {
 }
 
 export function AttributionPanel({ items }: { items: HarnessSession['attributions'] }) {
-  if (!items.length) return <Empty>No failures attributed — nothing was retried.</Empty>;
+  if (!items.length) return <Empty>No failures. Nothing was retried.</Empty>;
   return (
     <ol className="space-y-2">
       {items.map((a) => (
-        <li key={`${a.seq}`} className="rounded-lg border border-zinc-200 p-2 text-sm dark:border-zinc-800">
+        <li key={`${a.seq}`} className="rounded-lg border border-line p-2 text-sm dark:border-line-dark">
           <div className="flex flex-wrap items-center gap-2">
             <Badge value={a.failureClass} tone="bad" label={a.failureClass} />
             <span className="muted text-xs">confidence {Math.round(a.confidence * 100)}%</span>
             {a.recoveryPlanned ? <Badge value={a.recoveryPlanned} tone={a.escalated ? 'bad' : 'info'} label={`recovery: ${a.recoveryPlanned}${a.escalated ? ' → escalated' : ''}`} /> : null}
             <span className="muted ml-auto text-xs"><Time iso={a.at} /></span>
           </div>
-          {a.error ? <p className="mt-1 text-xs text-red-700 dark:text-red-300">Attribution unavailable: {a.error} (escalated — no retry without attribution)</p> : <p className="mt-1 break-words">{a.rootCause}</p>}
+          {a.error ? <p className="mt-1 text-xs text-red-700 dark:text-red-300">Attribution unavailable: {a.error} (escalated, no retry without a cause)</p> : <p className="mt-1 break-words">{a.rootCause}</p>}
           {a.rootCauseKey ? <p className="muted mono mt-0.5">{a.rootCauseKey}</p> : null}
         </li>
       ))}
@@ -224,7 +224,7 @@ export function EntropyPanel({ items }: { items: HarnessSession['entropy'] }) {
             <td className="tabular-nums">{e.blocking}</td>
             <td className="tabular-nums">{e.warnings}</td>
             <td><Badge value={e.withinThresholds ? 'passed' : 'failed'} label={e.withinThresholds ? 'within' : 'exceeded'} /></td>
-            <td>{e.evidenceId ? <a href={`/evidence/record/${encodeURIComponent(e.evidenceId)}`} className="mono">{e.evidenceId}</a> : '—'}</td>
+            <td>{e.evidenceId ? <a href={`/evidence/record/${encodeURIComponent(e.evidenceId)}`} className="mono">{e.evidenceId}</a> : '-'}</td>
           </tr>
         ))}</tbody>
       </table>

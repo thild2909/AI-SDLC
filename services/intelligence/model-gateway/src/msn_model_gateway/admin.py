@@ -250,7 +250,8 @@ def build_admin_router(gw: Gateway, authenticate: Any) -> APIRouter:
             elif action == "activate":
                 if not isinstance(b.get("version"), int):
                     return _err(400, "invalid_request_error", "version (int) is required")
-                await cs.activate(tenant, pid, version=b["version"], actor=actor)
+                await cs.activate(tenant, pid, version=b["version"], actor=actor,
+                                  approval_id=str(b.get("approval_id") or "") or None)
             elif action == "discard":
                 await cs.discard(tenant, pid, actor)
             elif action == "approval":

@@ -16,7 +16,8 @@ from .report import BenchmarkReport
 class ReportStore(Protocol):
     def save(self, tenant_id: str, report: BenchmarkReport, gate_exit_code: int | None = None) -> None: ...
     def get(self, tenant_id: str, report_id: str) -> BenchmarkReport | None: ...
-    def latest(self, tenant_id: str, config: str, heldout: bool | None = None) -> BenchmarkReport | None: ...
+    def latest(self, tenant_id: str, config: str, heldout: bool | None = None,
+               simulated: bool | None = None) -> BenchmarkReport | None: ...
 
 
 class InMemoryReportStore:
@@ -31,9 +32,11 @@ class InMemoryReportStore:
     def get(self, tenant_id: str, report_id: str) -> BenchmarkReport | None:
         return next((r for t, r, _ in self._rows if t == tenant_id and r.report_id == report_id), None)
 
-    def latest(self, tenant_id: str, config: str, heldout: bool | None = None) -> BenchmarkReport | None:
+    def latest(self, tenant_id: str, config: str, heldout: bool | None = None,
+               simulated: bool | None = None) -> BenchmarkReport | None:
         rows = [r for t, r, _ in self._rows if t == tenant_id and r.metadata.config == config
-                and (heldout is None or r.metadata.heldout == heldout)]
+                and (heldout is None or r.metadata.heldout == heldout)
+                and (simulated is None or r.metadata.simulated == simulated)]
         return rows[-1] if rows else None
 
 
@@ -58,12 +61,17 @@ class PgReportStore:
     def get(self, tenant_id: str, report_id: str) -> BenchmarkReport | None:
         return self._one(tenant_id, "SELECT report FROM evaluation.benchmark_reports WHERE report_id = %s", (report_id,))
 
-    def latest(self, tenant_id: str, config: str, heldout: bool | None = None) -> BenchmarkReport | None:
-        if heldout is None:
-            return self._one(tenant_id, "SELECT report FROM evaluation.benchmark_reports WHERE config = %s "
-                                        "ORDER BY created_at DESC LIMIT 1", (config,))
-        return self._one(tenant_id, "SELECT report FROM evaluation.benchmark_reports WHERE config = %s AND heldout = %s "
-                                    "ORDER BY created_at DESC LIMIT 1", (config, heldout))
+    def latest(self, tenant_id: str, config: str, heldout: bool | None = None,
+               simulated: bool | None = None) -> BenchmarkReport | None:
+        sql = "SELECT report FROM evaluation.benchmark_reports WHERE config = %s"
+        params: list[Any] = [config]
+        if heldout is not None:
+            sql += " AND heldout = %s"
+            params.append(heldout)
+        if simulated is not None:
+            sql += " AND simulated = %s"
+            params.append(simulated)
+        return self._one(tenant_id, sql + " ORDER BY created_at DESC LIMIT 1", tuple(params))
 
 
 class PgLoopCStore:

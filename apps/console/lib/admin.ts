@@ -5,13 +5,13 @@
 import type { Tone } from './status';
 
 export const ADMIN_TABS = [
-  { id: 'users', label: 'Users' },
-  { id: 'teams', label: 'Teams' },
-  { id: 'roles', label: 'Roles & permissions' },
-  { id: 'sso', label: 'SSO' },
-  { id: 'integrations', label: 'Integrations' },
-  { id: 'tokens', label: 'API tokens' },
-  { id: 'audit', label: 'Audit' },
+  { id: 'users', label: 'Users', group: 'People', hint: 'Invite people, set roles and manage access.' },
+  { id: 'teams', label: 'Teams', group: 'People', hint: 'Group users and give roles to a whole team.' },
+  { id: 'roles', label: 'Roles & permissions', group: 'People', hint: 'What each role is allowed to do.' },
+  { id: 'sso', label: 'Sign-in & SSO', group: 'Access', hint: 'Password rules and single sign-on.' },
+  { id: 'tokens', label: 'API tokens', group: 'Access', hint: 'Tokens for scripts, CI and service accounts.' },
+  { id: 'integrations', label: 'Integrations', group: 'System', hint: 'Connect Jira, GitHub and other tools.' },
+  { id: 'audit', label: 'Audit log', group: 'System', hint: 'Every admin change, newest first.' },
 ] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number]['id'];
 export const parseAdminTab = (v: string | undefined | null): AdminTab => (ADMIN_TABS.some((t) => t.id === v) ? (v as AdminTab) : 'users');

@@ -2,6 +2,7 @@
 import { readEnv } from '../env';
 import { decodeTrpc, type ProcResult } from '../settings-trpc';
 import { ProviderListSchema, type ProviderView } from '../settings-providers';
+import { gatewayConfigured } from './assistant-backend';
 import { bearer } from './session';
 
 export type ProvidersState =
@@ -39,4 +40,24 @@ export async function probe(name: string, base: string | null | undefined, path 
   } catch (e) {
     return { name, url: base, ok: false, detail: e instanceof Error && e.name === 'TimeoutError' ? 'timed out' : 'unreachable', latencyMs: Date.now() - started };
   }
+}
+
+/** Where the Workspace assistant gets each provider's key (booleans + a label only; never the key). */
+export interface KeyStatus { ok: boolean; source: string }
+export async function assistantKeyStatus(): Promise<Record<'anthropic' | 'deepseek', KeyStatus>> {
+  const env = process.env;
+  const anthropic: KeyStatus = env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN
+    ? { ok: true, source: env.ANTHROPIC_BASE_URL ? 'console environment (custom ANTHROPIC_BASE_URL)' : 'ANTHROPIC_API_KEY on the console server' }
+    : { ok: false, source: 'no ANTHROPIC_API_KEY on the console server' };
+  let deepseek: KeyStatus;
+  if (env.DEEPSEEK_API_KEY?.trim()) deepseek = { ok: true, source: 'DEEPSEEK_API_KEY on the console server' };
+  else if (!gatewayConfigured(env)) deepseek = { ok: false, source: 'no DEEPSEEK_API_KEY, and the console is not connected to the model gateway (MSN_MODEL_GATEWAY_URL / MSN_MODEL_GATEWAY_TOKEN)' };
+  else {
+    const p = await loadProviders();
+    const stored = p.state === 'available' && p.items.some((x) => x.kind === 'deepseek' && x.enabled && x.hasCredential);
+    deepseek = stored
+      ? { ok: true, source: 'key stored under Settings → AI providers, used through the MSN model gateway' }
+      : { ok: false, source: p.state === 'available' ? 'no DeepSeek key stored under Settings → AI providers' : 'could not read AI providers from the platform' };
+  }
+  return { anthropic, deepseek };
 }

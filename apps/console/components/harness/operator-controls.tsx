@@ -24,7 +24,7 @@ export function OperatorControls({ sessionId, op, canOperate, onDone, resumeChec
   const resume = trpc.harness.actions.resume.useMutation({ onSuccess: (r) => ok(`Resumed under fencing token ${r.fencingToken} · intervention ${r.interventionId}`) });
   const cancel = trpc.harness.actions.cancel.useMutation({ onSuccess: (r) => ok(`Cancelled · intervention ${r.interventionId}`) });
   const steer = trpc.harness.actions.steer.useMutation({ onSuccess: (r) => ok(`Steering delivered at the next turn · intervention ${r.interventionId}`) });
-  const request = trpc.harness.actions.resumeFromCheckpoint.useMutation({ onSuccess: (r) => ok(`Resume request ${r.requestId} recorded (${r.status}) — honoured on the next resume`) });
+  const request = trpc.harness.actions.resumeFromCheckpoint.useMutation({ onSuccess: (r) => ok(`Resume request ${r.requestId} recorded (${r.status}). Applied on the next resume.`) });
   const active = open === 'pause' ? pause : open === 'resume' ? resume : open === 'cancel' ? cancel : open === 'steer' ? steer : request;
   const target = resumeCheckpointId ?? op.latestCheckpointId;
   const dialogOpen = open !== null || !!resumeCheckpointId;

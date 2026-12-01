@@ -1,4 +1,5 @@
 # Flaky test triage
+<!-- msn:skill version=1.0.0 keywords="flaky, intermittent, nondeterministic" -->
 
 Report tests that pass and fail on the same commit with reproduction data instead of weakening them.
 

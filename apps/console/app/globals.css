@@ -1,71 +1,197 @@
 @import "tailwindcss";
 
 /*
- * MSN AI SDLC design tokens. Neutral zinc surfaces, violet→indigo brand accent, rounded "workspace" geometry.
+ * MSN AI SDLC design tokens — ChatGPT / OpenAI-platform style.
+ * Monochrome surfaces (white canvas, #f9f9f9 sidebar; #212121 / #181818 in dark), near-black primary actions,
+ * one quiet blue accent for links / focus / "new" markers, hairline borders instead of shadows, no gradients.
  * Light/dark follow prefers-color-scheme. Status colours live in lib/status.ts (never colour alone: glyph + label).
  */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-sans: ui-sans-serif, -apple-system, system-ui, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --color-brand-50: #f5f3ff;
-  --color-brand-100: #ede9fe;
-  --color-brand-200: #ddd6fe;
-  --color-brand-300: #c4b5fd;
-  --color-brand-400: #a78bfa;
-  --color-brand-500: #8b5cf6;
-  --color-brand-600: #7c3aed;
-  --color-brand-700: #6d28d9;
-  --color-brand-800: #5b21b6;
-  --color-brand-900: #4c1d95;
-  --color-brand-950: #2e1065;
+  /* Accent (ChatGPT blue). Kept under the `brand` name so existing utilities keep working. */
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: #bfdbfe;
+  --color-brand-300: #93c5fd;
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #339cff;
+  --color-brand-600: #0285ff;
+  --color-brand-700: #0169cc;
+  --color-brand-800: #004f99;
+  --color-brand-900: #003566;
+  --color-brand-950: #001a33;
+  /* Surfaces */
+  --color-canvas: #ffffff;
+  --color-canvas-dark: #212121;
+  --color-sidebar: #f9f9f9;
+  --color-sidebar-dark: #181818;
+  --color-hover: #ececec;
+  --color-hover-dark: #2f2f2f;
+  --color-line: #e5e5e5;
+  --color-line-dark: #3a3a3a;
+  --color-bubble: #f4f4f4;
+  --color-bubble-dark: #303030;
+  --color-ink: #0d0d0d;
   --animate-fade-in: fade-in 180ms ease-out;
   @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 }
 
 @layer base {
   html { color-scheme: light dark; }
-  body { @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100; }
-  a { @apply text-brand-700 underline-offset-2 hover:underline dark:text-brand-300; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-600 dark:outline-brand-400; }
+  body { @apply bg-canvas text-ink antialiased dark:bg-canvas-dark dark:text-zinc-100; }
+  a { @apply text-brand-700 underline-offset-2 hover:underline dark:text-brand-400; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-zinc-900 dark:outline-zinc-100; }
   h1 { @apply text-2xl font-semibold tracking-tight; }
   h2 { @apply text-base font-semibold; }
   h3 { @apply text-sm font-semibold; }
-  input, select, textarea { @apply rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 shadow-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100; }
+  input, select, textarea { @apply rounded-lg border border-line bg-white px-2.5 py-1.5 text-sm text-ink transition-colors focus:border-zinc-400 dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100 dark:focus:border-zinc-500; }
+  input:disabled, select:disabled, textarea:disabled { @apply cursor-not-allowed bg-sidebar text-zinc-400 dark:bg-sidebar-dark dark:text-zinc-500; }
+  input::placeholder, textarea::placeholder { @apply text-zinc-400 dark:text-zinc-500; }
   label { @apply text-sm; }
-  ::selection { @apply bg-brand-200 dark:bg-brand-800; }
+
+  /* Focus on text fields: soft grey border + faint halo (same as select), not the heavy 2px outline used for buttons/links. */
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):focus,
+  textarea:focus { outline: none; border-color: #a3a3a3; box-shadow: 0 0 0 3px rgb(0 0 0 / 0.06); }
+  /* Small controls and scrollable regions: thin, light ring instead of the black outline. */
+  input[type='checkbox']:focus-visible, input[type='radio']:focus-visible, input[type='range']:focus-visible { outline: 2px solid #a3a3a3; outline-offset: 2px; }
+  [role='region'][tabindex]:focus { outline: none; }
+  [role='region'][tabindex]:focus-visible { outline: 2px solid #d4d4d4; outline-offset: -2px; border-radius: 0.5rem; }
+
+  /* Scrollbars everywhere: thin, rounded grey thumb on a transparent track (ChatGPT-style). */
+  * { scrollbar-width: thin; scrollbar-color: #d4d4d4 transparent; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #d4d4d4; border-radius: 9999px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: #a3a3a3; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  @media (prefers-color-scheme: dark) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):focus,
+    textarea:focus { border-color: #6b6b6b; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.08); }
+    input[type='checkbox']:focus-visible, input[type='radio']:focus-visible, input[type='range']:focus-visible { outline-color: #6b6b6b; }
+    [role='region'][tabindex]:focus-visible { outline-color: #4a4a4a; }
+    * { scrollbar-color: #4a4a4a transparent; }
+    ::-webkit-scrollbar-thumb { background-color: #4a4a4a; }
+    ::-webkit-scrollbar-thumb:hover { background-color: #6b6b6b; }
+  }
+
+  /*
+   * Select (ChatGPT-style). Closed control everywhere: native chrome removed, own chevron, hairline border, grey hover.
+   * Open list: Chromium 135+ renders a styled popover via `appearance: base-select`; other browsers keep the native list.
+   * Listboxes (multiple / size) keep native rendering.
+   */
+  select:not([multiple]):not([size]) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding-right: 2.25rem;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    overflow: clip;
+    overflow-clip-margin: content-box; /* clip before the chevron's padding, not under it */
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b6b6b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.625rem center;
+    background-size: 1rem;
+  }
+  select:not([multiple]):not([size]):hover:not(:disabled) { background-color: var(--color-sidebar); }
+  select:not([multiple]):not([size]):focus-visible { outline: none; border-color: #a3a3a3; box-shadow: 0 0 0 3px rgb(0 0 0 / 0.06); }
+  select:not([multiple]):not([size]):disabled { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c4c4c4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E"); }
+  select option { color: var(--color-ink); background-color: var(--color-canvas); }
+  @media (prefers-color-scheme: dark) {
+    select:not([multiple]):not([size]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E"); }
+    select:not([multiple]):not([size]):hover:not(:disabled) { background-color: var(--color-hover-dark); }
+    select:not([multiple]):not([size]):focus-visible { border-color: #6b6b6b; box-shadow: 0 0 0 3px rgb(255 255 255 / 0.08); }
+    select:not([multiple]):not([size]):disabled { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23525252' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 15 5 5 5-5'/%3E%3Cpath d='m7 9 5-5 5 5'/%3E%3C/svg%3E"); }
+    select option { color: #ececec; background-color: var(--color-canvas-dark); }
+  }
+
+  /* Customizable select popover (progressive enhancement). */
+  @supports (appearance: base-select) {
+    select:not([multiple]):not([size]), select:not([multiple]):not([size])::picker(select) { appearance: base-select; }
+    select:not([multiple]):not([size])::picker-icon { display: none; }
+    /* Closed control: keep the selected label on one line, ellipsised. */
+    select:not([multiple]):not([size]) > button, select:not([multiple]):not([size]) selectedcontent { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    select:not([multiple]):not([size])::picker(select) {
+      margin-block: 0.25rem;
+      padding: 0.375rem;
+      min-width: anchor-size(width);
+      max-height: min(20rem, 60vh);
+      border: 1px solid var(--color-line);
+      border-radius: 0.875rem;
+      background: var(--color-canvas);
+      box-shadow: 0 10px 32px rgb(0 0 0 / 0.12), 0 2px 6px rgb(0 0 0 / 0.04);
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 120ms ease-out, transform 120ms ease-out, overlay 120ms allow-discrete, display 120ms allow-discrete;
+    }
+    select:not([multiple]):not([size]):open::picker(select) { opacity: 1; transform: none; }
+    @starting-style { select:not([multiple]):not([size]):open::picker(select) { opacity: 0; transform: translateY(-4px); } }
+    select:not([multiple]):not([size]) option {
+      display: flex; align-items: center; gap: 0.5rem;
+      padding: 0.5rem 0.625rem;
+      border-radius: 0.5rem;
+      font-size: 0.875rem;
+      line-height: 1.25rem;
+      color: var(--color-ink);
+      background: transparent;
+      cursor: pointer;
+    }
+    select:not([multiple]):not([size]) option:hover, select:not([multiple]):not([size]) option:focus-visible { background: var(--color-hover); outline: none; }
+    select:not([multiple]):not([size]) option:checked { font-weight: 500; }
+    select:not([multiple]):not([size]) option::checkmark { order: 1; margin-inline-start: auto; content: '✓'; font-size: 0.8125rem; }
+    select:not([multiple]):not([size]) option:disabled { color: #a3a3a3; cursor: not-allowed; background: transparent; }
+    @media (prefers-color-scheme: dark) {
+      select:not([multiple]):not([size])::picker(select) { border-color: var(--color-line-dark); background: var(--color-bubble-dark); box-shadow: 0 10px 32px rgb(0 0 0 / 0.5); }
+      select:not([multiple]):not([size]) option { color: #ececec; }
+      select:not([multiple]):not([size]) option:hover, select:not([multiple]):not([size]) option:focus-visible { background: #424242; }
+      select:not([multiple]):not([size]) option:disabled { color: #6b6b6b; }
+    }
+  }
+  input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: var(--color-ink); }
+  @media (prefers-color-scheme: dark) { input[type='checkbox'], input[type='radio'], input[type='range'] { accent-color: #ececec; } }
+  ::selection { @apply bg-brand-100 dark:bg-brand-800; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 }
 
 @layer components {
-  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white no-underline shadow-sm transition-colors hover:bg-zinc-700 hover:no-underline disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200; }
-  .btn-brand { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-600 to-indigo-600 px-3 py-1.5 text-sm font-medium text-white no-underline shadow-sm transition hover:brightness-110 hover:no-underline disabled:cursor-not-allowed disabled:opacity-50; }
-  .btn-secondary { @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 no-underline transition-colors hover:bg-zinc-100 hover:no-underline disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800; }
-  .btn-ghost { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-zinc-700 no-underline transition-colors hover:bg-zinc-200/60 hover:no-underline disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800; }
-  .btn-danger { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50; }
-  .card { @apply rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900; }
-  .panel { @apply rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900; }
-  .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700 no-underline transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:no-underline dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800; }
-  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400; }
+  /* Buttons: pill-shaped like ChatGPT. Primary = near-black; `.btn-brand` is the same primary (no gradients). */
+  .btn, .btn-brand { @apply inline-flex items-center justify-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-sm font-medium text-white no-underline transition-colors hover:bg-zinc-700 hover:no-underline disabled:cursor-not-allowed disabled:opacity-40 dark:bg-white dark:text-ink dark:hover:bg-zinc-200; }
+  .btn-secondary { @apply inline-flex items-center justify-center gap-1.5 rounded-full border border-line bg-white px-3.5 py-1.5 text-sm font-medium text-ink no-underline transition-colors hover:bg-sidebar hover:no-underline disabled:opacity-40 dark:border-line-dark dark:bg-transparent dark:text-zinc-100 dark:hover:bg-hover-dark; }
+  .btn-ghost { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-zinc-700 no-underline transition-colors hover:bg-hover hover:no-underline disabled:opacity-40 dark:text-zinc-300 dark:hover:bg-hover-dark; }
+  .btn-danger { @apply inline-flex items-center justify-center gap-1.5 rounded-full bg-red-600 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-40; }
+  /* Surfaces: hairline border, no shadow (OpenAI platform cards). */
+  .card { @apply rounded-xl border border-line bg-white p-4 dark:border-line-dark dark:bg-canvas-dark; }
+  .panel { @apply rounded-xl border border-line bg-white dark:border-line-dark dark:bg-canvas-dark; }
+  /* Square icon tile used on cards (bordered, monochrome). */
+  .icon-tile { @apply grid size-10 shrink-0 place-items-center rounded-lg border border-line bg-white text-ink dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100; }
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-3 py-1.5 text-sm text-zinc-700 no-underline transition-colors hover:bg-sidebar hover:no-underline dark:border-line-dark dark:bg-transparent dark:text-zinc-300 dark:hover:bg-hover-dark; }
+  /* Section label: sentence case, muted (ChatGPT "Projects" / "Recent"). */
+  .eyebrow { @apply text-[13px] font-medium text-zinc-500 dark:text-zinc-400; }
+  .new-badge { @apply rounded-md bg-brand-50 px-1.5 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-950 dark:text-brand-300; }
+  /* Underline tabs (OpenAI platform "Agents · Environments · Sessions"). Active = aria-current="page" | aria-selected="true". */
+  .tab { @apply -mb-px inline-flex items-center gap-1.5 border-b-2 border-transparent px-3 py-2 text-sm whitespace-nowrap text-zinc-500 no-underline transition-colors hover:text-ink hover:no-underline dark:text-zinc-400 dark:hover:text-white; }
+  .tab[aria-current='page'], .tab[aria-selected='true'] { @apply border-ink font-medium text-ink dark:border-white dark:text-white; }
+  /* Segmented pill filters (inbox, reviews, harness, architecture). Active = aria-current | aria-selected | aria-pressed | aria-checked. */
+  .pill { @apply inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm whitespace-nowrap text-zinc-600 no-underline transition-colors hover:bg-sidebar hover:text-ink hover:no-underline dark:text-zinc-400 dark:hover:bg-sidebar-dark dark:hover:text-white; }
+  .pill[aria-current='page'], .pill[aria-current='true'], .pill[aria-selected='true'], .pill[aria-pressed='true'], .pill[aria-checked='true'] { @apply bg-hover font-medium text-ink dark:bg-hover-dark dark:text-white; }
   .mono { @apply font-mono text-xs; }
-  .muted { @apply text-zinc-600 dark:text-zinc-400; }
+  .muted { @apply text-zinc-500 dark:text-zinc-400; }
   .tbl { @apply w-full border-collapse text-sm; }
-  .tbl th { @apply border-b border-zinc-200 px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400; }
-  .tbl td { @apply border-b border-zinc-100 px-2 py-1.5 align-top dark:border-zinc-800; }
-  /* Soft brand glow behind the home prompt (Lovable/Manus-style hero). */
-  .hero-glow {
-    background:
-      radial-gradient(60% 50% at 20% 0%, color-mix(in oklab, var(--color-brand-400) 35%, transparent), transparent 70%),
-      radial-gradient(50% 45% at 85% 10%, color-mix(in oklab, #6366f1 30%, transparent), transparent 70%),
-      radial-gradient(45% 40% at 55% 100%, color-mix(in oklab, #ec4899 18%, transparent), transparent 70%);
-  }
+  .tbl th { @apply border-b border-line px-2 py-2 text-left text-xs font-medium text-zinc-500 dark:border-line-dark dark:text-zinc-400; }
+  .tbl td { @apply border-b border-zinc-100 px-2 py-2 align-top dark:border-zinc-800; }
+  .tbl tbody tr { @apply transition-colors hover:bg-sidebar dark:hover:bg-sidebar-dark; }
   .scroll-thin { scrollbar-width: thin; }
-  .prose-chat p { @apply my-1.5 leading-relaxed; }
-  .prose-chat ul { @apply my-1.5 list-disc pl-5; }
-  .prose-chat ol { @apply my-1.5 list-decimal pl-5; }
-  .prose-chat code { @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.85em] dark:bg-zinc-800; }
-  .prose-chat pre { @apply my-2 overflow-x-auto rounded-lg bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-800; }
+  .prose-chat { @apply text-[15px] leading-7; }
+  .prose-chat p { @apply my-2; }
+  .prose-chat ul { @apply my-2 list-disc pl-6; }
+  .prose-chat ol { @apply my-2 list-decimal pl-6; }
+  .prose-chat li { @apply my-1; }
+  .prose-chat code { @apply rounded-md bg-bubble px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-bubble-dark; }
+  .prose-chat pre { @apply my-3 overflow-x-auto rounded-xl border border-line bg-sidebar p-4 font-mono text-xs dark:border-line-dark dark:bg-sidebar-dark; }
   .prose-chat pre code { @apply bg-transparent p-0; }
-  .prose-chat h1, .prose-chat h2, .prose-chat h3 { @apply mt-3 mb-1 text-sm font-semibold; }
-  .prose-chat table { @apply my-2 w-full text-xs; }
-  .prose-chat th, .prose-chat td { @apply border-b border-zinc-200 px-2 py-1 text-left dark:border-zinc-700; }
+  .prose-chat h1, .prose-chat h2, .prose-chat h3 { @apply mt-5 mb-2 text-base font-semibold; }
+  .prose-chat table { @apply my-3 w-full text-sm; }
+  .prose-chat th, .prose-chat td { @apply border-b border-line px-2 py-1.5 text-left dark:border-line-dark; }
 }

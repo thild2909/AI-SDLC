@@ -18,7 +18,7 @@ export default async function Testing() {
   return (
     <>
       <ModuleHeader layer="Engineering Workspace" title="Testing, QA & Verification" Icon={FlaskConical}
-        subtitle="Every result is tied to the original requirement: acceptance criteria × proof level, quality gates G0–G6 and security evidence — not just a green CI run." />
+        subtitle="Every result is tied back to its requirement, not just a green CI run." />
 
       <section className="panel mb-8 p-5" aria-labelledby="h-ver">
         <h2 id="h-ver" className="mb-3">In verification</h2>

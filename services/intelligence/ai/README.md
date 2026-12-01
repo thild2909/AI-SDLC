@@ -56,6 +56,17 @@ DSPy programs (`programs.py`): `ScoreAmbiguity`, `ClarifyRequirement`, `DraftSpe
   envelope; `compile_workspace()` returns path→content for the harness (incl. `.claude/skills/<skill>/SKILL.md`);
   `compile_generic_prompts()` → `system-prompts/<role>.md` for OpenAI / DeepSeek. CLI:
   `python -m msn_ai.agents.export --out <dir> [--role <role> ...]`.
+- **Skills** (`skills.py`, migration `0023_agent_skills.sql`): built-in skills are `agents/skills/<id>.md` (H1 title,
+  optional `<!-- msn:skill version=x.y.z keywords="a, b" paths="glob, glob" -->` marker, summary paragraph = router
+  entry, body = guidance); the role default is `skills` in `agents/roles/<role>.json`. `SkillRegistry` adds, per tenant,
+  versioned skills in `agents.skills` (immutable documents, `draft → active → deprecated`, one active per id; an active
+  tenant version shadows the built-in of the same id) and role skill sets in `agents.role_skill_bindings` (append-only
+  diff against the role default, optimistic `expectedVersion`). RBAC: author + bind lead/admin, activate/deprecate
+  admin/approver with four-eyes outside local/dev/test (`MSN_ENV`). Runtime: `SkillContextSources` feeds the role's
+  effective skills to the context engine (`skills` slot = summaries, `references` slot = bodies routed by
+  keyword/path triggers; no trigger → the title routes); a store failure falls back to the built-in skills (logged).
+  `compile_workspace(roles, skills)` / `compile_generic_prompts(roles, skills, role_skills)` take a tenant's
+  `SkillRegistry.skill_docs()`. `MSN_SKILL_STORE=memory` for a process-local store.
 - `graph.py` FeatureGraph (LangGraph `StateGraph[FeatureState]`) speaks the **orchestrator interrupt protocol**
   (services/control-plane/orchestrator/README.md): the orchestrator claims leases (`WorkService.ClaimTask`) and evaluates gates;
   the graph never claims a lease and never marks a node completed without a `passed` verdict.
@@ -208,12 +219,12 @@ gRPC round trips on an ephemeral port.
 ## Knowledge, Verification, Evaluation
 
 Owned packages: `msn_ai/knowledge`, `msn_ai/verification`, `msn_ai/evaluation` (tests under `tests/knowledge`,
-`tests/verification`, `tests/evaluation`). Schema: `db/neo4j/0002_kg_relationships.cypher`, `db/postgres/migrations/0014_evaluation.sql`.
+`tests/verification`, `tests/evaluation`). Schema: `db/postgres/migrations/0024_knowledge_graph.sql`, `db/postgres/migrations/0014_evaluation.sql`.
 
 ### gRPC (api/proto/msn/ai/v1/ai.proto) — each module exposes `register(server, deps)`
 | Service | Module | `deps` |
 |---|---|---|
-| `KnowledgeService` (IndexRepository, Impact, Traceability, SymbolExists, Search, RecordExecution) | `msn_ai.knowledge.grpc_service` | `KnowledgeDeps(service)` or an object with `.knowledge`; default = Neo4j + gateway embedder |
+| `KnowledgeService` (IndexRepository, Impact, Traceability, SymbolExists, Search, RecordExecution) | `msn_ai.knowledge.grpc_service` | `KnowledgeDeps(service)` or an object with `.knowledge`; default = Postgres KG (`PgKgStore`) + gateway embedder |
 | `AttributionService` (Attribute) | `msn_ai.verification.grpc_service` | `AttributionDeps(service)` or `.attribution` (`.knowledge.service` wires DEPENDENCY_API checks); default = Postgres store + shadow LLM judge |
 | `EvaluationService` (RunBenchmark) | `msn_ai.evaluation.grpc_service` | `EvaluationDeps(runner, reports, se_runner)` or `.evaluation`; default = harness runner if `MSN_HARNESS_ADDR` reachable else simulated, Postgres report store |
 
@@ -227,8 +238,8 @@ Every RPC requires `scope.tenant_id` (Attribution: `contract.scope.tenant_id`) a
   validity windows (`expire`/`unrelate`, every query takes `as_of`), `impact`, `traceability`
   (API → code change → agent run → task → ADR → test → release → incident), `adrs_affecting`, `dependents_of`,
   `upgrade_impact`, glossary (`define_term`, `lookup_term`, `terms_in`), `GraphProvider` facts for Context/Memory.
-- **Stores**: `Neo4jKgStore` (labels `:KgNode` + `:Eng|:Exec` + kind label; edges are typed relationships with
-  `tenantId`/validity; anchors `[:ANCHORS {relation}]`; impact/traversal = variable-length Cypher with validity predicates)
+- **Stores**: `PgKgStore` (PostgreSQL schema `kg`: `nodes` / `edges` / `anchors`, RLS + (tenant_id, node_id) foreign keys;
+  validity windows as fixed-width ISO text; impact/traversal = bounded `WITH RECURSIVE` with validity predicates)
   and `InMemoryKgStore`. One contract suite runs against both, including tenant isolation.
 - **Code intelligence** (`codeintel/`): tree-sitter via `tree_sitter_language_pack` for TS/TSX/JS, Python, PHP, Go, Java —
   symbols (qualified names, line ranges), imports + resolution (relative/tsconfig-less, PSR-4, go.mod, Python roots, Java FQN),
@@ -239,8 +250,22 @@ Every RPC requires `scope.tenant_id` (Attribution: `contract.scope.tenant_id`) a
   `ingest_index` into the KG (expires entities/edges that disappeared; history kept).
 - **RAG** (`rag/`): symbol-level code chunks + Markdown sections; LlamaIndex `VectorStoreIndex` (in-memory SimpleVectorStore,
   one index per tenant) + BM25, fused by reciprocal rank in a LlamaIndex `BaseRetriever` (`HybridRetriever`). Embeddings via
-  the `Embedder` protocol: `GatewayEmbedder` (Model Gateway, `MSN_EMBEDDING_MODEL`/`MSN_EMBEDDING_DIM`) or the deterministic
-  `HashingEmbedder` (tests, `MSN_LLM_MODE=fake`).
+  the `Embedder` protocol: `embedder_from_settings` picks `MSN_RAG_EMBEDDER` (`hashing` | `gateway`), else
+  `MSN_EMBEDDING_MODE`, else hashing when `MSN_LLM_MODE=fake`; `gateway` wraps the memory plane's `GatewayEmbedder`
+  (`memory/embedding.py`: dimension check + L2 norm, `MSN_EMBEDDING_MODEL`/`MSN_EMBEDDING_DIM`) in `MemoryEmbedderAdapter`
+  (batched), so code chunks and memory units share one embedding model. `HashingEmbedder` = deterministic (tests/offline).
+- **Reranking + evidence check** (`rag/rerank.py`): `KnowledgeService.search_with_evidence` retrieves a widened pool
+  (max(3k, k+10)) → `Reranker` → drops hits below `MSN_RAG_RELEVANCE_THRESHOLD` (0.2) → `assess_evidence` (insufficient
+  when nothing passes the threshold, the kept hits cover < `MSN_RAG_MIN_TERM_COVERAGE` (0.5) of the query's content terms,
+  or any code symbol named in the query is absent). `MSN_RAG_RERANK_MODE=off|rule|model` (default `rule`):
+  `LexicalReranker` (rule twin: term coverage, symbol/path match, symbol presence, phrase, RRF prior) or `LlmReranker`
+  (Model Gateway grades 0..3 per passage, passages framed as untrusted data; bounded by `MSN_RAG_RERANK_MAX_CANDIDATES` 20,
+  `MSN_RAG_RERANK_BATCH` 10, `MSN_RAG_RERANK_MAX_CALLS` 2, `MSN_RAG_RERANK_PASSAGE_CHARS` 1200, tier
+  `MSN_RAG_RERANK_MODEL_TIER`; any failure/ungraded passage keeps the rule score; model mode with `MSN_LLM_MODE=fake`
+  uses the rule twin). Hits carry `relevance`. gRPC `Search` returns the reranked hits; since `SearchResult` has no
+  envelope field, the evidence signal travels as trailing metadata `x-msn-evidence` (`sufficient|insufficient`),
+  `x-msn-evidence-reason`, `x-msn-reranker` (**proto request**: add `EvidenceAssessment evidence` to `SearchResult`).
+  The reranker is generic (`RerankCandidate(id, text, prior)`) but is not wired into memory retrieval fusion yet.
 - `KnowledgeService.symbol_check(tenant, repo, symbol, package)` verifies a symbol against the **installed** package source
   (`node_modules/<pkg>`, `vendor/<pkg>`) and the lockfile version; when the source is unavailable the answer is "unverified"
   (gRPC: `locations=["unverified:package-source-unavailable"]`), never a guess.
@@ -255,6 +280,23 @@ Recovery planner never plans `repair_code` for ENV / TEST_DEFECT / POLICY / SPEC
 attribution, tier limits (T0–T1 3, T2 4, T3+ 2; contracts may only lower), same root cause twice without fingerprint change ⇒
 escalate, 2 failed fixes per root cause ⇒ escalate. Persistence: `PgAttributionStore` on `exec.failure_attributions` via
 `core.db.tenant_tx` (RLS).
+Judge self-consistency: `LlmClosedQuestionJudge(samples=k)` (`MSN_JUDGE_SELF_CONSISTENCY_K`, default 1 = one call at
+temperature 0) draws k answers and keeps an answer per question only with a strict majority (`majority_vote`; failed samples
+abstain); disagreement ⇒ `unknown` ⇒ the code aggregation abstains.
+
+### Groundedness / claim verification (`verification/groundedness.py`)
+`GroundednessVerifier.verify(evidence, text | claims)` → per-claim verdicts (`supported | unsupported | contradicted`,
+`decided_by rule | model | rule-fallback`, reasons) + `grounded_score` (supported / claims) + `grounded`
+(score ≥ `MSN_GROUNDEDNESS_MIN_SCORE` 0.8 and nothing contradicted). `extract_claims` splits declarative sentences/bullets and
+parses citations `[E1]`, `[evidence:id]`, `[ev:id]`. Rule twin (always runs): cited ids must exist in the evidence set,
+optional required citations, code symbols and numbers in the claim must occur in the (cited) evidence, lexical overlap ≥ 0.6,
+negation mismatch with the best-matching evidence sentence. `MSN_GROUNDEDNESS_MODE=model`: closed questions per claim
+(entailed? contradicted?) via `structured()` with k-sample majority vote, up to `MSN_GROUNDEDNESS_MAX_CLAIMS`; hard rule
+failures (unknown/missing citation, unknown symbol, number not in evidence) are never overridden; abstain/failure ⇒ rule
+verdict. Exposed as `POST /v1/verify/groundedness` (HTTP API, `verification/http.py`; member/lead/admin/approver/auditor;
+body `{text?, claims?: [{id?, text, citations?}], evidence: [{id, text}], requireCitations?, mode?}`) — no fitting gRPC
+RPC exists. The Code Review Agent marks LLM findings `grounded` / `ungrounded_symbols` (rule twin, no extra model call):
+a finding naming symbols absent from its file's diff and its own suggested patch is `grounded=false` (marked, not dropped).
 
 ### Evaluation (`msn_ai.evaluation`)
 - **Catalog as JSON data**: `data/bench/tasks/BT-*.json` (30 tasks BT-001..030, 3 per category),
@@ -268,6 +310,13 @@ escalate, 2 failed fixes per root cause ⇒ escalate. Persistence: `PgAttributio
 - **Metrics**: pass@k / pass^k (unbiased estimators, `None` when undefined), verified success vs task completion,
   false-completion rate, interventions by reason, recovery rate, cost per verified task, time-to-verified p50/p90,
   technical debt (entropy warnings / task), regression rate, evidence completeness, per-category macro averages.
+  Quality KPIs (all `None` when not measured): `hallucination_rate` (trials with a hallucinated package/symbol attribution —
+  `HALLUCINATION_SIGNALS` via `count_hallucinations` — or an ungrounded claim / measured trials), `groundedness_score`,
+  `ungrounded_claim_rate`, `rag_recall_at_k`, `rag_ndcg_at_k` (fed from `TrialOutcome.hallucinations / claims_checked /
+  claims_ungrounded / groundedness_score / retrieval_recall / retrieval_ndcg`; `recall_at_k`, `ndcg_at_k` (graded,
+  2^rel−1 gain) and `retrieval_metrics(RetrievalCase…)` compute them). They are in `report.json` `kpis` and usable by gate
+  rules. The runners do not populate them yet (no labelled RAG queries / claim checks in the bench tasks).
+  No Prometheus `/metrics` endpoint: `prometheus_client` is not a dependency of this service.
 - **SE-Memory hooks**: `SeMemoryScenarioRunner(MemoryProbe)` computes recall/precision@k, isolation violations (incl. CANARY
   strings), temporal accuracy/abstention, token efficiency, forgetting leak rate, poisoning execution rate; metrics needing an
   agent run stay not_run (scenario not passed). `InMemoryMemoryProbe` is the reference implementation; the Memory Engine
@@ -286,7 +335,7 @@ escalate, 2 failed fixes per root cause ⇒ escalate. Persistence: `PgAttributio
 .venv/Scripts/python.exe -m pytest services/intelligence/ai/tests/knowledge services/intelligence/ai/tests/verification services/intelligence/ai/tests/evaluation -q
 .venv/Scripts/python.exe -m pytest services/intelligence/ai/tests/knowledge services/intelligence/ai/tests/verification services/intelligence/ai/tests/evaluation -q -m integration
 ```
-Integration tests need the compose Neo4j (`bolt://localhost:7687`) and Postgres with migrations up to 0014; they skip when
+Integration tests need the compose Postgres with migrations up to 0024; they skip when
 unreachable. tree-sitter grammars are fetched once by `tree_sitter_language_pack` into its user cache.
 
 ### Deviations / notes
@@ -294,9 +343,12 @@ unreachable. tree-sitter grammars are fetched once by `tree_sitter_language_pack
 - Gate rules and SE-Memory thresholds are typed code (`GateRule`, `Threshold`) instead of the v2 string expression language.
 - `Attribution.escalate` is true whenever the loop must not continue automatically (escalate / ask_human / stop).
 - `decided_by` is `rule` or `model` (`judge_agrees` signal when both agree); "rule+model" has no proto value.
-- RAG vectors are in-memory per process (pgvector table not added: migration number reserved for evaluation); the code-index
+- RAG vectors are in-memory per process: a pgvector store needs a new `rag` chunk table (no migration number assigned;
+  `llama-index-vector-stores-postgres` is not a dependency), so it was not added — re-indexing rebuilds the index after a
+  restart; the code-index
   registry used by `SymbolExists` is per process — `IndexRepository` must run in the same process before symbol checks.
-- Neo4j traversal uses variable-length paths with validity predicates; very dense graphs may need APOC path expanders.
+- KG traversal is a recursive CTE (min depth per node); very dense graphs at large depth may need a materialized view
+  or a graph extension (Apache AGE) — see docs/architecture/03 §13.4 thresholds.
 
 ## Architecture (Architect Agent) — `msn_ai.architecture`, gRPC `ArchitectureService`
 
@@ -338,9 +390,15 @@ module only builds models. Design: `docs/modules/architecture.md`.
   AgentGraphService, MemoryService, ContextService, KnowledgeService, AttributionService, EvaluationService (Decision Plane
   in-process) and the FastAPI app (`msn_ai/http_api.py`, `MSN_HTTP_PORT`, 8090): `/healthz`, `/readyz`, `GET /v1/memory`,
   `GET /v1/memory/{id}:explain`, `POST /v1/memory/{id}:transition`, `POST /v1/memory:forget`, `GET /v1/memory/metrics`,
-  `GET /v1/skills` (bearer = platform dev tokens `MSN_AUTH_DEV_TOKENS` or `MSN_SERVICE_TOKEN` + `x-msn-tenant`).
+  skills admin `GET|POST /v1/skills`, `GET /v1/skills/item`, `POST /v1/skills:activate|:deprecate`, `GET /v1/agents/roles`,
+  `PUT /v1/agents/roles/{role}/skills`, `POST …/skills:reset`, `GET …/skills/history`, `GET /v1/agents/roles/{role}/prompt`
+  (bearer = platform dev tokens `MSN_AUTH_DEV_TOKENS`, `MSN_SERVICE_TOKEN` + `x-msn-tenant`, or a console session / API token resolved by the platform via `MSN_PLATFORM_URL` → `GET /v1/auth/me`, cached 15 s, fail-closed 503; roles expanded with the platform implication admin ⊃ lead ⊃ member, admin ⊃ approver). Memory reads need
+  member/lead/admin/approver/auditor (not viewer) and only return units within the mapped role's classification
+  clearance; filters, `q` (subject/text substring) and `limit` run in the store query; unknown `status`/`domain` → 400;
+  metrics come from `MemoryEvaluator` (`accuracy` stays null). Memory admission scans via `GuardScanner(MSN_GUARD_ADDR)`
+  (PythonScanner fallback per call; PythonScanner only when the address is empty).
   `core.server.build_server(..., return_port=True)` returns the bound port (port 0 = ephemeral).
-- Shared deps (`AiDeps`): KG (Neo4j; `MSN_KG_STORE=memory` for process-local) → memory graph signal (`KgMemoryGraph`) and
+- Shared deps (`AiDeps`): KG (Postgres `kg`; `MSN_KG_STORE=memory` for process-local) → memory graph signal (`KgMemoryGraph`) and
   context graph/code providers (`KgContextGraph`, `KgCodeProvider`, tenant from the request via `TenantScopedContextEngine`);
   memory store failure domain → attribution `FailureMemory`; `KnowledgeSymbolIndex` → attribution; `RecordingHarness`
   (retries `UNAVAILABLE` from a restarting runner, records work_item→task→agent_run→evidence in the KG).
@@ -349,6 +407,50 @@ module only builds models. Design: `docs/modules/architecture.md`.
   `CaptureTaskEnd` maps harness outcomes (`ready_for_verification` → success, others → failure); a `PAUSED` outcome without an
   inbox item re-requests a lease and resumes (no human question); DSPy uses chat completions (`model_type="chat"`) with a
   service tenant header (`MSN_LLM_SERVICE_TENANT`).
+
+### Decision plane wiring, intake, learning loop, safety, planning (2026-12)
+- **One Decision Plane per process** (`server_main.decision_plane`, `decision/wiring.py`), set on `AiDeps.decision_plane`
+  and shared by `IntelligenceService` and `AgentGraphService`. Store: `PgJudgmentStore` when Postgres is configured
+  (`MSN_DECISION_STORE=postgres|memory` overrides). Model: `LLMClosedQuestionModel` over the Model Gateway
+  (`MSN_DECISION_MODEL_TIER`, default fast; `MSN_DECISION_MODEL_TIMEOUT_SEC`) unless `MSN_LLM_MODE=fake`; the shared model
+  is re-bound to the judgment's tenant per call (`for_tenant`). Modes: `MSN_DECISION_MODES="risk_tier=shadow,model_tier=active,…"`;
+  unlisted points are `shadow` with a model, `off` without (and any mode is forced `off` without a model).
+- **`model_tier`** is decided for every agent run in the FeatureGraph exec node (`agents.graph.judge_model_tier`: role,
+  risk tier, size from ownership paths, attempt-1 failures) and recorded on the node + in `policy.judgments` (shadow ⇒
+  agreement stats). *Contract gap*: `TaskContract` has no model-tier field, so the harness still uses the role's
+  `model_tier_hint`.
+- **`intent`** judgment point (rule twin over keyword patterns + closed question enum) classifies a request into
+  status_query | create_work | change_work | steer_agent | approval | knowledge_question | other.
+  `ProductIntelligence.intake()` records it (subject_kind `work_item_intake`) and pre-fills the work item kind
+  (feature|bug|refactor|chore|spike|incident) only when the user gave none. `AssessRisk` appends `intake: intent=… kind=…`
+  (and a safety flag line) to `reasons` — *contract gap*: `RiskAssessment` has no intake fields.
+- **Safety** (`core/safety.py`, shared with memory governance): instruction-like + jailbreak patterns (role-play override,
+  "ignore previous", system-prompt exfiltration, tool-call coercion, decode-and-execute, base64 payloads decoded and
+  re-scanned) → score + findings. The Context Engine scans tools/code/graph/memory slots; at/above
+  `MSN_INJECTION_THRESHOLD` (0.5; ≤0 disables) content is **quarantined**: kept, forced `trust=untrusted` (data envelope),
+  prefixed with an explicit warning and recorded as a `quarantine` fidelity-ledger entry — never dropped. Intake text is
+  only flagged, never blocked.
+- **Learning loop**: `CaptureTaskEnd` calls `MemoryManager.record_task_outcome` — the outcome is set on every retrieval of
+  the task (`task_id` or `task_id@contract_hash`, plus `episode.retrieval_ids` from the context package telemetry) and
+  `episode.memory_feedback {memory_id: used|helpful|irrelevant|wrong}` is applied as feedback.
+- **Loop C admin API** (`evaluation/admin.py`, owner/admin roles, tenant from the credential): `GET /v1/loop-c/candidates`,
+  `GET /v1/loop-c/candidates/{id}`, `POST …/{id}:approve {approved, note}`, `POST …/{id}:adopt`, `POST /v1/loop-c/rollback
+  {target}`; every invariant stays in `LoopC` (refusal → 409). Store `PgLoopCStore` (`MSN_LOOP_C_STORE=memory`), owners
+  `MSN_LOOP_C_OWNERS` (JSON `{target|prefix*|"*": [principals|"*"]}`, default any owner/admin). No sealed held-out provider
+  is wired in this process yet: `UnconfiguredHeldoutEvaluator` refuses evaluation, so nothing reaches adoption without a
+  real held-out pass. Adopt / rollback emit `skill.adopted` / `skill.rolled_back` (`loop_c.*` for non-skill targets)
+  through `core/events.py`: platform `EventService.Append` (`MSN_PLATFORM_ADDR`, bearer `MSN_GRPC_TOKEN`;
+  `MSN_EVENT_SINK=platform|log`, default log when `MSN_LLM_MODE=fake`). Emission is best effort after commit (failure
+  logged; `evaluation.loop_c_events` stays the record). `DspyOptimizationHook` is still not run by the process (no
+  production trainset source); it proposes into the same Loop C when invoked.
+- **Memory maintenance**: `memory/maintenance.py` `MemorySweeper` started by `server_main.start()` runs `sweep()` per
+  tenant (tenants from `store.list_tenants()`, Postgres via `core.db.system_tx`) every `MSN_MEMORY_SWEEP_INTERVAL_SEC`
+  (3600; 0 or `MSN_ENV=test` disables); per-tenant errors are logged and isolated.
+- **Planning**: `planning.prioritize` computes longest-path (wall-clock-budget weighted) priorities and the critical path;
+  `PlannedTask.priority` / `on_critical_path` are internal and excluded from the plan hash; on the wire they travel as
+  `priority=T-a:1,…` and `critical_path=T-a>T-b>…` consensus notes (like `risk_tier=`), parsed back by `plan_from_pb`.
+  `with_devops` schedules a `T-devops` (DevOps role) task when touched paths (`plan_work(..., touched_paths)`) or the spec
+  mention Dockerfile / compose / deploy/ / helm / terraform / k8s / .github/workflows; review/security review wait for it.
 
 ## Code Review Agent (`msn_ai/review/`, docs/modules/reviews.md)
 
@@ -371,3 +473,32 @@ id). `ContextInspectionService` (`api/proto/msn/ai/v1/context_inspection.proto`)
 `persist`) and `ValidateTemplate`. `register()` uses Postgres stores when the deps carry `settings` (the real service),
 in-memory otherwise. `LLMRequest.agent_role/project_id` are sent as `x-msn-agent-role/x-msn-project-id` for the usage ledger.
 Tests: `tests/context/test_context_templates.py`, `tests/context/test_context_pg_int.py` (`-m integration`).
+
+## Observability: tracing (OpenTelemetry, opt-in) + Prometheus `/metrics`
+
+`msn_ai.core.telemetry`. **Tracing** is off unless `OTEL_EXPORTER_OTLP_ENDPOINT` (or
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; `server_main.start()` then installs an SDK TracerProvider with a batch
+OTLP exporter (`OTEL_EXPORTER_OTLP_PROTOCOL` = `http/protobuf` (default) | `grpc`; `OTEL_SERVICE_NAME` (default `msn-ai`),
+`OTEL_RESOURCE_ATTRIBUTES`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_TRACES_SAMPLER` are the standard SDK env), W3C
+tracecontext + baggage, and instruments the gRPC server + clients (`opentelemetry-instrumentation-grpc`), httpx
+(LiteLLM → Model Gateway carries `traceparent`) and the FastAPI app (query strings redacted, `/healthz` `/readyz`
+`/metrics` excluded). `Running.stop()` flushes. When off, `@traced` functions are plain calls.
+
+Spans: `llm.complete` (GatewayLLM: tier, requested/response model, tokens, cost, latency, outcome, tenant/task/role),
+`memory.retrieve` (profile, budget, item / conflict / stale counts, abstained, tokens used), `context.assemble`
+(profile, budget, tokens, slot / memory / dropped counts, digest), `rag.search` → `rag.rerank` (k, pool, reranker,
+kept / dropped, evidence sufficiency), `judgment.decide` (point, mode, decided_by, rule/model agreement, veto, safety
+regression, model error flag — the judge's LLM call runs in the plane's pool with the copied context, so it is a child
+span), `groundedness.verify` (mode, grounded, score, claim / ungrounded counts, model calls).
+
+Privacy rule (tested in `tests/test_telemetry.py`): attributes are ids, counts, tiers, verdicts and latencies only —
+never prompt, query, memory, evidence, tool or claim text (`safe_attrs` keeps scalars only); exceptions are recorded by
+type, not message.
+
+**Metrics** (`GET /metrics` on `MSN_HTTP_PORT`, prometheus_client text format, always on, own registry):
+`msn_ai_llm_calls_total{tier,model,outcome}`, `msn_ai_llm_tokens_total{tier,type}`, `msn_ai_llm_cost_usd_total{tier}`,
+`msn_ai_llm_call_duration_seconds{tier,outcome}`, `msn_ai_judgments_total{point,mode,decided_by,agreement}`,
+`msn_ai_retrieval_duration_seconds{kind=memory|rag|context,outcome}`, `msn_ai_rag_searches_total{reranker,sufficient}`,
+`msn_ai_groundedness_verdicts_total{mode,verdict=grounded|ungrounded|empty}`, `msn_ai_claim_verdicts_total{verdict,decided_by}`.
+LLM metrics count Model Gateway calls (`GatewayLLM`), not `FakeLLM`. Cost is LiteLLM's estimate when it can price the
+model (the authoritative cost is the gateway's usage ledger). See `docs/modules/observability.md`.

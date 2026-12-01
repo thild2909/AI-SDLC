@@ -187,9 +187,19 @@ func (a *Activities) Escalate(ctx context.Context, in model.EscalateIn) (string,
 	return ref.GetInboxItemId(), a.done("Escalate", nil)
 }
 
+// ReplanNotePrefix marks a spec constraint that carries re-planning context (PlanWorkIn.Notes).
+const ReplanNotePrefix = "REPLAN CONTEXT: "
+
 // PlanWork → IntelligenceService.PlanWork (contract-first task DAG; consensus for T3+).
 func (a *Activities) PlanWork(ctx context.Context, in model.PlanWorkIn) (domain.Plan, error) {
-	r, err := a.C.Intelligence.PlanWork(ctx, &aiv1.PlanWorkRequest{Scope: scopePB(in.Scope), WorkItemId: in.WorkItemID, SpecId: in.Spec.SpecID, SpecVersion: in.Spec.Version, Spec: specPB(in.Spec), Tier: in.Tier.Proto()})
+	spec := specPB(in.Spec)
+	if len(in.Notes) > 0 {
+		spec.Constraints = append([]string{}, spec.Constraints...) // never alias the caller's slice
+	}
+	for _, n := range in.Notes { // re-planning context rides on the spec constraints (no notes field in PlanWorkRequest)
+		spec.Constraints = append(spec.Constraints, ReplanNotePrefix+n)
+	}
+	r, err := a.C.Intelligence.PlanWork(ctx, &aiv1.PlanWorkRequest{Scope: scopePB(in.Scope), WorkItemId: in.WorkItemID, SpecId: in.Spec.SpecID, SpecVersion: in.Spec.Version, Spec: spec, Tier: in.Tier.Proto()})
 	if err != nil {
 		return domain.Plan{}, a.done("PlanWork", Classify("PlanWork", err))
 	}

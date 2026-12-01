@@ -119,3 +119,16 @@ export const CreateApiTokenInput = z.object({
   expiresInDays: z.number().int().min(1).max(366).nullable().default(90),
 }).strict().refine((x) => !!x.ownerUserId !== !!x.serviceAccountName, 'give exactly one of ownerUserId / serviceAccountName');
 export const AuditQuery = z.object({ limit: z.number().int().min(1).max(500).default(100), before: z.string().optional(), targetKind: z.string().max(40).optional() }).strict();
+
+// ------------------------------------------------------------------ password sign-in (password.service.ts)
+/** Passwords are length-checked against the tenant policy server-side; this only bounds the input. */
+export const PasswordValue = z.string().min(1).max(256);
+export const PutAuthPolicyInput = z.object({
+  passwordLogin: z.boolean(),
+  minPasswordLength: z.number().int().min(8).max(128).default(12),
+  lockoutThreshold: z.number().int().min(3).max(50).default(5),
+  lockoutSec: z.number().int().min(60).max(86_400).default(900),
+  expectedVersion: z.number().int().min(0).optional(),
+}).strict();
+export const ActivityQuery = z.object({ days: z.number().int().min(7).max(371).default(365), tz: z.string().max(64).optional() }).strict();
+export const ChangePasswordInput = z.object({ currentPassword: PasswordValue.optional(), newPassword: PasswordValue }).strict();

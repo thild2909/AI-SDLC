@@ -14,6 +14,7 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/app"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/config"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/telemetry"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/tracing"
 	"go.temporal.io/sdk/client"
 	tlog "go.temporal.io/sdk/log"
 )
@@ -41,7 +42,27 @@ func run(mode string, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	tc, err := client.Dial(client.Options{HostPort: cfg.TemporalAddress, Namespace: cfg.TemporalNamespace, Logger: tlog.NewStructuredLogger(log)})
+	// OpenTelemetry tracing: on only when OTEL_EXPORTER_OTLP_ENDPOINT is set; shutdown flushes pending spans.
+	shutdownTracing, err := tracing.Init(ctx, "orchestrator", "v1")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), tracing.ShutdownTimeout)
+		defer cancel()
+		if err := shutdownTracing(sctx); err != nil {
+			log.Warn("trace flush failed", "error", err)
+		}
+	}()
+	if tracing.Enabled() {
+		log.Info("opentelemetry tracing enabled", "endpoint", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	}
+	interceptors, err := tracing.TemporalInterceptors()
+	if err != nil {
+		return fmt.Errorf("temporal tracing interceptor: %w", err)
+	}
+
+	tc, err := client.Dial(client.Options{HostPort: cfg.TemporalAddress, Namespace: cfg.TemporalNamespace, Logger: tlog.NewStructuredLogger(log), Interceptors: interceptors})
 	if err != nil {
 		return fmt.Errorf("temporal dial %s: %w", cfg.TemporalAddress, err)
 	}

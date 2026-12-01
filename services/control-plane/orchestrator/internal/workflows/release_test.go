@@ -18,6 +18,8 @@ import (
 	"go.temporal.io/sdk/converter"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/workflow"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type relHarness struct {
@@ -157,6 +159,24 @@ func TestReleaseTwoPersonRuleKeepsWaitingForSecondDistinctApprover(t *testing.T)
 	require.Equal(t, "approved", tr[0])
 }
 
+// The platform sends approval_decided once: when its record is unavailable or not final yet at that moment, the
+// workflow re-reads GetReleaseApproval on a bounded backoff instead of waiting for a signal that never comes again.
+func TestReleaseApprovalRepollsPlatformWithoutNewSignal(t *testing.T) {
+	h := newRelHarness(t)
+	h.rel.SetApproval("pending", "user:alice")
+	h.rel.SetFail("GetReleaseApproval", status.Error(codes.InvalidArgument, "approval store unavailable")) // non-retryable
+	h.signalAt(time.Hour, model.SignalApprovalDecided, "user:alice", map[string]any{"approved": true})
+	h.env.RegisterDelayedCallback(func() { h.rel.SetFail("GetReleaseApproval", nil) }, time.Hour+2*time.Minute)
+	h.env.RegisterDelayedCallback(func() { h.rel.SetApproval("approved", "user:alice", "user:bob") }, 2*time.Hour) // second approver, no new signal
+	res := h.run(model.ReleaseWorkflowName, relInput())
+
+	require.Equal(t, model.RelReleased, res.Status, res.Reason)
+	tr, _, _, _ := h.rel.Snapshot()
+	require.Equal(t, []string{"approved", "deploying", "verifying", "released"}, tr)
+	require.Greater(t, h.rel.ApprovalReads, 2, "the platform record is re-read without a new signal")
+	require.Less(t, h.rel.ApprovalReads, 20, "bounded backoff, no busy polling")
+}
+
 func TestReleaseAgentApprovalIgnored(t *testing.T) {
 	h := newRelHarness(t)
 	in := relInput()
@@ -224,6 +244,38 @@ func TestReleaseRollbackFailureAndNoPlan(t *testing.T) {
 	h2.rel.SetConfig(map[string]any{"outcome": "fail_rollback"}) // deploy ok, but make verification fail via smoke? fail_rollback only affects rollback
 	res = h2.run(model.ReleaseWorkflowName, relInput())
 	require.Equal(t, model.RelReleased, res.Status, "fail_rollback does not affect a healthy deploy")
+}
+
+func TestRollbackStartFailureMarksFailedAndEscalates(t *testing.T) {
+	h := newRelHarness(t)
+	h.rel.AutoApprove = true
+	h.rel.SetFail("StartRollback", status.Error(codes.InvalidArgument, "rollback plan corrupt"))
+	h.env.SetOnActivityStartedListener(func(info *activity.Info, _ context.Context, _ converter.EncodedValues) {
+		if info.ActivityType.Name == "VerifyDeployment" {
+			h.env.SignalWorkflow(model.SignalRollback, model.SignalPayload{Actor: "user:sre", Data: map[string]any{"reason": "error spike"}})
+		}
+	})
+	res := h.run(model.ReleaseWorkflowName, relInput())
+	require.Equal(t, model.RelFailed, res.Status)
+	require.Contains(t, res.Reason, "rollback could not start")
+	tr, _, _, fin := h.rel.Snapshot()
+	require.Equal(t, []string{"approved", "deploying", "verifying", "failed"}, tr, "the platform must not keep showing `verifying`")
+	require.Empty(t, fin)
+	esc := h.world.InboxByAction("escalation")
+	require.NotNil(t, esc, "a release that cannot be rolled back pages a human")
+	require.Equal(t, "dep_1", esc.TaskID)
+	require.Contains(t, esc.Text, "rollback could not start")
+}
+
+func TestFinishRollbackFailureIsReportedAndEscalated(t *testing.T) {
+	h := newRelHarness(t)
+	h.rel.AutoApprove = true
+	h.rel.SetConfig(map[string]any{"outcome": "fail_deploy"})
+	h.rel.SetFail("FinishRollback", status.Error(codes.InvalidArgument, "rollback record locked"))
+	res := h.run(model.ReleaseWorkflowName, relInput())
+	require.Equal(t, model.RelRolledBack, res.Status, "the target was rolled back")
+	require.Contains(t, res.Reason, "rollback result not recorded")
+	require.NotNil(t, h.world.InboxByAction("escalation"))
 }
 
 func TestManualRollbackSignalDuringVerification(t *testing.T) {

@@ -79,6 +79,41 @@ class GatewayEmbedder:
         return out
 
 
+class MemoryEmbedderAdapter:
+    """Any memory-plane `Embedder` (msn_ai.memory.embedding: `dimension` / `model_id`) as a RAG `Embedder` (`dim`),
+    batched. Lets the RAG index use the memory plane's GatewayEmbedder (dimension validation + L2 normalisation +
+    tenant header) so code chunks and memory units are embedded by the same model."""
+
+    def __init__(self, inner: Any, batch: int = 64) -> None:
+        self._inner = inner
+        self.dim = int(inner.dimension)
+        self.model_id = str(getattr(inner, "model_id", type(inner).__name__))
+        self._batch = max(1, batch)
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self._batch):
+            out.extend(self._inner.embed(list(texts[i:i + self._batch])))
+        return out
+
+
+def embedder_from_settings(settings: Settings | None = None, mode: str | None = None) -> Embedder:
+    """RAG embedder by configuration: MSN_RAG_EMBEDDER (hashing | gateway), else MSN_EMBEDDING_MODE, else hashing when
+    MSN_LLM_MODE=fake and the Model Gateway embedder (memory/embedding.GatewayEmbedder) otherwise."""
+    import os
+
+    s = settings or get_settings()
+    m = (mode or s.rag_embedder or os.environ.get("MSN_EMBEDDING_MODE") or
+         ("hashing" if s.llm_mode == "fake" else "gateway")).lower()
+    if m == "hashing":
+        return HashingEmbedder(s.embedding_dim)
+    if m != "gateway":
+        raise ValueError(f"unknown RAG embedder mode {m!r} (hashing | gateway)")
+    from ...memory.embedding import GatewayEmbedder as MemoryGatewayEmbedder
+
+    return MemoryEmbedderAdapter(MemoryGatewayEmbedder(s))
+
+
 class LlamaIndexEmbedding(BaseEmbedding):
     """Adapter: any `Embedder` as a LlamaIndex embed_model."""
 

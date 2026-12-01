@@ -29,7 +29,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           ]} />
         </Section>
         <Section id="h-r" title="Add repository">
-          {canManageProjects(session) ? <AddRepositoryForm projectId={p.data.projectId} /> : <p className="muted text-sm">Requires the lead or admin role.</p>}
+          {canManageProjects(session, p.data.projectId) ? <AddRepositoryForm projectId={p.data.projectId} /> : <p className="muted text-sm">Requires the lead or admin role.</p>}
           <p className="muted mt-2 text-xs">The platform API does not list a project&apos;s repositories yet; added repositories are confirmed inline.</p>
         </Section>
       </div>

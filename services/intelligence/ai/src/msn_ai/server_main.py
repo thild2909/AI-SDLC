@@ -164,7 +164,9 @@ class RecordingHarness:
     * `await_outcome` survives a lost / restarting harness-runner: UNAVAILABLE is retried (the session is durable in
       Postgres and is adopted by the restarted runner) for up to `retry_window_s`.
     * Every outcome is recorded in the execution evidence graph (work_item ─SPAWNS→ task ─SPAWNS→ agent_run
-      ─YIELDS→ evidence) — best effort, never fails the node.
+      ─YIELDS→ evidence / code_change, ─CAUSED→ failure) and anchored to the requirement nodes of the approved spec
+      (task ─implements|tests→ requirement) via `knowledge.execution.ExecutionRecorder` — best effort, never fails
+      the node.
     """
 
     def __init__(self, inner: Any, knowledge: Any | None, retry_window_s: float = 600.0, sleep_s: float = 2.0) -> None:
@@ -208,26 +210,31 @@ class RecordingHarness:
         return out
 
     def record(self, tenant_id: str, contract: Any, session_id: str, out: Any) -> dict[str, int]:
-        from msn.harness.v1 import harness_pb2 as hpb
+        from msn_ai.knowledge.execution import ExecutionRecorder
 
-        def ref(kind: str, r: str) -> dict[str, Any]:
-            return {"kind": kind, "identity": {"ref": r}}
+        return ExecutionRecorder(self._k).record_outcome(tenant_id, contract, session_id, out)
 
-        task, wi = contract.task_id, contract.work_item_id
-        nodes: list[dict[str, Any]] = [
-            {**ref("task", task), "props": {"title": contract.goal.split("\n", 1)[0][:200], "work_item_id": wi}},
-            {**ref("agent_run", session_id), "props": {"outcome": hpb.Outcome.Name(out.outcome), "task_id": task,
-                                                       "reason": (out.reason or "")[:500]}},
-        ]
-        edges: list[dict[str, Any]] = [{"from": ref("task", task), "to": ref("agent_run", session_id), "rel": "SPAWNS"}]
-        if wi:
-            nodes.append(ref("work_item", wi))
-            edges.append({"from": ref("work_item", wi), "to": ref("task", task), "rel": "SPAWNS"})
-        for eid in out.evidence_ids:
-            nodes.append(ref("evidence", eid))
-            edges.append({"from": ref("agent_run", session_id), "to": ref("evidence", eid), "rel": "YIELDS"})
-        payload = {"project_id": contract.scope.project_id or None, "nodes": nodes, "edges": edges}
-        return self._k.record_execution(tenant_id, payload)
+
+class GraphVerdictRecorder:
+    """FeatureGraph `on_verdict` hook: gate verdicts → execution graph (a passed VERIFIER task satisfies its
+    requirements). Best effort: a KG failure never changes the graph's decision."""
+
+    def __init__(self, knowledge: Any) -> None:
+        self._k = knowledge
+
+    def __call__(self, state: Any, task: Any, rec: dict[str, Any], verdict: dict[str, Any]) -> None:
+        from msn_ai.knowledge.execution import ExecutionRecorder
+
+        try:
+            ExecutionRecorder(self._k).record_verdict(
+                state["tenant_id"], project_id=state.get("project_id") or None,
+                task_id=str(rec.get("platform_task_id") or task.id), role=task.role,
+                session_id=str(rec.get("session_id") or ""), attempt=int(rec.get("attempt") or 0),
+                verdict=str(verdict.get("verdict")), spec_id=str(state.get("spec_id") or ""),
+                acceptance_refs=list(task.acceptance_refs), failures=[str(f) for f in verdict.get("failures") or []],
+                gate_summary_hash=str(verdict.get("gate_summary_hash") or ""))
+        except Exception as exc:  # noqa: BLE001 - KG recording is best effort
+            log.warning("kg verdict record failed: %s", exc)
 
 
 # ====================================================================== deps
@@ -247,21 +254,34 @@ class AiDeps:
     checkpointer: Any = None
     decision_plane: Any = None
     graph_config: Any = None       # agents GraphConfig (builder/verifier adapters: MSN_AGENT_*_ADAPTER)
+    verdict_recorder: Any = None   # agents GraphDeps.on_verdict (gate verdicts → execution graph, GraphVerdictRecorder)
     graph_wait: bool = False
+    skill_registry: Any = None     # msn_ai.agents.skills.SkillRegistry (context skills + /v1/skills admin API)
+    event_sink: Any = None         # msn_ai.core.events.EventSink (platform EventService.Append | log)
+    loop_c_admin: Any = None       # msn_ai.evaluation.admin.LoopCAdmin (/v1/loop-c admin API)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
 def _embedders(s: Settings) -> tuple[Any, Any]:
     """(memory embedder, knowledge embedder). MSN_EMBEDDING_MODE=hashing|gateway (default: hashing when
-    MSN_LLM_MODE=fake, else gateway)."""
-    from msn_ai.knowledge.rag.embedder import GatewayEmbedder as KGatewayEmbedder
-    from msn_ai.knowledge.rag.embedder import HashingEmbedder as KHashingEmbedder
+    MSN_LLM_MODE=fake, else gateway). The knowledge (RAG) side can be overridden with MSN_RAG_EMBEDDER; in gateway
+    mode it wraps the memory plane's GatewayEmbedder (knowledge.rag.embedder.embedder_from_settings)."""
+    from msn_ai.knowledge.rag.embedder import embedder_from_settings
     from msn_ai.memory.embedding import GatewayEmbedder, HashingEmbedder
 
     mode = (os.environ.get("MSN_EMBEDDING_MODE") or ("hashing" if s.llm_mode == "fake" else "gateway")).lower()
+    kg_emb = embedder_from_settings(s, s.rag_embedder or mode)
     if mode == "hashing":
-        return HashingEmbedder(s.embedding_dim), KHashingEmbedder(s.embedding_dim)
-    return GatewayEmbedder(s), KGatewayEmbedder(s)
+        return HashingEmbedder(s.embedding_dim), kg_emb
+    return GatewayEmbedder(s), kg_emb
+
+
+def memory_scanner(s: Settings) -> Any:
+    """Memory admission scanner: the Rust guard (`ScanSecrets`) when `MSN_GUARD_ADDR` is set, with the pure-Python
+    scanner as per-call fallback on any RPC failure (admission never proceeds unscanned); PythonScanner otherwise."""
+    from msn_ai.memory.governance.scanners import GuardScanner, PythonScanner
+
+    return GuardScanner(s.guard_addr) if s.guard_addr.strip() else PythonScanner()
 
 
 def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory_store: Any = None,
@@ -284,37 +304,42 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
     s = settings or get_settings()
     mem_emb, kg_emb = _embedders(s)
 
-    # ---- knowledge (Neo4j; MSN_KG_STORE=memory for a process-local graph)
+    # ---- knowledge (PostgreSQL schema kg; MSN_KG_STORE=memory for a process-local graph)
     if kg_store is None:
-        if os.environ.get("MSN_KG_STORE", "neo4j").lower() == "memory":
+        if os.environ.get("MSN_KG_STORE", "postgres").lower() == "memory":
             from msn_ai.knowledge.memory_store import InMemoryKgStore
             kg_store = InMemoryKgStore()
         else:
-            from msn_ai.knowledge.neo4j_store import Neo4jKgStore
-            kg_store = Neo4jKgStore.connect(s.neo4j_uri, s.neo4j_user, s.neo4j_password.get_secret_value())
+            from msn_ai.knowledge.pg_store import PgKgStore
+            kg_store = PgKgStore()  # shared pool from msn_ai.core.db (MSN_DATABASE_URL)
     kg = KnowledgeGraph(kg_store)
-    knowledge = KnowledgeService(kg, CodeSearchIndex(kg_emb))
+    from msn_ai.knowledge.rag.rerank import reranker_from_settings  # MSN_RAG_RERANK_MODE=off|rule|model
+    knowledge = KnowledgeService(kg, CodeSearchIndex(kg_emb), reranker=reranker_from_settings(s),
+                                 relevance_threshold=s.rag_relevance_threshold,
+                                 min_term_coverage=s.rag_min_term_coverage)
 
     # ---- memory (Postgres + Redis invalidation; KG neighbours as a retrieval signal)
     invalidators: list[Any] = []
+    postgres_memory = memory_store is None  # "Postgres configured" for this process (judgments / Loop C stores too)
     if memory_store is None:
         from msn_ai.memory.cache import RedisMemoryCache
         from msn_ai.memory.store.pg_store import PgMemoryStore
         memory_store = PgMemoryStore()
         invalidators.append(RedisMemoryCache(url=s.redis_url))
     manager = MemoryManager(memory_store, embedder=mem_emb, invalidators=invalidators,
-                            rule_extractors=DEFAULT_EXTRACTOR_IDS, graph=KgMemoryGraph(kg))
+                            rule_extractors=DEFAULT_EXTRACTOR_IDS, graph=KgMemoryGraph(kg),
+                            scanner=memory_scanner(s))
 
     # ---- context (tenant-scoped engine with KG graph + code providers)
     graph_provider, code_provider = KgContextGraph(kg), KgCodeProvider(knowledge)
     engine = tenant_scoped_engine(ContextEngine)(memory=ManagerMemoryRetriever(manager), code=code_provider,
-                                                 graph=graph_provider)
+                                                 graph=graph_provider, injection_threshold=s.injection_threshold)
 
     # ---- verification (failure memory from the memory store, symbols from the code index)
     from msn_ai.verification.store import PgAttributionStore
     att_engine = FailureAttributionEngine(EngineDeps(
         symbols=KnowledgeSymbolIndex(knowledge), memory=MemoryFailureMemory(manager),
-        judge=LlmClosedQuestionJudge(default_llm(s)), judge_mode="shadow"))
+        judge=LlmClosedQuestionJudge(default_llm(s), samples=s.judge_self_consistency_k), judge_mode="shadow"))
     attribution = AttributionDeps(FailureAttributionService(att_engine, PgAttributionStore()))
 
     # ---- agents: harness client (retrying + KG recording)
@@ -322,24 +347,60 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
         from msn_ai.agents.harness import GrpcHarness
         harness = GrpcHarness(grpc.insecure_channel(s.harness_addr))
     retry = float(os.environ.get("MSN_HARNESS_RETRY_WINDOW_SEC", "600"))
-    from msn_ai.agents.graph import GraphConfig
+    from msn_ai.agents.graph import GraphConfig, parse_role_adapters
     graph_config = GraphConfig(builder_adapter=os.environ.get("MSN_AGENT_BUILDER_ADAPTER", "claude-code"),
-                               verifier_adapter=os.environ.get("MSN_AGENT_VERIFIER_ADAPTER", "codex"))
+                               verifier_adapter=os.environ.get("MSN_AGENT_VERIFIER_ADAPTER", "codex"),
+                               role_adapters=parse_role_adapters(os.environ.get("MSN_AGENT_ROLE_ADAPTERS", "")))
+    # ---- skills: built-in agents/skills + tenant versions / role bindings (Postgres agents.*, migration 0023)
+    from msn_ai.agents.skills import InMemorySkillStore, PgSkillStore, SkillRegistry
+    skill_store: Any = (InMemorySkillStore() if os.environ.get("MSN_SKILL_STORE", "postgres").lower() == "memory"
+                        else PgSkillStore())
+    skills = SkillRegistry(skill_store, four_eyes=os.environ.get("MSN_ENV", "local") not in ("local", "dev", "test"))
+    # ---- decision plane (ONE per process, shared by product + agents) / events / Loop C admin
+    plane = decision_plane(s, postgres=postgres_memory)
+    from msn_ai.core.events import default_event_sink
+    from msn_ai.evaluation.admin import LoopCAdmin, build_loop_c
+    events = default_event_sink(s)
+    loop_store: Any = None
+    if not postgres_memory:
+        from msn_ai.evaluation.loop_c import InMemoryLoopCStore
+        loop_store = InMemoryLoopCStore()
+    loop_c = build_loop_c(s, store=loop_store)
     return AiDeps(settings=s, knowledge=KnowledgeDeps(knowledge), memory_manager=manager, graph_config=graph_config,
                   graph_provider=graph_provider, code_provider=code_provider, context_engine=engine,
                   attribution=attribution, harness=RecordingHarness(harness, knowledge, retry_window_s=retry),
-                  checkpointer=checkpointer)
+                  checkpointer=checkpointer, skill_registry=skills,
+                  verdict_recorder=GraphVerdictRecorder(knowledge), decision_plane=plane, event_sink=events,
+                  loop_c_admin=LoopCAdmin(loop_c, events))
+
+
+def decision_plane(s: Settings, *, postgres: bool, model: Any = None) -> Any:
+    """The process Decision Plane: PgJudgmentStore when Postgres is configured (MSN_DECISION_STORE overrides), an
+    LLMClosedQuestionModel over the Model Gateway unless MSN_LLM_MODE=fake, modes from MSN_DECISION_MODES (unlisted
+    points: shadow with a model, else off)."""
+    from msn_ai.core.llm import default_llm
+    from msn_ai.decision import InMemoryJudgmentStore, LLMClosedQuestionModel, PgJudgmentStore, build_decision_plane
+    from msn_ai.decision.wiring import describe
+
+    kind = (s.decision_store or ("postgres" if postgres else "memory")).lower()
+    store: Any = PgJudgmentStore() if kind == "postgres" else InMemoryJudgmentStore()
+    if model is None and s.llm_mode != "fake":
+        model = LLMClosedQuestionModel(default_llm(s), tier=s.decision_model_tier, tenant_id=s.llm_service_tenant)
+    plane = build_decision_plane(store=store, model=model, modes=s.decision_modes,
+                                 model_timeout_sec=s.decision_model_timeout_sec)
+    log.info("decision plane: store=%s model=%s modes=%s", kind, "gateway" if model else "none", describe(plane))
+    return plane
 
 
 def registrars() -> list[Registrar]:
     from msn_ai import agents, decision, product
+    from msn_ai.architecture import grpc_service as architecture_grpc
     from msn_ai.context import grpc_service as context_grpc
     from msn_ai.evaluation import grpc_service as evaluation_grpc
     from msn_ai.knowledge import grpc_service as knowledge_grpc
     from msn_ai.memory import grpc_service as memory_grpc
-    from msn_ai.verification import grpc_service as verification_grpc
-    from msn_ai.architecture import grpc_service as architecture_grpc
     from msn_ai.review import grpc_service as review_grpc
+    from msn_ai.verification import grpc_service as verification_grpc
 
     return [product.register, agents.register, decision.register, memory_grpc.register, context_grpc.register,
             knowledge_grpc.register, verification_grpc.register, evaluation_grpc.register,
@@ -353,17 +414,37 @@ class Running:
     deps: AiDeps
     http: Any = None
     http_port: int = 0
+    sweeper: Any = None  # msn_ai.memory.maintenance.MemorySweeper (None when disabled)
 
     def stop(self, grace: float = 5.0) -> None:
+        if self.sweeper is not None:
+            self.sweeper.stop()
         if self.http is not None:
             self.http.should_exit = True
         self.server.stop(grace).wait(grace + 1)
+        from msn_ai.core.telemetry import shutdown_tracing
+
+        shutdown_tracing()  # flush pending spans (no-op when tracing is off)
+
+
+def start_memory_sweeper(s: Settings, d: AiDeps) -> Any:
+    """Per-tenant periodic MemoryManager.sweep() (MSN_MEMORY_SWEEP_INTERVAL_SEC, default 1 h; 0 or MSN_ENV=test ⇒ off)."""
+    if s.memory_sweep_interval_sec <= 0 or s.env == "test" or d.memory_manager is None:
+        return None
+    from msn_ai.memory.maintenance import MemorySweeper
+
+    return MemorySweeper(d.memory_manager, s.memory_sweep_interval_sec).start()
 
 
 def start(settings: Settings | None = None, *, deps: AiDeps | None = None, grpc_port: int | None = None,
           http_port: int | None = None, regs: Iterable[Registrar] | None = None) -> Running:
     """Build + start the gRPC server (and the HTTP app unless http_port < 0). Port 0 = ephemeral."""
     s = settings or get_settings()
+    # OpenTelemetry (only when OTEL_EXPORTER_OTLP_ENDPOINT is set): before deps/servers so the gRPC server, the
+    # sibling-service channels and httpx (LiteLLM → Model Gateway) are instrumented
+    from msn_ai.core.telemetry import init_tracing
+
+    init_tracing("msn-ai")
     d = deps or build_deps(s)
     server, port = build_server(list(regs or registrars()), d, s.grpc_port if grpc_port is None else grpc_port,
                                 return_port=True)
@@ -373,6 +454,7 @@ def start(settings: Settings | None = None, *, deps: AiDeps | None = None, grpc_
     if hp >= 0:
         from msn_ai.http_api import serve_in_thread
         run.http, run.http_port = serve_in_thread(d, hp)
+    run.sweeper = start_memory_sweeper(s, d)
     log.info("msn-ai serving gRPC :%d http :%d (llm_mode=%s)", port, run.http_port, s.llm_mode)
     return run
 

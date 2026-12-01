@@ -30,10 +30,11 @@ from typing import Annotated, Any, Literal, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
-
 from msn.harness.v1 import harness_pb2 as hpb
+
 from msn_ai.core.vocabulary import AgentRole, RiskTier
-from msn_ai.decision import DecisionPlane, JudgmentRecord, NeedsHumanInput, default_plane
+from msn_ai.decision import DecisionPlane, JudgmentRecord, ModelTierInput, NeedsHumanInput, default_plane
+from msn_ai.decision.points import SizeEstimate
 from msn_ai.decision.profiles import TIER_PROFILES
 from msn_ai.product.models import AcceptanceCriterion, PlannedTask, WorkPlan
 
@@ -86,6 +87,10 @@ class NodeFn(Protocol):
 class GraphConfig:
     builder_adapter: str = "claude-code"
     verifier_adapter: str = "codex"  # different vendor than builders for T2+ (cross_vendor_verifier)
+    # per-role harness binding (Omnigent multi-harness): role → adapter, overriding the builder default. Adapters that
+    # cannot intercept tool calls before they run (codex) are only honoured for read-only roles; the harness refuses
+    # them in writable sandboxes anyway (POLICY_DENY), so a misconfiguration falls back here instead of failing tasks.
+    role_adapters: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass
@@ -95,12 +100,60 @@ class GraphDeps:
     config: GraphConfig = field(default_factory=GraphConfig)
     # observability hook: (thread_id, task_id, running?) — lets GetGraphRun show `running` during StartTask/Await
     on_running: Callable[[str, str, bool], None] | None = None
+    # execution-graph hook: (state, task, node record, verdict input) on every gate verdict applied to a node. Must be
+    # idempotent (the wait node may re-run on resume) and must never raise into the graph (best effort recording).
+    on_verdict: Callable[[FeatureState, PlannedTask, dict[str, Any], dict[str, Any]], None] | None = None
+
+
+#: adapters whose tool calls all pass the harness pre-tool hook (mirror of the harness capability manifests)
+FULLY_HOOKED_ADAPTERS = frozenset({"claude-code", "mock"})
+
+
+def parse_role_adapters(spec: str) -> tuple[tuple[str, str], ...]:
+    """`"qa=codex, reviewer=codex"` → (("qa", "codex"), ("reviewer", "codex")); unknown roles are ignored."""
+    roles = {r.value for r in AgentRole}
+    out: list[tuple[str, str]] = []
+    for part in spec.split(","):
+        role, _, adapter = part.partition("=")
+        role, adapter = role.strip(), adapter.strip()
+        if role in roles and adapter:
+            out.append((role, adapter))
+    return tuple(out)
 
 
 def adapter_for(task: PlannedTask, tier: RiskTier, cfg: GraphConfig) -> str:
     if task.role is AgentRole.VERIFIER:
         return cfg.verifier_adapter if TIER_PROFILES[tier].cross_vendor_verifier else ""
+    bound = dict(cfg.role_adapters).get(task.role.value)
+    if bound:
+        role = ROLES.get(task.role)
+        read_only = role is not None and role.sandbox_profile == "readonly-analysis"
+        if bound in FULLY_HOOKED_ADAPTERS or read_only:
+            return bound
     return cfg.builder_adapter
+
+
+def estimated_size(task: PlannedTask) -> SizeEstimate:
+    """Coarse T-shirt size from the task's write scope (the plan carries no line estimate)."""
+    n = len(task.ownership_paths)
+    return "xs" if n == 0 else "s" if n == 1 else "m" if n <= 4 else "l"
+
+
+def judge_model_tier(plane: DecisionPlane, task: PlannedTask, tier: RiskTier, attempt: int, tenant_id: str,
+                     subject_id: str) -> dict[str, Any]:
+    """`model_tier` judgment for one agent run (rule twin + closed-question model per the point's mode; shadow
+    accumulates agreement stats). The TaskContract has no model-tier field (contract gap, see README), so the decision is
+    recorded on the node (`model_tier`, `model_tier_decided_by`) and in policy.judgments; the harness keeps using the
+    role's `model_tier_hint`. Best effort: a judgment failure never blocks the run."""
+    try:
+        rec = plane.decide("model_tier", ModelTierInput(role=task.role, risk_tier=tier,
+                                                        estimated_size=estimated_size(task),
+                                                        prior_failures=max(0, attempt - 1)),
+                           tenant_id, subject_kind="task", subject_id=subject_id)
+    except Exception:  # noqa: BLE001 - judgment recording is advisory here
+        return {}
+    return {"model_tier": str(getattr(rec.decision, "value", rec.decision)),
+            "model_tier_decided_by": rec.decided_by.value, "model_tier_judgment": rec.judgment_id}
 
 
 def run_status(state: FeatureState, plan: WorkPlan) -> RunStatus:
@@ -151,7 +204,7 @@ def make_gate_node(task: PlannedTask, deps: GraphDeps) -> NodeFn:
 
 
 # ------------------------------------------------------------------ wait (interrupt)
-def make_wait_node(task: PlannedTask) -> NodeFn:
+def make_wait_node(task: PlannedTask, deps: GraphDeps | None = None) -> NodeFn:
     tid = task.id
 
     def wait(state: FeatureState) -> dict[str, Any]:
@@ -163,7 +216,15 @@ def make_wait_node(task: PlannedTask) -> NodeFn:
                    "evidence_ids": rec.get("evidence_ids", []), "attempt": rec.get("attempt", 0),
                    "session_id": rec.get("session_id", "")}
         inp = interrupt(payload)
-        return apply_input(tid, rec, inp if isinstance(inp, dict) else {})
+        inp = inp if isinstance(inp, dict) else {}
+        verdict = (inp.get("verdicts") or {}).get(tid) if status == AWAITING_VERIFICATION else None
+        if (deps is not None and deps.on_verdict is not None and isinstance(verdict, dict)
+                and verdict.get("verdict") in VERDICTS and inp.get("command") != "cancel"):
+            try:
+                deps.on_verdict(state, task, rec, verdict)
+            except Exception:  # noqa: BLE001, S110 - recording never changes the graph's decision
+                pass
+        return apply_input(tid, rec, inp)
 
     return wait
 
@@ -244,6 +305,17 @@ def apply_input(tid: str, rec: dict[str, Any], inp: dict[str, Any]) -> dict[str,
 
 
 # ------------------------------------------------------------------ exec (harness)
+def upstream_base(state: FeatureState, task: PlannedTask) -> str:
+    """Where a task's workspace starts: the published heads of its (completed) dependencies, comma-separated when
+    several (the harness merges them before the agent starts; a conflict refuses the task). A root task — or one whose
+    dependencies changed nothing — starts from the work item's base commit. This is what lets the verifier see the
+    builder's change."""
+    nodes = state.get("nodes", {})
+    heads = [str(nodes.get(d, {}).get("head_commit") or "") for d in task.depends_on]
+    heads = list(dict.fromkeys(h for h in heads if h))
+    return ",".join(heads) if heads else str(state.get("base_commit", ""))
+
+
 def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn:
     tid = task.id
     role = ROLES.get(task.role)
@@ -257,11 +329,14 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
         token = int(rec["fencing_token"])
         attempt = int(rec.get("attempt", 1))
         upstream = {d: by_id[d].output_contract for d in task.depends_on if by_id[d].output_contract}
+        base = upstream_base(state, task)
+        mt = judge_model_tier(deps.plane, task, tier, attempt, state["tenant_id"],
+                              subject_id=f"{state['work_item_id']}:{tid}:{attempt}")
         contract = build_contract(
             tenant_id=state["tenant_id"], project_id=state.get("project_id", ""), work_item_id=state["work_item_id"],
             task=task, tier=tier, spec_id=state.get("spec_id", ""), spec_version=int(state.get("spec_version", 0)),
             acceptance=[AcceptanceCriterion.model_validate(a) for a in state.get("acceptance", [])],
-            repo_ref=state.get("repo_ref", ""), base_commit=state.get("base_commit", ""), upstream_contracts=upstream,
+            repo_ref=state.get("repo_ref", ""), base_commit=base, upstream_contracts=upstream,
             principal=state.get("principal", ""), guidance=str(rec.get("guidance", "")),
             platform_task_id=str(rec.get("platform_task_id") or tid))
         if deps.on_running:
@@ -287,7 +362,7 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
             status=status, outcome=hpb.Outcome.Name(outcome.outcome), reason=reason,
             evidence_ids=list(outcome.evidence_ids), session_id=session.session_id,
             checkpoint_id=outcome.checkpoint_id, inbox_item_id=outcome.inbox_item_id, head_commit=outcome.head_commit,
-            diff_ref=outcome.diff_ref, resume_session=outcome.outcome == hpb.OUTCOME_PAUSED, guidance="")
+            diff_ref=outcome.diff_ref, resume_session=outcome.outcome == hpb.OUTCOME_PAUSED, guidance="", **mt)
         if outcome.outcome == hpb.OUTCOME_PAUSED and not outcome.inbox_item_id:
             # paused without a human wait (runner lost / drained): no question for a human — re-request a lease;
             # the orchestrator retires the old token and the session resumes from its checkpoint under the new one
@@ -331,7 +406,7 @@ def build_feature_graph(plan: WorkPlan, deps: GraphDeps) -> StateGraph[FeatureSt
     for t in plan.tasks:
         gate_n, wait_n, exec_n, done_n = f"gate__{t.id}", f"wait__{t.id}", f"exec__{t.id}", f"done__{t.id}"
         g.add_node(gate_n, make_gate_node(t, deps))
-        g.add_node(wait_n, make_wait_node(t))
+        g.add_node(wait_n, make_wait_node(t, deps))
         g.add_node(exec_n, make_exec_node(t, plan, deps))
         g.add_node(done_n, lambda state: {})
         g.add_conditional_edges(gate_n, _after_gate(t.id), {"wait": wait_n, "done": done_n})

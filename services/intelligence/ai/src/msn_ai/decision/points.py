@@ -1,4 +1,4 @@
-"""Concrete judgment points: risk_tier, model_tier, needs_human, ambiguity_threshold (docs/03 §3.1, §5.2).
+"""Concrete judgment points: risk_tier, model_tier, needs_human, ambiguity_threshold, intent (docs/03 §3.1, §5.2).
 
 Ported from aeip/packages/decision-plane/src/points.ts. Rule twins are pure functions; model judges ask fixed,
 typed questions and CODE aggregates the answers.
@@ -486,6 +486,117 @@ AMBIGUITY_THRESHOLD_POINT: JudgmentPoint[AmbiguityThresholdInput, float] = Judgm
     ),
 )
 
+
+# ====================================================================================== intent
+Intent = Literal["status_query", "create_work", "change_work", "steer_agent", "approval", "knowledge_question", "other"]
+INTENTS: tuple[Intent, ...] = ("status_query", "create_work", "change_work", "steer_agent", "approval",
+                               "knowledge_question", "other")
+WorkItemKind = Literal["feature", "bug", "refactor", "chore", "spike", "incident"]  # platform work.work_items.kind
+
+
+@dataclass(frozen=True)
+class IntentInput:
+    text: str
+    has_active_run: bool = False  # the requester is looking at a running agent / graph (steering is plausible)
+
+
+_I = re.IGNORECASE
+_APPROVAL = re.compile(r"^\s*(?:approve[ds]?|lgtm|looks good(?: to me)?|ship it|sign(?:ed)?[- ]off|go ahead|reject(?:ed)?"
+                       r"|denied|deny|i approve|i reject)\b|\b(?:approve|reject)\s+(?:the\s+|this\s+)?(?:plan|spec|pr|"
+                       r"pull request|change|release|deployment|merge|request)\b", _I)
+_STEER = re.compile(r"^\s*(?:stop|pause|resume|cancel|abort|retry|continue|halt)\b(?!\s+(?:supporting|using|showing))"
+                    r"|\b(?:the\s+)?(?:agent|bot|run|builder|developer agent)\s+(?:should|must|needs to)\b"
+                    r"|\b(?:tell|ask|make)\s+the\s+(?:agent|bot)\b|\b(?:focus on|instead use|use .{1,40} instead)\b", _I)
+_STATUS = re.compile(r"\b(?:status|progress|eta|how far along|where are we|what(?:'s| is) the state|is (?:it|this|that|"
+                     r"[\w-]+-\d+) (?:done|finished|merged|deployed|ready)|when will .{1,60} (?:be )?(?:done|ready|"
+                     r"shipped|released)|what happened (?:to|with)|any update)\b", _I)
+_QUESTION_START = re.compile(r"^\s*(?:how|what|why|where|which|who|when|does|do|is|are|can|could|should|explain|"
+                             r"describe|tell me)\b", _I)
+_CHANGE = re.compile(r"\b(?:fix(?:es|ed)?|bug|broken|regression|crash(?:es)?|error|fail(?:s|ing)?|change|update|modify|"
+                     r"refactor|rename|remove|delete|deprecate|clean ?up|migrate|upgrade|bump|replace|rewrite|"
+                     r"improve|optimi[sz]e|speed up|slow|incident|outage)\b", _I)
+_CREATE = re.compile(r"\b(?:add|create|build|implement|introduce|new|support|enable|allow|let (?:users|customers|admins)|"
+                     r"we need|i (?:want|need)|should be able to|feature|integrate|integration with)\b", _I)
+_IMPERATIVE_WORK = re.compile(r"^\s*(?:can|could|would) you\s+(?:please\s+)?(?:add|create|build|implement|fix|change|"
+                              r"update|remove|refactor|rename|migrate|upgrade)\b", _I)
+_KIND_RULES: tuple[tuple[WorkItemKind, re.Pattern[str]], ...] = (
+    ("incident", re.compile(r"\b(?:incident|outage|(?:prod(?:uction)?|site|service) (?:is )?down|sev ?[0-3]|p[01])\b", _I)),
+    ("bug", re.compile(r"\b(?:bug|fix(?:es|ed)?|broken|regression|crash(?:es)?|error|fail(?:s|ing|ure)?|wrong|"
+                       r"doesn'?t work|not working)\b", _I)),
+    ("refactor", re.compile(r"\b(?:refactor|clean ?up|rename|restructure|extract|simplify|tech(?:nical)? debt)\b", _I)),
+    ("chore", re.compile(r"\b(?:bump|upgrade|update (?:the )?dependenc(?:y|ies)|config(?:uration)?|ci|lint|"
+                         r"housekeeping|chore)\b", _I)),
+    ("spike", re.compile(r"\b(?:spike|investigate|research|prototype|evaluate|proof of concept|poc)\b", _I)),
+)
+
+
+def kind_for(intent: Intent, text: str) -> WorkItemKind | None:
+    """Work-item kind implied by an intent (None ⇒ the request is not new/changed work)."""
+    if intent not in ("create_work", "change_work"):
+        return None
+    for kind, rx in _KIND_RULES:
+        if rx.search(text):
+            return kind
+    return "feature"
+
+
+def intent_rule(i: IntentInput) -> Outcome[Intent]:
+    text = i.text.strip()
+    if not text:
+        return Outcome("other", ("empty request",))
+    if _APPROVAL.search(text):
+        return Outcome("approval", ("approval / rejection wording",))
+    if _STEER.search(text) and (i.has_active_run or re.search(r"\b(?:agent|bot|run)\b", text, _I)):
+        return Outcome("steer_agent", ("directive addressed to a running agent",))
+    if _STATUS.search(text):
+        return Outcome("status_query", ("asks about status / progress",))
+    question = text.endswith("?") or bool(_QUESTION_START.search(text))
+    imperative = bool(_IMPERATIVE_WORK.search(text))
+    if question and not imperative:
+        return Outcome("knowledge_question", ("question without a work request",))
+    change, create = bool(_CHANGE.search(text)), bool(_CREATE.search(text))
+    if change and (not create or re.match(r"^\s*(?:can you\s+|please\s+)?(?:fix|change|update|modify|refactor|"
+                                          r"rename|remove|delete|migrate|upgrade|bump|replace|rewrite|improve)\b",
+                                          text, _I) or _KIND_RULES[1][1].search(text)):
+        return Outcome("change_work", ("change / fix wording",))
+    if create:
+        return Outcome("create_work", ("new capability wording",))
+    if change:
+        return Outcome("change_work", ("change wording",))
+    return Outcome("other", ("no intent pattern matched",))
+
+
+def _intent_aggregate(a: Answers, i: IntentInput) -> Outcome[Intent]:
+    intent = str(a["intent"])
+    if intent not in INTENTS:  # unreachable: validate_answers enforces the enum
+        return Outcome("other", ("model: invalid intent",))
+    reasons = [f"model: intent {intent}"]
+    if a["mentions_existing_item"] and intent == "create_work":
+        intent = "change_work"
+        reasons.append("model: refers to an existing item ⇒ change_work")
+    return Outcome(intent, tuple(reasons))  # type: ignore[arg-type]
+
+
+INTENT_POINT: JudgmentPoint[IntentInput, Intent] = JudgmentPoint(
+    id="intent",
+    description="Intent of a free-text request (intake routing; pre-fills the work item kind). Not safety-critical: "
+                "the intent only routes and pre-fills — it never grants permissions or skips approvals.",
+    rule_twin=intent_rule,
+    model_judge=ModelJudge(
+        questions=(
+            ClosedQuestion("intent", "What does the requester want? status_query = ask about progress of existing work; "
+                                     "create_work = new capability; change_work = fix/modify existing behaviour; "
+                                     "steer_agent = direct a running agent; approval = approve/reject something; "
+                                     "knowledge_question = ask how something works; other = none of these.",
+                           "enum", options=INTENTS),
+            ClosedQuestion("mentions_existing_item", "Does the request refer to an existing work item, feature or bug?"),
+        ),
+        context=lambda i: render_data("request", {"text": i.text, "has_active_run": i.has_active_run}),
+        aggregate=_intent_aggregate,
+    ),
+)
+
+
 def default_plane(plane: DecisionPlane | None = None) -> DecisionPlane:
     """A DecisionPlane with all points registered (modes default to 'off' unless configured)."""
     p = plane or DecisionPlane()
@@ -498,4 +609,6 @@ def default_plane(plane: DecisionPlane | None = None) -> DecisionPlane:
         p.register(NEEDS_HUMAN_POINT)
     if AMBIGUITY_THRESHOLD_POINT.id not in have:
         p.register(AMBIGUITY_THRESHOLD_POINT)
+    if INTENT_POINT.id not in have:
+        p.register(INTENT_POINT)
     return p

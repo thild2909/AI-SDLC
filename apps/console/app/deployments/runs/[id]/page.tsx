@@ -34,16 +34,16 @@ export default async function RunPage({ params }: { params: Promise<{ id: string
               ['Environment', `${d.environmentName}${d.environmentKind ? ` (${d.environmentKind})` : ''}`],
               ['Driver', <Mono key="d">{d.driver}</Mono>],
               ['Requested by', d.requestedBy],
-              ['Approvals', d.kind === 'deploy' ? (d.requiredApprovals ? `${d.requiredApprovals} required` : 'approved by rule') : '—'],
+              ['Approvals', d.kind === 'deploy' ? (d.requiredApprovals ? `${d.requiredApprovals} required` : 'approved by rule') : '-'],
               ['Created', <Time key="c" iso={d.createdAt} />], ['Started', <Time key="s" iso={d.startedAt} />], ['Finished', <Time key="f" iso={d.finishedAt} />],
               ['Duration', duration(d.startedAt, d.finishedAt)],
-              ['Workflow', d.workflowId ? <Mono key="w">{d.workflowId}</Mono> : '—'],
-              ['Error', d.error ?? '—'],
+              ['Workflow', d.workflowId ? <Mono key="w">{d.workflowId}</Mono> : '-'],
+              ['Error', d.error ?? '-'],
             ]} />
           </Section>
           <Section title="Verification" id="verification">
             {Object.keys(d.verification).length === 0 ? <p className="muted text-sm">No verification recorded.</p> : (
-              <ul className="space-y-1 text-sm">{Object.entries(d.verification).map(([k, v]) => <li key={k}><Badge value={v.passed ? 'passed' : 'failed'} label={k} /> {humanize(v.method)} — {v.summary} <Link href={`/evidence/record/${encodeURIComponent(v.evidenceId)}`} className="mono">evidence</Link></li>)}</ul>
+              <ul className="space-y-1 text-sm">{Object.entries(d.verification).map(([k, v]) => <li key={k}><Badge value={v.passed ? 'passed' : 'failed'} label={k} /> {humanize(v.method)}: {v.summary} <Link href={`/evidence/record/${encodeURIComponent(v.evidenceId)}`} className="mono">evidence</Link></li>)}</ul>
             )}
           </Section>
           <Section title="Rollback plan" id="plan">

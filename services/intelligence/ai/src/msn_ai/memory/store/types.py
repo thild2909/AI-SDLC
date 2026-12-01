@@ -8,6 +8,7 @@ from typing import Any, Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..types import (
+    Classification,
     FeedbackSignal,
     LifecycleStatus,
     MemoryDomain,
@@ -204,6 +205,10 @@ class UnitFilter:
     #: last_used_at (or created_at when never used) < value
     unused_since: str | None = None
     revalidate_due: str | None = None
+    #: classification ∈ list (clearance filtering)
+    classifications: list[Classification] | None = None
+    #: case-insensitive substring of subject OR text
+    text_contains: str | None = None
     limit: int | None = None
 
     def with_(self, **kw: Any) -> UnitFilter:

@@ -100,3 +100,15 @@ def test_dspy_failure_falls_back_to_rules() -> None:
     pi = ProductIntelligence(lm=lm)
     res = pi.clarify("t1", VAGUE_REQUEST, tier=RiskTier.T1)
     assert res.ambiguity.source == "rule" and res.questions and pi.fallbacks
+
+
+def test_fallback_history_is_bounded_and_keeps_no_request_text() -> None:
+    from msn_ai.product.engine import FALLBACK_HISTORY
+
+    pi = ProductIntelligence(lm=DummyLM([{"dimensions": "not json"}] * 500))
+    secret_request = "Make login better for ACME-INTERNAL-CODENAME"
+    for _ in range(FALLBACK_HISTORY + 20):
+        pi._program("AssessAmbiguity", lambda: (_ for _ in ()).throw(ValueError(secret_request)))
+    assert len(pi.fallbacks) == FALLBACK_HISTORY
+    assert all("ACME-INTERNAL-CODENAME" not in f for f in pi.fallbacks)
+    assert pi.fallbacks[-1] == "AssessAmbiguity: ValueError"

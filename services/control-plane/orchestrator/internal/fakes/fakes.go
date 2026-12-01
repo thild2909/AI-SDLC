@@ -46,6 +46,7 @@ type lease struct {
 
 type graphSim struct {
 	thread     string
+	failReason string
 	plan       *aiv1.WorkPlan
 	status     string
 	nodes      map[string]string // task → status
@@ -73,15 +74,20 @@ type World struct {
 	PauseOnce     map[string]bool   // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
 	RunningPolls  int               // GetGraphRun reports "running" this many times after each run/resume
 	GraphFailOnce bool              // first RunFeatureGraph returns status "failed"
+	// GraphFailReason replaces the failed run's interrupt reason ("node crashed") when set.
+	GraphFailReason string
+	// PlanScript: PlanWork call n (0-based) returns PlanScript[n] when present, else Plan (re-planning tests).
+	PlanScript []*aiv1.WorkPlan
 
 	// --- platform script
-	GateFailures map[string]int  // platform task id → failing evaluations before passing
-	GateNotRun   map[string]bool // platform task id → G2 reported not_run while all_passed=true (lying platform)
-	G1Pass       bool
-	ReleasePass  bool
-	Fail         map[string]error // method name → error returned
-	FailTimes    map[string]int   // method name → number of failing calls (0 = every call)
-	Calls        map[string]int   // method name → calls observed by fail()
+	GateFailures   map[string]int  // platform task id → failing evaluations before passing
+	GateNotRun     map[string]bool // platform task id → G2 reported not_run while all_passed=true (lying platform)
+	GateFailReason string          // replaces the failing gate's reason when set
+	G1Pass         bool
+	ReleasePass    bool
+	Fail           map[string]error // method name → error returned
+	FailTimes      map[string]int   // method name → number of failing calls (0 = every call)
+	Calls          map[string]int   // method name → calls observed by fail()
 
 	// --- deployments (ReleaseService fake, release.go)
 	Rel *ReleaseWorld
@@ -90,6 +96,8 @@ type World struct {
 	ClarifyCalls    int
 	ClarifyAnswered [][]*aiv1.QA
 	PlanCalls       int
+	PlanRequests    []*aiv1.PlanWorkRequest
+	Escalations     []*platformv1.EscalateRequest
 	WorkItemTo      []string
 	TaskTransitions []TaskTransitionRec
 	Inbox           []*InboxRec
@@ -168,6 +176,16 @@ func (w *World) Snapshot() (wi []string, tasks []TaskTransitionRec, inbox []Inbo
 }
 
 // GraphViolations returns fencing violations observed by the fake harness side of the graph.
+// GraphStatus returns the status of a graph thread ("" when unknown).
+func (w *World) GraphStatus(thread string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if g := w.graphs[thread]; g != nil {
+		return g.status
+	}
+	return ""
+}
+
 func (w *World) GraphViolations() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -256,13 +274,18 @@ func (s Intelligence) ReplaySpec(_ context.Context, _ *aiv1.ReplaySpecRequest) (
 	return &aiv1.ReplayResult{Score: 0.95}, nil
 }
 
-func (s Intelligence) PlanWork(_ context.Context, _ *aiv1.PlanWorkRequest) (*aiv1.WorkPlan, error) {
+func (s Intelligence) PlanWork(_ context.Context, r *aiv1.PlanWorkRequest) (*aiv1.WorkPlan, error) {
 	s.W.mu.Lock()
 	defer s.W.mu.Unlock()
 	if err := s.W.fail("PlanWork"); err != nil {
 		return nil, err
 	}
+	s.W.PlanRequests = append(s.W.PlanRequests, r)
+	n := s.W.PlanCalls
 	s.W.PlanCalls++
+	if n < len(s.W.PlanScript) && s.W.PlanScript[n] != nil {
+		return s.W.PlanScript[n], nil
+	}
 	return s.W.Plan, nil
 }
 
@@ -278,6 +301,11 @@ func (s Graph) RunFeatureGraph(_ context.Context, r *aiv1.RunGraphRequest) (*aiv
 	defer s.W.mu.Unlock()
 	thread := "thread-" + r.GetWorkItemId()
 	g := s.W.graphs[thread]
+	if g != nil && g.status == "cancelled" && g.plan.GetPlanHash() != r.GetPlan().GetPlanHash() {
+		// like LangGraph (thread id = work item + plan hash): a re-plan starts a new thread
+		thread += ":" + r.GetPlan().GetPlanHash()
+		g = s.W.graphs[thread]
+	}
 	if g == nil {
 		g = &graphSim{thread: thread, plan: r.GetPlan(), nodes: map[string]string{}, outcome: map[string]string{}, asked: map[string]bool{}, tokens: map[string]int64{}}
 		for _, t := range r.GetPlan().GetTasks() {
@@ -287,7 +315,7 @@ func (s Graph) RunFeatureGraph(_ context.Context, r *aiv1.RunGraphRequest) (*aiv
 	}
 	if s.W.GraphFailOnce {
 		s.W.GraphFailOnce = false
-		g.status = "failed"
+		g.status, g.failReason = "failed", s.W.GraphFailReason
 		return g.run(), nil
 	}
 	s.W.advance(g)
@@ -419,6 +447,9 @@ func (g *graphSim) run() *aiv1.GraphRun {
 	r := &aiv1.GraphRun{ThreadId: g.thread, Status: st}
 	if st == "failed" {
 		r.InterruptReason = "node crashed"
+		if g.failReason != "" {
+			r.InterruptReason = g.failReason
+		}
 	}
 	ids := make([]string, 0, len(g.nodes))
 	for _, t := range g.plan.GetTasks() {
@@ -595,6 +626,9 @@ func (s Evidence) EvaluateGates(_ context.Context, r *platformv1.GatesRequest) (
 		for _, g := range res.Gates {
 			if g.Gate == "G3" || len(res.Gates) == 1 {
 				g.Status, g.Reasons = "failed", []string{"AC-02 api_test failed"}
+				if s.W.GateFailReason != "" {
+					g.Reasons = []string{s.W.GateFailReason}
+				}
 			}
 		}
 		res.SummaryHash = fmt.Sprintf("gs-%s-%d", r.GetTaskId(), n)
@@ -643,6 +677,7 @@ func (s Inbox) RequestApproval(_ context.Context, r *platformv1.ApprovalRequest)
 func (s Inbox) Escalate(_ context.Context, r *platformv1.EscalateRequest) (*platformv1.InboxItemRef, error) {
 	s.W.mu.Lock()
 	defer s.W.mu.Unlock()
+	s.W.Escalations = append(s.W.Escalations, r)
 	return s.add("escalation", "escalation", r.GetTaskId(), "", r.GetReason(), 0), nil
 }
 

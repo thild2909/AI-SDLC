@@ -26,6 +26,9 @@ type ToolDescriptor struct {
 	Effects         []string `json:"effects,omitempty"`
 	ProducesChecks  []string `json:"produces_checks,omitempty"`
 	Local           bool     `json:"local"` // executed inside the sandbox (vs Tool Gateway)
+	// Input is the argument schema validated before the permission pipeline (nil = not validated, e.g. gateway
+	// tools whose catalog carries no schema).
+	Input *InputSchema `json:"input_schema,omitempty"`
 }
 
 // ToolRequest is an approved invocation.
@@ -58,6 +61,8 @@ type ToolResult struct {
 	ElapsedMs    int              `json:"elapsed_ms,omitempty"`
 	Attempts     any              `json:"attempts,omitempty"`
 	Wrapped      string           `json:"wrapped,omitempty"`
+	// ResultPolicy is the TOOL_RESULT decision applied to sandbox-local output (journaled on tool.completed).
+	ResultPolicy map[string]any `json:"result_policy,omitempty"`
 }
 
 // ToolInvoker executes approved tool calls (sandbox-local tools + Tool Gateway).

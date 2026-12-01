@@ -132,6 +132,19 @@ export interface GatewayEnvelope {
   autoEnabledToolsets?: string[];
   /** True when the envelope is a replay of an earlier recorded invocation (idempotency). */
   replayed?: boolean;
+  /**
+   * Set when the prompt-injection screen flagged the result: it is still returned (unless the PDP withheld it), always
+   * inside the nonce envelope with an explicit warning, and must be treated as hostile data.
+   */
+  untrusted?: boolean;
+  injection?: {
+    score: number; severity: 'low' | 'medium' | 'high';
+    findings: Array<{ kind: string; severity: 'low' | 'medium' | 'high'; path: string; excerpt: string }>;
+    /** TOOL_RESULT policy outcome for the flagged result (absent when no PDP is configured). */
+    policy?: { verdict: 'allow' | 'ask' | 'deny' | 'transform' | 'error'; reason: string; decisionId?: string };
+  };
+  /** The PDP withheld a flagged result (ask ⇒ pending human review, deny): the full output is kept at `ref`. */
+  withheld?: { ref: string; verdict: 'ask' | 'deny'; decisionId?: string };
 }
 
 export type SufficiencyVerdict = { ok: true } | { ok: false; code: ErrorCode; reason: string };

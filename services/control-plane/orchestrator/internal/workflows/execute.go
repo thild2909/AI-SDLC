@@ -85,12 +85,23 @@ func (s *lifecycle) execute(ctx workflow.Context) error {
 				return err
 			}
 		default: // failed or unknown status
+			if s.canReplan() && domain.IsSpecAttribution(snap.InterruptReason) {
+				// a SPEC/plan-level failure is not fixed by restarting the same plan (wil-replan)
+				return &replanRequest{trigger: "graph_failed_spec_attribution", reason: snap.InterruptReason}
+			}
 			failures++
 			if failures > s.opt.MaxGraphRestarts {
-				inbox := s.escalate(ctx, in.WorkItemID, fmt.Sprintf("feature graph failed %d time(s): %s", failures, snap.InterruptReason), map[string]any{"thread_id": s.threadID, "status": snap.Status})
+				diag := map[string]any{"thread_id": s.threadID, "status": snap.Status}
+				if s.replanV >= versionReplan {
+					diag["options"] = s.escalationOptions("retry", "cancel")
+				}
+				inbox := s.escalate(ctx, in.WorkItemID, fmt.Sprintf("feature graph failed %d time(s): %s", failures, snap.InterruptReason), diag)
 				p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "graph failure escalation")
 				if err != nil {
 					return err
+				}
+				if replanDecision(p) && s.canReplan() {
+					return &replanRequest{trigger: "human_replan", reason: fmt.Sprintf("feature graph failed %d time(s): %s", failures, snap.InterruptReason), by: p.Actor, guidance: p.Str("comment")}
 				}
 				if d := p.Decision(); d != "retry" && d != "approved" {
 					return stop(model.StatusFailed, "feature graph failed; %s decided %q", p.Actor, d)
@@ -118,6 +129,18 @@ func (s *lifecycle) handleInterrupt(ctx workflow.Context, snap model.GraphSnapsh
 	}
 	nodes := append([]model.GraphNode{}, snap.Nodes...)
 	sort.SliceStable(nodes, func(i, k int) bool { return rank(order, nodes[i].TaskID) < rank(order, nodes[k].TaskID) })
+	if s.canReplan() {
+		// a SPEC/plan-level attribution (harness escalation surfaced as a needs_input node, or a graph-level interrupt)
+		// is answered by re-planning, not by asking a human to unblock the same plan (wil-replan)
+		for _, n := range nodes {
+			if t := s.tasks[n.TaskID]; t != nil && n.Status == model.NodeNeedsInput && domain.IsSpecAttribution(n.Outcome) {
+				return nil, &replanRequest{trigger: "spec_attribution", reason: n.Outcome, taskID: t.ID}
+			}
+		}
+		if domain.IsSpecAttribution(snap.InterruptReason) {
+			return nil, &replanRequest{trigger: "spec_attribution", reason: snap.InterruptReason}
+		}
+	}
 	// Phase order matters: blocking human waits first, then lease-expiry processing, then verifications, and lease
 	// grants last — so a token is never handed to the graph after it may have expired during a human wait.
 	actionable := 0
@@ -252,6 +275,15 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 	// a repair is a new harness session under a NEW fencing token: the graph must request a fresh lease
 	t.Status, t.FencingToken, t.LeaseExpiresAt = domain.TaskNeedsFix, 0, ""
 	s.emit(ctx, "task.needs_fix", map[string]any{"task_id": t.PlatformID, "attempt": t.Attempt, "max_attempts": t.MaxAttempts, "failure": t.LastFailure})
+	if s.canReplan() {
+		for _, r := range sum.Results {
+			if r.Status != domain.GatePassed && r.Status != domain.GateWaived && domain.IsSpecAttribution(strings.Join(r.Reasons, "; ")) {
+				// a failing gate attributed to the spec/plan (e.g. contradictory acceptance criteria): repairing code
+				// cannot pass it — re-plan instead (wil-replan)
+				return nil, &replanRequest{trigger: "gate_spec_attribution", reason: fmt.Sprintf("task %s gate %s: %s", t.ID, r.Gate, strings.Join(r.Reasons, "; ")), taskID: t.ID}
+			}
+		}
+	}
 	if t.Attempt < t.MaxAttempts {
 		return map[string]any{"verdict": "needs_fix", "attempt": t.Attempt, "failures": gateFailures(sum, ev)}, nil
 	}
@@ -260,23 +292,31 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 		return nil, err
 	}
 	t.Status = domain.TaskEscalated
+	options := []string{"retry", "cancel"}
+	if s.replanV >= versionReplan {
+		options = s.escalationOptions("retry", "cancel")
+	}
 	inbox := s.escalate(ctx, t.PlatformID, fmt.Sprintf("gates still failing after %d repair attempt(s): %s", t.Attempt, t.LastFailure), map[string]any{
-		"task_id": t.PlatformID, "attempts": t.Attempt, "failures": gateFailures(sum, ev), "options": []string{"retry", "cancel"}, "recommended": "retry",
+		"task_id": t.PlatformID, "attempts": t.Attempt, "failures": gateFailures(sum, ev), "options": options, "recommended": "retry",
 	})
 	p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "task escalation "+t.ID)
 	if err != nil {
 		return nil, err
 	}
+	if replanDecision(p) && s.canReplan() {
+		// the escalated task is cancelled with the rest of the old plan by replan()
+		return nil, &replanRequest{trigger: "human_replan", reason: fmt.Sprintf("task %s: gates still failing after %d repair attempt(s): %s", t.ID, t.Attempt, t.LastFailure), taskID: t.ID, by: p.Actor, guidance: p.Str("comment")}
+	}
 	switch p.Decision() {
 	case "retry", "approved":
-		if err := s.transitionTask(ctx, t, "ready", "human_decision", ""); err != nil {
+		if err := s.transitionTask(ctx, t, domain.TaskReady, "human_decision", ""); err != nil {
 			return nil, err
 		}
 		t.MaxAttempts += domain.Profile(s.tier).RepairLoops
 		if s.opt.RepairLoops > 0 {
 			t.MaxAttempts = t.Attempt + s.opt.RepairLoops
 		}
-		t.Status = domain.TaskNeedsFix
+		t.Status = domain.TaskReady // mirror the platform (escalated → ready); the graph still gets a needs_fix verdict
 		return map[string]any{"verdict": "needs_fix", "attempt": t.Attempt, "guidance": p.Str("comment"), "failures": gateFailures(sum, ev)}, nil
 	default:
 		if err := s.transitionTask(ctx, t, domain.TaskCancelled, "cancelled", ""); err != nil {

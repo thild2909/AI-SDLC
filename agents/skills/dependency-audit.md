@@ -1,4 +1,5 @@
 # Dependency audit
+<!-- msn:skill version=1.0.0 keywords="dependency, upgrade, package" paths="**/package.json, **/pnpm-lock.yaml, **/pyproject.toml, **/uv.lock, **/go.mod" -->
 
 Check new and changed dependencies for known vulnerabilities, licences and supply-chain risk.
 

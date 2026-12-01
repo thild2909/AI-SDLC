@@ -95,8 +95,8 @@ Shell commands are parsed by the guard FIRST; guard unreachable / unparseable �
 
 Errors: RPCs returning `msn.common.v1.Error` answer domain failures **in-band** (`code != ERROR_CODE_UNSPECIFIED`);
 all others fail with a gRPC status AND `grpc-status-details-bin` = `google.rpc.Status{details:[Any(msn.common.v1.Error)]}`
-(`retryable` false for PERMISSION_DENIED, POLICY_DENY, BAD_INPUT, STALE_FENCING_TOKEN, …). Optional bearer token
-(`MSN_GRPC_TOKEN`) on inbound metadata `authorization`.
+(`retryable` false for PERMISSION_DENIED, POLICY_DENY, BAD_INPUT, STALE_FENCING_TOKEN, …). Bearer token
+(`MSN_GRPC_TOKEN`) on inbound metadata `authorization` — optional in local/dev/test, required (non-dev, ≥ 16 chars) in staging/prod.
 
 - **PolicyService.Evaluate** → `PolicyDecision` (`verdict`, `decided_by`, `deciding_policies`, `risk_score`, `transformed_content` (JSON when not a string), `bundle_version`). Shell command = `args.command` (or `resource` for `shell.*` capabilities); write/read paths from `args.write_paths/read_paths`; EGRESS destination from `resource`/`args.url` + HTTP method in `action`; an unspecified side-effect class on a tool call counts as SE4. **ResolveAsk** commits/discards the held state updates (NOT_FOUND if unknown/already resolved).
 - **EvidenceService.Record** accepts `EvidenceInput` (camelCase or snake_case keys; optional `bindings:[{target_kind,target_id,role}]`) or `{kind:"spec_replay", work_item_id, spec_id, spec_version, ambiguity_score, replay_score, blocking_open_questions, acceptance[]}` (bound to the work item; passed ⇔ replay ≥ 0.8 ∧ no blocking question). The tenant always comes from `scope`. **Bind**, **EvaluateGates** (task gates with `task_id`; work-item gates G1/G0/G5/G6 without; `reasons` include `waiver_approval:<id>` for waived gates; `all_passed` refers to the requested gates; `summary_hash` = hash of the latest result per gate — the completion token), **Bundle**, **PresignUpload** (S3 presigned PUT, header `x-amz-content-sha256` must equal the sha256).
@@ -116,10 +116,11 @@ all others fail with a gRPC status AND `grpc-status-details-bin` = `google.rpc.S
 | `MSN_DB_APP_ROLE` / `MSN_DB_POOL_MAX` | `aeip_app` / `10` | |
 | `MSN_NATS_ENABLED` / `MSN_NATS_URL` / `MSN_NATS_STREAM` | `true` / `nats://localhost:4222` / `MSN_EVENTS` | stream created with subjects `msn.>` if missing |
 | `MSN_OUTBOX_INTERVAL_MS` / `MSN_OUTBOX_BATCH` | `1000` / `100` | |
+| `MSN_OUTBOX_MAX_ATTEMPTS` / `MSN_OUTBOX_BACKOFF_BASE_MS` / `MSN_OUTBOX_BACKOFF_MAX_MS` | `10` / `1000` / `300000` | failed rows retry with exponential backoff (the tenant stream waits); after max attempts the row moves to `events.outbox_dead_letters` (metric `msn_outbox_dead_lettered_total`, error log) and the stream continues. Admin: `GET /v1/admin/outbox/dead-letters`, `POST /v1/admin/outbox/dead-letters/{id}:requeue`, tRPC `outbox.deadLetters` / `outbox.requeue` |
 | `MSN_INBOX_SWEEP_INTERVAL_MS` | `60000` | also drives the lease reaper (15 s) |
 | `MSN_PROTO_DIR` | repo `api/proto/` | |
 | `MSN_GUARD_ADDR` / `MSN_ORCHESTRATOR_ADDR` / `MSN_GRPC_CLIENT_DEADLINE_MS` | `localhost:50091` / `localhost:50101` / `2000` | |
-| `MSN_GRPC_TOKEN` | – | inbound gRPC bearer token |
+| `MSN_GRPC_TOKEN` | – | inbound gRPC bearer token (required in staging/prod) |
 | `MSN_BLOB_DRIVER` | `s3` | `s3` or `fs` (`MSN_BLOB_FS_ROOT`, default `.data/blobs`) |
 | `MSN_S3_ENDPOINT` / `MSN_S3_PUBLIC_ENDPOINT` / `MSN_S3_BUCKET` / `MSN_S3_REGION` / `MSN_S3_ACCESS_KEY` / `MSN_S3_SECRET_KEY` | `http://localhost:58333` / – / `msn-evidence` / `us-east-1` / `msn` / `msn_dev_password` | bucket auto-created |
 | `MSN_S3_OBJECT_LOCK` / `MSN_S3_PRESIGN_TTL_SEC` | `false` / `900` | send S3 Object Lock headers (needs a lock-enabled bucket) |
@@ -128,6 +129,7 @@ all others fail with a gRPC status AND `grpc-status-details-bin` = `google.rpc.S
 | `MSN_AUTH_DEV_TOKENS` | – | `token=tenant:principal:role1|role2,…` (local/dev/test only) |
 | `MSN_SERVICE_TOKEN` | – | service principal; tenant via `x-msn-tenant`; only on opted-in routes |
 | `MSN_POLICY_TIMEOUT_MS` / `MSN_POLICY_GUARD_TIMEOUT_MS` | `250` / `1500` | per-policy timeout (guard-backed policies use the latter) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (/ `_TRACES_ENDPOINT`) | unset ⇒ tracing off (no-op) | OpenTelemetry tracing (`src/tracing.ts`): gRPC/HTTP/pg/fetch auto-instrumentation + policy / gate / inbox / event-append / NATS-publish spans, W3C propagation. Also `OTEL_EXPORTER_OTLP_PROTOCOL` (`http/protobuf` \| `grpc`), `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` (`msn-platform`), `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER(_ARG)` — see docs/modules/observability.md |
 
 ## Data
 

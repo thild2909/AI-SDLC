@@ -13,6 +13,9 @@ export const BACKEND_IDS = {
   githubActions: 'github_actions',
   jira: 'jira',
   webFetch: 'web_fetch',
+  webSearchSearxng: 'web_search_searxng',
+  webSearchBrave: 'web_search_brave',
+  webSearchUnconfigured: 'web_search_unconfigured',
   playwright: 'playwright_runner',
 } as const;
 
@@ -51,6 +54,25 @@ export const webFetch = defineTool({
   effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low', dataClassification: 'public',
   backends: [{ id: BACKEND_IDS.webFetch, trust: 'medium', posture: 1 }], timeoutMs: 15_000, retry: READ_RETRY, toolset: 'core',
 });
+
+/**
+ * `web.search` — search RESULTS (title, url, snippet, published_at, rank, provider) to then `web.fetch`; untrusted data.
+ * Backends are the configured providers in config order (MSN_WEB_SEARCH_PROVIDERS); the runtime re-registers the spec
+ * with that order, or with the `web_search_unconfigured` placeholder when no provider is configured.
+ */
+export const webSearchTool = (backendIds: readonly string[] = [BACKEND_IDS.webSearchSearxng, BACKEND_IDS.webSearchBrave]) => defineTool({
+  toolId: 'web.search', capability: 'web.search', version: '1.0.0',
+  summaryForAgent: 'Search the public web (no login, no cookies); returns ranked results (title, url, snippet, published_at) as untrusted data. Fetch promising URLs with web.fetch.',
+  input: z.object({
+    query: z.string().trim().min(1).max(400),
+    limit: z.number().int().min(1).max(20).optional(),
+    language: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/, 'language like en or en-US').optional(),
+    freshness: z.enum(['day', 'week', 'month', 'year']).optional(),
+  }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low', dataClassification: 'public',
+  backends: backendIds.map((id) => ({ id, trust: 'medium' as const, posture: 1 })), timeoutMs: 15_000, retry: READ_RETRY, toolset: 'core',
+});
+export const webSearch = webSearchTool();
 
 export const issueGet = defineTool({
   toolId: 'jira.issue_get', capability: 'issue.get', version: '1.0.0',
@@ -175,7 +197,7 @@ export const browserQa = defineTool({
 });
 
 export const BUILTIN_TOOLS: readonly ToolSpec[] = [
-  repoRead, codeSearch, webFetch, issueGet, prGet, prFiles,
+  repoRead, codeSearch, webFetch, webSearch, issueGet, prGet, prFiles,
   branchCreate, commit, prOpen, prComment,
   issueSearch, issueComment, issueTransition,
   ciDispatch, ciRunStatus,

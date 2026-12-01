@@ -50,8 +50,8 @@ describe('context-models console logic', () => {
   });
   it('health tones, formatting, chart rows, override parsing', () => {
     expect([healthTone('healthy'), healthTone('degraded'), healthTone('down'), healthTone('unhealthy'), healthTone('unconfigured')]).toEqual(['ok', 'warn', 'bad', 'bad', 'muted']);
-    expect([formatTokens(950), formatTokens(12_300), formatTokens(2_500_000), formatTokens(null)]).toEqual(['950', '12.3k', '2.5M', '—']);
-    expect([formatMs(120), formatMs(2500), pct(0.1234), pct(null)]).toEqual(['120 ms', '2.50 s', '12.3%', '—']);
+    expect([formatTokens(950), formatTokens(12_300), formatTokens(2_500_000), formatTokens(null)]).toEqual(['950', '12.3k', '2.5M', '-']);
+    expect([formatMs(120), formatMs(2500), pct(0.1234), pct(null)]).toEqual(['120 ms', '2.50 s', '12.3%', '-']);
     expect(spendRows([{ key: 'a', costUsd: 2, share: 0.5 }, { key: 'b', costUsd: 1, share: 0.25 }], 1)).toEqual([{ label: 'a', value: 2, share: 0.5 }]);
     expect(parseOverride('{"tiers":{}}')).toEqual({ ok: true, value: { tiers: {} } });
     expect(parseOverride('[]').ok).toBe(false);

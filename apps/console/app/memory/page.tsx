@@ -12,7 +12,7 @@ export default async function Memory({ searchParams }: { searchParams: Promise<S
   const conn = await aiConnection();
   return (
     <>
-      <PageHeader title="Memory admin" subtitle="Memory Engine of the AI service: 5 forms × 16 domains, lifecycle, admission, forgetting (docs/07)." />
+      <PageHeader title="Memory admin" subtitle="What agents remember, how memories are admitted and when they are forgotten." />
       <ConnectionBanner conn={conn} />
       {conn.state === 'connected' ? <MemoryBrowser q={first(sp.q)} status={first(sp.status)} /> : (
         <div className="mt-6 space-y-6 opacity-70" aria-disabled="true">
@@ -26,7 +26,7 @@ export default async function Memory({ searchParams }: { searchParams: Promise<S
 
 function ConnectionBanner({ conn }: { conn: AiConnection }) {
   if (conn.state === 'connected') return <Notice tone="ok">Connected to {conn.url}</Notice>;
-  if (conn.state === 'not_configured') return <Notice tone="warn"><strong>Not connected.</strong> {conn.reason}. The AI service currently exposes gRPC only; set <code className="mono">MSN_AI_URL</code> once its HTTP memory API (or a platform proxy) exists.</Notice>;
+  if (conn.state === 'not_configured') return <Notice tone="warn"><strong>Not connected.</strong> {conn.reason}. Set <code className="mono">MSN_AI_URL</code> on the console server to the AI service HTTP API (local stack: <code className="mono">http://localhost:8090</code>). This is separate from the model settings under /settings.</Notice>;
   return <Notice tone="bad"><strong>Not connected.</strong> {conn.url} is unreachable ({conn.reason}).</Notice>;
 }
 
@@ -40,7 +40,7 @@ async function MemoryBrowser({ q, status }: { q: string | undefined; status: str
           <label className="flex flex-col gap-1">Status <select name="status" defaultValue={status ?? ''}><option value="">All</option>{MEMORY_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></label>
           <button className="btn-secondary">Search</button>
         </form>
-        {metrics ? <p className="text-sm">Precision@k {metrics.precisionAtK ?? '—'} · accuracy {metrics.accuracy ?? '—'} · staleness {metrics.staleness ?? '—'} · utility {metrics.utility ?? '—'} · isolation violations {metrics.isolationViolations ?? '—'}</p> : null}
+        {metrics ? <p className="text-sm">Precision@k {metrics.precisionAtK ?? '-'} · accuracy {metrics.accuracy ?? '-'} · staleness {metrics.staleness ?? '-'} · utility {metrics.utility ?? '-'} · isolation violations {metrics.isolationViolations ?? '-'}</p> : null}
         {list.items.length === 0 ? <Empty>No memories match.</Empty> : (
           <div className="card"><TableWrap label="Memories"><table className="tbl">
             <thead><tr><th scope="col">Subject</th><th scope="col">Domain / form</th><th scope="col">Status</th><th scope="col">Trust</th><th scope="col">Scope</th><th scope="col">Valid from</th></tr></thead>

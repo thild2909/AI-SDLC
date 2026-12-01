@@ -90,6 +90,12 @@ class DesignNote(BaseModel):
     risks: list[str] = Field(default_factory=list)
 
 
+class BriefAssumption(BaseModel):
+    statement: str
+    # Mom Test: behaviour/data = observed (validated); opinion/speculation = needs a probe about past behaviour
+    evidence: Literal["behaviour", "data", "opinion", "speculation"]
+
+
 class IntakeBrief(BaseModel):
     problem: str
     users: list[str]
@@ -97,6 +103,12 @@ class IntakeBrief(BaseModel):
     non_goals: list[str]
     success_metrics: list[str] = Field(min_length=1)
     open_questions: list[str] = Field(default_factory=list)
+    # discovery (product.discovery.DiscoveryBrief); optional so intake-brief@1 stays backward compatible
+    jobs: list[str] = Field(default_factory=list)  # "When <situation>, <actor> wants to <motivation>, so <outcome>"
+    current_workflow: list[str] = Field(default_factory=list)
+    data_sources: list[str] = Field(default_factory=list)
+    decisions_supported: list[str] = Field(default_factory=list)
+    assumptions: list[BriefAssumption] = Field(default_factory=list)
 
 
 class TestReport(BaseModel):

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..core.telemetry import trace_rag_search
 from .codeintel.fs import LocalFs, RepoFs
 from .codeintel.indexer import IndexResult, index_repository
 from .codeintel.ingest import ingest_index
@@ -20,6 +21,7 @@ from .graph import EdgeObservation, ImpactHit, KnowledgeGraph, NodeObservation, 
 from .identity import normalize_repo
 from .model import KgError, KgNode
 from .rag.index import CodeSearchIndex, SearchHit
+from .rag.rerank import RagSearchResult, Reranker, rerank_hits, reranker_from_settings
 from .vocabulary import AnchorRelation, EdgeRel, EdgeSource, NodeKind
 
 #: Marker placed in SymbolResult.locations when the symbol could not be verified (package source not available).
@@ -57,9 +59,17 @@ class _RepoState:
 
 
 class KnowledgeService:
-    def __init__(self, kg: KnowledgeGraph, search: CodeSearchIndex) -> None:
+    def __init__(self, kg: KnowledgeGraph, search: CodeSearchIndex, reranker: Reranker | None | str = "settings", *,
+                 relevance_threshold: float | None = None, min_term_coverage: float | None = None) -> None:
+        from ..core.settings import get_settings
+
+        s = get_settings()
         self.kg = kg
         self.search_index = search
+        #: second-stage reranker ("settings" ⇒ MSN_RAG_RERANK_MODE; None ⇒ off)
+        self.reranker: Reranker | None = reranker_from_settings(s) if isinstance(reranker, str) else reranker
+        self.relevance_threshold = s.rag_relevance_threshold if relevance_threshold is None else relevance_threshold
+        self.min_term_coverage = s.rag_min_term_coverage if min_term_coverage is None else min_term_coverage
         self._repos: dict[tuple[str, str], _RepoState] = {}
         self._pkg_cache: dict[tuple[str, str, str], CodeIndex | None] = {}
         self._lock = threading.RLock()
@@ -157,9 +167,19 @@ class KnowledgeService:
         return self.kg.traceability(tenant_id, self._resolve(tenant_id, kind, identity_key).node_id)
 
     def search(self, tenant_id: str, query: str, k: int = 10, kinds: Sequence[str] = ()) -> list[SearchHit]:
+        return self.search_with_evidence(tenant_id, query, k, kinds).hits
+
+    @trace_rag_search
+    def search_with_evidence(self, tenant_id: str, query: str, k: int = 10, kinds: Sequence[str] = (),
+                             task_id: str = "") -> RagSearchResult:
+        """Hybrid retrieval over a widened pool → rerank → relevance threshold → evidence-sufficiency check."""
         if not tenant_id:
             raise KgError("BAD_INPUT", "tenant_id is required")
-        return self.search_index.search(tenant_id, query, k or 10, list(kinds) or None)
+        k = k or 10
+        pool = k if self.reranker is None else max(k * 3, k + 10)
+        hits = self.search_index.search(tenant_id, query, pool, list(kinds) or None)
+        return rerank_hits(query, hits, self.reranker, k, threshold=self.relevance_threshold,
+                           min_coverage=self.min_term_coverage, tenant_id=tenant_id, task_id=task_id)
 
     # ------------------------------------------------------------------ execution evidence graph + anchors
     def record_execution(self, tenant_id: str, payload: Mapping[str, Any]) -> dict[str, int]:
@@ -203,6 +223,31 @@ class KnowledgeService:
             self.kg.anchor(tenant_id, ev.node_id, kn.node_id, AnchorRelation(str(an["relation"])))
             counts["anchors"] += 1
         return counts
+
+    # ------------------------------------------------------------------ requirements (approved spec → engineering graph)
+    def record_requirements(self, tenant_id: str, project_id: str | None, spec_id: str,
+                            acceptance: Sequence[Mapping[str, Any]]) -> list[KgNode]:
+        """Upsert one `requirement` node per acceptance criterion of an APPROVED spec (identity `req:<spec>|<AC-n>`).
+
+        Only called for specs that already passed G1 and approval (tasks run only after that), so a new requirement
+        enters as `approved`; an existing `satisfied` requirement is never downgraded by re-recording."""
+        out: list[KgNode] = []
+        for ac in acceptance:
+            ac_id = str(ac.get("ac_id") or "").strip()
+            if not spec_id or not ac_id:
+                continue
+            props = {"statement": str(ac.get("statement") or "")[:1000]}
+            res = self.kg.observe(tenant_id, NodeObservation(NodeKind.REQUIREMENT, {"specId": spec_id, "acId": ac_id},
+                                                             project_id, props))
+            n = res.node
+            if n.state == "draft":
+                n = self.kg.transition(tenant_id, n.node_id, "approved")
+            out.append(n)
+        return out
+
+    def requirement_traceability(self, tenant_id: str, spec_id: str, ac_id: str) -> TraceabilityReport:
+        """Requirement (AC) → anchored tasks → agent runs → evidence / code changes / failures (two-graph query)."""
+        return self.traceability(tenant_id, NodeKind.REQUIREMENT.value, f"req:{spec_id}|{ac_id}")
 
 
 _EVIDENCE_KINDS = frozenset(k for k in NodeKind if k.value in {

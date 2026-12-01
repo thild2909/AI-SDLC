@@ -36,6 +36,7 @@ Invariants enforced in code and tested:
 | core | `repo.read` → `github.repo_read` | SE0 | `github_app`(2), `gh_cli`(2) |
 | core | `code.search` → `github.code_search` | SE0 | `github_app`, `gh_cli` |
 | core | `web.fetch` → `web.fetch` | SE0 | `web_fetch`(1, egress-checked) |
+| core | `web.search` → `web.search` (ranked results: title, url, snippet, `published_at`, rank, provider — then `web.fetch`) | SE0 | `web_search_searxng`(1), `web_search_brave`(1) in `MSN_WEB_SEARCH_PROVIDERS` order, egress-checked; `web_search_unconfigured` placeholder when none is set |
 | core | `issue.get` → `jira.issue_get` | SE0 | `jira` |
 | core | `pr.get` → `github.pr_get` (pulls.get), `pr.files` → `github.pr_files` (pulls.listFiles, `page`/`per_page`; `patch` absent for binary/huge files) — used by Code & Reviews (docs/modules/reviews.md); test `test/github-pulls.test.ts` against a fake GitHub HTTP server | SE0 | `github_app`, `gh_cli` |
 | scm_write | `git.branch.create` (creates owned branch, TTL 7 d), `git.commit` (requires owned branch), `pr.open` (requires owned head, creates owned PR, TTL 14 d), `pr.comment` | SE2 | `github_app`, `gh_cli` |
@@ -52,6 +53,7 @@ Invariants enforced in code and tested:
 - **CI** — GitHub Actions workflow dispatch + run status.
 - **MCP client** — allowlisted servers only (stdio or Streamable HTTP via `@modelcontextprotocol/sdk`), list tools, call tool; each tool registered as a namespaced capability so policy, validation, breaker and untrusted framing apply.
 - **Web fetch** — every URL and redirect hop is checked with `GuardService.CheckEgress`; HTML → text; login-wall / captcha detection.
+- **Web search** (`src/connectors/web-search.ts`, test `test/web-search.test.ts`) — pluggable `SearchProvider`s, each its own backend (breaker, health evidence, fallback on transient codes only): **SearXNG** JSON API (`/search?format=json`, keyless, self-hostable; the instance must enable the `json` format; health probe `/config`) and **Brave Search API** (`X-Subscription-Token`; health probe = one `count=1` query, so it costs quota per health interval). Provider host goes through the guard egress allow-list (add e.g. `GET searx.internal/**` / `GET api.search.brave.com/**` to `MSN_TOOL_EGRESS_RULES`). URLs normalised (tracking params `utm_*`/`gclid`/`fbclid`…, fragments, credentials stripped) and deduped; ≤ 20 results, snippet ≤ 500 chars; results untrusted (nonce envelope). 429 ⇒ `RATE_LIMITED`, 401/403 ⇒ `PERMISSION_DENIED` (final, no fallback). No cookies, no logged-in scraping (AR10). Search listings skip the login-wall check (a snippet quoting "sign in" is not a wall; `web.fetch` checks the page). No provider configured ⇒ capability stays listed, calls fail `UPSTREAM_BROKEN` with a configuration message, health evidence unhealthy.
 - **Playwright runner proxy** — `browser.qa` forwarded to `POST {MSN_HARNESS_SANDBOX_URL}/v1/browser-qa` (interface only; 412 ⇒ `SANDBOX_NOT_ATTESTED`).
 - Resource GC reapers: delete owned branches / close owned PRs when their TTL expires.
 
@@ -88,13 +90,21 @@ Requires migration `db/postgres/migrations/0016_tools.sql` (idempotency/fencing 
 | `MSN_GH_CLI_ENABLED`, `MSN_GH_CLI_PATH` | `true`, `gh` | gh CLI fallback backend |
 | `MSN_JIRA_BASE_URL`, `MSN_JIRA_EMAIL`, `MSN_JIRA_API_TOKEN` / `MSN_JIRA_BEARER_TOKEN` | — | Jira backend |
 | `MSN_HARNESS_SANDBOX_URL` | — | Playwright runner proxy target |
+| `MSN_WEB_SEARCH_PROVIDERS` | `searxng,brave` | `web.search` provider fallback order (only configured providers are registered) |
+| `MSN_WEB_SEARCH_SEARXNG_URL` | — | SearXNG base URL (keyless) |
+| `MSN_WEB_SEARCH_BRAVE_API_KEY`, `MSN_WEB_SEARCH_BRAVE_URL` | —, `https://api.search.brave.com` | Brave Search API key (header only, never echoed / fingerprinted) and base URL |
+| `MSN_WEB_SEARCH_DEFAULT_LIMIT` | 10 | results when the call gives no `limit` (max 20) |
 | `MSN_TOOL_MCP_SERVERS` | `[]` | JSON allowlist `[{name, transport:{kind:'stdio',command,args}|{kind:'http',url}, trust?, posture?, toolAllowlist?, timeoutMs?}]` |
 | `MSN_TOOL_HEALTH_INTERVAL_S` / `MSN_TOOL_HEALTH_FRESHNESS_S` | 600 / 3600 | live health checks / evidence freshness |
 | `MSN_TOOL_GC_INTERVAL_S` | 900 | ownership GC |
 | `MSN_TOOL_MAX_RESPONSE_BYTES` | 81920 | response budget |
 | `MSN_TOOL_GOV_GLOBAL_CONCURRENCY` / `_RESOURCE_CONCURRENCY` / `_MAX_WAIT_MS` | 16 / 4 / 10000 | governor |
 | `MSN_POLICY_TOKEN_MAX_AGE_S` | 1800 | max age of a presented approved decision |
+| `MSN_TOOL_INJECTION_SCREEN` / `MSN_TOOL_INJECTION_THRESHOLD` | true / 3 | prompt-injection screen of every result (src/core/injection.ts): flagged ⇒ `untrusted: true` + findings, nonce envelope with an explicit warning, PDP `TOOL_RESULT` (ask ⇒ withheld for human review, deny ⇒ withheld; output kept at an evidence ref), event `tool.result_flagged` via platform EventService.Append, metric `msn_tool_results_flagged_total`. The gRPC ToolEnvelope has no `untrusted`/`injection` fields (proto unchanged): over gRPC the flag shows as trust=UNTRUSTED + the warning inside `wrapped` |
+| `MSN_TOOL_GATEWAY_GRPC_TOKEN` | – | opt-in: inbound gRPC calls must carry `authorization: Bearer <token>` |
+| `MSN_GRPC_TOKEN` | – | bearer sent to the platform PolicyService (required, non-dev, in staging/prod) |
 | `MSN_HEALTH_TENANT` | `platform` | tenant id under which platform-wide health evidence is stored |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (/ `_TRACES_ENDPOINT`) | unset ⇒ tracing off (no-op) | OpenTelemetry tracing (`src/tracing.ts`, started by `src/instrument.ts`, the first import of `main.ts`): gRPC/HTTP/pg/fetch auto-instrumentation + a `tool_gateway.invoke` span per call (capability, tool, backend, SE class, outcome, injection flag, latency — never args/results), W3C propagation to the platform PDP. Also `OTEL_EXPORTER_OTLP_PROTOCOL` (`http/protobuf` \| `grpc`), `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_SERVICE_NAME` (`msn-tool-gateway`), `OTEL_RESOURCE_ATTRIBUTES`, `OTEL_TRACES_SAMPLER(_ARG)` — see docs/modules/observability.md. SIGTERM/SIGINT: `app.close()` then span flush |
 
 ## Deviations / known gaps
 

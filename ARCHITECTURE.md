@@ -11,7 +11,7 @@ Thiết kế nghiệp vụ: `docs/architecture/00`–`10` (trích dẫn dạng `
 | **Go** | Runtime và thực thi phân tán: durable lifecycle, scheduler, harness daemon, sandbox orchestration | Go, gRPC, Temporal Go SDK, Docker/K8s client |
 | **Rust** | Thành phần cần bảo mật cao hoặc hiệu năng cao | tonic (gRPC), tokio. Dùng cho: shell analyzer, egress matcher, credential substitution, diff parser + entropy scanners, secret scanner |
 | **SQL** | Dữ liệu, transaction, state, tenant isolation | PostgreSQL 16 + pgvector, RLS |
-| **Cypher** | Knowledge Graph | Neo4j 5 |
+| **SQL (recursive CTE)** | Knowledge Graph | PostgreSQL 16 (schema `kg`) |
 
 **Quy tắc:**
 - Policy và graph **là code có kiểu**: Pydantic model, LangGraph graph, TS/Rust function có test. Không định nghĩa hành vi bằng file YAML.
@@ -39,7 +39,7 @@ msn-aisdlc/
                            product/       discovery, clarification, ambiguity scoring, spec drafting (DSPy)
                            memory/        Memory Engine (5 forms × 16 domains, lifecycle, admission, forgetting)
                            context/       Context Engine (assembly, budgets, trust framing, digest)
-                           knowledge/     KG on Neo4j + code intelligence (tree-sitter) + RAG (LlamaIndex)
+                           knowledge/     KG on PostgreSQL + code intelligence (tree-sitter) + RAG (LlamaIndex)
                            verification/  failure attribution, decision plane, verifier reasoning
                            evaluation/    benchmark runner, SE-Memory, KPI, DSPy optimization (Loop C)
       model-gateway/   Py  LiteLLM proxy + MSN plugins (tenant policy, redaction, budget, ZDR routing)
@@ -51,7 +51,7 @@ msn-aisdlc/
   apps/console/        TS  Next.js  — console/dashboard (Tailwind + tRPC)
   agents/              định nghĩa agent: roles/<role>.md (prose) + roles/<role>.json (metadata có kiểu), skills/*.md, schema/
   data/                dữ liệu có cấu trúc (JSON + JSON Schema): bench/, memory-profiles/, schema/
-  db/postgres/migrations/  ·  db/neo4j/
+  db/postgres/migrations/
   deploy/local/compose.yaml   hạ tầng dev (docker compose project `msn-aisdlc`)
   tools/               gen-proto.sh, migrate.py, devstack.py, test_matrix.py
   tests/e2e/           E2E trên dev stack
@@ -77,7 +77,7 @@ Một node LangGraph **không tự chạy code**: nó gọi `HarnessService.Star
 
 - `api/proto/msn/**/v1/*.proto` là **nguồn sự thật** cho mọi giao tiếp giữa service. Code được sinh ra trong `libs/go/contracts` (Go) và `libs/python/msn-contracts` (Python), `@grpc/proto-loader` (TS, đọc `api/proto` lúc chạy) và `tonic-build` + `protox` (Rust). Script sinh code: `tools/gen-proto.sh`.
 - Sự kiện nội bộ đi qua NATS JetStream, subject `msn.<tenant>.<domain>.<event>`. Envelope định nghĩa ở `api/proto/msn/common/v1/events.proto`. Outbox nằm trong Postgres.
-- Schema DB: `db/postgres/migrations/*.sql` (Postgres, RLS) và `db/neo4j/*.cypher`.
+- Schema DB: `db/postgres/migrations/*.sql` (Postgres, RLS; Knowledge Graph = schema `kg`, migrations 0008 + 0024).
 
 ## 5. Hạ tầng dev (không phải cloud)
-`deploy/local/compose.yaml`: Postgres 16 + pgvector, Neo4j 5, Redis 7, NATS (JetStream), Temporal + UI, MinIO, LiteLLM. Phần cloud/DevOps (Terraform/K8s/CI) **để giai đoạn sau**, theo chỉ đạo.
+`deploy/local/compose.yaml`: Postgres 16 + pgvector (kể cả Knowledge Graph), Redis 7, NATS (JetStream), Temporal + UI, MinIO, LiteLLM. Phần cloud/DevOps (Terraform/K8s/CI) **để giai đoạn sau**, theo chỉ đạo.

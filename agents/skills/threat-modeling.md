@@ -1,4 +1,5 @@
 # Threat modeling
+<!-- msn:skill version=1.0.0 keywords="auth, authentication, authorization, secret, token, trust boundary, pii" -->
 
 Apply STRIDE to every changed trust boundary before implementation of sensitive work.
 

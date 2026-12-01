@@ -27,11 +27,13 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/service"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/state"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/tracing"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/reflection"
 )
 
@@ -49,6 +51,22 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	ctx := context.Background()
+
+	// ---- OpenTelemetry tracing: on only when OTEL_EXPORTER_OTLP_ENDPOINT is set; shutdown flushes pending spans
+	shutdownTracing, err := tracing.Init(ctx, "harness-runner", cfg.Version)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		sctx, cancel := context.WithTimeout(context.Background(), tracing.ShutdownTimeout)
+		defer cancel()
+		if err := shutdownTracing(sctx); err != nil {
+			log.Warn("trace flush failed", "err", err)
+		}
+	}()
+	if tracing.Enabled() {
+		log.Info("opentelemetry tracing enabled", "endpoint", os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"))
+	}
 
 	// ---- state store
 	var store state.Store
@@ -69,18 +87,27 @@ func run(log *slog.Logger) error {
 	}
 
 	// ---- sibling services
-	dial := func(addr string) (*grpc.ClientConn, error) {
-		return grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// The platform requires `authorization: Bearer $MSN_GRPC_TOKEN` in staging/prod; the tool gateway checks
+	// MSN_TOOL_GATEWAY_GRPC_TOKEN when it is configured. Empty tokens send nothing.
+	dial := func(addr, token string) (*grpc.ClientConn, error) {
+		// otelgrpc client handler when tracing is on: tool calls / policy / guard / context carry the trace
+		opts := append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, tracing.DialOptions()...)
+		if token != "" {
+			opts = append(opts, grpc.WithChainUnaryInterceptor(bearerUnary(token)), grpc.WithChainStreamInterceptor(bearerStream(token)))
+		}
+		return grpc.NewClient(addr, opts...)
 	}
 	var conns clients.Conns
 	for _, x := range []struct {
-		addr string
-		dst  **grpc.ClientConn
-	}{{cfg.PlatformAddr, &conns.Platform}, {cfg.ToolsAddr, &conns.Tools}, {cfg.GuardAddr, &conns.Guard}, {cfg.AIAddr, &conns.AI}} {
+		addr  string
+		token string
+		dst   **grpc.ClientConn
+	}{{cfg.PlatformAddr, os.Getenv("MSN_GRPC_TOKEN"), &conns.Platform}, {cfg.ToolsAddr, os.Getenv("MSN_TOOL_GATEWAY_GRPC_TOKEN"), &conns.Tools},
+		{cfg.GuardAddr, "", &conns.Guard}, {cfg.AIAddr, "", &conns.AI}} {
 		if x.addr == "" || x.addr == "off" {
 			continue
 		}
-		c, err := dial(x.addr)
+		c, err := dial(x.addr, x.token)
 		if err != nil {
 			return fmt.Errorf("dial %s: %w", x.addr, err)
 		}
@@ -130,11 +157,27 @@ func run(log *slog.Logger) error {
 	loop.RegisterDefaultHooks(reg)
 	_, manifest := reg.Manifest()
 	engine := hooks.NewEngine(reg, hooks.Profile(cfg.HookProfile))
-	rt := router.New(router.Config{AllowedModels: cfg.AllowedModels})
-	svc := service.New(service.Options{RunnerID: cfg.RunnerID, HarnessVersion: cfg.Version, MaxSessions: cfg.MaxSessions, AllowMock: cfg.AllowMock, ContractMock: cfg.MockScript == "contract", InitWorkspaceGit: cfg.WorkspaceGit,
+	if disabled, refused := engine.Disable(cfg.DisabledHooks); len(disabled)+len(refused) > 0 {
+		log.Info("hook kill switch applied", "disabled", disabled)
+		if len(refused) > 0 {
+			log.Warn("MSN_HARNESS_DISABLED_HOOKS: protected, fail-closed or unknown hooks are never disabled", "refused", refused)
+		}
+	}
+	rt :=router.New(router.Config{AllowedModels: cfg.AllowedModels})
+	var roleSchemas map[string]string
+	if cfg.AgentRolesDir != "" {
+		if roleSchemas, err = loop.LoadRoleOutputSchemas(cfg.AgentRolesDir); err != nil {
+			return fmt.Errorf("MSN_HARNESS_AGENT_ROLES_DIR: %w", err)
+		}
+	}
+	var scm *service.SCM
+	if cfg.SCM && cfg.WorkspaceRoot != "" {
+		scm = &service.SCM{Root: cfg.WorkspaceRoot, Checkout: cfg.SCMCheckout}
+	}
+	svc := service.New(service.Options{SCM: scm, AllowUnhookedWrites: cfg.AllowUnhookedWrites, RunnerID: cfg.RunnerID, HarnessVersion: cfg.Version, MaxSessions: cfg.MaxSessions, AllowMock: cfg.AllowMock, ContractMock: cfg.MockScript == "contract", InitWorkspaceGit: cfg.WorkspaceGit,
 		DefaultAdapter: cfg.DefaultAdapter, DefaultProfile: cfg.DefaultProfile, PolicyBundleHash: cfg.PolicyBundleHash, Images: cfg.Images,
 		WorkspaceRoot: cfg.WorkspaceRoot, EgressProxyURL: cfg.EgressProxyURL, EgressDefaults: cfg.EgressDefaults, HookPublicURL: cfg.HookPublicURL,
-		CheckpointEveryTurns: cfg.CheckpointEvery, InterruptGrace: cfg.InterruptGrace},
+		CheckpointEveryTurns: cfg.CheckpointEvery, InterruptGrace: cfg.InterruptGrace, RoleOutputSchemas: roleSchemas},
 		store, sm, mgr, svcs, rt, engine, service.DefaultExecutorFactory(cfg.ClaudeBin, cfg.CodexBin, cfg.AllowMock, nil), log)
 
 	// ---- gRPC
@@ -142,7 +185,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	gs := grpc.NewServer()
+	gs := grpc.NewServer(tracing.ServerOptions()...)
 	harnessv1.RegisterHarnessServiceServer(gs, svc)
 	// operator read models + resume requests (console "Harness"); tenant-scoped, executes nothing
 	harnessv1.RegisterHarnessAdminServiceServer(gs, service.NewAdmin(svc))
@@ -211,4 +254,17 @@ func randID() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// bearerUnary / bearerStream add the service token to every outgoing call.
+func bearerUnary(token string) grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		return invoker(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token), method, req, reply, cc, opts...)
+	}
+}
+
+func bearerStream(token string) grpc.StreamClientInterceptor {
+	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+		return streamer(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token), desc, cc, method, opts...)
+	}
 }

@@ -7,7 +7,7 @@ Undefined quantities are `None`, never silently 0 (pass^3 with n < 3, cost/verif
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel
@@ -55,6 +55,59 @@ def rnd(x: float | None, d: int = 4) -> float | None:
     return None if x is None else round(x, d)
 
 
+# ------------------------------------------------------------------ hallucination / groundedness / RAG retrieval
+#: Failure-attribution signals (verification/rules.py, verification/engine.py) that mean the agent referenced something
+#: that does not exist: a package absent from the registry / lockfile, a symbol absent from the indexed dependency.
+HALLUCINATION_SIGNALS = frozenset({"package_not_in_registry", "package_not_in_lockfile", "symbol_not_in_index"})
+
+
+def count_hallucinations(signal_lists: Iterable[Sequence[str]]) -> int:
+    """Attributions (each given by its `signals`) with at least one hallucination signal."""
+    return sum(1 for sigs in signal_lists if HALLUCINATION_SIGNALS.intersection(sigs))
+
+
+def recall_at_k(retrieved: Sequence[str], relevant: Iterable[str], k: int) -> float | None:
+    """|relevant ∩ top-k| / |relevant|; None when there is no relevant item (undefined, not 0)."""
+    rel = set(relevant)
+    if not rel or k < 1:
+        return None
+    return len(rel.intersection(retrieved[:k])) / len(rel)
+
+
+def ndcg_at_k(retrieved: Sequence[str], relevance: Mapping[str, float], k: int) -> float | None:
+    """Normalised DCG with graded relevance (gain 2^rel − 1, log2 discount); None when nothing is relevant."""
+    if k < 1:
+        return None
+    ideal = sorted((g for g in relevance.values() if g > 0), reverse=True)[:k]
+    if not ideal:
+        return None
+
+    def dcg(gains: Sequence[float]) -> float:
+        return sum((2 ** g - 1) / math.log2(i + 2) for i, g in enumerate(gains))
+
+    seen: set[str] = set()
+    gains: list[float] = []
+    for d in retrieved[:k]:
+        gains.append(0.0 if d in seen else float(relevance.get(d, 0.0)))
+        seen.add(d)
+    return dcg(gains) / dcg(ideal)
+
+
+@dataclass(frozen=True)
+class RetrievalCase:
+    """One labelled RAG query: what the retriever returned (ids, ranked) vs graded relevance labels."""
+    query: str
+    retrieved: Sequence[str]
+    relevance: Mapping[str, float]  # id → grade (> 0 = relevant)
+
+
+def retrieval_metrics(cases: Sequence[RetrievalCase], k: int = 10) -> dict[str, float | None]:
+    """Mean recall@k / nDCG@k over labelled cases (cases without relevant items are skipped, not counted as 0)."""
+    return {f"recall_at_{k}": rnd(mean([recall_at_k(c.retrieved, [d for d, g in c.relevance.items() if g > 0], k)
+                                        for c in cases])),
+            f"ndcg_at_{k}": rnd(mean([ndcg_at_k(c.retrieved, c.relevance, k) for c in cases]))}
+
+
 @dataclass(frozen=True)
 class TrialIntervention:
     type: str
@@ -96,6 +149,13 @@ class TrialOutcome:
     transcript_digest: str = ""
     evidence_bundle_ref: str | None = None
     notes: list[str] = field(default_factory=list)
+    # hallucination / groundedness / retrieval quality (None = not measured in this trial; never silently 0)
+    hallucinations: int | None = None  # attributions with HALLUCINATION_SIGNALS (count_hallucinations)
+    claims_checked: int = 0  # claims verified by verification/groundedness.py
+    claims_ungrounded: int = 0
+    groundedness_score: float | None = None  # GroundednessReport.grounded_score
+    retrieval_recall: float | None = None  # recall@k of the trial's RAG queries
+    retrieval_ndcg: float | None = None  # nDCG@k of the trial's RAG queries
 
 
 class TaskAggregate(BaseModel):
@@ -141,6 +201,12 @@ class Kpis(BaseModel):
     regression_rate: float | None
     evidence_completeness: float | None
     interventions_by_reason: dict[str, int]
+    #: trials with ≥ 1 hallucination (hallucinated package/symbol attribution or ungrounded claim) / measured trials
+    hallucination_rate: float | None = None
+    groundedness_score: float | None = None  # mean per-trial grounded score
+    ungrounded_claim_rate: float | None = None  # ungrounded claims / checked claims
+    rag_recall_at_k: float | None = None
+    rag_ndcg_at_k: float | None = None
 
     def value(self, name: str) -> float | None:
         v = getattr(self, name, None)
@@ -158,6 +224,7 @@ def compute_kpis(trials: Sequence[TrialOutcome], per_task: Sequence[TaskAggregat
             by_reason[iv.reason_code] = by_reason.get(iv.reason_code, 0) + 1
     reg = [t for t in trials if t.regression is not None]
     ev = [t for t in trials if t.evidence_complete is not None]
+    measured = [t for t in trials if t.hallucinations is not None or t.claims_checked > 0]
     return Kpis(
         task_completion_rate=rnd(ratio(len(claimed), n)),
         verified_success_rate=rnd(ratio(len(verified), n)),
@@ -173,6 +240,12 @@ def compute_kpis(trials: Sequence[TrialOutcome], per_task: Sequence[TaskAggregat
         regression_rate=rnd(ratio(sum(1 for t in reg if t.regression), len(reg))),
         evidence_completeness=rnd(ratio(sum(1 for t in ev if t.evidence_complete), len(ev))),
         interventions_by_reason=dict(sorted(by_reason.items())),
+        hallucination_rate=rnd(ratio(sum(1 for t in measured if (t.hallucinations or 0) > 0 or t.claims_ungrounded > 0),
+                                     len(measured))),
+        groundedness_score=rnd(mean([t.groundedness_score for t in trials])),
+        ungrounded_claim_rate=rnd(ratio(sum(t.claims_ungrounded for t in trials), sum(t.claims_checked for t in trials))),
+        rag_recall_at_k=rnd(mean([t.retrieval_recall for t in trials])),
+        rag_ndcg_at_k=rnd(mean([t.retrieval_ndcg for t in trials])),
     )
 
 

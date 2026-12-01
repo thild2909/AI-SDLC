@@ -1,4 +1,5 @@
 # Container hardening
+<!-- msn:skill version=1.0.0 keywords="docker, container, image" paths="**/Dockerfile*, **/*.dockerfile, **/docker-compose*.yml" -->
 
 Build minimal, pinned, non-root container images.
 

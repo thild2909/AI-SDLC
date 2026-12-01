@@ -11,7 +11,7 @@ import { trpc } from '@/lib/trpc/react';
 import type { DecideInput, InboxItem } from '@/lib/trpc/types';
 
 type Kind = 'question' | 'approval' | 'escalation';
-type Status = 'open' | 'decided' | 'expired';
+type Status = 'open' | 'decided' | 'expired' | 'cancelled';
 
 export function InboxList({ kind, status, canWrite, canApprove, principal }: { kind: Kind | undefined; status: Status; canWrite: boolean; canApprove: boolean; principal: string | null }) {
   const [cursor, setCursor] = useState<string | undefined>(undefined);
@@ -21,7 +21,7 @@ export function InboxList({ kind, status, canWrite, canApprove, principal }: { k
   const items = q.data?.items ?? [];
   return (
     <div className="space-y-4">
-      {items.length === 0 ? <Empty>Nothing here{status === 'open' ? ' — the inbox is clear' : ''}.</Empty> : items.map((i) => <InboxCard key={i.inboxItemId} item={i} canWrite={canWrite} canApprove={canApprove} principal={principal} />)}
+      {items.length === 0 ? <Empty>{status === 'open' ? 'All clear. Nothing needs you.' : 'Nothing here.'}</Empty> : items.map((i) => <InboxCard key={i.inboxItemId} item={i} canWrite={canWrite} canApprove={canApprove} principal={principal} />)}
       <div className="flex gap-2">
         {cursor ? <button type="button" className="btn-secondary" onClick={() => setCursor(undefined)}>First page</button> : null}
         {q.data?.nextCursor ? <button type="button" className="btn-secondary" onClick={() => setCursor(q.data!.nextCursor ?? undefined)}>Next page</button> : null}
@@ -70,7 +70,7 @@ function Options({ name, options, recommended, value, onChange, disabled }: { na
       {options.map((o) => (
         <label key={o.id} className="flex items-start gap-2">
           <input type="radio" name={name} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} disabled={disabled} className="mt-1" />
-          <span>{o.label}{o.id === recommended ? <span className="ml-2 rounded bg-indigo-100 px-1.5 text-xs font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">Recommended</span> : null}
+          <span>{o.label}{o.id === recommended ? <span className="new-badge ml-2">Recommended</span> : null}
             {o.description ? <span className="muted block text-xs">{o.description}</span> : null}</span>
         </label>
       ))}
@@ -91,7 +91,7 @@ function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'qu
   return (
     <div className="space-y-2">
       <p className="font-medium">{q.text} {q.blocking ? <Badge value="blocking" tone="bad" /> : null}</p>
-      {!open ? <p className="text-sm">Answer: <strong>{q.answer ?? '—'}</strong></p> : (
+      {!open ? <p className="text-sm">Answer: <strong>{q.answer ?? '-'}</strong></p> : (
         <form onSubmit={submit} className="space-y-2">
           <Options name={`q-${item.inboxItemId}`} options={q.options} recommended={q.recommendedOptionId} value={opt} onChange={setOpt} disabled={!canWrite} />
           {q.recommendationRationale ? <p className="muted text-xs">Why recommended: {q.recommendationRationale}</p> : null}
@@ -125,7 +125,7 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
         <span className="font-medium">{p.action}</span>
         <Level value={p.sideEffectClass} title="side-effect class" />
         {p.riskTier ? <Level value={p.riskTier} title="risk tier" /> : null}
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${item.requiresTwoPerson ? 'bg-purple-100 text-purple-900 ring-purple-600/30 dark:bg-purple-950 dark:text-purple-200' : 'bg-zinc-100 text-zinc-700 ring-zinc-400/30 dark:bg-zinc-800 dark:text-zinc-300'}`}>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${item.requiresTwoPerson ? 'bg-purple-100 text-purple-900 ring-purple-600/30 dark:bg-purple-950 dark:text-purple-200' : 'bg-bubble text-zinc-700 ring-zinc-400/30 dark:bg-bubble-dark dark:text-zinc-300'}`}>
           {item.requiresTwoPerson ? '2-person rule' : 'single approver'} · {item.approvalsSoFar.length}/{needed} approved
         </span>
         {item.approvalsSoFar.length ? <span className="muted text-xs">by {item.approvalsSoFar.join(', ')}</span> : null}
@@ -133,13 +133,13 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
       <p className="text-sm">{p.summary}</p>
       <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr]">
         <dt className="muted">Requested by</dt><dd>{a.requestedBy} · <Time iso={a.requestedAt} /> · expires <Time iso={a.expiresAt} /></dd>
-        <dt className="muted">Affected</dt><dd>{p.affectedComponents.length ? p.affectedComponents.join(', ') : '—'}{p.blastRadius ? ` · blast radius ${p.blastRadius}` : ''}</dd>
+        <dt className="muted">Affected</dt><dd>{p.affectedComponents.length ? p.affectedComponents.join(', ') : '-'}{p.blastRadius ? ` · blast radius ${p.blastRadius}` : ''}</dd>
         <dt className="muted">Rollback plan</dt><dd>{p.rollbackPlan ?? <span className="text-amber-700 dark:text-amber-300">none provided</span>}</dd>
         <dt className="muted">Evidence</dt><dd className="flex flex-wrap gap-2">{p.evidenceIds.length ? p.evidenceIds.map((id) => <Link key={id} href={`/evidence/record/${encodeURIComponent(id)}`} className="mono">{id}</Link>) : <span className="text-amber-700 dark:text-amber-300">no evidence attached</span>}</dd>
         <dt className="muted">Package hash</dt><dd><Mono>{p.packageHash}</Mono></dd>
       </dl>
       {p.diff ? <details><summary className="cursor-pointer text-sm">Diff</summary><DataBlock value={p.diff} label="Diff reference" /></details> : null}
-      {a.decision ? <p className="text-sm">Decision: <Badge value={a.decision} /> {a.approver ?? ''}{a.secondApprover ? ` + ${a.secondApprover}` : ''}{a.rationale ? ` — ${a.rationale}` : ''}</p> : null}
+      {a.decision ? <p className="text-sm">Decision: <Badge value={a.decision} /> {a.approver ?? ''}{a.secondApprover ? ` + ${a.secondApprover}` : ''}{a.rationale ? `: ${a.rationale}` : ''}</p> : null}
       {open ? (
         !canApprove ? <p className="muted text-sm">Approvals require the approver, lead or admin role.</p> :
         isRequester ? <p className="text-sm text-amber-800 dark:text-amber-300">You requested this action; another person must approve it.</p> :
@@ -157,7 +157,7 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
             </div>
             <div className="flex items-center gap-2">
               <button className={choice === 'approve' ? 'btn' : 'btn-danger'} disabled={decide.isPending}>{choice === 'approve' ? 'Approve' : 'Reject'} package {p.packageHash.slice(0, 8)}</button>
-              <MutationStatus error={decide.error} pending={decide.isPending} success={decide.data ? (decide.data.awaitingSecondApprover ? 'Recorded — awaiting a second approver.' : `Decided (${decide.data.status}).`) : null} />
+              <MutationStatus error={decide.error} pending={decide.isPending} success={decide.data ? (decide.data.awaitingSecondApprover ? 'Recorded. Waiting for a second approver.' : `Decided (${decide.data.status}).`) : null} />
             </div>
           </form>
         )

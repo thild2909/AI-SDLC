@@ -31,6 +31,7 @@ class FakeHarness(hgrpc.HarnessServiceServicer):
     script: dict[str, list[int]] = field(default_factory=dict)
     crash_once: set[str] = field(default_factory=set)  # AwaitOutcome fails with UNAVAILABLE once for these tasks
     delay: float = 0.0
+    heads: dict[str, str] = field(default_factory=dict)  # task → head_commit reported when READY (SCM chaining)
     starts: list[hpb.StartTaskRequest] = field(default_factory=list)
     resumes: list[hpb.ResumeRequest] = field(default_factory=list)
     sessions: dict[str, tuple[str, int]] = field(default_factory=dict)  # session → (plan task, attempt)
@@ -71,6 +72,7 @@ class FakeHarness(hgrpc.HarnessServiceServicer):
             outcome = outcomes[attempt - 1] if 0 < attempt <= len(outcomes) else READY
             return hpb.TaskOutcome(session_id=request.session_id, outcome=outcome, reason=f"scripted {task}",
                                    evidence_ids=[f"ev-{task}-{attempt}"], checkpoint_id=f"cp-{task}",
+                                   head_commit=self.heads.get(task, "") if outcome == READY else "",
                                    inbox_item_id=f"inbox-{task}" if outcome == hpb.OUTCOME_ESCALATED else "")
         finally:
             with self.lock:

@@ -145,6 +145,11 @@ def _where(tenant_id: str, f: UnitFilter, p: list[Any]) -> str:
         c.append(f"lifecycle_status = ANY({add(_s(list(f.statuses)))}::text[])")
     if f.subjects is not None:
         c.append(f"subject = ANY({add(list(f.subjects))}::text[])")
+    if f.classifications is not None:
+        c.append(f"classification = ANY({add(_s(list(f.classifications)))}::text[])")
+    if f.text_contains:
+        pat = "%" + f.text_contains.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        c.append(f"(subject ILIKE {add(pat)} OR text ILIKE {add(pat)})")
     if not f.include_forgotten:
         c.append("forgotten_at IS NULL")
     if f.valid_at is not None:
@@ -447,6 +452,14 @@ class PgMemoryStore:
         r = self._read(tenant_id, "SELECT * FROM memory.retrievals WHERE tenant_id = %s AND retrieval_id = %s",
                        (tenant_id, retrieval_id))
         return self._retrieval(r[0]) if r else None
+
+    def list_tenants(self) -> list[str]:
+        """Tenants that hold memory (maintenance scheduler only — cross-tenant read via core.db.system_tx)."""
+        from msn_ai.core.db import system_tx
+
+        with system_tx(self._pool) as conn:
+            rows = conn.execute("SELECT DISTINCT tenant_id FROM memory.memory_units ORDER BY tenant_id").fetchall()
+        return [str(r["tenant_id"] if isinstance(r, dict) else r[0]) for r in rows]
 
     def list_retrievals(self, tenant_id: str) -> list[RetrievalRecord]:
         r = self._read(tenant_id, """SELECT * FROM memory.retrievals WHERE tenant_id = %s

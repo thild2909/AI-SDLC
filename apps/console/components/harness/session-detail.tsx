@@ -28,12 +28,12 @@ function LiveFeed({ sessionId, onStructural, active }: { sessionId: string; onSt
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-xs">
         <span aria-live="polite" className="muted">
-          {paused ? 'Paused' : q.data?.streaming ? 'Live (StreamEvents)' : q.data?.ended ? 'Run ended — reconnects on resume' : 'Connecting…'} · {lines.length} events{q.data?.error ? ` · stream error: ${q.data.error}` : ''}
+          {paused ? 'Paused' : q.data?.streaming ? 'Live (StreamEvents)' : q.data?.ended ? 'Run ended. Reconnects on resume' : 'Connecting…'} · {lines.length} events{q.data?.error ? ` · stream error: ${q.data.error}` : ''}
         </span>
         <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" aria-pressed={paused} onClick={() => setPaused((p) => !p)}>{paused ? 'Resume feed' : 'Pause feed'}</button>
       </div>
       {q.error ? <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">{describeError(q.error).title}: {describeError(q.error).message}</p> : null}
-      <div className="max-h-72 overflow-y-auto rounded-md bg-zinc-100 p-2 font-mono text-xs dark:bg-zinc-950" role="log" aria-label="Live harness events" tabIndex={0}>
+      <div className="max-h-72 overflow-y-auto rounded-md bg-bubble p-2 font-mono text-xs dark:bg-sidebar-dark" role="log" aria-label="Live harness events" tabIndex={0}>
         {lines.length === 0 ? <p className="muted p-2">{q.isLoading ? 'Loading…' : 'No live events (the runner only streams the current run; the timeline below is the durable journal).'}</p> : (
           <ol className="space-y-0.5">
             {lines.map((e) => (
@@ -74,7 +74,7 @@ export function SessionDetailView({ initial, canOperate }: { initial: HarnessSes
             ['State', <span key="s"><Badge value={stateBadge(s.state)} label={s.state.replace(/_/g, ' ')} />{s.live ? <span className="muted text-xs"> · running on {s.runnerId}</span> : null}</span>],
             ['Loop', <PhaseRail key="p" phase={d.loopPhase} state={s.state} />],
             ['Task', <span key="t"><Link href={`/tasks/${encodeURIComponent(s.taskId)}`} className="mono">{s.taskId}</Link> · work item <Link href={`/work/${encodeURIComponent(s.workItemId)}`} className="mono">{s.workItemId}</Link></span>],
-            ['Agent', <span key="a">{s.agentRole || '—'} · adapter <Mono>{s.adapter}</Mono> · run <Mono>{s.agentRunId ?? '—'}</Mono></span>],
+            ['Agent', <span key="a">{s.agentRole || '-'} · adapter <Mono>{s.adapter}</Mono> · run <Mono>{s.agentRunId ?? '-'}</Mono></span>],
             ['Risk / autonomy', <span key="r"><Level value={s.riskTier} /> {d.contract?.autonomy ? <Level value={d.contract.autonomy} /> : null}</span>],
             ['Turn / repair loops', `${s.turn} / ${s.repairLoops}`],
             ['Fencing token', <span key="f">{s.fencingToken}{d.lease ? <span className="muted"> · task lease {d.lease.holder} token {d.lease.fencingToken} ({d.lease.live ? 'live' : 'expired'})</span> : <span className="muted"> · no task lease</span>}</span>],
@@ -129,11 +129,11 @@ export function SessionDetailView({ initial, canOperate }: { initial: HarnessSes
       {d.contract ? (
         <Section id="h-contract" title="Task contract">
           <KeyValues items={[
-            ['Goal', d.contract.goal], ['Contract hash', <Mono key="h">{d.contract.contractHash}</Mono>], ['Spec', d.contract.specId ? `${d.contract.specId} v${d.contract.specVersion}` : '—'],
-            ['Acceptance', d.contract.acceptanceIds.join(', ') || '—'], ['Required checks', d.contract.requiredChecks.join(', ') || '—'],
-            ['Ownership', <Mono key="o">{d.contract.ownershipPaths.join(' ') || '—'}</Mono>], ['Protected', <Mono key="p">{d.contract.protectedPaths.join(' ') || '—'}</Mono>],
-            ['Allowed capabilities', d.contract.allowedCapabilities.join(', ') || 'catalog'], ['Forbidden', d.contract.forbiddenActions.join(', ') || '—'],
-            ['Memory / context', `${d.contract.memoryProfile ?? '—'} / ${d.contract.contextProfile ?? '—'}`], ['Repo', d.contract.repoRef ? `${d.contract.repoRef}${d.contract.baseCommit ? ` @ ${d.contract.baseCommit.slice(0, 12)}` : ''}` : '—'],
+            ['Goal', d.contract.goal], ['Contract hash', <Mono key="h">{d.contract.contractHash}</Mono>], ['Spec', d.contract.specId ? `${d.contract.specId} v${d.contract.specVersion}` : '-'],
+            ['Acceptance', d.contract.acceptanceIds.join(', ') || '-'], ['Required checks', d.contract.requiredChecks.join(', ') || '-'],
+            ['Ownership', <Mono key="o">{d.contract.ownershipPaths.join(' ') || '-'}</Mono>], ['Protected', <Mono key="p">{d.contract.protectedPaths.join(' ') || '-'}</Mono>],
+            ['Allowed capabilities', d.contract.allowedCapabilities.join(', ') || 'catalog'], ['Forbidden', d.contract.forbiddenActions.join(', ') || '-'],
+            ['Memory / context', `${d.contract.memoryProfile ?? '-'} / ${d.contract.contextProfile ?? '-'}`], ['Repo', d.contract.repoRef ? `${d.contract.repoRef}${d.contract.baseCommit ? ` @ ${d.contract.baseCommit.slice(0, 12)}` : ''}` : '-'],
           ]} />
         </Section>
       ) : null}

@@ -82,7 +82,7 @@ describe('MCP connector against an in-process MCP server (InMemoryTransport)', (
     expect(String(env.items[0]!['text'])).not.toMatch(/<<<END_MSN_UNTRUSTED_DATA/);
     expect(env.wrapped!.match(/<<<END_MSN_UNTRUSTED_DATA/g)).toHaveLength(1);
     expect(executed).toEqual(['search_docs']);
-    const t = await gw.invoke('mcp.docs.create_ticket', { title: 'Bug' }, ctx);
+    const t = await gw.invoke('mcp.docs.create_ticket', { title: 'Bug' }, { ...ctx, idempotencyKey: 'k-ticket', fencingToken: 1 });
     expect(t.items[0]).toEqual({ type: 'structured', data: { id: 'T-1', title: 'Bug' } });
   });
 

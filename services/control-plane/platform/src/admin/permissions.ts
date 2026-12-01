@@ -36,10 +36,10 @@ export const PERMISSIONS: readonly Permission[] = [
   { id: 'policies.manage', area: 'Policies', label: 'Edit tenant policy settings', roles: ADMIN },
   { id: 'audit.reconstruct', area: 'Audit', label: 'Reconstruct executions (events, decisions, tool calls)', roles: ['lead', 'admin', 'auditor'] },
   { id: 'admin.audit.read', area: 'Administration', label: 'Read the admin audit trail', roles: ['admin', 'auditor'] },
-  { id: 'admin.users.manage', area: 'Administration', label: 'Invite, activate, deactivate users; edit profiles', roles: ADMIN },
+  { id: 'admin.users.manage', area: 'Administration', label: 'Invite, activate, deactivate users; edit profiles; issue password reset links', roles: ADMIN },
   { id: 'admin.teams.manage', area: 'Administration', label: 'Manage teams and members', roles: ADMIN },
   { id: 'admin.roles.manage', area: 'Administration', label: 'Grant and revoke role bindings', roles: ADMIN },
-  { id: 'admin.sso.manage', area: 'Administration', label: 'Configure SSO / OIDC and session policy', roles: ADMIN },
+  { id: 'admin.sso.manage', area: 'Administration', label: 'Configure SSO / OIDC, session policy and password sign-in policy', roles: ADMIN },
   { id: 'admin.integrations.manage', area: 'Administration', label: 'Manage integrations and their secrets; test connections', roles: ADMIN },
   { id: 'admin.tokens.manage', area: 'Administration', label: 'Create and revoke API tokens / service accounts', roles: ADMIN },
 ];

@@ -6,8 +6,8 @@ import { Badge } from './ui';
 const DOT: Record<string, string> = {
   done: 'bg-emerald-600 border-emerald-600 dark:bg-emerald-400 dark:border-emerald-400',
   current: 'bg-sky-600 border-sky-600 ring-4 ring-sky-200 dark:bg-sky-400 dark:border-sky-400 dark:ring-sky-900',
-  upcoming: 'bg-white border-zinc-300 dark:bg-zinc-900 dark:border-zinc-600',
-  skipped: 'bg-zinc-200 border-zinc-300 dark:bg-zinc-700 dark:border-zinc-600',
+  upcoming: 'bg-white border-line dark:bg-canvas-dark dark:border-zinc-600',
+  skipped: 'bg-zinc-200 border-line dark:bg-zinc-700 dark:border-zinc-600',
 };
 
 export function StatusTimeline({ transitions, current }: { transitions: readonly TransitionLike[]; current: string }) {
@@ -35,7 +35,7 @@ export function StatusTimeline({ transitions, current }: { transitions: readonly
               <time className="mono muted" dateTime={h.at}>{formatDateTime(h.at)}</time>
               <span>{h.from ? humanize(h.from) : '∅'} → <strong>{humanize(h.to)}</strong>{h.backwards ? <span className="text-amber-700 dark:text-amber-300"> (rework)</span> : null}</span>
               <span className="muted">{h.actor}</span>
-              {h.reason ? <span className="muted">— {h.reason}</span> : null}
+              {h.reason ? <span className="muted">· {h.reason}</span> : null}
             </li>
           ))}
         </ol>

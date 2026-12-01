@@ -52,10 +52,10 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
       </header>
       {doc.pendingVersion ? <Notice tone="warn">Version {doc.pendingVersion} is awaiting approval (risk tier {doc.riskTier}). An approver decides it in the <Link href="/inbox">Inbox</Link>; it becomes current only once approved.</Notice> : null}
 
-      <div role="tablist" aria-label="Document views" className="flex flex-wrap gap-1 border-b border-zinc-200 dark:border-zinc-800">
+      <div role="tablist" aria-label="Document views" className="flex flex-wrap gap-1 border-b border-line dark:border-line-dark">
         {tabs.filter(([, , show]) => show).map(([m, label]) => (
           <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${mode === m ? 'border-indigo-600 font-semibold text-indigo-700 dark:text-indigo-300' : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'}`}>{label}</button>
+            className="tab">{label}</button>
         ))}
       </div>
 
@@ -65,7 +65,7 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
             <div role="tablist" aria-label="Diagrams" className="flex flex-wrap gap-1">
               {d.diagrams.map((g) => (
                 <button key={g.key} type="button" role="tab" aria-selected={diagram?.key === g.key} onClick={() => { setDiagramKey(g.key); setSelected(null); }}
-                  className={`rounded-full px-3 py-1 text-xs ring-1 ring-inset ${diagram?.key === g.key ? 'bg-indigo-600 text-white ring-indigo-600' : 'ring-zinc-300 hover:bg-zinc-100 dark:ring-zinc-700 dark:hover:bg-zinc-800'}`}>
+                  className="pill px-3 py-1 text-xs">
                   {g.title} <span className="opacity-70">· {KIND_LABEL[g.kind as DiagramKind] ?? g.kind}</span>
                 </button>
               ))}
@@ -75,7 +75,7 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <label className="flex items-center gap-1">Find <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="name, id, technology" className="!py-0.5" /></label>
-                    {search ? <span aria-live="polite" className="muted">{hits.length} match{hits.length === 1 ? '' : 'es'}{hits.length ? ' — ' : ''}{hits.slice(0, 8).map((h) => <button key={h} type="button" className="mr-1 underline decoration-dotted" onClick={() => setSelected(h)}>{model.nodes.find((n) => n.id === h)?.label ?? h}</button>)}</span> : null}
+                    {search ? <span aria-live="polite" className="muted">{hits.length} match{hits.length === 1 ? '' : 'es'}{hits.length ? ': ' : ''}{hits.slice(0, 8).map((h) => <button key={h} type="button" className="mr-1 underline decoration-dotted" onClick={() => setSelected(h)}>{model.nodes.find((n) => n.id === h)?.label ?? h}</button>)}</span> : null}
                     <span className="muted ml-auto">{model.nodes.length} elements · {model.edges.length} relations{diagram.sources.length ? ` · from ${diagram.sources.length} source file${diagram.sources.length === 1 ? '' : 's'}` : ''}</span>
                   </div>
                   <DiagramSvg kind={diagram.kind as DiagramKind} model={model} selected={selected} highlight={hits} onSelect={setSelected} label={diagram.title} />
@@ -95,11 +95,11 @@ export function DocumentView({ documentId, roles }: { documentId: string; roles:
             <thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Source</th><th scope="col">Message</th><th scope="col">By</th><th scope="col">When</th><th scope="col">Hash</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {d.versions.map((v) => (
-                <tr key={v.version} className={v.version === d.version?.version ? 'bg-indigo-50/60 dark:bg-indigo-950/40' : ''}>
+                <tr key={v.version} className={v.version === d.version?.version ? 'bg-hover dark:bg-hover-dark' : ''}>
                   <td className="font-semibold">v{v.version}{v.parentVersion ? <span className="muted text-xs"> ← v{v.parentVersion}</span> : null}</td>
                   <td><Badge value={archStatusKey(v.status)} label={v.status.replace('_', ' ')} />{v.decidedBy && v.status !== 'superseded' ? <div className="muted text-xs">{v.decidedBy}</div> : null}</td>
                   <td>{v.source}{v.generator ? <div className="mono muted">{v.generator}</div> : null}{v.workItemId ? <div><Link href={`/work/${encodeURIComponent(v.workItemId)}`} className="text-xs">{v.workItemId}</Link></div> : null}</td>
-                  <td className="max-w-xs break-words">{v.message || <span className="muted">—</span>}<div className="muted text-xs">{v.diagramCount} diagram{v.diagramCount === 1 ? '' : 's'}</div></td>
+                  <td className="max-w-xs break-words">{v.message || <span className="muted">-</span>}<div className="muted text-xs">{v.diagramCount} diagram{v.diagramCount === 1 ? '' : 's'}</div></td>
                   <td className="mono">{v.createdBy}</td>
                   <td><Time iso={v.createdAt} /></td>
                   <td><Mono title={v.contentHash}>{v.contentHash.slice(0, 12)}</Mono></td>
@@ -129,7 +129,7 @@ function MermaidSource({ text, sources, hash }: { text: string; sources: string[
         <button type="button" className="btn-secondary text-xs" onClick={() => { void navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>Copy Mermaid</button>
         <span aria-live="polite" className="muted text-xs">{copied ? 'Copied.' : 'Rendered by the platform from the typed model (escaped).'}</span>
       </div>
-      <pre className="max-h-[60vh] overflow-auto rounded-md bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-800">{text}</pre>
+      <pre className="max-h-[60vh] overflow-auto rounded-md bg-bubble p-3 font-mono text-xs dark:bg-bubble-dark">{text}</pre>
       <p className="muted text-xs">Model hash <Mono>{hash.slice(0, 16)}</Mono>{sources.length ? <> · sources: {sources.slice(0, 20).map((s) => <Mono key={s}>{s} </Mono>)}{sources.length > 20 ? `… +${sources.length - 20}` : ''}</> : null}</p>
     </div>
   );
@@ -162,7 +162,7 @@ function EditDocument({ detail, roles, onSaved }: { detail: DocDetail; roles: Ro
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <form onSubmit={submit} aria-label="Save a new version" className="space-y-2">
-        <p className="text-sm">Saving creates <strong>v{doc.latestVersion + 1}</strong> (versions are immutable){doc.approvalRequired ? <> — this document is <Level value={doc.riskTier} />, so the new version waits for an approval in the Inbox.</> : '.'}</p>
+        <p className="text-sm">Saving creates <strong>v{doc.latestVersion + 1}</strong> (versions are immutable){doc.approvalRequired ? <>. This document is <Level value={doc.riskTier} />, so the new version needs an approval first.</> : '.'}</p>
         <label className="flex flex-col gap-1 text-sm">Diagrams (JSON: <span className="mono">[{'{'}key, kind, title, model{'}'}]</span>)
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={18} spellCheck={false} className="font-mono text-xs" />
         </label>

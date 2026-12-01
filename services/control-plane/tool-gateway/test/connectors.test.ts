@@ -46,13 +46,13 @@ describe('Jira connector', () => {
     const search = await gw.invoke('issue.search', { jql: 'project = MSN', limit: 5 }, ctx);
     expect(search).toMatchObject({ ok: true, autoEnabledToolsets: ['tracker'], items: [{ key: 'MSN-12' }] });
     expect(JSON.parse(m.calls[1]!.body!)).toMatchObject({ jql: 'project = MSN', maxResults: 5 });
-    const c = await gw.invoke('issue.comment', { key: 'MSN-12', body: 'Fixed in PR #7' }, ctx);
+    const c = await gw.invoke('issue.comment', { key: 'MSN-12', body: 'Fixed in PR #7' }, { ...ctx, idempotencyKey: 'k-comment', fencingToken: 1 });
     expect(c.items).toEqual([{ key: 'MSN-12', comment_id: '100', url: 'https://acme/c/100' }]);
     expect(JSON.parse(m.calls[2]!.body!).body.type).toBe('doc');
-    const t = await gw.invoke('issue.transition', { key: 'MSN-12', transition: 'in progress' }, ctx);
+    const t = await gw.invoke('issue.transition', { key: 'MSN-12', transition: 'in progress' }, { ...ctx, idempotencyKey: 'k-tr', fencingToken: 1 });
     expect(t.items).toEqual([{ key: 'MSN-12', transition_id: '21', transition: 'Start Progress', to: 'In Progress' }]);
     expect(JSON.parse(m.calls.at(-1)!.body!)).toEqual({ transition: { id: '21' } });
-    const bad = await gw.invoke('issue.transition', { key: 'MSN-12', transition: 'Teleport' }, ctx);
+    const bad = await gw.invoke('issue.transition', { key: 'MSN-12', transition: 'Teleport' }, { ...ctx, idempotencyKey: 'k-tr-bad', fencingToken: 1 });
     expect(bad.error).toMatchObject({ code: 'BAD_INPUT' });
     expect(bad.error!.message).toMatch(/available: Start Progress, Done/);
   });

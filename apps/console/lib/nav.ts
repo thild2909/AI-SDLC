@@ -5,7 +5,7 @@
 export type NavIcon =
   | 'home' | 'inbox' | 'workspace' | 'projects' | 'work' | 'architecture' | 'reviews' | 'testing' | 'deployments'
   | 'agents' | 'memory' | 'aiops' | 'policies' | 'audit' | 'analytics' | 'evidence' | 'admin'
-  | 'settings' | 'models';
+  | 'settings' | 'models' | 'plugins';
 
 export interface NavLink { href: string; label: string; icon: NavIcon; status?: 'preview' }
 export interface NavGroup { id: string; label: string; links: NavLink[] }
@@ -36,6 +36,7 @@ export const NAV: readonly NavGroup[] = [
   {
     id: 'ops', label: 'AI Operations', links: [
       { href: '/agents', label: 'Agents', icon: 'agents' },
+      { href: '/plugins', label: 'Plugins', icon: 'plugins' },
       { href: '/memory', label: 'Knowledge & Memory', icon: 'memory' },
       { href: '/harness', label: 'Harness', icon: 'aiops' },
       { href: '/context-models', label: 'Context & Models', icon: 'models' },

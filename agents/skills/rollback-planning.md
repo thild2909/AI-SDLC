@@ -1,4 +1,5 @@
 # Rollback planning
+<!-- msn:skill version=1.0.0 keywords="rollback, migration, deploy, release" paths="**/migrations/**" -->
 
 Prepare and verify a rollback path before any deployment or migration.
 

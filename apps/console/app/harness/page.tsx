@@ -26,7 +26,7 @@ export default async function HarnessPage({ searchParams }: { searchParams: Prom
         {runner.ok ? <RunnerCards h={runner.data} /> : (
           <div className="space-y-2">
             <ErrorPanel error={runner.error} context="harness.runner" />
-            {runner.error.msnCode === 'UPSTREAM_TRANSIENT' ? <Notice tone="warn">The harness-runner is not reachable from the platform (MSN_HARNESS_ADDR). Sessions, checkpoints and controls need it; tool policies and budgets below still work.</Notice> : null}
+            {runner.error.msnCode === 'UPSTREAM_TRANSIENT' ? <Notice tone="warn">The harness runner is offline (MSN_HARNESS_ADDR). Sessions and controls are unavailable; policies and budgets still work.</Notice> : null}
           </div>
         )}
       </Section>

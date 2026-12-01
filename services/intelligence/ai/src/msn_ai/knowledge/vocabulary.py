@@ -1,7 +1,7 @@
 """Closed Knowledge Graph vocabulary (docs/08 §8, docs/03 §13).
 
 Node kinds, edge relations, edge provenance and anchor relations are CLOSED sets. The Postgres schema (0008_kg.sql) and
-the Neo4j schema (db/neo4j/0001) enforce the same lists; this module is the single Python source of truth.
+the Postgres schema (db/postgres/migrations/0023, schema kg) store the same values; this module is the single Python source of truth.
 """
 from __future__ import annotations
 
@@ -191,5 +191,5 @@ DEFAULT_IMPACT_RELS: Final[tuple[EdgeRel, ...]] = (
 
 
 def kind_label(kind: NodeKind) -> str:
-    """Neo4j label of a kind: `api_endpoint` → `ApiEndpoint` (closed vocabulary ⇒ safe to interpolate in Cypher)."""
+    """Display label of a kind: `api_endpoint` → `ApiEndpoint` (closed vocabulary)."""
     return "".join(p.capitalize() for p in kind.value.split("_"))

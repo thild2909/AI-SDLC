@@ -7,6 +7,7 @@ import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { newId, systemClock, type Clock } from '../common/util.js';
 import { nullEventSink, type EventSink } from '../events/sink.js';
+import { tracer, withSpan } from '../common/telemetry.js';
 import { evaluateGateSummary, gateSummaryHash, type GateSummary } from '../work/gate-summary.js';
 import { objectLockRequired, type BlobStore } from './blob.js';
 import {
@@ -15,6 +16,7 @@ import {
 } from './core.js';
 import { buildEvidenceBundle, evaluateGate, approvalValid, stalenessReasons, taskGates, waiverAction, workItemGates, type EvidenceBundle, type GateRequirements, type SecurityFinding } from './gates.js';
 import type { PgEvidenceRepository } from './pg-repo.js';
+import { toGateFinding, type FindingsService } from './findings.js';
 import type { EvidenceInputLike } from '../common/contracts.js';
 
 /** What the evidence module needs to know about a task / work item (provided by the work module). */
@@ -51,6 +53,8 @@ export class EvidenceService {
   constructor(
     private readonly repo: PgEvidenceRepository, private readonly contexts: EvidenceContextResolver,
     private readonly blobs?: BlobStore, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock, private readonly presignTtlSec = 900,
+    /** Persisted findings (0027): G4 also blocks on critical/high findings that are open or regressed. */
+    private readonly findings?: Pick<FindingsService, 'blocking'>,
   ) {}
   private now() { return this.clock.now().toISOString(); }
 
@@ -195,6 +199,15 @@ export class EvidenceService {
    * Waivers apply only with an approved, unexpired approval whose action is `waive:<gate>`.
    */
   evaluateGates(tenantId: string, scope: { taskId?: string; workItemId?: string }, opts: { gates?: Gate[]; tier?: RiskTier; securityFindings?: SecurityFinding[]; requirements?: Partial<Record<Gate, Partial<GateRequirements>>>; waivers?: Partial<Record<Gate, string>> } = {}): Promise<GatesEvaluation> {
+    // span `platform.gates.evaluate` (+ one child `platform.gate.evaluate` per gate: gate, status, passed)
+    return withSpan('platform.gates.evaluate', { 'msn.tenant_id': tenantId, 'msn.task_id': scope.taskId, 'msn.work_item_id': scope.workItemId, 'msn.gates.requested': opts.gates, 'msn.risk_tier': opts.tier }, async (span) => {
+      const r = await this.evaluateGatesUntraced(tenantId, scope, opts);
+      span.setAttributes({ 'msn.gates': r.gates.map((g) => g.gate), 'msn.gates.all_passed': r.allPassed, 'msn.gates.unsatisfied': r.gates.filter((g) => g.status !== 'passed' && g.status !== 'waived').map((g) => g.gate) });
+      return r;
+    });
+  }
+
+  private evaluateGatesUntraced(tenantId: string, scope: { taskId?: string; workItemId?: string }, opts: { gates?: Gate[]; tier?: RiskTier; securityFindings?: SecurityFinding[]; requirements?: Partial<Record<Gate, Partial<GateRequirements>>>; waivers?: Partial<Record<Gate, string>> }): Promise<GatesEvaluation> {
     return this.repo.runInTx(tenantId, async (ctx) => {
       const subject = scope.taskId ? await this.contexts.forTask(tenantId, scope.taskId, ctx) : scope.workItemId ? await this.contexts.forWorkItem(tenantId, scope.workItemId, ctx) : undefined;
       if (!subject) throw new PlatformError('BAD_INPUT', 'task_id or work_item_id required');
@@ -203,6 +216,9 @@ export class EvidenceService {
       const loaded = await this.loadSubject(ctx, subject);
       const unknowns = await this.repo.listUnknowns(ctx, subject.taskId ? { taskId: subject.taskId } : { workItemId: subject.workItemId });
       const approvals = await this.repo.listApprovals(ctx, { ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId });
+      // G4 reads PERSISTED findings (evidence.findings) in addition to the ones the caller passes in
+      const persistedFindings = this.findings && gates.includes('G4') ? (await this.findings.blocking(tenantId, { workItemId: subject.workItemId, ...(subject.taskId ? { taskId: subject.taskId } : {}) }, ctx)).map(toGateFinding) : [];
+      const securityFindings = [...(opts.securityFindings ?? []), ...persistedFindings];
       const now = this.clock.now();
       // ambiguity measured by the AI service arrives as `ambiguity_check` evidence (params.score) when not set at intake
       const measured = loaded.evidence.filter((e) => e.method === 'ambiguity_check' && e.result === 'passed' && typeof e.params.score === 'number' && e.evidenceVersion >= (loaded.latestVersions[e.lineageKey] ?? 0)).pop();
@@ -217,6 +233,7 @@ export class EvidenceService {
       const ambiguityScore = subject.ambiguityScore ?? (measured ? Number(measured.params.score) : replay && typeof replay.params.ambiguity_score === 'number' ? replay.params.ambiguity_score : undefined);
       const results: GateResult[] = [];
       for (const gate of gates) {
+        const gateStart = Date.now();
         const explicit = opts.waivers?.[gate];
         const auto = approvals.filter((a) => a.action === waiverAction(gate) && approvalValid(a, now)).pop()?.approvalId;
         const waiverId = explicit ?? auto;
@@ -224,7 +241,7 @@ export class EvidenceService {
           gateResultId: newId('gr'), tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, gate, tier,
           acceptanceCriteria: subject.acceptanceCriteria, ...(subject.specId ? { acTarget: (a: string) => qualifyAc(subject.specId!, a) } : {}),
           evidence: loaded.evidence, bindings: loaded.scoped, latestVersions: loaded.latestVersions, unknowns, approvals, now,
-          ...(opts.securityFindings ? { securityFindings: opts.securityFindings } : {}), ...(waiverId ? { waiver: { approvalId: waiverId } } : {}),
+          ...(securityFindings.length ? { securityFindings } : {}), ...(waiverId ? { waiver: { approvalId: waiverId } } : {}),
           spec: { ...(ambiguityScore !== undefined ? { ambiguityScore } : {}), blockingOpenQuestions: subject.blockingOpenQuestions },
           ...(opts.requirements?.[gate] ? { requirements: opts.requirements[gate] } : external && gate === 'G1' ? { requirements: { requiredMethods: ['spec_replay'] } } : {}),
           ...(external && !subject.taskId ? { skipAcProof: true } : {}),
@@ -239,6 +256,10 @@ export class EvidenceService {
         await this.repo.insertGateResult(ctx, ev.result);
         await this.events.emit({ eventType: 'verification.gate_evaluated', tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, actor: 'system:gates', payload: { gate, status: ev.result.status, proofLevel: ev.result.proofLevel ?? null, gateResultId: ev.result.gateResultId, waiverApprovalId: ev.result.waiverApprovalId ?? null } }, ctx);
         results.push(ev.result);
+        tracer().startSpan('platform.gate.evaluate', { startTime: gateStart, attributes: {
+          'msn.gate': gate, 'msn.risk_tier': tier, 'msn.gate.status': ev.result.status, 'msn.gate.passed': ev.result.status === 'passed',
+          'msn.gate.waived': ev.result.status === 'waived', 'msn.gate.evidence_count': ev.result.evidenceIds.length, ...(ev.result.proofLevel ? { 'msn.gate.proof_level': ev.result.proofLevel } : {}),
+        } }).end();
       }
       const full = await this.summaryFrom(ctx, subject, tier);
       return { gates: results, summary: full, allPassed: evaluateGateSummary(full).passed, summaryHash: gateSummaryHash(full) };

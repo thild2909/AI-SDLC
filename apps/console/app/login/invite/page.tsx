@@ -1,5 +1,5 @@
 import { MailCheck } from 'lucide-react';
-import { Notice, PageHeader } from '@/components/ui';
+import { Notice } from '@/components/ui';
 import { invitationInfo, PlatformAuthError } from '@/lib/admin-flows';
 import { first, type SearchParams } from '@/lib/params';
 
@@ -16,8 +16,12 @@ export default async function AcceptInvitation({ searchParams }: { searchParams:
     try { info = await invitationInfo(token); } catch (e) { problem = e instanceof PlatformAuthError ? e.problem.detail : 'The invitation could not be checked.'; }
   }
   return (
-    <div className="mx-auto max-w-lg">
-      <PageHeader title="Accept invitation" subtitle="Join your organization on the MSN AI SDLC console" />
+    <div className="w-full max-w-md">
+      <div className="mb-8 flex flex-col items-center text-center">
+        <span className="grid size-10 place-items-center rounded-xl bg-ink text-base font-bold text-white dark:bg-white dark:text-ink" aria-hidden>M</span>
+        <h1 className="mt-5 text-[28px] font-normal">Accept invitation</h1>
+        <p className="muted mt-1 text-sm">Join your organization on the MSN AI SDLC console</p>
+      </div>
       <div className="card space-y-3 text-sm">
         {error ? <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">{error}</div> : null}
         {!token ? <Notice tone="warn">This link has no invitation token. Open the full link you received.</Notice> : null}
@@ -25,11 +29,27 @@ export default async function AcceptInvitation({ searchParams }: { searchParams:
         {info ? (
           <>
             <p>You were invited to tenant <span className="mono">{info.tenantId}</span>{info.email ? <> as <strong>{info.email}</strong></> : null}.</p>
-            <p className="muted">{info.ssoEnabled ? `You will sign in with your organization's identity provider${info.provider ? ` (${info.provider})` : ''}; the e-mail must match the invitation.` : 'Accepting activates your account and signs you in. Invitations are single-use.'}</p>
-            <form method="post" action="/api/auth/invite">
-              <input type="hidden" name="token" value={token} />
-              <button className="btn inline-flex items-center gap-2"><MailCheck className="size-4" aria-hidden="true" />{info.ssoEnabled ? 'Accept and sign in with SSO' : 'Accept invitation'}</button>
-            </form>
+            {info.passwordLogin ? (
+              <form method="post" action="/api/auth/invite" className="space-y-3" aria-label="Accept with a password">
+                <input type="hidden" name="token" value={token} />
+                <input type="hidden" name="method" value="password" />
+                <input type="email" name="username" value={info.email ?? ''} autoComplete="username" readOnly hidden />
+                <p className="muted">Choose a password to activate your account (at least {info.minPasswordLength} characters; a long passphrase is best). Invitations are single-use.</p>
+                <label className="flex flex-col gap-1">Password <input name="password" type="password" required minLength={info.minPasswordLength} maxLength={256} autoComplete="new-password" /></label>
+                <label className="flex flex-col gap-1">Confirm password <input name="confirm" type="password" required minLength={info.minPasswordLength} maxLength={256} autoComplete="new-password" /></label>
+                <button className="btn inline-flex items-center gap-2"><MailCheck className="size-4" aria-hidden="true" />Set password and accept</button>
+              </form>
+            ) : null}
+            {info.ssoEnabled || !info.passwordLogin ? (
+              <>
+                {info.passwordLogin ? <p className="muted border-t border-line pt-3 dark:border-line-dark">Or:</p> : null}
+                <p className="muted">{info.ssoEnabled ? `Sign in with your organization's identity provider${info.provider ? ` (${info.provider})` : ''}; the e-mail must match the invitation.` : 'Accepting activates your account and signs you in once; without SSO or a password you will need a new invitation after this session ends.'}</p>
+                <form method="post" action="/api/auth/invite">
+                  <input type="hidden" name="token" value={token} />
+                  <button className={info.passwordLogin ? 'btn-secondary' : 'btn inline-flex items-center gap-2'}>{info.ssoEnabled ? 'Accept and sign in with SSO' : 'Accept invitation'}</button>
+                </form>
+              </>
+            ) : null}
           </>
         ) : null}
       </div>

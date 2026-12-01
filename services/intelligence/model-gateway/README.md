@@ -100,11 +100,15 @@ never leave the gateway.
    - Other 4xx errors neither trip the breaker nor fail over.
    - Cooldown ladder is 60 s → 300 s → 1800 s. Half-open allows one probe.
    - For streams, success is recorded at the first chunk and a mid-stream break counts as a transient failure.
-9. **LLM_RESPONSE.** Secrets and PII in non-streamed output are counted. They are also redacted when
-   `redact_response` is set for the tenant.
+9. **LLM_RESPONSE.** Secrets and PII in model output are counted (streams: over the joined text at stream end).
+   Non-streamed output is also redacted when `redact_response` is set for the tenant; such tenants get a 400 for
+   `stream: true` (a streamed secret cannot be redacted reliably).
 10. **Metering:**
     - Tokens are recorded as input, cache_read, cache_write and output.
     - Cost uses the config `prices` table if present, else LiteLLM's cost map (`litellm.cost_per_token`).
+    - A model with neither (or only a zero LiteLLM cost) is unpriced: it is metered at 0 USD with a warning logged
+      once per model + metric, and when the tenant (or task) has a USD budget it is dropped from the route (403 if
+      nothing priced remains). Free local models need an explicit `Price(input_per_1m=0, ...)`.
     - Latency and TTFT are recorded.
     - Counters are stored in Redis (`msn:mgw:usage:tenant:<t>:<period>` and `…:task:<t>:<task>`), with an in-memory
       fallback.
@@ -225,7 +229,8 @@ Each deployment belongs to exactly one logical model. A duplicate `provider/mode
 See `docs/modules/context-models.md` (includes the binding provider-credentials contract).
 - **Admin API** (service token + `x-msn-tenant-id`): `/admin/deployments`, `/admin/routing` (GET/PUT),
   `/admin/routing/validate`, `/admin/usage/summary`, `/admin/providers` (GET/PUT `{id}`, POST `{id}/{clear|activate|
-  discard|approval|test}`).
+  discard|approval|test}`). With `MSN_ENV=staging|prod`, `activate` requires an Inbox approval id (attached via
+  `approval` or passed as `approval_id`; a mismatch is refused).
 - **Routing overrides** (`overrides.py`, `llm.routing_overrides`): typed `RoutingOverride` (tier order, disabled
   deployments, narrowing allow-lists, rate limits), validated (`validate_override`), versioned, cached 30 s.
 - **Usage ledger** (`persistence.py`, `llm.usage`): every call incl. denials, budget/rate-limit refusals and outages;
@@ -240,3 +245,23 @@ See `docs/modules/context-models.md` (includes the binding provider-credentials 
   required outside local/dev/test).
 - Deviation: `cryptography` and `psycopg[binary,pool]` are not in this pyproject (lockfile frozen): psycopg comes from the
   workspace venv; AES-GCM falls back to a verified pure-Python implementation (not constant-time). Add both deps.
+
+## Tracing (OpenTelemetry, opt-in)
+
+`msn_model_gateway.tracing`. Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set;
+`create_app()` then installs an SDK TracerProvider + batch OTLP exporter (`OTEL_EXPORTER_OTLP_PROTOCOL` =
+`http/protobuf` (default) | `grpc`; `OTEL_SERVICE_NAME` (default `model-gateway`), `OTEL_RESOURCE_ATTRIBUTES`,
+`OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_TRACES_SAMPLER` are the standard SDK env) with W3C tracecontext + baggage, and
+instruments FastAPI (server spans continue the AI service's `llm.complete` trace through `traceparent`; query strings
+redacted; `/healthz` `/readyz` `/metrics` excluded), httpx (LiteLLM → providers) and the gRPC aio client (guard
+ScanSecrets). The app lifespan flushes on shutdown. Unset ⇒ nothing installed, `request_span` yields `None`.
+
+Each inference request (`/v1/chat/completions`, `/v1/messages`, `/v1/embeddings`) gets a `mgw.<endpoint>` span:
+`msn.tenant_id`, `msn.task_id`, `msn.request_id`, `gen_ai.request.model`, `msn.model_tier`, `msn.provider`,
+`msn.deployment`, `gen_ai.response.model`, `msn.attempts`, `msn.failover`, `msn.redactions` (count), `msn.candidates`,
+`msn.agent_role`, `gen_ai.usage.input_tokens` / `output_tokens`, `msn.cache_read_tokens`, `msn.cost_usd`,
+`msn.latency_ms`, `msn.outcome`, and on errors `error.type`, `http.response.status_code`, `msn.error_code`. Streamed
+responses are metered at end of stream, so their usage attributes land on the HTTP server span.
+
+Privacy rule (tested in `tests/test_mgw_tracing.py`): no message, completion or embedding input text in attributes;
+error messages are not recorded. See `docs/modules/observability.md`.

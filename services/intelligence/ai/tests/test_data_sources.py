@@ -47,7 +47,7 @@ def test_counts_are_unchanged() -> None:
     assert [t.id for t in TASKS] == [f"BT-{i:03d}" for i in range(1, 31)]
     assert [s.id for s in SCENARIOS] == [f"M{i:02d}" for i in range(1, 13)]
     assert list(CONFIGS) == ["baseline", "harness-enhanced", "full"]
-    assert len(DEFAULT_PROFILES) == 13 and len({p.profile_id for p in DEFAULT_PROFILES}) == 13
+    assert len(DEFAULT_PROFILES) == 16 and len({p.profile_id for p in DEFAULT_PROFILES}) == 16
 
 
 def test_committed_schemas_match_the_models() -> None:
@@ -110,10 +110,17 @@ def test_verifier_has_a_memory_profile() -> None:
     assert DEFAULT_REGISTRY.writable_domains(AgentRole.VERIFIER) == tuple(p.writable_domains)
 
 
-def test_role_memory_profiles_resolve_except_known_gaps() -> None:
-    """Every agent role points at a memory profile; the ones still missing are tracked explicitly."""
+def test_every_role_memory_profile_resolves() -> None:
+    """Every agent role points at an existing memory profile for that role, whose writable domains stay within the
+    admission write table (planner/docs/release were the last gaps)."""
+    from msn_ai.memory.governance.admission import DEFAULT_ROLE_WRITE_DOMAINS
+
     missing = {r.value for r, d in ROLES.items() if not DEFAULT_REGISTRY.has(d.memory_profile)}
-    assert missing == {"planner", "docs", "release"}
+    assert missing == set()
+    for role in (AgentRole.PLANNER, AgentRole.DOCS, AgentRole.RELEASE):
+        p = DEFAULT_REGISTRY.get(ROLES[role].memory_profile)
+        assert p.role is role and p.profile_id == f"{role.value}.default@1"
+        assert set(p.writable_domains) <= set(DEFAULT_ROLE_WRITE_DOMAINS[role])
 
 
 def test_registry_rejects_duplicate_profiles() -> None:

@@ -313,6 +313,7 @@ type harness struct {
 	ledger    ChecksLedger
 	registry  *hooks.Registry
 	busEvents []string
+	busData   []map[string]any
 }
 
 type hopts struct {
@@ -420,7 +421,10 @@ func build(t *testing.T, o hopts) *harness {
 		Svc:         &clients.Set{Policy: h.policy, Evidence: h.evidence, Inbox: h.inbox, Events: h.events, Guard: h.guard, Context: h.ctxsvc, Memory: h.memory, Attribution: h.attr},
 		SandboxLive: func() error { return h.mgr.Verify(h.sandboxID) },
 		Now:         h.clock.Now, IDs: seqIDs,
-		OnEvent: func(typ string, _ map[string]any) { h.busEvents = append(h.busEvents, typ) }}, cfg)
+		OnEvent: func(typ string, data map[string]any) {
+			h.busEvents = append(h.busEvents, typ)
+			h.busData = append(h.busData, data)
+		}}, cfg)
 	return h
 }
 

@@ -1,6 +1,6 @@
 /**
- * Typed client STUB for the Python AI service's memory admin API (docs/07, docs/08 §9 `/v1/memory*`).
- * The AI service currently exposes gRPC only (no HTTP memory endpoints and no platform proxy contract), so every call
+ * Typed client for the Python AI service admin API: memory (docs/07, docs/08 §9 `/v1/memory*`) and skills / agent roles.
+ * Calls go to the AI service HTTP API (`MSN_AI_URL`); every call
  * resolves to a `not_connected` / `not_configured` state unless `MSN_AI_URL` is set AND `<MSN_AI_URL>/healthz` answers.
  * Memory content is untrusted data: callers render it as text only.
  */
@@ -8,7 +8,7 @@ import { readEnv } from '../env';
 import { bearer } from './session';
 
 export const MEMORY_FORMS = ['working', 'episodic', 'semantic', 'procedural', 'decision'] as const;
-export const MEMORY_STATUSES = ['candidate', 'approved', 'deprecated', 'superseded', 'rejected', 'forgotten'] as const;
+export const MEMORY_STATUSES = ['candidate', 'observed', 'validated', 'approved', 'superseded', 'rejected', 'retired'] as const;
 export interface MemorySummary {
   memoryId: string; version: number; subject: string; domain: string; form: (typeof MEMORY_FORMS)[number] | string;
   lifecycleStatus: (typeof MEMORY_STATUSES)[number] | string; trustLevel: string; scope: string; projectId: string | null;
@@ -37,12 +37,21 @@ export async function aiConnection(timeoutMs = 1500): Promise<AiConnection> {
   }
 }
 
+/** Non-2xx answer of the AI service; `detail` is its problem+json detail (safe to show: it never carries secrets). */
+export class AiHttpError extends Error {
+  constructor(readonly status: number, readonly detail: string, path: string) { super(`AI service ${path}: HTTP ${status}${detail ? `: ${detail}` : ''}`); }
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const c = await aiConnection();
   if (c.state !== 'connected') throw new AiNotConnectedError(c);
   const auth = await bearer();
   const r = await fetch(`${c.url}${path}`, { ...init, cache: 'no-store', headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}), ...(init.headers ?? {}) }, signal: AbortSignal.timeout(readEnv().MSN_UPSTREAM_TIMEOUT_MS) });
-  if (!r.ok) throw new Error(`AI service ${path}: HTTP ${r.status}`);
+  if (!r.ok) {
+    const j = (await r.json().catch(() => null)) as { detail?: unknown } | null;
+    const detail = typeof j?.detail === 'string' ? j.detail : Array.isArray(j?.detail) ? 'invalid request' : '';
+    throw new AiHttpError(r.status, detail, path);
+  }
   return (await r.json()) as T;
 }
 
@@ -61,3 +70,41 @@ export const memoryApi = {
   forget: (ids: string[], reason: 'erasure' | 'rejection' | 'expiry') => call<{ forgotten: number }>('/v1/memory:forget', { method: 'POST', body: JSON.stringify({ ids, reason, hard: reason === 'erasure' }) }),
   metrics: () => call<MemoryMetrics>('/v1/memory/metrics'),
 };
+
+// ============================================================================ skills & agent roles
+// AI service `/v1/skills*`, `/v1/agents/roles*` (services/intelligence/ai msn_ai.agents.skills). RBAC is enforced by the
+// AI service from the caller's token: reads member+, author/bind lead|admin, activate/deprecate admin|approver.
+export const AGENT_ROLES = ['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release'] as const;
+export type AgentRoleId = (typeof AGENT_ROLES)[number];
+export type SkillStatus = 'draft' | 'active' | 'deprecated';
+
+export interface SkillVersion {
+  skillId: string; version: string; title: string; summary: string; body: string; keywords: string[]; paths: string[];
+  status: SkillStatus; source: 'builtin' | 'tenant'; changeNote: string; createdBy: string; createdAt: string;
+  activatedBy: string | null; activatedAt: string | null;
+}
+export interface SkillView { skillId: string; effective: SkillVersion | null; builtin: SkillVersion | null; versions: SkillVersion[]; roles: AgentRoleId[]; defaultRoles: AgentRoleId[] }
+export interface SkillProposal { skillId: string; version: string; description: string; status: string; gitRef: string; createdAt: string }
+export interface RoleSkills {
+  role: AgentRoleId; description: string; defaultSkills: string[]; skills: string[]; added: string[]; removed: string[];
+  bindingVersion: number; updatedBy: string | null; updatedAt: string | null;
+  version: string; modelTierHint: string; sideEffectCeiling: string; sandboxProfile: string; hooksProfile: string; outputSchema: string;
+  canWrite: boolean; allowedCapabilities: string[]; deniedCapabilities: string[];
+}
+export interface RoleSkillBinding { role: AgentRoleId; version: number; add: string[]; remove: string[]; updatedBy: string; updatedAt: string }
+export interface NewSkillInput { skillId: string; version?: string; title: string; summary: string; body?: string; keywords?: string[]; paths?: string[]; changeNote?: string }
+
+const enc = encodeURIComponent;
+export const skillsApi = {
+  catalog: () => call<{ items: SkillView[]; proposals: SkillProposal[] }>('/v1/skills'),
+  get: (skillId: string) => call<SkillView>(`/v1/skills/item${qs({ skillId })}`),
+  create: (input: NewSkillInput) => call<SkillVersion>('/v1/skills', { method: 'POST', body: JSON.stringify(input) }),
+  activate: (skillId: string, version: string) => call<SkillVersion>('/v1/skills:activate', { method: 'POST', body: JSON.stringify({ skillId, version }) }),
+  deprecate: (skillId: string, version: string) => call<SkillVersion>('/v1/skills:deprecate', { method: 'POST', body: JSON.stringify({ skillId, version }) }),
+  roles: () => call<{ items: RoleSkills[] }>('/v1/agents/roles'),
+  setRoleSkills: (role: AgentRoleId, skills: string[], expectedVersion?: number) => call<RoleSkills>(`/v1/agents/roles/${enc(role)}/skills`, { method: 'PUT', body: JSON.stringify({ skills, ...(expectedVersion !== undefined ? { expectedVersion } : {}) }) }),
+  resetRoleSkills: (role: AgentRoleId) => call<RoleSkills>(`/v1/agents/roles/${enc(role)}/skills:reset`, { method: 'POST' }),
+  history: (role: AgentRoleId) => call<{ items: RoleSkillBinding[] }>(`/v1/agents/roles/${enc(role)}/skills/history`),
+  prompt: (role: AgentRoleId) => call<{ role: AgentRoleId; skills: string[]; prompt: string }>(`/v1/agents/roles/${enc(role)}/prompt`),
+};
+export const isAgentRole = (r: string): r is AgentRoleId => (AGENT_ROLES as readonly string[]).includes(r);

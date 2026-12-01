@@ -16,7 +16,8 @@ describe('dev auth is refused in prod', () => {
   it('typed env defaults and trailing slash trimming', () => {
     const e = readEnv({ MSN_PLATFORM_URL: 'http://p:8080/', MSN_AI_URL: '' });
     expect(e.MSN_PLATFORM_URL).toBe('http://p:8080');
-    expect(e.MSN_AI_URL).toBeUndefined();
+    expect(e.MSN_AI_URL).toBe('http://localhost:8090'); // local default (empty counts as unset)
+    expect(readEnv({ MSN_ENV: 'prod', MSN_AI_URL: '' }).MSN_AI_URL).toBeUndefined();
     expect(e.MSN_CONSOLE_AUTH_MODE).toBe('oidc');
     expect(envError({ MSN_PLATFORM_URL: 'not a url' })).toMatch(/MSN_PLATFORM_URL/);
   });

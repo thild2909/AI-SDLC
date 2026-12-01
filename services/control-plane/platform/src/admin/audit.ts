@@ -7,7 +7,7 @@ import type { SqlExecutor } from '../db/db.js';
 import { iso } from '../common/util.js';
 import type { EventSink } from '../events/sink.js';
 
-export type AdminIdPrefix = 'usr' | 'inv' | 'team' | 'rb' | 'ses' | 'pat' | 'sec' | 'int' | 'aud';
+export type AdminIdPrefix = 'usr' | 'inv' | 'team' | 'rb' | 'ses' | 'pat' | 'sec' | 'int' | 'aud' | 'rst';
 export const adminId = (p: AdminIdPrefix) => `${p}_${ulid().toLowerCase()}`;
 
 export interface AdminActor { tenantId: string; actor: string; userId?: string | undefined; roles: string[] }

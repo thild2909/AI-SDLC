@@ -159,6 +159,9 @@ type PlanWorkIn struct {
 	WorkItemID string      `json:"work_item_id"`
 	Spec       Spec        `json:"spec"`
 	Tier       domain.Tier `json:"tier"`
+	// Notes carry re-planning context (execution failure, attribution, human guidance). PlanWorkRequest has no notes
+	// field (no proto edits), so the activity appends them to the spec constraints as "REPLAN CONTEXT: …".
+	Notes []string `json:"notes,omitempty"`
 }
 
 type UpsertPlanIn struct {

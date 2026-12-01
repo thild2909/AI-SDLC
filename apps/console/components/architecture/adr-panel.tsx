@@ -30,7 +30,7 @@ export function AdrPanel({ projectId, roles, selected, onSelect, workItemId }: {
             {list.data.items.map((a) => (
               <li key={a.adrId}>
                 <button type="button" onClick={() => { onSelect(a.adrId); setCreating(null); }} aria-current={selected === a.adrId}
-                  className={`w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-inset ${selected === a.adrId ? 'bg-indigo-50 ring-indigo-300 dark:bg-indigo-950/50 dark:ring-indigo-700' : 'ring-zinc-200 hover:bg-zinc-50 dark:ring-zinc-800 dark:hover:bg-zinc-800/60'}`}>
+                  className={`w-full rounded-lg px-3 py-2 text-left text-sm ring-1 ring-inset ${selected === a.adrId ? 'bg-hover ring-transparent dark:bg-hover-dark' : 'ring-line hover:bg-sidebar dark:ring-line-dark dark:hover:bg-sidebar-dark'}`}>
                   <span className="flex items-center justify-between gap-2"><span className="mono">ADR-{String(a.number).padStart(3, '0')}</span><Badge value={archStatusKey(a.status)} label={a.status} /></span>
                   <span className="mt-0.5 block break-words font-medium">{a.title}</span>
                   {a.pendingApprovalId ? <span className="text-xs text-amber-800 dark:text-amber-300">awaiting acceptance</span> : null}
@@ -85,7 +85,7 @@ function AdrView({ adrId, roles, onSupersede, onSelect }: { adrId: string; roles
         {!a.options.length ? <p className="muted text-sm">None recorded.</p> : (
           <ol className="grid gap-2 md:grid-cols-2">
             {a.options.map((o, i) => (
-              <li key={i} className="rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800">
+              <li key={i} className="rounded-lg border border-line p-3 text-sm dark:border-line-dark">
                 <p className="font-medium">{o.title}</p>
                 {o.pros.length ? <ul className="mt-1 text-xs">{o.pros.map((p, j) => <li key={j} className="text-emerald-800 dark:text-emerald-300">+ {p}</li>)}</ul> : null}
                 {o.cons.length ? <ul className="mt-1 text-xs">{o.cons.map((p, j) => <li key={j} className="text-red-800 dark:text-red-300">− {p}</li>)}</ul> : null}
@@ -110,22 +110,22 @@ function AdrView({ adrId, roles, onSupersede, onSelect }: { adrId: string; roles
         ) : null}
       </div>
       {can.requestAcceptance || can.deprecate ? (
-        <div className="space-y-2 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+        <div className="space-y-2 rounded-lg border border-line p-3 dark:border-line-dark">
           <label className="flex flex-col gap-1 text-sm">Reason (recorded with the request / deprecation) <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} /></label>
           <div className="flex flex-wrap items-center gap-2">
             {can.requestAcceptance ? <button type="button" className="btn" disabled={tr.isPending} onClick={() => tr.mutate({ id: a.adrId, transition: { action: 'request_acceptance', ...(reason ? { reason } : {}) } })}>Request acceptance</button> : null}
             {can.deprecate ? <button type="button" className="btn-danger" disabled={tr.isPending} onClick={() => { if (window.confirm(`Deprecate ${adrLabel(a)}?`)) tr.mutate({ id: a.adrId, transition: { action: 'deprecate', ...(reason ? { reason } : {}) } }); }}>Deprecate</button> : null}
-            <MutationStatus error={tr.error} pending={tr.isPending} success={tr.data?.inboxItemId ? 'Approval requested — it is in the Inbox.' : tr.isSuccess ? 'Done.' : null} />
+            <MutationStatus error={tr.error} pending={tr.isPending} success={tr.data?.inboxItemId ? 'Approval requested. See the Inbox.' : tr.isSuccess ? 'Done.' : null} />
           </div>
         </div>
       ) : roles.canWrite && a.status === 'proposed' && !roles.canApprove ? <p className="muted text-xs">Requesting acceptance requires the lead, approver or admin role.</p> : null}
-      <p className="muted text-xs">Content hash <Mono>{a.contentHash.slice(0, 16)}</Mono> — the Inbox approval pins this hash.</p>
+      <p className="muted text-xs">Content hash <Mono>{a.contentHash.slice(0, 16)}</Mono>. The approval applies to this exact content.</p>
     </article>
   );
 }
 
 function Block({ title, text }: { title: string; text: string }) {
-  return <div><h3 className="eyebrow mb-1">{title}</h3>{text.trim() ? <p className="whitespace-pre-wrap break-words text-sm">{text}</p> : <p className="muted text-sm">—</p>}</div>;
+  return <div><h3 className="eyebrow mb-1">{title}</h3>{text.trim() ? <p className="whitespace-pre-wrap break-words text-sm">{text}</p> : <p className="muted text-sm">-</p>}</div>;
 }
 
 interface OptionDraft { title: string; pros: string; cons: string }
@@ -156,7 +156,7 @@ function AdrForm({ projectId, existing, supersedes, workItemId, onDone, onCancel
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Options (at least two recommended)</legend>
         {options.map((o, i) => (
-          <div key={i} className="grid gap-2 rounded-md border border-zinc-200 p-2 md:grid-cols-3 dark:border-zinc-800">
+          <div key={i} className="grid gap-2 rounded-md border border-line p-2 md:grid-cols-3 dark:border-line-dark">
             <label className="flex flex-col gap-1 text-xs">Option {i + 1} <input value={o.title} onChange={(e) => setOptions((xs) => xs.map((x, j) => (j === i ? { ...x, title: e.target.value } : x)))} maxLength={300} /></label>
             <label className="flex flex-col gap-1 text-xs">Pros (one per line) <textarea rows={2} value={o.pros} onChange={(e) => setOptions((xs) => xs.map((x, j) => (j === i ? { ...x, pros: e.target.value } : x)))} /></label>
             <label className="flex flex-col gap-1 text-xs">Cons (one per line) <textarea rows={2} value={o.cons} onChange={(e) => setOptions((xs) => xs.map((x, j) => (j === i ? { ...x, cons: e.target.value } : x)))} /></label>

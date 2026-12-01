@@ -360,3 +360,153 @@ func TestGRPCStreamEventsAndHealth(t *testing.T) {
 		t.Fatalf("unknown adapter: %v", err)
 	}
 }
+
+// blockingTurns: the first turn blocks until gate is closed (keeps the session executing).
+func blockingTurns(gate chan struct{}) func() []adapters.MockTurn {
+	return func() []adapters.MockTurn {
+		return []adapters.MockTurn{adapters.TurnFn(func(adapters.MockTurnContext) ([]adapters.Event, error) {
+			<-gate
+			return []adapters.Event{adapters.Ev.Tool("fs.write", map[string]any{"path": "src/a.ts", "content": "x"}, "")}, nil
+		}), adapters.Turn(adapters.Ev.Claim("done"))}
+	}
+}
+
+func waitState(t *testing.T, s *Service, r *harnessv1.SessionRef, want string) {
+	t.Helper()
+	for i := 0; i < 300; i++ {
+		if st, _ := s.GetStatus(context.Background(), r); st != nil && st.State == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("session never reached %s", want)
+}
+
+// A StartTask refused as Busy must not advance the fence under the live session (its writes would go stale).
+func TestBusyStartTaskDoesNotAdvanceFence(t *testing.T) {
+	gate := make(chan struct{})
+	e := newEnv(t, blockingTurns(gate))
+	ctx := context.Background()
+	c := contractPB(true)
+	ts, err := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k1", FencingToken: 1, Contract: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, e.svc, ref(ts), StRunning)
+	if _, err := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k2", FencingToken: 7, Contract: c}); err == nil || !strings.Contains(err.Error(), "BUSY") {
+		t.Fatalf("want BUSY, got %v", err)
+	}
+	if cur, _ := e.store.CurrentFence(ctx, "t_acme", c.TaskId); cur != 1 {
+		t.Fatalf("fence advanced to %d by a refused StartTask", cur)
+	}
+	close(gate)
+	if o := await(t, e.svc, ref(ts)); o.Outcome != harnessv1.Outcome_OUTCOME_READY_FOR_VERIFICATION {
+		t.Fatalf("live session broken: %+v", o)
+	}
+}
+
+// Pause that does not reach a turn boundary in time is an error, not the previous checkpoint.
+func TestPauseTimeoutIsAnError(t *testing.T) {
+	gate := make(chan struct{})
+	defer close(gate)
+	e := newEnv(t, blockingTurns(gate), func(o *Options) { o.PauseTimeout = 100 * time.Millisecond })
+	ctx := context.Background()
+	ts, _ := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k", FencingToken: 1, Contract: contractPB(true)})
+	waitState(t, e.svc, ref(ts), StRunning)
+	cp, err := e.svc.Pause(ctx, ref(ts))
+	if err == nil || !strings.Contains(err.Error(), "TIMEOUT") {
+		t.Fatalf("want TIMEOUT, got %+v %v", cp, err)
+	}
+}
+
+type failingSessionStore struct {
+	*state.MemStore
+	fail atomic.Bool
+}
+
+func (f *failingSessionStore) UpsertSession(ctx context.Context, r state.SessionRecord) error {
+	if f.fail.Load() {
+		return fmt.Errorf("db down")
+	}
+	return f.MemStore.UpsertSession(ctx, r)
+}
+
+// A session that cannot be persisted is not started (nor resumed): the caller gets the error and can retry.
+func TestPersistFailureFailsStartTask(t *testing.T) {
+	e := newEnv(t, happy)
+	fs := &failingSessionStore{MemStore: e.store}
+	e.svc.Store = fs
+	fs.fail.Store(true)
+	ctx := context.Background()
+	c := contractPB(true)
+	if _, err := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k", FencingToken: 1, Contract: c}); err == nil {
+		t.Fatal("StartTask must fail when the session cannot be persisted")
+	}
+	if len(e.execs) != 0 {
+		t.Fatal("an unpersisted session must not run")
+	}
+	fs.fail.Store(false)
+	ts, err := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k", FencingToken: 1, Contract: c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := await(t, e.svc, ref(ts)); o.Outcome != harnessv1.Outcome_OUTCOME_READY_FOR_VERIFICATION {
+		t.Fatalf("%+v", o)
+	}
+}
+
+// Terminal sessions leave memory after SessionTTL and are re-adopted from the Store on demand.
+func TestTerminalSessionsEvictedAfterTTL(t *testing.T) {
+	e := newEnv(t, happy, func(o *Options) { o.SessionTTL = time.Millisecond })
+	ctx := context.Background()
+	ts, _ := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k1", FencingToken: 1, Contract: contractPB(true)})
+	await(t, e.svc, ref(ts))
+	time.Sleep(20 * time.Millisecond)
+	ts2, err := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k2", FencingToken: 1, Contract: contractPB(true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.svc.mu.Lock()
+	_, kept := e.svc.sessions[ts.SessionId]
+	e.svc.mu.Unlock()
+	if kept {
+		t.Fatal("terminal session not evicted after its TTL")
+	}
+	st, err := e.svc.GetStatus(ctx, ref(ts))
+	if err != nil || st.State != StReady {
+		t.Fatalf("evicted session must be re-adopted from the store: %v %+v", err, st)
+	}
+	await(t, e.svc, ref(ts2))
+}
+
+// Codex executes tools natively (no pre-execution hook): it may only run in read-only profiles unless the runner
+// explicitly allows unhooked writes; fully hooked adapters are unaffected.
+func TestUnhookedAdapterConfinedToReadOnlyProfiles(t *testing.T) {
+	e := newEnv(t, happy)
+	_, err := e.svc.StartTask(context.Background(), &harnessv1.StartTaskRequest{IdempotencyKey: "cx1", FencingToken: 1, Contract: contractPB(true),
+		AdapterHint: "codex", SandboxProfile: string(sandbox.DevBuild)})
+	if err == nil || !strings.Contains(err.Error(), "POLICY_DENY") || !strings.Contains(err.Error(), "read-only sandbox profile") {
+		t.Fatalf("codex in a writable profile must be refused, got %v", err)
+	}
+	if _, err := e.svc.StartTask(context.Background(), &harnessv1.StartTaskRequest{IdempotencyKey: "cx2", FencingToken: 1, Contract: contractPB(true),
+		AdapterHint: "codex", SandboxProfile: string(sandbox.ReadonlyAnalysis)}); err != nil && strings.Contains(err.Error(), "POLICY_DENY") {
+		t.Fatalf("codex in a read-only profile must be accepted: %v", err)
+	}
+	if !adapters.InterceptsAllTools("claude-code") || !adapters.InterceptsAllTools("mock") || adapters.InterceptsAllTools("codex") ||
+		adapters.InterceptsAllTools("unknown") {
+		t.Fatal("hook coverage manifest")
+	}
+	o := newEnv(t, happy, func(o *Options) { o.AllowUnhookedWrites = true })
+	if _, err := o.svc.StartTask(context.Background(), &harnessv1.StartTaskRequest{IdempotencyKey: "cx3", FencingToken: 1, Contract: contractPB(true),
+		AdapterHint: "codex", SandboxProfile: string(sandbox.DevBuild)}); err != nil && strings.Contains(err.Error(), "POLICY_DENY") {
+		t.Fatalf("explicit override must allow it: %v", err)
+	}
+}
+
+func TestCodexReadOnlyArgsInPlanMode(t *testing.T) {
+	h := &adapters.SessionHandle{Model: "gpt", Spec: adapters.SessionSpec{PermissionMode: "plan"}}
+	args := strings.Join(adapters.BuildCodexArgs(h, adapters.TurnInput{Message: "x"}, nil), " ")
+	if !strings.Contains(args, "--sandbox read-only") {
+		t.Fatalf("args %s", args)
+	}
+}

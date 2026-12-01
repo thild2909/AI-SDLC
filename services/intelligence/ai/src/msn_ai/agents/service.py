@@ -86,7 +86,8 @@ def build_runner(deps: Any) -> FeatureGraphRunner:
     harness = getattr(deps, "harness", None) or GrpcHarness(grpc.insecure_channel(settings.harness_addr))
     checkpointer = getattr(deps, "checkpointer", None) or postgres_checkpointer(settings.database_url)
     graph_deps = GraphDeps(harness=harness, plane=default_plane(getattr(deps, "decision_plane", None)),
-                           config=getattr(deps, "graph_config", None) or GraphConfig())
+                           config=getattr(deps, "graph_config", None) or GraphConfig(),
+                           on_verdict=getattr(deps, "verdict_recorder", None))
     return FeatureGraphRunner(deps=graph_deps, checkpointer=checkpointer)
 
 

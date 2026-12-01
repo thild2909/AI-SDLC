@@ -26,12 +26,15 @@ import { fingerprintOf, HealthMonitor } from './health.js';
 import { hintFor } from './hints.js';
 import { InMemoryInvocationStore, type InvocationRecord, type InvocationStore } from './invocations.js';
 import {
-  applyResponseBudget, DEFAULT_MAX_RESPONSE_BYTES, defaultNonce, InMemoryOutputStore, loginWallCheck, neutralizeDeep, toItemObjects, trustFor,
+  applyResponseBudget, byteLength, DEFAULT_MAX_RESPONSE_BYTES, defaultNonce, InMemoryOutputStore, loginWallCheck, neutralizeDeep, toItemObjects, trustFor,
   wrapUntrusted, type OutputStore,
 } from './output.js';
 import { OwnershipLedger } from './ownership.js';
-import { localScanner, redactDeep, type PolicyEnforcer, type PolicyTokenVerifier, type SecretScanner } from './ports.js';
+import { DEFAULT_INJECTION_THRESHOLD, injectionWarning, screenToolResult, type InjectionScreening } from './injection.js';
+import { localScanner, redactDeep, type GatewayEventSink, type PolicyEnforcer, type PolicyTokenVerifier, type SecretScanner } from './ports.js';
 import { CapabilityRouter, ToolRegistry } from './registry.js';
+import { SpanStatusCode } from '@opentelemetry/api';
+import { clean, withSpan } from '../telemetry.js';
 import type {
   BackendInvocationContext, BackendTrust, GatewayEnvelope, SufficiencyCheck, ToolAttempt, ToolBackend, ToolCallContext, ToolSpec, TrustLevel,
 } from './types.js';
@@ -42,7 +45,12 @@ export interface GatewayObserver {
   onEnvelope?(env: GatewayEnvelope, tool: ToolSpec | undefined): void;
   onAttempt?(a: ToolAttempt, tool: ToolSpec): void;
   onWarning?(msg: string, meta?: Record<string, unknown>): void;
+  /** A result was flagged by the prompt-injection screen (after the TOOL_RESULT policy). */
+  onResultFlagged?(env: GatewayEnvelope, tool: ToolSpec): void;
 }
+
+/** Per-tenant runtime tools (e.g. MCP servers a tenant registered in Administration → Integrations). */
+export interface TenantToolProvider { tools(tenantId: string): Promise<ToolSpec[]> }
 
 export interface ToolGatewayOptions {
   registry?: ToolRegistry;
@@ -72,6 +80,10 @@ export interface ToolGatewayOptions {
   respectHealth?: boolean;
   governorMaxWaitMs?: number;
   observer?: GatewayObserver;
+  /** Audit events (tool.result_flagged) → platform EventService. */
+  events?: GatewayEventSink;
+  /** Prompt-injection screening of every result (default enabled, threshold 3). */
+  injection?: { enabled?: boolean; threshold?: number };
 }
 
 interface CallBase {
@@ -87,6 +99,8 @@ interface CallBase {
   autoEnabled: string[];
   /** Set once the idempotency key is claimed: the result completes the claim. */
   claimed?: boolean;
+  /** The backend succeeded but the PDP withheld the (flagged) result: the side effect happened, keep the claim. */
+  resultWithheld?: boolean;
 }
 
 export const hashArgs = (v: unknown): string => createHash('sha256').update(canonicalJson(v)).digest('hex');
@@ -97,6 +111,8 @@ function canonicalJson(v: unknown): string {
 }
 
 const isIdempotent = (tool: ToolSpec) => tool.sideEffectClass === 'SE0' || tool.effects.includes('idempotent');
+/** SE2+ writes that are not idempotent are only safe with replay/claim/fencing, i.e. with an idempotency key. */
+const needsIdempotencyKey = (tool: ToolSpec) => !isIdempotent(tool) && ['SE2', 'SE3', 'SE4'].includes(tool.sideEffectClass);
 
 export class ToolGateway {
   readonly registry: ToolRegistry;
@@ -123,8 +139,14 @@ export class ToolGateway {
   private readonly respectHealth: boolean;
   private readonly governorMaxWaitMs: number | undefined;
   private readonly observer: GatewayObserver;
+  private readonly events: GatewayEventSink | undefined;
+  private readonly injection: { enabled: boolean; threshold: number };
+  /** Tools registered per tenant at runtime (tenant MCP servers); looked up after the global registry. */
+  private tenantTools: TenantToolProvider | undefined;
 
   constructor(opts: ToolGatewayOptions = {}) {
+    this.events = opts.events;
+    this.injection = { enabled: opts.injection?.enabled ?? true, threshold: opts.injection?.threshold ?? DEFAULT_INJECTION_THRESHOLD };
     this.registry = opts.registry ?? new ToolRegistry();
     this.router = new CapabilityRouter(this.registry);
     this.clock = opts.clock ?? systemClock;
@@ -196,6 +218,25 @@ export class ToolGateway {
     };
   }
 
+  setTenantTools(p: TenantToolProvider | undefined): void { this.tenantTools = p; }
+
+  /** Tenant tools (never throws: a broken tenant server only hides its own tools). */
+  private async tenantToolList(tenantId: string): Promise<ToolSpec[]> {
+    if (!this.tenantTools) return [];
+    try { return await this.tenantTools.tools(tenantId); } catch { return []; }
+  }
+
+  /** {@link catalog} plus the tenant's runtime tools (same progressive-toolset rules). */
+  async catalogFor(tenantId: string, taskId: string | undefined, enabledToolsets: readonly string[] = []) {
+    const base = this.catalog(tenantId, taskId, enabledToolsets);
+    const extra = await this.tenantToolList(tenantId);
+    if (!extra.length) return base;
+    const enabled = this.router.enabledFor(tenantId, taskId, enabledToolsets);
+    const hidden = new Set(base.hiddenToolsets);
+    for (const t of extra) if (!enabled.has(t.toolset)) hidden.add(t.toolset);
+    return { tools: [...base.tools, ...extra.filter((t) => enabled.has(t.toolset))], hiddenToolsets: [...hidden] };
+  }
+
   /** Catalog for an agent: core + enabled toolsets (incl. auto-enabled for the task), core first; hidden toolsets listed. */
   catalog(tenantId: string, taskId: string | undefined, enabledToolsets: readonly string[] = []) {
     const enabled = this.router.enabledFor(tenantId, taskId, enabledToolsets);
@@ -217,7 +258,31 @@ export class ToolGateway {
       + `${idem ? 'safe to re-invoke with a higher fencing token' : 'the side effect may have happened — verify the target state before re-invoking'}`, rec);
   }
 
-  async invoke(capability: string, rawArgs: Record<string, unknown>, ctx: ToolCallContext, opts: { toolId?: string } = {}): Promise<GatewayEnvelope> {
+  /**
+   * Traced entry (span `tool_gateway.invoke`): capability, tool id, backend, side-effect class, outcome, injection flag,
+   * latency, attempts — never the arguments, the result items or error messages.
+   */
+  invoke(capability: string, rawArgs: Record<string, unknown>, ctx: ToolCallContext, opts: { toolId?: string } = {}): Promise<GatewayEnvelope> {
+    const t0 = performance.now();
+    return withSpan('tool_gateway.invoke', {
+      'msn.tool.capability': capability, 'msn.tool.requested_id': opts.toolId, 'msn.tenant_id': ctx.tenantId, 'msn.task_id': ctx.taskId,
+      'msn.agent_run_id': ctx.agentRunId, 'msn.tool.idempotent_key_present': !!ctx.idempotencyKey,
+    }, async (span) => {
+      const env = await this.invokeUntraced(capability, rawArgs, ctx, opts);
+      const se = env.toolId ? this.registry.get(env.toolId)?.sideEffectClass : undefined;
+      span.setAttributes(clean({
+        'msn.tool.id': env.toolId || undefined, 'msn.tool.backend': env.backend, 'msn.tool.side_effect_class': se,
+        'msn.tool.outcome': env.ok ? 'ok' : (env.error?.code ?? 'error'), 'msn.tool.ok': env.ok, 'msn.tool.error_code': env.error?.code, 'msn.tool.retryable': env.error?.retryable,
+        'msn.tool.injection_flagged': !!env.untrusted || !!env.injection, 'msn.tool.injection_severity': env.injection?.severity,
+        'msn.tool.trust': env.trust, 'msn.tool.attempts': env.attempts.length, 'msn.tool.replayed': !!env.replayed, 'msn.tool.items': env.items.length,
+        'msn.tool.latency_ms': env.elapsedMs, 'msn.tool.wall_ms': Math.round(performance.now() - t0), 'msn.tool.invocation_id': env.invocationId, 'msn.policy.decision_id': env.policyDecisionId,
+      }));
+      if (!env.ok) span.setStatus({ code: SpanStatusCode.ERROR, message: env.error?.code ?? 'error' });
+      return env;
+    });
+  }
+
+  private async invokeUntraced(capability: string, rawArgs: Record<string, unknown>, ctx: ToolCallContext, opts: { toolId?: string }): Promise<GatewayEnvelope> {
     const startedAt = this.clock.now().getTime();
     const base: CallBase = {
       invocationId: this.newId(), capability, toolId: opts.toolId ?? '', attempts: [], elapsed: () => this.clock.now().getTime() - startedAt, ctx, autoEnabled: [],
@@ -233,6 +298,12 @@ export class ToolGateway {
       const r = this.router.route(capability, ctx.tenantId, ctx.taskId, ctx.enabledToolsets ?? []);
       tool = r.tool;
       base.autoEnabled = r.autoEnabled;
+    }
+    if (!tool && this.tenantTools) {
+      // tenant runtime tools: calling one auto-enables its toolset for the task (like any hidden toolset)
+      const extra = await this.tenantToolList(ctx.tenantId);
+      tool = extra.find((t) => t.capability === capability && (!opts.toolId || t.toolId === opts.toolId));
+      if (tool) { this.router.enable(ctx.tenantId, ctx.taskId, [tool.toolset]); if (!opts.toolId) base.autoEnabled = [tool.toolset]; }
     }
     if (!tool) return this.fail(base, 'NOT_FOUND', `no tool provides capability '${capability}'`);
     base.tool = tool;
@@ -299,6 +370,11 @@ export class ToolGateway {
         const c = classifyError(e);
         return this.fail(base, c.code, c.message);
       }
+    }
+
+    // ---- non-idempotent SE2+ writes run only under replay/claim/fencing (idempotency key)
+    if (!ctx.idempotencyKey && needsIdempotencyKey(tool)) {
+      return this.fail(base, 'BAD_INPUT', `${tool.sideEffectClass} tool '${tool.toolId}' is not idempotent: an idempotency_key (+ fencing_token) is required`);
     }
 
     // ---- resource governor (waiting counts against the global deadline)
@@ -467,28 +543,41 @@ export class ToolGateway {
   }
 
   private async succeed(base: CallBase, tool: ToolSpec, args: Record<string, unknown>, backendId: string, backendTrust: BackendTrust, rawItems: unknown[]): Promise<GatewayEnvelope> {
-    const trust: TrustLevel = trustFor(tool, backendTrust);
+    let trust: TrustLevel = trustFor(tool, backendTrust);
     let items = toItemObjects(rawItems);
+    // ---- prompt-injection screen over EVERY result (raw text, before neutralisation hides markers)
+    const screening = this.injection.enabled ? screenToolResult(items, { threshold: this.injection.threshold }) : undefined;
+    const flagged = !!screening?.flagged;
+    if (flagged) trust = 'untrusted'; // a flagged result is never handed on as internal/approved content
     let nonce: string | undefined;
     if (trust === 'untrusted') {
       nonce = this.nonce();
       items = neutralizeDeep(items, nonce);
     }
-    const red = await redactDeep(items, this.scanner, (e) => this.observer.onWarning?.('guard ScanSecrets failed; local redaction used', { error: String(e) }));
+    const onScanError = (e: unknown) => this.observer.onWarning?.('guard ScanSecrets failed; local redaction used', { error: String(e) });
+    const red = await redactDeep(items, this.scanner, onScanError);
     items = red.value;
     const budgeted = await applyResponseBudget(items, this.maxResponseBytes, this.outputStore, base.ctx.tenantId, base.invocationId);
-    const env: GatewayEnvelope = {
+    let env: GatewayEnvelope = {
       schemaVersion: 1, ok: true, capability: base.capability, toolId: base.toolId, backend: backendId, items: budgeted.items, trust,
       attempts: base.attempts, elapsedMs: base.elapsed(), invocationId: base.invocationId,
     };
     if (base.policyDecisionId) env.policyDecisionId = base.policyDecisionId;
     if (budgeted.overflow) env.overflow = budgeted.overflow;
     if (base.autoEnabled.length) env.autoEnabledToolsets = base.autoEnabled;
+    if (flagged && screening) {
+      // excerpts come from the raw result: redact them like the items before they leave the gateway
+      const findings = (await redactDeep(screening.findings, this.scanner, onScanError)).value
+        .map((f) => ({ ...f, excerpt: nonce ? neutralizeDeep(f.excerpt, nonce) : f.excerpt })) as NonNullable<GatewayEnvelope['injection']>['findings'];
+      env.untrusted = true;
+      env.injection = { score: screening.score, severity: screening.severity as 'low' | 'medium' | 'high', findings };
+    }
     if (nonce) {
       env.nonce = nonce;
       const body = JSON.stringify(budgeted.items, null, 1) + (budgeted.overflow ? `\n${budgeted.overflow.summary}` : '');
-      env.wrapped = wrapUntrusted(body, nonce, `${base.toolId}/${backendId}`);
+      env.wrapped = wrapUntrusted(body, nonce, `${base.toolId}/${backendId}`, flagged && screening ? injectionWarning(screening) : undefined);
     }
+    if (flagged && screening) env = await this.governFlaggedResult(base, tool, args, env, items, screening);
     // ---- ownership: record what this call created (branch, PR …)
     if (tool.ownership?.creates) {
       const c = tool.ownership.creates;
@@ -506,6 +595,55 @@ export class ToolGateway {
     await this.audit(base, env, rawItems.length);
     this.observer.onEnvelope?.(env, tool);
     return env;
+  }
+
+  /**
+   * A flagged result: ask the PDP (TOOL_RESULT; fail-open — the result stays marked untrusted), emit `tool.result_flagged`.
+   * `ask` ⇒ withheld pending human review (APPROVAL_REQUIRED), `deny` ⇒ withheld (POLICY_DENY); the full output is kept
+   * at an evidence ref either way. The backend call DID happen, so the idempotency claim is kept (no blind re-execution).
+   */
+  private async governFlaggedResult(base: CallBase, tool: ToolSpec, args: Record<string, unknown>, env: GatewayEnvelope, items: Record<string, unknown>[], s: InjectionScreening): Promise<GatewayEnvelope> {
+    const summary = { score: s.score, severity: s.severity, findings: s.findings.map((f) => ({ kind: f.kind, severity: f.severity, path: f.path })) };
+    let policy: NonNullable<GatewayEnvelope['injection']>['policy'];
+    if (this.policy) {
+      try {
+        const r = await this.policy.evaluate({ phase: 'TOOL_RESULT', tool, args, ctx: base.ctx, screening: summary });
+        policy = { verdict: r.verdict, reason: r.reason, ...(r.decisionId ? { decisionId: r.decisionId } : {}) };
+      } catch (e) {
+        policy = { verdict: 'error', reason: `TOOL_RESULT policy unavailable (fail-open, result stays untrusted): ${sanitizeMessage((e as Error).message ?? String(e))}` };
+        this.observer.onWarning?.('TOOL_RESULT policy evaluation failed', { invocationId: base.invocationId, error: String(e) });
+      }
+    }
+    let out: GatewayEnvelope = { ...env, injection: { ...env.injection!, ...(policy ? { policy } : {}) } };
+    if (policy && (policy.verdict === 'ask' || policy.verdict === 'deny')) {
+      const ref = env.overflow?.ref ?? await this.outputStore.put(base.ctx.tenantId, base.invocationId, items, byteLength(items));
+      const code: ErrorCode = policy.verdict === 'ask' ? 'APPROVAL_REQUIRED' : 'POLICY_DENY';
+      const message = policy.verdict === 'ask'
+        ? `tool result withheld pending human review (possible prompt injection): ${policy.reason}${policy.decisionId ? ` (decision ${policy.decisionId})` : ''}; output kept at ${ref}`
+        : `tool result withheld by policy (possible prompt injection): ${policy.reason}; output kept at ${ref}`;
+      const { nonce: _n, wrapped: _w, overflow: _o, ...rest } = out;
+      out = {
+        ...rest, ok: false, items: [], withheld: { ref, verdict: policy.verdict, ...(policy.decisionId ? { decisionId: policy.decisionId } : {}) },
+        error: { code, message: sanitizeMessage(message), hint: hintFor(code), retryable: false },
+      };
+      base.resultWithheld = true;
+    }
+    this.observer.onResultFlagged?.(out, tool);
+    if (this.events) {
+      const e = this.events.emit({
+        eventType: 'tool.result_flagged', tenantId: base.ctx.tenantId, actor: 'svc:tool-gateway',
+        ...(base.ctx.projectId ? { projectId: base.ctx.projectId } : {}), ...(base.ctx.taskId ? { taskId: base.ctx.taskId } : {}),
+        idempotencyKey: `tool.result_flagged:${base.invocationId}`,
+        payload: {
+          invocationId: base.invocationId, toolId: tool.toolId, capability: tool.capability, backend: env.backend ?? '', sideEffectClass: tool.sideEffectClass,
+          sessionId: base.ctx.sessionId ?? '', agentRunId: base.ctx.agentRunId ?? '', score: s.score, severity: s.severity,
+          findings: (out.injection?.findings ?? []).map((f) => ({ kind: f.kind, severity: f.severity, path: f.path, excerpt: f.excerpt.slice(0, 160) })),
+          verdict: policy?.verdict ?? 'none', policyReason: policy?.reason ?? '', policyDecisionId: policy?.decisionId ?? '', withheld: !!out.withheld, outputRef: out.withheld?.ref ?? '',
+        },
+      });
+      await e.catch((err: unknown) => this.observer.onWarning?.('tool.result_flagged event append failed', { invocationId: base.invocationId, error: String(err) }));
+    }
+    return out;
   }
 
   private async fail(base: CallBase, code: ErrorCode, message: string, opts: { backend?: string; audit?: boolean } = {}): Promise<GatewayEnvelope> {
@@ -551,7 +689,7 @@ export class ToolGateway {
         // the caller can retry with it, and audit the failure as a plain record.
         const reachedBackend = env.attempts.some((a) => !a.skipped);
         const ambiguous = !env.ok && !isIdempotent(tool) && reachedBackend && !!env.error && AMBIGUOUS_CODES.has(env.error.code);
-        if (env.ok || ambiguous) {
+        if (env.ok || ambiguous || base.resultWithheld) {
           rec.idempotencyKey = base.ctx.idempotencyKey;
           const done = await this.invocations.complete(rec);
           if (!done) this.observer.onWarning?.('idempotency claim lost before completion (fenced out by a newer token)', { key: base.ctx.idempotencyKey });

@@ -1,13 +1,18 @@
 /** Entry point: NestJS + Fastify (REST /v1, tRPC /trpc, /healthz /readyz /metrics) and the gRPC server (MSN_PLATFORM_GRPC_PORT). */
-import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
+// Tracing first: it registers the ESM loader hook + instrumentations, so the application modules (gRPC, pg, http) are
+// imported dynamically AFTER it (static imports are linked before any hook exists). No-op without an OTLP endpoint.
+import { startTracing } from './tracing.js';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AppModule, configureApp, createAdapter } from './app.module.js';
-import { DrainState } from './api/http.js';
 import type { PlatformConfig } from './config/config.js';
-import { PLATFORM_CONFIG } from './tokens.js';
+
+const tracing = startTracing();
 
 async function main() {
+  await import('reflect-metadata');
+  const { NestFactory } = await import('@nestjs/core');
+  const { AppModule, configureApp, createAdapter } = await import('./app.module.js');
+  const { DrainState } = await import('./api/http.js');
+  const { PLATFORM_CONFIG } = await import('./tokens.js');
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, createAdapter(), { bufferLogs: false, logger: ['error', 'warn'] });
   await configureApp(app);
   const cfg = app.get<PlatformConfig>(PLATFORM_CONFIG);
@@ -23,6 +28,7 @@ async function main() {
     while (Date.now() < until && drain.inflight > 0) await new Promise((r) => setTimeout(r, 100));
     await new Promise((r) => setTimeout(r, Math.min(1000, Math.max(0, until - Date.now()))));
     await app.close();
+    await tracing.shutdown().catch(() => {}); // flush pending spans before exit
     process.stdout.write(`msn-platform stopped (${signal})\n`);
     process.exit(0);
   };

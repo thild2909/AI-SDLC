@@ -1,4 +1,5 @@
 # Debugging
+<!-- msn:skill version=1.0.0 keywords="bug, error, failure, crash, regression, flaky" -->
 
 Find root causes systematically: reproduce, isolate, hypothesise, verify.
 

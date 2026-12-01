@@ -78,6 +78,32 @@ export class HarnessBudgetService {
     }));
   }
 
+  /**
+   * Cost accounting (harness `usage.recorded`, CUMULATIVE usage of one agent run): charges `cumulative − already
+   * accrued` on the agent_run budget and, through BudgetManager.record, on every ancestor (task → work item → project →
+   * tenant). Runs in the caller's transaction (the same one that appends the event), so an event and its charge commit
+   * together; replays, duplicates and out-of-order reports never double-charge (the delta is clamped at 0 per
+   * dimension). Missing budgets are created unlimited: limits come from operators / approvals, accrual only counts.
+   */
+  async accrue(tenantId: string, input: { taskId: string; agentRunId: string; cumulative: BudgetAmounts; actor?: string }, ctx: TxContext): Promise<{ charged: BudgetAmounts }> {
+    if (!input.taskId || !input.agentRunId) throw new PlatformError('BAD_INPUT', 'usage.recorded needs task_id and execution_id (agent run)');
+    const info = await this.d.resolver.resolve(tenantId, { kind: 'task', id: input.taskId });
+    await this.ensureChain(tenantId, { ...info, kind: 'agent_run', id: input.agentRunId }, ctx);
+    // lock the whole chain (SELECT … FOR UPDATE) BEFORE reading what was accrued: concurrent reports serialise here
+    await this.d.budgets.check(tenantId, { kind: 'agent_run', id: input.agentRunId }, {}, {}, ctx);
+    const run = await this.d.budgets.get(tenantId, { kind: 'agent_run', id: input.agentRunId }, ctx);
+    const charged: BudgetAmounts = {};
+    for (const dim of ['tokens', 'usd', 'wallClockSec', 'toolCalls'] as const) {
+      const total = Number(input.cumulative[dim] ?? 0);
+      const delta = Number.isFinite(total) ? total - (run?.spent[dim] ?? 0) : 0;
+      if (delta > 0) charged[dim] = delta;
+    }
+    if (Object.keys(charged).length) {
+      await this.d.budgets.record(tenantId, { kind: 'agent_run', id: input.agentRunId }, charged, { actor: input.actor ?? 'system:harness', taskId: input.taskId }, ctx);
+    }
+    return { charged };
+  }
+
   /** Ancestor budgets (tenant → project → work item → task) are created unlimited when missing. */
   private async ensureChain(tenantId: string, info: ScopeInfo, ctx: TxContext): Promise<void> {
     const chain: Array<{ scope: BudgetScope; parent?: BudgetScope }> = [

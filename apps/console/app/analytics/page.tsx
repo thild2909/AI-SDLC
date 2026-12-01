@@ -31,7 +31,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Analytics" subtitle="Delivery KPIs (docs/09 §9) — claimed completion is always shown next to independently verified success." />
+      <PageHeader title="Analytics" subtitle="Delivery KPIs. Claimed completion is always shown next to verified success." />
       <form className="mb-6 flex flex-wrap items-end gap-3" aria-label="KPI scope">
         <label className="flex flex-col gap-1">Scope
           <select name="scope" defaultValue={scope}>
@@ -59,7 +59,7 @@ function KpiBody({ report }: { report: KpiReport }) {
   const byType = interventionBreakdown(k.interventionsByType).filter((r) => r.count > 0);
   return (
     <div className="space-y-6">
-      {k.tasks === 0 ? <Empty>No agent tasks were updated in this window — KPIs are undefined (shown as {DASH}), not zero.</Empty> : null}
+      {k.tasks === 0 ? <Empty>No agent tasks in this window, so KPIs show {DASH} (no data), not zero.</Empty> : null}
 
       <Section id="h-cv" title="Completion vs verified">
         <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
@@ -70,7 +70,7 @@ function KpiBody({ report }: { report: KpiReport }) {
               <Stat label="False-completion gap" sub="claimed − verified" value={formatRate(gap)} accent={gap !== null && gap > 0 ? 'text-red-700 dark:text-red-300' : ''} />
             </div>
             <CompletionVsVerified completion={k.taskCompletionRate} verified={k.verifiedSuccessRate} gap={gap} />
-            <p className="muted text-xs">Completion = the agent reached verifying at least once. Verified = completed, verified and a passing gate summary. The gap is what an agent-only view would over-report.</p>
+            <p className="muted text-xs">Completed: the agent says it is done. Verified: checks and gates actually passed. The gap is what agents over-report.</p>
           </div>
           <LineChart
             ariaLabel="Daily task completion rate versus verified success rate"
@@ -89,7 +89,7 @@ function KpiBody({ report }: { report: KpiReport }) {
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {KPI_DEFS.map((d) => (
             <li key={d.id} className="card">
-              <p className="muted text-xs font-semibold uppercase tracking-wide">#{d.n} {d.label}</p>
+              <p className="muted text-xs font-medium">#{d.n} {d.label}</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums"><KpiValue report={report} id={d.id} /></p>
               <p className="muted mt-1 text-xs">{d.definition}</p>
               <p className="mt-1 text-xs">Target: {d.target}</p>
@@ -138,7 +138,7 @@ function KpiBody({ report }: { report: KpiReport }) {
 
 function Stat({ label, value, sub, accent = '' }: { label: string; value: string; sub?: string; accent?: string }) {
   return (
-    <div className="rounded-md bg-zinc-50 p-3 dark:bg-zinc-800/60">
+    <div className="rounded-md bg-sidebar p-3 dark:bg-zinc-800/60">
       <p className="muted text-xs font-medium">{label}</p>
       <p className={`text-xl font-semibold tabular-nums ${accent}`}>{value}</p>
       {sub ? <p className="muted text-xs">{sub}</p> : null}

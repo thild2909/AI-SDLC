@@ -137,4 +137,6 @@ def plan_from_pb(p: ai_pb2.WorkPlan) -> WorkPlan:
     ) for t in p.tasks]
     plan = WorkPlan(tasks=tasks, risk_tier=tier, consensus_required=p.consensus_required,
                     consensus_notes=list(p.consensus_notes))
+    from .planning import apply_ordering_notes  # `priority=` / `critical_path=` notes (proto has no ordering fields)
+    plan = apply_ordering_notes(plan, list(p.consensus_notes))
     return plan.model_copy(update={"plan_hash": p.plan_hash or plan.compute_hash()})

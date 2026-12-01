@@ -9,6 +9,7 @@ import { fromStruct, toStruct, type PStruct } from '../clients/struct.js';
 import type { ToolGateway } from '../core/gateway.js';
 import type { GatewayEnvelope, ToolCallContext } from '../core/types.js';
 import type { Metrics } from '../metrics.js';
+import { bearerMatches } from './auth.js';
 import { addIntegrationAdminService, type IntegrationAdminService } from '../integrations/admin-service.js';
 
 interface TenantScopeMsg { tenant_id: string; project_id: string; principal: string; role: string }
@@ -45,7 +46,7 @@ export class ToolGatewayGrpcServer {
   private serving = false;
   boundPort = 0;
 
-  constructor(private readonly gateway: ToolGateway, private readonly metrics?: Metrics, private readonly opts: { maxMessageBytes?: number; integrationAdmin?: IntegrationAdminService | undefined } = {}) {}
+  constructor(private readonly gateway: ToolGateway, private readonly metrics?: Metrics, private readonly opts: { maxMessageBytes?: number; integrationAdmin?: IntegrationAdminService | undefined; token?: string | undefined } = {}) {}
 
   private ctxFrom(req: InvokeReq, call: grpc.ServerUnaryCall<unknown, unknown>): ToolCallContext {
     const s = req.scope;
@@ -70,6 +71,11 @@ export class ToolGatewayGrpcServer {
 
   private handler<Req, Res>(method: string, fn: (req: Req, call: grpc.ServerUnaryCall<Req, Res>) => Promise<Res>): grpc.handleUnaryCall<Req, Res> {
     return (call, cb) => {
+      if (this.opts.token && !bearerMatches(call.metadata, this.opts.token)) {
+        this.metrics?.grpcRequests.inc({ method, status: 'UNAUTHENTICATED' });
+        cb({ code: grpc.status.UNAUTHENTICATED, details: 'missing or invalid gRPC bearer token', name: 'Error', message: 'missing or invalid gRPC bearer token', metadata: new grpc.Metadata() });
+        return;
+      }
       fn(call.request, call).then(
         (res) => { this.metrics?.grpcRequests.inc({ method, status: 'OK' }); cb(null, res); },
         (e: Error & { code?: number }) => {
@@ -88,7 +94,7 @@ export class ToolGatewayGrpcServer {
     server.addService(Svc.service, {
       Catalog: this.handler<CatalogReq, unknown>('Catalog', async (req) => {
         if (!req.scope?.tenant_id) throw invalid('scope.tenant_id is required');
-        const c = this.gateway.catalog(req.scope.tenant_id, req.task_id || undefined, req.enabled_toolsets ?? []);
+        const c = await this.gateway.catalogFor(req.scope.tenant_id, req.task_id || undefined, req.enabled_toolsets ?? []);
         // include_health (registry view): health evidence per backend, looked up once per backend
         const health = new Map<string, Awaited<ReturnType<ToolGateway['backendHealth']>>>();
         if (req.include_health) for (const t of c.tools) for (const b of t.backends) if (!health.has(b.id)) health.set(b.id, await this.gateway.backendHealth(b.id));
@@ -118,7 +124,7 @@ export class ToolGatewayGrpcServer {
       }),
     });
 
-    if (this.opts.integrationAdmin) addIntegrationAdminService(server, this.opts.integrationAdmin);
+    if (this.opts.integrationAdmin) addIntegrationAdminService(server, this.opts.integrationAdmin, this.opts.token);
 
     const healthDef = protoLoader.loadSync(healthProtoPath(), LOADER_OPTIONS);
     const health = grpc.loadPackageDefinition(healthDef) as unknown as { grpc: { health: { v1: { Health: grpc.ServiceClientConstructor } } } };

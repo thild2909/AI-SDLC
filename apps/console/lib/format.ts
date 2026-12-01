@@ -20,7 +20,7 @@ export const KPI_DEFS: readonly KpiDef[] = [
   { id: 'entropyWarningsPerTask', n: 8, label: 'Technical Debt Introduced', definition: 'Entropy warnings per task; blocking must be 0', target: 'No increase across milestones', better: 'down', format: 'perTask' },
 ];
 
-export const DASH = '—';
+export const DASH = '-';
 const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v);
 
 export function formatRate(v: number | null | undefined, digits = 1): string {

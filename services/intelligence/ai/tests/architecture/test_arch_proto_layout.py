@@ -97,7 +97,7 @@ def test_real_container_view(repo: RepoReader) -> None:
     assert "PolicyService" in edges["grpc:harness-runner->platform"].label
     assert edges["http:console->platform"].label == "tRPC/HTTP"
     assert "http:ai->model-gateway" in edges and "uses:platform->ds:postgres" in edges
-    assert "uses:orchestrator->ds:temporal" in edges and "uses:ai->ds:neo4j" in edges
+    assert "uses:orchestrator->ds:temporal" in edges and "uses:ai->ds:postgres" in edges
     plat = next(n for n in model.nodes if n.id == "ctr:platform")
     assert plat.group == "control-plane" and "TypeScript" in (plat.technology or "")
     assert plat.attributes["path"] == "services/control-plane/platform"

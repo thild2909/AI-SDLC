@@ -67,6 +67,7 @@ type releaseRun struct {
 	approvers             []string
 	evidence              []string
 	rollbackID            string
+	escalations           []string // Inbox escalation items raised by this run
 
 	decisions        []model.SignalPayload
 	cancelRequested  bool
@@ -75,6 +76,16 @@ type releaseRun struct {
 	ignored          []model.IgnoredSignalNote
 	deployingStarted bool
 }
+
+// Version markers (workflow.GetVersion) of the release workflows; see README "Versioning".
+const (
+	changeApprovalRepoll  = "rel-approval-repoll"
+	versionApprovalRepoll = workflow.Version(1)
+	// rel-rollback-errors: StartRollback / FinishRollback failures are recorded on the platform where the state
+	// machine allows it and escalated through the Inbox (they were dropped / only kept locally before).
+	changeRollbackErrors  = "rel-rollback-errors"
+	versionRollbackErrors = workflow.Version(1)
+)
 
 func (r *releaseRun) listen(ctx workflow.Context) {
 	workflow.Go(ctx, func(gctx workflow.Context) {
@@ -312,15 +323,27 @@ func (r *releaseRun) approve(ctx workflow.Context) bool {
 	}
 	deadline := workflow.Now(ctx).Add(r.opt.ApprovalTimeout)
 	consumed := 0
+	// rel-approval-repoll: the platform sends approval_decided once per decision; when its record was unavailable
+	// or not final yet, re-read GetReleaseApproval on a bounded backoff instead of waiting for a signal that may
+	// never come again.
+	repoll := workflow.GetVersion(ctx, changeApprovalRepoll, workflow.DefaultVersion, versionApprovalRepoll) >= versionApprovalRepoll
+	var backoff time.Duration // > 0 ⇒ a platform re-read is pending
+	var last model.SignalPayload
 	for {
 		remaining := deadline.Sub(workflow.Now(ctx))
 		r.pending = []string{model.SignalApprovalDecided}
-		ok := remaining > 0
+		ok, recheck := remaining > 0, false
 		if ok {
+			wait := remaining
+			if backoff > 0 && backoff < wait {
+				wait = backoff
+			}
 			var err error
-			ok, err = workflow.AwaitWithTimeout(ctx, remaining, func() bool { return r.cancelRequested || r.nextDecision(consumed) >= 0 })
+			ok, err = workflow.AwaitWithTimeout(ctx, wait, func() bool { return r.cancelRequested || r.nextDecision(consumed) >= 0 })
 			if err != nil {
 				ok = false
+			} else if !ok && wait < remaining {
+				recheck = true // backoff elapsed before the deadline: re-read the platform record
 			}
 		}
 		r.pending = nil
@@ -328,21 +351,30 @@ func (r *releaseRun) approve(ctx workflow.Context) bool {
 			r.finish(ctx, model.RelCancelled, model.RelCancelled, r.cancelReason)
 			return false
 		}
-		if !ok {
-			r.finish(ctx, model.RelExpired, model.RelRejected, fmt.Sprintf("approval expired after %s (inbox %s)", r.opt.ApprovalTimeout, r.approval.InboxItemID))
-			return false
-		}
-		i := r.nextDecision(consumed)
-		consumed = i + 1
-		p := r.decisions[i]
-		if p.Decision() != "approved" {
-			r.finish(ctx, model.RelRejected, model.RelRejected, fmt.Sprintf("rejected by %s: %s", p.Actor, p.Str("comment")))
-			return false
+		p := last
+		if !recheck {
+			if !ok {
+				r.finish(ctx, model.RelExpired, model.RelRejected, fmt.Sprintf("approval expired after %s (inbox %s)", r.opt.ApprovalTimeout, r.approval.InboxItemID))
+				return false
+			}
+			i := r.nextDecision(consumed)
+			consumed = i + 1
+			p = r.decisions[i]
+			if p.Decision() != "approved" {
+				r.finish(ctx, model.RelRejected, model.RelRejected, fmt.Sprintf("rejected by %s: %s", p.Actor, p.Str("comment")))
+				return false
+			}
+			last = p
 		}
 		// defense in depth: the platform's record must show the decision with enough DISTINCT human approvers
 		var st model.ApprovalStatusOut
 		if err := workflow.ExecuteActivity(platformCtx(ctx), a.GetReleaseApproval, model.ApprovalStatusIn{TenantID: r.ref.TenantID, ApprovalID: r.approval.ApprovalID}).Get(ctx, &st); err != nil {
-			r.ignored = append(r.ignored, model.IgnoredSignalNote{Name: model.SignalApprovalDecided, Actor: p.Actor, Reason: "approval record unavailable: " + err.Error()})
+			if !recheck {
+				r.ignored = append(r.ignored, model.IgnoredSignalNote{Name: model.SignalApprovalDecided, Actor: p.Actor, Reason: "approval record unavailable: " + err.Error()})
+			}
+			if repoll {
+				backoff = nextApprovalRepoll(backoff)
+			}
 			continue
 		}
 		if st.Decision == "rejected" || st.Decision == "expired" {
@@ -354,13 +386,29 @@ func (r *releaseRun) approve(ctx workflow.Context) bool {
 			required = st.RequiredApprovals
 		}
 		if st.Decision != "approved" || len(distinct) < required {
-			r.ignored = append(r.ignored, model.IgnoredSignalNote{Name: model.SignalApprovalDecided, Actor: p.Actor,
-				Reason: fmt.Sprintf("approval not final on the platform (%s, %d/%d distinct approvers)", st.Decision, len(distinct), required)})
+			if !recheck {
+				r.ignored = append(r.ignored, model.IgnoredSignalNote{Name: model.SignalApprovalDecided, Actor: p.Actor,
+					Reason: fmt.Sprintf("approval not final on the platform (%s, %d/%d distinct approvers)", st.Decision, len(distinct), required)})
+			}
+			if repoll {
+				backoff = nextApprovalRepoll(backoff)
+			}
 			continue
 		}
 		r.approvers = distinct
 		return true
 	}
+}
+
+// nextApprovalRepoll: 1m, 2m, 4m, … capped at 15m.
+func nextApprovalRepoll(cur time.Duration) time.Duration {
+	if cur <= 0 {
+		return time.Minute
+	}
+	if cur *= 2; cur > 15*time.Minute {
+		cur = 15 * time.Minute
+	}
+	return cur
 }
 
 // nextDecision: index of the first unconsumed decision for the pending inbox item (unkeyed decisions match), or -1.
@@ -413,19 +461,41 @@ func (r *releaseRun) rollback(ctx workflow.Context, trigger, reason, actor, caus
 	if cause != "" {
 		prefix = cause + "; "
 	}
+	checked := workflow.GetVersion(ctx, changeRollbackErrors, workflow.DefaultVersion, versionRollbackErrors) >= versionRollbackErrors
 	var run model.RollbackRunOut
 	if err := workflow.ExecuteActivity(platformCtx(ctx), a.StartRollback, model.StartRollbackIn{Ref: r.ref, Trigger: trigger, Reason: reason, RequestedBy: actor}).Get(ctx, &run); err != nil {
-		r.status, r.reason, r.phase = model.RelFailed, prefix+"rollback could not start: "+err.Error(), model.RelPhaseDone
+		msg := prefix + "rollback could not start: " + err.Error()
+		if checked {
+			// platformCtx already retried the call; a deploying/verifying release is marked failed on the platform
+			// (released → failed is not a valid transition) and a human is paged: the deployment is NOT rolled back
+			if r.status == model.RelDeploying || r.status == model.RelVerifying {
+				if terr := r.transition(ctx, model.RelFailed, msg, nil); terr != nil {
+					workflow.GetLogger(ctx).Error("release transition failed", "to", model.RelFailed, "error", terr)
+				}
+			}
+			r.escalate(ctx, "rollback could not start: "+err.Error(), map[string]any{"trigger": trigger, "reason": reason, "cause": cause})
+		}
+		r.status, r.reason, r.phase = model.RelFailed, msg, model.RelPhaseDone
 		return
 	}
 	r.rollbackID = run.RollbackID
 	finish := func(ok bool, msg string) {
-		_ = workflow.ExecuteActivity(platformCtx(ctx), a.FinishRollback, model.FinishRollbackIn{TenantID: r.ref.TenantID, RollbackID: run.RollbackID, Succeeded: ok, Error: msg}).Get(ctx, nil)
+		ferr := workflow.ExecuteActivity(platformCtx(ctx), a.FinishRollback, model.FinishRollbackIn{TenantID: r.ref.TenantID, RollbackID: run.RollbackID, Succeeded: ok, Error: msg}).Get(ctx, nil)
 		r.phase = model.RelPhaseDone
 		if ok {
 			r.status, r.reason = model.RelRolledBack, prefix+fmt.Sprintf("rolled back (%s) to %s", trigger, firstNonEmpty(run.Plan.ToVersion, run.Plan.Strategy))
 		} else {
 			r.status, r.reason = model.RelFailed, prefix+"rollback failed: "+msg
+		}
+		if !checked {
+			return
+		}
+		if ferr != nil {
+			// the target was (or was not) rolled back but the platform record says otherwise: a human reconciles it
+			r.reason += "; rollback result not recorded: " + ferr.Error()
+			r.escalate(ctx, "rollback "+run.RollbackID+" finished but could not be recorded: "+ferr.Error(), map[string]any{"rollback_id": run.RollbackID, "succeeded": ok, "error": msg})
+		} else if !ok {
+			r.escalate(ctx, "rollback "+run.RollbackID+" failed: "+msg, map[string]any{"rollback_id": run.RollbackID, "strategy": run.Plan.Strategy})
 		}
 	}
 	if run.Plan.Strategy == "" || run.Plan.Strategy == "none" {
@@ -441,6 +511,20 @@ func (r *releaseRun) rollback(ctx workflow.Context, trigger, reason, actor, caus
 		out = model.RunDeploymentOut{Error: "rollback activity failed: " + err.Error()}
 	}
 	finish(out.OK, out.Error)
+}
+
+// escalate pages a human through the Inbox (best effort: the run's own status is already recorded).
+func (r *releaseRun) escalate(ctx workflow.Context, reason string, diagnosis map[string]any) {
+	d := map[string]any{"release_id": r.ref.ReleaseID, "deployment_id": r.ref.DeploymentID}
+	for k, v := range diagnosis {
+		d[k] = v
+	}
+	var id string
+	if err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.Escalate, model.EscalateIn{Scope: r.in.Scope, TaskID: r.ref.DeploymentID, Reason: reason, Diagnosis: d}).Get(ctx, &id); err != nil {
+		workflow.GetLogger(ctx).Warn("release escalation failed", "error", err)
+		return
+	}
+	r.escalations = append(r.escalations, id)
 }
 
 // notifyWorkItems tells every included work item's lifecycle that a deployment verified (it re-evaluates G5/G6);

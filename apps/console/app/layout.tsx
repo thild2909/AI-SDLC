@@ -2,7 +2,8 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import { AppShell } from '@/components/nav';
 import { TrpcProvider } from '@/lib/trpc/react';
-import { getSession } from '@/lib/server/session';
+import { redirect } from 'next/navigation';
+import { getSession, hasStaleSession } from '@/lib/server/session';
 import './globals.css';
 
 export const metadata: Metadata = { title: { default: 'MSN AI SDLC', template: '%s · MSN AI SDLC' }, description: 'AI-native engineering workspace for the MSN AI SDLC' };
@@ -12,6 +13,8 @@ export const dynamic = 'force-dynamic';
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const session = await getSession();
+  // A cookie the platform no longer accepts (expired / revoked): clear it and go to /login instead of a dead UI.
+  if (await hasStaleSession()) redirect('/api/auth/expired');
   return (
     <html lang="en">
       <body>

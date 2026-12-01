@@ -25,6 +25,8 @@ const nextConfig = {
   ...(standalone ? { output: 'standalone' } : {}),
   outputFileTracingRoot: repoRoot,
   distDir: process.env.NEXT_DIST_DIR || '.next', // separate dist dirs let parallel builds / dev servers coexist
+  // The Agent SDK spawns the bundled Claude Code executable; it must stay a runtime dependency, not be bundled.
+  serverExternalPackages: ['@anthropic-ai/claude-agent-sdk'],
   poweredByHeader: false,
   reactStrictMode: true,
   eslint: { ignoreDuringBuilds: true },

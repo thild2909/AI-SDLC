@@ -1,7 +1,9 @@
 /**
  * Edge middleware: per-request CSP nonce + authentication gate.
  *  - MSN_CONSOLE_AUTH_MODE=dev: no login (server uses MSN_DEV_TOKEN); refused (HTTP 500) when MSN_ENV=prod.
- *  - default `oidc` (placeholder): requires the `msn_session` cookie, otherwise redirect to /login (API: 401).
+ *  - default `oidc`: requires the `msn_session` cookie (set by the SSO / invitation / dev-login flows), otherwise redirect
+ *    to /login (API: 401). The cookie is only checked for presence here; the platform verifies it on every call, and
+ *    console-local routes (chat, settings) verify it via getVerifiedSession().
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE, authConfigError, buildCsp, isPublicPath, sessionFrom } from './lib/auth';

@@ -1,0 +1,47 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "planner.default",
+  "version": 1,
+  "role": "planner",
+  "task_type": "planning",
+  "description": "Work breakdown / planning. Past task outcomes and failures calibrate estimates; decisions and architecture bound the plan.",
+  "forms": [
+    "semantic",
+    "episodic",
+    "procedural"
+  ],
+  "domains": [
+    {
+      "domain": "task",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "decision",
+      "k": 4
+    },
+    {
+      "domain": "architecture",
+      "k": 4
+    },
+    {
+      "domain": "failure",
+      "k": 3
+    },
+    {
+      "domain": "negative",
+      "k": 3
+    }
+  ],
+  "form_quotas": [
+    {
+      "form": "episodic",
+      "k": 3
+    }
+  ],
+  "token_budget_share": 0.2,
+  "abstain_below_score": 0.35,
+  "writable_domains": [
+    "task"
+  ]
+}

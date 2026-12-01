@@ -30,7 +30,7 @@ export function DiffViewer({ changeSetId, revision, files, threads, canComment }
     const open = composer && composer.path === a.path && composer.side === a.side && composer.line === a.line;
     if (!ts.length && !open) return null;
     return (
-      <div className="space-y-2 border-y border-zinc-200 bg-zinc-50 p-2 font-sans dark:border-zinc-800 dark:bg-zinc-950">
+      <div className="space-y-2 border-y border-line bg-sidebar p-2 font-sans dark:border-line-dark dark:bg-sidebar-dark">
         {ts.map((t) => <ThreadView key={t.threadId} thread={t} canComment={canComment} />)}
         {open ? <Composer changeSetId={changeSetId} revision={revision} anchor={a} onDone={() => setComposer(null)} /> : null}
       </div>
@@ -50,7 +50,7 @@ export function DiffViewer({ changeSetId, revision, files, threads, canComment }
         </nav>
         <div role="radiogroup" aria-label="Diff layout" className="flex gap-1">
           {(['unified', 'split'] as const).map((m) => (
-            <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className={mode === m ? 'btn' : 'btn-secondary'}>{m === 'unified' ? 'Unified' : 'Side by side'}</button>
+            <button key={m} type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)} className="pill">{m === 'unified' ? 'Unified' : 'Side by side'}</button>
           ))}
         </div>
       </div>
@@ -62,14 +62,14 @@ export function DiffViewer({ changeSetId, revision, files, threads, canComment }
       {files.map((f) => {
         const path = filePathOf(f);
         return (
-          <section key={path} id={`file-${encodeURIComponent(path)}`} aria-label={`Diff of ${path}`} className="overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-800">
-            <header className="flex flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-3 py-2 text-sm dark:border-zinc-800 dark:bg-zinc-900">
+          <section key={path} id={`file-${encodeURIComponent(path)}`} aria-label={`Diff of ${path}`} className="overflow-hidden rounded-xl border border-line dark:border-line-dark">
+            <header className="flex flex-wrap items-center gap-2 border-b border-line bg-sidebar px-3 py-2 text-sm dark:border-line-dark dark:bg-canvas-dark">
               <button type="button" className="btn-ghost !px-1" aria-expanded={!collapsed[path]} onClick={() => setCollapsed((c) => ({ ...c, [path]: !c[path] }))}>{collapsed[path] ? '▸' : '▾'}</button>
               <span className="mono font-semibold">{f.status === 'renamed' ? `${f.oldPath} → ${f.newPath}` : path}</span>
               <Badge value={f.status} tone={f.status === 'deleted' ? 'bad' : f.status === 'added' ? 'ok' : 'info'} />
               <span className="mono text-emerald-700 dark:text-emerald-300">+{f.additions}</span><span className="mono text-red-700 dark:text-red-300">−{f.deletions}</span>
             </header>
-            {collapsed[path] ? <p className="muted p-3 text-sm">Collapsed (large file). Expand to view.</p> : f.binary ? <p className="muted p-3 text-sm">Binary file — not shown.</p> : !f.hunks.length ? <p className="muted p-3 text-sm">No textual changes (mode or rename only).</p> : (
+            {collapsed[path] ? <p className="muted p-3 text-sm">Collapsed (large file). Expand to view.</p> : f.binary ? <p className="muted p-3 text-sm">Binary file, not shown.</p> : !f.hunks.length ? <p className="muted p-3 text-sm">No textual changes (mode or rename only).</p> : (
               <div className="overflow-x-auto" role="region" aria-label={`Lines of ${path}`} tabIndex={0}>
                 <table className="w-full border-collapse font-mono text-xs leading-5">
                   <tbody>
@@ -97,7 +97,7 @@ export function DiffViewer({ changeSetId, revision, files, threads, canComment }
                               <td className={`w-6 text-center ${ROW_BG[c.kind]}`}>{side === 'old' && c.kind === 'context' ? null : commentButton({ path, side, line: c.line })}</td>
                               <td className={`w-1/2 whitespace-pre px-1 ${ROW_BG[c.kind]}`}><span className="sr-only">{c.kind === 'add' ? 'added: ' : c.kind === 'del' ? 'removed: ' : ''}</span>{c.text}</td>
                             </>
-                          ) : <><td className="bg-zinc-50 dark:bg-zinc-900" /><td className="bg-zinc-50 dark:bg-zinc-900" /><td className="bg-zinc-50 dark:bg-zinc-900" /></>);
+                          ) : <><td className="bg-sidebar dark:bg-canvas-dark" /><td className="bg-sidebar dark:bg-canvas-dark" /><td className="bg-sidebar dark:bg-canvas-dark" /></>);
                           const leftT = r.left && r.left.kind !== 'context' ? lineThreads({ path, side: 'old', line: r.left.line }) : null;
                           const rightT = r.right ? lineThreads({ path, side: 'new', line: r.right.line }) : null;
                           return (
@@ -142,7 +142,7 @@ export function ThreadView({ thread, canComment, showAnchor }: { thread: ReviewT
   const s = trpc.reviews.setThreadStatus.useMutation({ onSuccess: () => router.refresh() });
   const resolved = thread.status === 'resolved';
   return (
-    <article aria-label={`Thread on ${thread.filePath}:${thread.line}`} className={`rounded-lg border p-2 text-sm ${resolved ? 'border-zinc-200 opacity-75 dark:border-zinc-800' : 'border-indigo-200 bg-white dark:border-indigo-900 dark:bg-zinc-900'}`}>
+    <article aria-label={`Thread on ${thread.filePath}:${thread.line}`} className={`rounded-lg border p-2 text-sm ${resolved ? 'border-line opacity-75 dark:border-line-dark' : 'border-indigo-200 bg-white dark:border-indigo-900 dark:bg-canvas-dark'}`}>
       <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
         <Badge value={thread.status} />
         {showAnchor ? <span className="mono">{thread.filePath}:{thread.side}:{thread.line} (r{thread.revision})</span> : null}

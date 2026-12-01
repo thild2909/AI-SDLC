@@ -93,7 +93,7 @@ message AssembleRequest { msn.common.v1.TaskContract contract = 1; string profil
 message ContextSlot { string name = 1; string framing = 2; string content = 3; int32 tokens = 4; repeated string source_refs = 5; }
 message ContextPackage { string package_id = 1; string digest = 2; repeated ContextSlot slots = 3; repeated google.protobuf.Struct fidelity_ledger = 4; int32 tokens = 5; string system = 6; string prefix = 7; }
 
-// ---- Knowledge (Neo4j KG + code intelligence + RAG) ----
+// ---- Knowledge (Postgres KG + code intelligence + RAG) ----
 service KnowledgeService {
   rpc IndexRepository(IndexRequest) returns (IndexResult);
   rpc Impact(ImpactRequest) returns (ImpactResult);

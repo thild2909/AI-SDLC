@@ -5,6 +5,7 @@
  * Domain errors: RPCs returning msn.common.v1.Error answer in-band; others fail with a status whose
  * `grpc-status-details-bin` carries msn.common.v1.Error.
  */
+import { USAGE_EVENT, type UsageAccrual } from '../harness-ops/usage.js';
 import * as grpc from '@grpc/grpc-js';
 import { timingSafeEqual } from 'node:crypto';
 import { Gate, TaskStatus, WorkItemStatus, type EvidenceInputLike } from '../common/contracts.js';
@@ -37,6 +38,8 @@ export interface GrpcDeps {
   interventions: InterventionLogger; lifecycle: LifecycleService; events: PgEventStore; metrics?: Metrics; token?: string;
   /** Deployments (release management): serves msn.platform.v1.ReleaseService when wired. */
   deployments?: DeploymentService;
+  /** Cost accounting: `usage.recorded` events are appended together with their budget charge (harness-ops/usage.ts). */
+  usage?: Pick<UsageAccrual, 'append'>;
 }
 type Scope = { tenantId?: string; projectId?: string; principal?: string; role?: string };
 type Req = Record<string, unknown>;
@@ -200,7 +203,8 @@ export class PlatformGrpcServer {
         await d.lifecycle.transitionTask(tenantOf(r.tenantId), str(r.taskId), to.data, {
           actorKind: actorKind(r.actorKind), ...(str(r.reason) ? { reason: str(r.reason) } : {}), ...(token > 0 ? { fencingToken: token } : {}),
           ...(str(r.gateSummaryHash) ? { gateSummaryHash: str(r.gateSummaryHash) } : {}),
-          ...(to.data === 'verifying' ? { completionGuardPassed: true } : {}),
+          // derived from platform data (harness_completion evidence), never asserted by the caller
+          ...(to.data === 'verifying' ? { completionGuardPassed: await d.lifecycle.harnessCompletionRecorded(tenantOf(r.tenantId), str(r.taskId)) } : {}),
         });
       })),
       ClaimTask: this.wrap('WorkService', 'ClaimTask', async (r) => {
@@ -286,7 +290,8 @@ export class PlatformGrpcServer {
         const ts = r.occurredAt as { seconds?: number; nanos?: number } | null | undefined;
         const occurredAt = ts && (ts.seconds || ts.nanos) ? new Date(Number(ts.seconds ?? 0) * 1000 + Math.floor(Number(ts.nanos ?? 0) / 1e6)).toISOString() : undefined;
         const opt = (k: string) => (str(r[k]) ? { [k]: str(r[k]) } : {});
-        const { event } = await d.events.append({
+        const appendFn = str(r.eventType) === USAGE_EVENT && d.usage ? d.usage.append.bind(d.usage) : d.events.append.bind(d.events);
+        const { event } = await appendFn({
           eventType: str(r.eventType), tenantId: tenantOf(r.tenantId), actor: str(r.actor) || 'unknown', payload: structToJson(r.payload as ProtoStruct),
           ...(Number(r.eventVersion) > 0 ? { eventVersion: Number(r.eventVersion) } : {}), ...(occurredAt ? { occurredAt } : {}),
           ...opt('eventId'), ...opt('projectId'), ...opt('workItemId'), ...opt('taskId'), ...opt('executionId'), ...opt('correlationId'), ...opt('causationId'), ...opt('idempotencyKey'), ...opt('schemaRef'),

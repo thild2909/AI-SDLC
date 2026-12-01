@@ -1,4 +1,4 @@
-"""Shared KG contract tests: every test runs against InMemoryKgStore and (marker `integration`) Neo4jKgStore."""
+"""Shared KG contract tests: every test runs against InMemoryKgStore and (marker `integration`) PgKgStore (Postgres)."""
 from __future__ import annotations
 
 from collections.abc import Callable

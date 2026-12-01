@@ -20,9 +20,9 @@ export function WorkItemActions({ workItemId, terminal }: { workItemId: string; 
         <button type="button" className="btn-danger" onClick={() => setConfirm((v) => !v)} aria-expanded={confirm}>Cancel…</button>
       </div>
       {confirm ? (
-        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setMsg(null); cancel.mutate({ id: workItemId, ...(reason ? { reason } : {}) }); }}>
-          <label className="flex flex-col gap-1">Reason <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} /></label>
-          <button className="btn-danger" disabled={cancel.isPending}>Confirm cancel</button>
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); setMsg(null); if (reason.trim()) cancel.mutate({ id: workItemId, reason: reason.trim() }); }}>
+          <label className="flex flex-col gap-1">Reason (required) <input required value={reason} onChange={(e) => setReason(e.target.value)} maxLength={2000} /></label>
+          <button className="btn-danger" disabled={cancel.isPending || !reason.trim()}>Confirm cancel</button>
         </form>
       ) : null}
       <MutationStatus error={start.error ?? cancel.error} pending={start.isPending || cancel.isPending} success={msg} />

@@ -33,6 +33,7 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/router"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/state"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -77,11 +78,26 @@ type Options struct {
 	Breakers             loop.BreakerConfig
 	ProjectPolicy        func(c *commonv1.TaskContract) *contract.ProjectPolicy
 	Gates                func(commonv1.RiskTier) []string
+	// RoleOutputSchemas: role → output_schema id (agents/roles/*.json) for completion-claim validation (nil ⇒ off).
+	RoleOutputSchemas map[string]string
 	// ContractMock: the "mock" adapter runs the contract-driven script (adapters.ContractScript) instead of the
 	// factory's mock (dev stack / E2E; still requires AllowMock).
 	ContractMock bool
+	// AllowUnhookedWrites lets an adapter WITHOUT pre-tool interception (codex: tools run natively, policy is only
+	// checked afterwards) run in a writable sandbox profile. Default false: such adapters are confined to read-only
+	// profiles (verifier / review), so a policy-denied write can never have happened before it is detected.
+	AllowUnhookedWrites bool
 	// InitWorkspaceGit: initialise each host workspace dir as a git repo with an empty baseline commit.
 	InitWorkspaceGit bool
+	// SCM: provision task workspaces from a per-work-item integration repository (clone of repo_ref, or an empty
+	// baseline), merge upstream task heads listed in base_commit, and publish each task's result (head_commit) for its
+	// dependants. Takes precedence over InitWorkspaceGit. Requires WorkspaceRoot.
+	SCM *SCM
+	// PauseTimeout bounds how long Pause waits for the turn boundary (default 60s).
+	PauseTimeout time.Duration
+	// SessionTTL: terminal sessions are dropped from memory this long after they ended (default 1h); they stay in
+	// the Store and are re-adopted on demand (GetStatus / AwaitOutcome / idempotent StartTask).
+	SessionTTL time.Duration
 }
 
 // Service implements HarnessService.
@@ -141,6 +157,8 @@ type rec struct {
 	bus         *bus
 	createdAt   time.Time
 	cancelCause *loop.Steer
+	endedAt     time.Time // set when the session reached a terminal state (eviction clock)
+	traceParent trace.SpanContext // span of the StartTask/Resume RPC: the detached session run continues its trace
 }
 
 // New creates the service.
@@ -153,6 +171,12 @@ func New(o Options, store state.Store, sm *state.Manager, sbx *sandbox.Manager, 
 	}
 	if o.InterruptGrace == 0 {
 		o.InterruptGrace = 15 * time.Second
+	}
+	if o.PauseTimeout <= 0 {
+		o.PauseTimeout = 60 * time.Second
+	}
+	if o.SessionTTL <= 0 {
+		o.SessionTTL = time.Hour
 	}
 	if log == nil {
 		log = slog.Default()
@@ -245,6 +269,10 @@ func (s *Service) StartTask(ctx context.Context, req *harnessv1.StartTaskRequest
 	if _, ok := sandbox.Profiles[profile]; !ok {
 		return nil, gerr(herr.New(herr.BadInput, "unknown sandbox profile %q", profile))
 	}
+	if !adapters.InterceptsAllTools(adapter) && !sandbox.Profiles[profile].ReadOnlyWorkspace && !s.O.AllowUnhookedWrites {
+		return nil, gerr(herr.New(herr.PolicyDeny, "adapter %q executes tools natively without pre-execution policy checks; it may only run "+
+			"in a read-only sandbox profile (requested %q). Use a fully hooked adapter (claude-code) for writing roles", adapter, profile))
+	}
 	r := &rec{id: "hs_" + randHex(10), tenant: tenant, task: in.TaskId, workItem: in.WorkItemId, idem: req.IdempotencyKey, token: req.FencingToken,
 		adapter: adapter, profile: profile, hookToken: randHex(32), ctl: loop.NewControl(), done: make(chan struct{}), bus: newBus(), createdAt: s.Now(), contract: in}
 	var pp *contract.ProjectPolicy
@@ -252,6 +280,14 @@ func (s *Service) StartTask(ctx context.Context, req *harnessv1.StartTaskRequest
 		pp = s.O.ProjectPolicy(in)
 	}
 	compiled, cerr := contract.Compile(in, pp)
+	// Busy BEFORE the fence: a refused StartTask must not advance the fence under the live session (which would
+	// then fail every journal write with a stale token).
+	s.mu.Lock()
+	err := s.busyLocked(tenant, in.TaskId)
+	s.mu.Unlock()
+	if err != nil {
+		return nil, gerr(err)
+	}
 	if cerr == nil {
 		r.contract = compiled
 		// stale fencing tokens are rejected up front (the loop re-checks on every write)
@@ -260,28 +296,68 @@ func (s *Service) StartTask(ctx context.Context, req *harnessv1.StartTaskRequest
 		}
 	}
 	s.mu.Lock()
-	for _, o := range s.sessions {
-		o.mu.Lock()
-		busy := o.tenant == tenant && o.task == in.TaskId && !terminal[o.state] && !resumable[o.state]
-		o.mu.Unlock()
-		if busy {
-			s.mu.Unlock()
-			return nil, gerr(herr.New(herr.Busy, "task %s already has active session %s; use Pause/Resume/Cancel", in.TaskId, o.id))
-		}
+	if err := s.busyLocked(tenant, in.TaskId); err != nil { // a concurrent StartTask won the race
+		s.mu.Unlock()
+		return nil, gerr(err)
 	}
+	s.evictLocked()
 	s.sessions[r.id] = r
 	s.mu.Unlock()
 	if cerr != nil {
 		// BLOCKED_SPEC / invalid contract ⇒ refused outcome (observable through GetStatus / AwaitOutcome)
 		s.setState(r, StRefused)
 		s.finishRec(r, &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_REFUSED, Reason: cerr.Error(), Error: herr.ToProto(cerr)})
-		s.persist(ctx, r)
+		if err := s.persist(ctx, r); err != nil {
+			s.forget(r)
+			return nil, gerr(err)
+		}
 		return &harnessv1.TaskSession{SessionId: r.id, TaskId: r.task, State: StRefused, FencingToken: r.token}, nil
 	}
 	s.setState(r, StQueued)
-	s.persist(ctx, r)
-	s.launch(r, "start", "")
+	if err := s.persist(ctx, r); err != nil {
+		// not durable ⇒ not started: a retry with the same idempotency key starts it afresh
+		s.forget(r)
+		return nil, gerr(err)
+	}
+	s.launch(ctx, r, "start", "")
 	return &harnessv1.TaskSession{SessionId: r.id, TaskId: r.task, State: StQueued, FencingToken: r.token}, nil
+}
+
+// busyLocked (s.mu held): the task already has an executing (non-terminal, non-resumable) session.
+func (s *Service) busyLocked(tenant, task string) error {
+	for _, o := range s.sessions {
+		o.mu.Lock()
+		busy := o.tenant == tenant && o.task == task && !terminal[o.state] && !resumable[o.state]
+		o.mu.Unlock()
+		if busy {
+			return herr.New(herr.Busy, "task %s already has active session %s; use Pause/Resume/Cancel", task, o.id)
+		}
+	}
+	return nil
+}
+
+// evictLocked (s.mu held) drops terminal sessions that ended more than SessionTTL ago. Their record stays in the
+// Store; get / findByIdem re-adopt it on demand.
+func (s *Service) evictLocked() {
+	cutoff := s.Now().Add(-s.O.SessionTTL)
+	for id, o := range s.sessions {
+		o.mu.Lock()
+		old := terminal[o.state] && !o.running && !o.endedAt.IsZero() && o.endedAt.Before(cutoff)
+		o.mu.Unlock()
+		if old {
+			delete(s.sessions, id)
+		}
+	}
+}
+
+// forget removes a session that was never made durable.
+func (s *Service) forget(r *rec) {
+	s.mu.Lock()
+	if s.sessions[r.id] == r {
+		delete(s.sessions, r.id)
+	}
+	s.mu.Unlock()
+	s.refreshGauge()
 }
 
 func (s *Service) findByIdem(ctx context.Context, tenant, key string) (*rec, error) {
@@ -328,12 +404,16 @@ func (s *Service) adopt(sr *state.SessionRecord) (*rec, error) {
 
 			Reason: "runner_lost: the runner executing this session stopped mid-run; resume from the last checkpoint with a new fencing token"}
 	}
+	if terminal[r.state] {
+		r.endedAt = s.Now()
+	}
 	close(r.done)
 	s.mu.Lock()
 	if ex, ok := s.sessions[r.id]; ok {
 		s.mu.Unlock()
 		return ex, nil
 	}
+	s.evictLocked()
 	s.sessions[r.id] = r
 	s.mu.Unlock()
 	return r, nil
@@ -370,7 +450,7 @@ func (s *Service) setState(r *rec, st string) {
 	s.refreshGauge()
 }
 
-func (s *Service) persist(ctx context.Context, r *rec) {
+func (s *Service) persist(ctx context.Context, r *rec) error {
 	r.mu.Lock()
 	cj, _ := protojson.Marshal(r.contract)
 	var oj []byte
@@ -387,13 +467,16 @@ func (s *Service) persist(ctx context.Context, r *rec) {
 	r.mu.Unlock()
 	if err := s.Store.UpsertSession(context.WithoutCancel(ctx), sr); err != nil {
 		s.Log.Warn("persist session failed", "err", err, "session", sr.SessionID)
+		return herr.Wrap(herr.UpstreamTransient, err, "persist session %s", sr.SessionID)
 	}
+	return nil
 }
 
 // ================================================================ execution
 
-func (s *Service) launch(r *rec, mode, checkpointID string) {
+func (s *Service) launch(rpc context.Context, r *rec, mode, checkpointID string) {
 	r.mu.Lock()
+	r.traceParent = trace.SpanContextFromContext(rpc) // invalid (no-op) when tracing is off
 	r.running = true
 	r.done = make(chan struct{})
 	r.mu.Unlock()
@@ -419,6 +502,9 @@ func (s *Service) execute(r *rec, mode, checkpointID string) (*loop.Result, erro
 	ctx := s.base
 	r.mu.Lock()
 	cn := r.cancelCause
+	if r.traceParent.IsValid() {
+		ctx = trace.ContextWithSpanContext(ctx, r.traceParent)
+	}
 	r.mu.Unlock()
 	if cn != nil {
 		return nil, nil // cancelled while queued; complete() finalizes
@@ -486,7 +572,11 @@ func (s *Service) ensureSandbox(ctx context.Context, r *rec) error {
 		if err := os.MkdirAll(p, 0o750); err != nil {
 			return herr.Wrap(herr.Internal, err, "workspace dir")
 		}
-		if s.O.InitWorkspaceGit {
+		if s.O.SCM != nil {
+			if _, err := s.O.SCM.Prepare(ctx, p, r.tenant, r.workItem, r.contract.GetRepoRef(), r.contract.GetBaseCommit()); err != nil {
+				return err
+			}
+		} else if s.O.InitWorkspaceGit {
 			if err := initGitWorkspace(p); err != nil {
 				return herr.Wrap(herr.UpstreamBroken, err, "workspace git baseline")
 			}
@@ -532,8 +622,13 @@ func (s *Service) controller(ctx context.Context, r *rec) (*loop.Controller, err
 		s.Log.Warn("tool catalog unavailable: only sandbox tools are offered (others are denied)", "err", err)
 	}
 	ledger := loop.EvidenceLedger{Evidence: s.Svc.Evidence}
-	cfg := loop.Config{HarnessVersion: s.O.HarnessVersion, AdapterID: r.adapter, PolicyBundleHash: s.O.PolicyBundleHash, Breakers: s.O.Breakers,
-		CheckpointEveryTurns: s.O.CheckpointEveryTurns, CheckpointAtStart: true, AllowedIsolation: s.Sandbox.AllowedIsolation(), Signer: s.Sandbox.Signer(), Gates: s.O.Gates}
+	permissionMode := ""
+	if !adapters.InterceptsAllTools(r.adapter) && sandbox.Profiles[r.profile].ReadOnlyWorkspace {
+		permissionMode = "plan" // codex: --sandbox read-only (defence in depth on top of the read-only workspace)
+	}
+	cfg := loop.Config{HarnessVersion: s.O.HarnessVersion, AdapterID: r.adapter, PolicyBundleHash: s.O.PolicyBundleHash, Breakers: s.O.Breakers, PermissionMode: permissionMode,
+		CheckpointEveryTurns: s.O.CheckpointEveryTurns, CheckpointAtStart: true, AllowedIsolation: s.Sandbox.AllowedIsolation(), Signer: s.Sandbox.Signer(), Gates: s.O.Gates,
+		RoleOutputSchemas: s.O.RoleOutputSchemas}
 	return loop.New(loop.Deps{Executor: ex, Tools: tools, Workspace: &sandbox.Workspace{M: s.Sandbox, SandboxID: func() string { return sid }},
 		State: s.State, Hooks: s.Hooks, Router: s.Router, Guard: &loop.CompletionGuard{Guard: s.Svc.Guard, Ledger: ledger}, Svc: s.Svc,
 		SandboxLive: func() error { return s.Sandbox.Verify(sid) }, Now: s.Now, IDs: func(p string) string { return p + "_" + randHex(8) }, Log: s.Log,
@@ -572,6 +667,21 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 	r.mu.Unlock()
 	var out *harnessv1.TaskOutcome
 	var st string
+	if res != nil && res.Outcome == loop.ReadyForVerification && s.O.SCM != nil && s.O.WorkspaceRoot != "" {
+		// publish the task's result for its dependants / the verifier; an unpublishable result is not ready
+		head, serr := s.O.SCM.Seal(ctx, filepath.Join(s.O.WorkspaceRoot, r.tenant, r.task), r.tenant, r.workItem, r.task)
+		if serr != nil {
+			s.Log.Error("workspace seal failed", "session", r.id, "err", serr)
+			sealed := *res
+			sealed.Outcome, sealed.ErrorCode = loop.Failed, herr.CodeOf(serr)
+			sealed.Reason = "task result could not be published to the integration repository: " + serr.Error()
+			res = &sealed
+		} else {
+			sealed := *res
+			sealed.HeadCommit = head
+			res = &sealed
+		}
+	}
 	switch {
 	case res != nil:
 		out = &harnessv1.TaskOutcome{SessionId: r.id, Outcome: outcomeEnum[res.Outcome], Reason: res.Reason, EvidenceIds: res.EvidenceIDs, CheckpointId: res.CheckpointID,
@@ -622,7 +732,7 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 	r.outcome = out
 	r.mu.Unlock()
 	s.setState(r, st)
-	s.persist(ctx, r)
+	_ = s.persist(ctx, r) // logged; the outcome is still delivered to waiters (re-persisted on the next change)
 	s.finishRec(r, out)
 }
 
@@ -630,6 +740,9 @@ func (s *Service) finishRec(r *rec, out *harnessv1.TaskOutcome) {
 	r.mu.Lock()
 	r.outcome = out
 	r.running = false
+	if terminal[r.state] {
+		r.endedAt = s.Now()
+	}
 	done := r.done
 	r.mu.Unlock()
 	select {
@@ -687,7 +800,9 @@ func (s *Service) recordIntervention(ctx context.Context, r *rec, typ, actor, re
 	}
 	iv, _ := structpb.NewStruct(map[string]any{"intervention_id": "iv_" + randHex(8), "tenant_id": r.tenant, "task_id": r.task, "work_item_id": r.workItem,
 		"type": typ, "actor": actor, "reason_code": reason, "created_at": s.Now().UTC().Format(time.RFC3339Nano)})
-	_ = in.RecordIntervention(ctx, iv)
+	if err := in.RecordIntervention(ctx, iv); err != nil {
+		s.Log.Warn("record intervention failed", "err", err, "session", r.id, "type", typ)
+	}
 }
 
 // Pause checkpoints at the next turn boundary and returns the checkpoint.
@@ -711,7 +826,10 @@ func (s *Service) Pause(ctx context.Context, ref *harnessv1.SessionRef) (*harnes
 		case <-done:
 		case <-ctx.Done():
 			return nil, gerr(herr.New(herr.Timeout, "pause requested; session still running"))
-		case <-time.After(60 * time.Second):
+		case <-time.After(s.O.PauseTimeout):
+			// the pause stays requested (the loop checkpoints at its next turn boundary), but no checkpoint exists
+			// yet: returning the previous one would claim a pause that did not happen
+			return nil, gerr(herr.New(herr.Timeout, "pause requested; session did not reach a turn boundary within %s", s.O.PauseTimeout))
 		}
 	}
 	r.mu.Lock()
@@ -743,13 +861,21 @@ func (s *Service) Resume(ctx context.Context, req *harnessv1.ResumeRequest) (*ha
 	// an operator resume request (HarnessAdminService.ResumeFromCheckpoint) is honoured here, on the normal path
 	cp := s.honourResumeRequest(ctx, r, req.CheckpointId, req.FencingToken)
 	r.mu.Lock()
+	prevOutcome := r.outcome
 	r.token = req.FencingToken
 	r.ctl.ClearPause()
 	r.outcome = nil
 	r.mu.Unlock()
 	s.setState(r, StQueued)
-	s.persist(ctx, r)
-	s.launch(r, "resume", cp)
+	if err := s.persist(ctx, r); err != nil {
+		// not durable ⇒ not resumed: restore the paused session so the caller can retry
+		r.mu.Lock()
+		r.token, r.outcome = tok, prevOutcome
+		r.mu.Unlock()
+		s.setState(r, st)
+		return nil, gerr(err)
+	}
+	s.launch(ctx, r, "resume", cp)
 	return &harnessv1.TaskSession{SessionId: r.id, TaskId: r.task, State: StQueued, FencingToken: req.FencingToken}, nil
 }
 
@@ -783,7 +909,7 @@ func (s *Service) Cancel(ctx context.Context, req *harnessv1.CancelRequest) (*ha
 	s.setState(r, StCancelled)
 	who, _ := loop.SplitActor(req.Actor)
 	s.finishRec(r, &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_CANCELLED, Reason: fmt.Sprintf("cancelled by %s: %s", who, req.Cause)})
-	s.persist(ctx, r)
+	_ = s.persist(ctx, r) // logged
 	if sid != "" {
 		_ = s.Sandbox.Destroy(ctx, sid)
 	}

@@ -7,6 +7,7 @@ aggregates the answers into a decision (ARTEX AX9). Rollout per point: off → s
 """
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import threading
@@ -14,7 +15,7 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
-from dataclasses import asdict, dataclass, field, is_dataclass
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Annotated, Any, Generic, Literal, Protocol, TypeVar
@@ -22,6 +23,7 @@ from typing import Annotated, Any, Generic, Literal, Protocol, TypeVar
 from pydantic import BaseModel, Field, create_model
 
 from msn_ai.core.llm import LLMClient, LLMRequest, Message, structured
+from msn_ai.core.telemetry import trace_judgment
 from msn_ai.core.vocabulary import DecidedBy
 
 I = TypeVar("I")
@@ -189,6 +191,11 @@ class LLMClosedQuestionModel:
     tier: str = "fast"
     tenant_id: str = ""
     model_id: str = "gateway"
+
+    def for_tenant(self, tenant_id: str) -> LLMClosedQuestionModel:
+        """Copy bound to the tenant of the judgment (gateway tenant header, budgets, audit) — one shared model
+        instance never answers on behalf of another tenant."""
+        return self if tenant_id == self.tenant_id else replace(self, tenant_id=tenant_id)
 
     def answer(self, point_id: str, questions: Sequence[ClosedQuestion], context: str) -> Mapping[str, object]:
         schema = answers_schema(point_id, questions)
@@ -380,6 +387,7 @@ class DecisionPlane:
         self._models[point_id] = model
 
     # -- decide
+    @trace_judgment
     def decide(
         self,
         point: JudgmentPoint[I, D] | str,
@@ -413,8 +421,13 @@ class DecisionPlane:
                 model_error = "no closed-question model configured"
             else:
                 judge = p.model_judge
+                bind = getattr(model, "for_tenant", None)
+                if callable(bind):
+                    model = bind(tenant_id)
                 try:
-                    fut = self._pool.submit(model.answer, p.id, judge.questions, judge.context(value))
+                    # copy_context: the judge's LLM span stays a child of this judgment's span
+                    fut = self._pool.submit(contextvars.copy_context().run, model.answer, p.id, judge.questions,
+                                            judge.context(value))
                     raw = fut.result(timeout=self._timeout)
                     answers = validate_answers(judge.questions, raw)
                     agg = judge.aggregate(answers, value)
