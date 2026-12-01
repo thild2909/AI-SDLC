@@ -97,7 +97,7 @@ questions in `GET /v1/inbox` with `POST /v1/inbox/{id}:decide` (`dev-acme-approv
 
 ## Status
 
-Last full run: `docs/test-report.md` (2026-12-01) — **1191 passed, 0 failed, 2 skipped across 12 suites, all green**.
+Last full run: `docs/test-report.md` (2026-12-01) — **1294 passed, 0 failed, 2 skipped across 13 suites, all green**.
 
 | Service | Lang | Runs in devstack | Unit / integration tests | E2E role |
 |---|---|---|---|---|
@@ -106,7 +106,7 @@ Last full run: `docs/test-report.md` (2026-12-01) — **1191 passed, 0 failed, 2
 | orchestrator | Go | ✅ :50101 (worker + server) | 40 unit + 43 Temporal integration pass | lifecycle, leases, gates → completion |
 | harness-runner | Go | ✅ :50061 (Docker sandbox, mock agent) | 106 unit + 112 integration pass | executes every task, crash/resume |
 | guard | Rust | ✅ :50091 | 100 pass, 1 ignored (perf) | shell/egress analysis, entropy audit |
-| ai | Python | ✅ :50051 / :8090 | 401 offline + 94 integration pass, 1 skipped | intelligence, LangGraph, memory, context, KG, attribution |
+| ai | Python | ✅ :50051 / :8090 | 431 offline + 95 integration pass, 1 skipped | intelligence, LangGraph, memory, context, KG, attribution |
 | model-gateway | Python | ✅ :4000 (mock deployments) | 69 + 1 integration pass | LLM egress for the AI service |
 | E2E | Python | — | **6 / 6 pass** (a, b, c1, c2, d, e) | full SDLC over real gRPC/REST |
 
