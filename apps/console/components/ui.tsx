@@ -158,13 +158,17 @@ export interface NavItem { href: string; label: ReactNode; active: boolean; coun
 /** Underline tabs that navigate (server-rendered sections). */
 export function TabNav({ label, items, className = 'mb-6' }: { label: string; items: NavItem[]; className?: string }) {
   return (
-    <nav aria-label={label} className={`flex gap-1 overflow-x-auto border-b border-line dark:border-line-dark ${className}`}>
-      {items.map((t) => (
-        <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} className="tab">
-          {t.label}{t.count !== undefined ? <span className="rounded-full bg-bubble px-1.5 text-[11px] font-medium tabular-nums text-zinc-600 dark:bg-bubble-dark dark:text-zinc-300">{t.count}</span> : null}
-        </Link>
-      ))}
-    </nav>
+    // The border lives on the wrapper: `.tab` overlaps it by 1px (-mb-px), which inside an `overflow-x-auto` nav would
+    // also make the nav scroll vertically. pb-px keeps the tabs inside the nav; the nav's -mb-px lays them on the border.
+    <div className={`border-b border-line dark:border-line-dark ${className}`}>
+      <nav aria-label={label} className="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden pb-px">
+        {items.map((t) => (
+          <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} className="tab">
+            {t.label}{t.count !== undefined ? <span className="rounded-full bg-bubble px-1.5 text-[11px] font-medium tabular-nums text-zinc-600 dark:bg-bubble-dark dark:text-zinc-300">{t.count}</span> : null}
+          </Link>
+        ))}
+      </nav>
+    </div>
   );
 }
 

@@ -126,7 +126,11 @@ CONTEXT_PROFILE = {RiskTier.T0: "lean", RiskTier.T1: "lean", RiskTier.T2: "stand
 def required_checks(task: PlannedTask, tier: RiskTier) -> list[str]:
     role = ROLES.get(task.role)
     if role is None or not role.can_write():
-        return ["evidence_review"]
+        # A required check must be runnable by the role (test.run / lint.run). Read-only roles without either
+        # capability (e.g. the architect's contract task) cannot satisfy one — the task would fail forever on
+        # "capability test.run is not in the task's allowed …". Their output is checked by the verifier and the gates.
+        caps = set(role.effective_capabilities()) if role is not None else set()
+        return ["evidence_review"] if caps & {"test.run", "lint.run"} else []
     checks = ["lint", "typecheck", "unit_tests"]
     if at_least(tier, RiskTier.T2):
         checks.append("integration_tests")

@@ -35,7 +35,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Se
       </header>
 
       <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-line dark:border-line-dark">
-        <nav aria-label="Kind" className="-mb-px flex gap-1 overflow-x-auto">
+        <nav aria-label="Kind" className="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden pb-px">
           <Link href={href({ kind: undefined })} aria-current={!kind ? 'page' : undefined} className="tab">All</Link>
           {INBOX_KINDS.map((k) => (
             <Link key={k} href={href({ kind: k })} aria-current={kind === k ? 'page' : undefined} className="tab">

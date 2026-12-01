@@ -45,11 +45,13 @@ export default async function Reviews({ searchParams }: { searchParams: Promise<
         {canWrite(session) ? <NewChangeSet /> : null}
       </header>
 
-      <nav aria-label="Review status" className="mb-4 flex gap-1 overflow-x-auto border-b border-line dark:border-line-dark">
+      <div className="mb-4 border-b border-line dark:border-line-dark">
+      <nav aria-label="Review status" className="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden pb-px">
         {REVIEW_STATUSES.map((s) => (
           <Link key={s} href={`/reviews${withParams(sp, { status: s === 'active' ? undefined : s })}`} aria-current={f.status === s ? 'page' : undefined} className="tab">{STATUS_LABEL[s]}</Link>
         ))}
       </nav>
+      </div>
 
       <form method="get" className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3" aria-label="Filter change sets">
         {f.status !== 'active' ? <input type="hidden" name="status" value={f.status} /> : null}

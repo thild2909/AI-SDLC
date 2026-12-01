@@ -175,7 +175,7 @@ function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'qu
 function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem, { kind: 'approval' }>; canApprove: boolean; principal: string | null }) {
   const p = item.package; const a = item.approval;
   const decide = useDecide();
-  const [missingReason, setMissingReason] = useState(false);
+  const [missingReason, setMissingReason] = useState<'approve' | 'reject' | null>(null);
   const open = item.status === 'open';
   // the submitter may approve the AI's spec / plan draft below T3 (platform rule); otherwise another person must
   const isRequester = principal !== null && a.requestedBy.endsWith(principal) && !requesterMayApprove(a.action, p.riskTier);
@@ -187,8 +187,9 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
     const f = new FormData(e.currentTarget);
     const rationale = String(f.get('rationale') ?? '').trim();
     const reasonCode = String(f.get('reasonCode') ?? '');
-    if (choice === 'reject' && !rationale) { setMissingReason(true); return; }
-    setMissingReason(false);
+    // the platform records a rationale with every approval decision (audit trail), so both buttons need one
+    if (!rationale) { setMissingReason(choice); return; }
+    setMissingReason(null);
     const decision: DecideInput = { decision: choice, packageHash: p.packageHash, ...(rationale ? { rationale } : {}), ...(reasonCode ? { reasonCode: reasonCode as DecideInput['reasonCode'] } : {}) };
     decide.mutate({ id: item.inboxItemId, decision });
   }
@@ -233,10 +234,11 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
               : `You requested this action, so another person with the approver, lead or admin role must approve it.`} The work item waits here until then.</p></Closed>
           ) : alreadyApproved ? <Closed><p>You approved this. It now needs a second, different approver.</p></Closed> : (
             <form onSubmit={submit} className="space-y-3 border-t border-line pt-5 dark:border-line-dark">
-              <label className="flex flex-col gap-1 text-sm">Note <span className="muted text-xs">(required when you request changes)</span>
-                <textarea name="rationale" rows={2} onChange={() => setMissingReason(false)} aria-invalid={missingReason} />
+              <label className="flex flex-col gap-1 text-sm">Reason <span className="muted text-xs">Required. Kept in the audit trail.</span>
+                <textarea name="rationale" rows={2} maxLength={2000} onChange={() => setMissingReason(null)} aria-invalid={missingReason !== null} aria-describedby={missingReason ? 'approval-reason-error' : undefined}
+                  placeholder="e.g. Checked the plan and rollback, looks safe to ship." />
               </label>
-              {missingReason ? <p className="text-sm text-red-700 dark:text-red-400" role="alert">Say what needs to change before requesting changes.</p> : null}
+              {missingReason ? <p id="approval-reason-error" className="text-sm text-red-700 dark:text-red-400" role="alert">{missingReason === 'approve' ? 'Add a short reason for approving.' : 'Say what needs to change.'}</p> : null}
               <details className="text-sm">
                 <summary className="muted cursor-pointer select-none">Reason category</summary>
                 <select name="reasonCode" defaultValue="POLICY_REQUIRED" className="mt-2">{INTERVENTION_REASONS.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}</select>
