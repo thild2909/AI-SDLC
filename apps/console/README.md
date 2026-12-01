@@ -32,8 +32,8 @@ pnpm --filter @msn/console typecheck
 pnpm --filter @msn/console test         # vitest, pure helpers only (no DOM)
 pnpm --filter @msn/console build && pnpm --filter @msn/console start
 
-# local end-to-end (platform from services/platform/README.md)
-MSN_AUTH_DEV_TOKENS="dev=acme:ann:admin|approver|lead|member|auditor" node services/platform/dist/main.js
+# local end-to-end (platform from services/control-plane/platform/README.md)
+MSN_AUTH_DEV_TOKENS="dev=acme:ann:admin|approver|lead|member|auditor" node services/control-plane/platform/dist/main.js
 MSN_CONSOLE_AUTH_MODE=dev MSN_DEV_TOKEN=dev MSN_DEV_SUBJECT=ann MSN_DEV_ROLES=admin,approver,lead,member,auditor pnpm --filter @msn/console start
 ```
 

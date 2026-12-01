@@ -54,7 +54,7 @@ export default function Agents() {
 
       <section className="panel mb-8 p-5" aria-label="Model routing">
         <h2>Model routing tiers</h2>
-        <p className="muted mb-3 text-xs">Defaults of the harness-runner router for the Claude Code adapter (<code className="mono">services/harness-runner/internal/router</code>).</p>
+        <p className="muted mb-3 text-xs">Defaults of the harness-runner router for the Claude Code adapter (<code className="mono">services/execution-plane/harness-runner/internal/router</code>).</p>
         <table className="tbl">
           <thead><tr><th scope="col">Tier</th><th scope="col">Model</th><th scope="col">Typical use</th></tr></thead>
           <tbody>{MODEL_TIERS.map((m) => <tr key={m.tier}><td className="font-medium">{m.tier}</td><td className="mono">{m.model}</td><td>{m.use}</td></tr>)}</tbody>

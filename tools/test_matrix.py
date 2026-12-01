@@ -66,6 +66,7 @@ def suites(e2e: bool) -> list[Suite]:
         Suite("Rust", "guard (cargo test)", [CARGO, "test"], ROOT / "services/execution-plane/guard", "cargo"),
         Suite("TypeScript", "platform (vitest, unit + *.int)", [PNPM, "--filter", "@msn/platform", "test"], ROOT, "vitest"),
         Suite("TypeScript", "tool-gateway (vitest, unit + *.int)", [PNPM, "--filter", "@msn/tool-gateway", "test"], ROOT, "vitest"),
+        Suite("TypeScript", "console (vitest)", [PNPM, "--filter", "@msn/console", "test"], ROOT, "vitest"),
         Suite("Python", "ai (offline)", [PY, "-m", "pytest", "services/intelligence/ai/tests", "-q", "-m", "not integration", "-p", "no:cacheprovider"],
               ROOT, "pytest"),
         Suite("Python", "ai integration", [PY, "-m", "pytest", "services/intelligence/ai/tests", "-q", "-m", "integration", "-p", "no:cacheprovider"],

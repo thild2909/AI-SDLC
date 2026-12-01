@@ -1,7 +1,7 @@
 """FastAPI HTTP surface of the AI service (MSN_HTTP_PORT, default 8090).
 
 * `/healthz` (liveness), `/readyz` (Postgres + memory store reachable)
-* Memory / skills admin endpoints of docs/08 §9 used by the console (services/console/lib/server/ai.ts):
+* Memory / skills admin endpoints of docs/08 §9 used by the console (apps/console/lib/server/ai.ts):
   `GET /v1/memory?q=&domain=&status=&projectId=&limit=`, `GET /v1/memory/{id}:explain`,
   `POST /v1/memory/{id}:transition {to, reason}`, `POST /v1/memory:forget {ids, reason, hard}`,
   `GET /v1/memory/metrics`, `GET /v1/skills`.

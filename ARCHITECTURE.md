@@ -48,7 +48,7 @@ msn-aisdlc/
                                       adapters (Claude Code / Codex CLI), sandbox manager (Docker/K8s Jobs),
                                       hooks, state/checkpoint/journal, breakers, completion guard
       guard/           Rust tonic   — security & parsing core used by harness/policy/tool-gateway
-  services/console/    TS  Next.js  — dashboard (Tailwind + tRPC); sẽ chuyển sang apps/console/ ở bước riêng
+  apps/console/        TS  Next.js  — console/dashboard (Tailwind + tRPC)
   agents/              định nghĩa agent: roles/<role>.md (prose) + roles/<role>.json (metadata có kiểu), skills/*.md, schema/
   data/                dữ liệu có cấu trúc (JSON + JSON Schema): bench/, memory-profiles/, schema/
   db/postgres/migrations/  ·  db/neo4j/

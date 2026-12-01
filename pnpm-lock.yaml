@@ -8,14 +8,14 @@ importers:
 
   .: {}
 
-  services/console:
+  apps/console:
     dependencies:
       '@anthropic-ai/sdk':
         specifier: ^1.15.0
         version: 1.15.0(zod@3.25.76)
       '@msn/platform':
         specifier: workspace:*
-        version: link:../control-plane/platform
+        version: link:../../services/control-plane/platform
       '@tanstack/react-query':
         specifier: '5'
         version: 5.108.4(@types/react@19.3.3)(react@19.3.1)

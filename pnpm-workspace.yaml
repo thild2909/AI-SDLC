@@ -1,5 +1,5 @@
 packages:
   - "services/control-plane/platform"
   - "services/control-plane/tool-gateway"
-  - "services/console"
+  - "apps/console"
   - "packages/ts/*"
