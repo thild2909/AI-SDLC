@@ -343,10 +343,6 @@ export class PlatformGrpcServer {
       }
       return { input: { ...base, operation: `check:${checkId}`, method: checkMethod(checkId), params: { check_id: checkId, capability: str(data.capability) }, result, summary: JSON.stringify({ kind, ...data }).slice(0, 2000) }, bind };
     }
-    const result = kind === 'entropy_report' ? (data.within_thresholds === false ? 'failed' : 'passed') : 'passed';
-    bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
-    return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}), summary: JSON.stringify(data).slice(0, 2000) }, bind };
-  }
     if (kind === 'workspace_diff') {
       // reviews: the task workspace `git diff` is stored as a CAS artifact (the change set source for Code & Reviews)
       const text = typeof data.unified_diff === 'string' ? data.unified_diff : '';
@@ -356,6 +352,10 @@ export class PlatformGrpcServer {
       return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash), diff_sha256: ref.sha256, truncated: data.truncated === true, files: files.length },
         result: 'passed', confidence: 'observed', artifacts: [{ role: 'supporting', sha256: ref.sha256, contentType: 'text/x-diff' }], summary: `workspace diff: ${files.length} file(s)${data.truncated === true ? ' (truncated)' : ''}` }, bind };
     }
+    const result = kind === 'entropy_report' ? (data.within_thresholds === false ? 'failed' : 'passed') : 'passed';
+    bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
+    return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}), summary: JSON.stringify(data).slice(0, 2000) }, bind };
+  }
 
   private toEvidenceInput(raw: Record<string, unknown>, scope: Scope): { input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'proof' | 'verification' | 'supporting' | 'baseline' | 'counterevidence' }> } {
     const principal = str(scope.principal) || 'unknown';
