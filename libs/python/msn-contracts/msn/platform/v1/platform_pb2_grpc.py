@@ -967,3 +967,444 @@ class EventService:
             timeout,
             metadata,
             _registered_method=True)
+
+
+class ReleaseServiceStub:
+    """======================================================================== Deployments (release management)
+    Served by the platform (services/control-plane/platform/src/deployments), called by the Go ReleaseWorkflow /
+    RollbackWorkflow activities. Every rule (pre-checks, promotion order, tier limits, freeze windows, approvals
+    required, risk summary, rollback plan, production evidence → work-item bindings) is evaluated by the platform;
+    the workflow only orchestrates. A "run" is one deployment of a release to one environment (deployment_id).
+    Domain refusals of RPCs returning msn.common.v1.Error are in-band (code != UNSPECIFIED).
+    """
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.PrepareRelease = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/PrepareRelease',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunRef.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunPlan.FromString,
+                _registered_method=True)
+        self.TransitionRelease = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/TransitionRelease',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseTransition.SerializeToString,
+                response_deserializer=msn_dot_common_dot_v1_dot_common__pb2.Error.FromString,
+                _registered_method=True)
+        self.RequestReleaseApproval = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/RequestReleaseApproval',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunRef.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalRef.FromString,
+                _registered_method=True)
+        self.GetReleaseApproval = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/GetReleaseApproval',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalQuery.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalStatus.FromString,
+                _registered_method=True)
+        self.AppendDeploymentLogs = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/AppendDeploymentLogs',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.DeploymentLogs.SerializeToString,
+                response_deserializer=msn_dot_common_dot_v1_dot_common__pb2.Error.FromString,
+                _registered_method=True)
+        self.RecordProductionEvidence = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/RecordProductionEvidence',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ProductionEvidenceRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ProductionEvidenceResult.FromString,
+                _registered_method=True)
+        self.StartRollback = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/StartRollback',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.StartRollbackRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.RollbackRun.FromString,
+                _registered_method=True)
+        self.FinishRollback = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/FinishRollback',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.FinishRollbackRequest.SerializeToString,
+                response_deserializer=msn_dot_common_dot_v1_dot_common__pb2.Error.FromString,
+                _registered_method=True)
+        self.FinalizeWorkItems = channel.unary_unary(
+                '/msn.platform.v1.ReleaseService/FinalizeWorkItems',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.FinalizeWorkItemsRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.FinalizeWorkItemsResult.FromString,
+                _registered_method=True)
+
+
+class ReleaseServiceServicer:
+    """======================================================================== Deployments (release management)
+    Served by the platform (services/control-plane/platform/src/deployments), called by the Go ReleaseWorkflow /
+    RollbackWorkflow activities. Every rule (pre-checks, promotion order, tier limits, freeze windows, approvals
+    required, risk summary, rollback plan, production evidence → work-item bindings) is evaluated by the platform;
+    the workflow only orchestrates. A "run" is one deployment of a release to one environment (deployment_id).
+    Domain refusals of RPCs returning msn.common.v1.Error are in-band (code != UNSPECIFIED).
+    """
+
+    def PrepareRelease(self, request, context):
+        """pre-checks + target + rollback plan
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def TransitionRelease(self, request, context):
+        """release + deployment + item states
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RequestReleaseApproval(self, request, context):
+        """Inbox approval with the risk summary
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetReleaseApproval(self, request, context):
+        """decision + DISTINCT approvers
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def AppendDeploymentLogs(self, request, context):
+        """idempotent on (deployment_id, seq)
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RecordProductionEvidence(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def StartRollback(self, request, context):
+        """rollback record + rollback deployment
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def FinishRollback(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def FinalizeWorkItems(self, request, context):
+        """releasing → done when no lifecycle workflow runs
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_ReleaseServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'PrepareRelease': grpc.unary_unary_rpc_method_handler(
+                    servicer.PrepareRelease,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunRef.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunPlan.SerializeToString,
+            ),
+            'TransitionRelease': grpc.unary_unary_rpc_method_handler(
+                    servicer.TransitionRelease,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseTransition.FromString,
+                    response_serializer=msn_dot_common_dot_v1_dot_common__pb2.Error.SerializeToString,
+            ),
+            'RequestReleaseApproval': grpc.unary_unary_rpc_method_handler(
+                    servicer.RequestReleaseApproval,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunRef.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalRef.SerializeToString,
+            ),
+            'GetReleaseApproval': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetReleaseApproval,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalQuery.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalStatus.SerializeToString,
+            ),
+            'AppendDeploymentLogs': grpc.unary_unary_rpc_method_handler(
+                    servicer.AppendDeploymentLogs,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.DeploymentLogs.FromString,
+                    response_serializer=msn_dot_common_dot_v1_dot_common__pb2.Error.SerializeToString,
+            ),
+            'RecordProductionEvidence': grpc.unary_unary_rpc_method_handler(
+                    servicer.RecordProductionEvidence,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ProductionEvidenceRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ProductionEvidenceResult.SerializeToString,
+            ),
+            'StartRollback': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartRollback,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.StartRollbackRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.RollbackRun.SerializeToString,
+            ),
+            'FinishRollback': grpc.unary_unary_rpc_method_handler(
+                    servicer.FinishRollback,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.FinishRollbackRequest.FromString,
+                    response_serializer=msn_dot_common_dot_v1_dot_common__pb2.Error.SerializeToString,
+            ),
+            'FinalizeWorkItems': grpc.unary_unary_rpc_method_handler(
+                    servicer.FinalizeWorkItems,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.FinalizeWorkItemsRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.FinalizeWorkItemsResult.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'msn.platform.v1.ReleaseService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('msn.platform.v1.ReleaseService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class ReleaseService:
+    """======================================================================== Deployments (release management)
+    Served by the platform (services/control-plane/platform/src/deployments), called by the Go ReleaseWorkflow /
+    RollbackWorkflow activities. Every rule (pre-checks, promotion order, tier limits, freeze windows, approvals
+    required, risk summary, rollback plan, production evidence → work-item bindings) is evaluated by the platform;
+    the workflow only orchestrates. A "run" is one deployment of a release to one environment (deployment_id).
+    Domain refusals of RPCs returning msn.common.v1.Error are in-band (code != UNSPECIFIED).
+    """
+
+    @staticmethod
+    def PrepareRelease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/PrepareRelease',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunRef.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunPlan.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def TransitionRelease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/TransitionRelease',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseTransition.SerializeToString,
+            msn_dot_common_dot_v1_dot_common__pb2.Error.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RequestReleaseApproval(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/RequestReleaseApproval',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseRunRef.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalRef.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetReleaseApproval(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/GetReleaseApproval',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalQuery.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.ReleaseApprovalStatus.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AppendDeploymentLogs(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/AppendDeploymentLogs',
+            msn_dot_platform_dot_v1_dot_platform__pb2.DeploymentLogs.SerializeToString,
+            msn_dot_common_dot_v1_dot_common__pb2.Error.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RecordProductionEvidence(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/RecordProductionEvidence',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ProductionEvidenceRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.ProductionEvidenceResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartRollback(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/StartRollback',
+            msn_dot_platform_dot_v1_dot_platform__pb2.StartRollbackRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.RollbackRun.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def FinishRollback(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/FinishRollback',
+            msn_dot_platform_dot_v1_dot_platform__pb2.FinishRollbackRequest.SerializeToString,
+            msn_dot_common_dot_v1_dot_common__pb2.Error.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def FinalizeWorkItems(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.ReleaseService/FinalizeWorkItems',
+            msn_dot_platform_dot_v1_dot_platform__pb2.FinalizeWorkItemsRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.FinalizeWorkItemsResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)

@@ -319,6 +319,142 @@ func (x *WorkflowState) GetPendingSignals() []string {
 	return nil
 }
 
+type StartReleaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scope         *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	ReleaseId     string                 `protobuf:"bytes,2,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
+	DeploymentId  string                 `protobuf:"bytes,3,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StartReleaseRequest) Reset() {
+	*x = StartReleaseRequest{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartReleaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartReleaseRequest) ProtoMessage() {}
+
+func (x *StartReleaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartReleaseRequest.ProtoReflect.Descriptor instead.
+func (*StartReleaseRequest) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *StartReleaseRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *StartReleaseRequest) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *StartReleaseRequest) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+type RollbackReleaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scope         *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	ReleaseId     string                 `protobuf:"bytes,2,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
+	DeploymentId  string                 `protobuf:"bytes,3,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Actor         string                 `protobuf:"bytes,5,opt,name=actor,proto3" json:"actor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RollbackReleaseRequest) Reset() {
+	*x = RollbackReleaseRequest{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RollbackReleaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RollbackReleaseRequest) ProtoMessage() {}
+
+func (x *RollbackReleaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RollbackReleaseRequest.ProtoReflect.Descriptor instead.
+func (*RollbackReleaseRequest) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *RollbackReleaseRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *RollbackReleaseRequest) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *RollbackReleaseRequest) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *RollbackReleaseRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *RollbackReleaseRequest) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
 var File_msn_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_msn_orchestrator_v1_orchestrator_proto_rawDesc = "" +
@@ -349,11 +485,25 @@ const file_msn_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\x05phase\x18\x02 \x01(\tR\x05phase\x12\x16\n" +
 	"\x06status\x18\x03 \x01(\tR\x06status\x12/\n" +
 	"\x06detail\x18\x04 \x01(\v2\x17.google.protobuf.StructR\x06detail\x12'\n" +
-	"\x0fpending_signals\x18\x05 \x03(\tR\x0ependingSignals2\x8b\x02\n" +
+	"\x0fpending_signals\x18\x05 \x03(\tR\x0ependingSignals\"\x8b\x01\n" +
+	"\x13StartReleaseRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x02 \x01(\tR\treleaseId\x12#\n" +
+	"\rdeployment_id\x18\x03 \x01(\tR\fdeploymentId\"\xbc\x01\n" +
+	"\x16RollbackReleaseRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x02 \x01(\tR\treleaseId\x12#\n" +
+	"\rdeployment_id\x18\x03 \x01(\tR\fdeploymentId\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05actor\x18\x05 \x01(\tR\x05actor2\xc9\x03\n" +
 	"\x13OrchestratorService\x12^\n" +
 	"\x0eSubmitWorkItem\x12*.msn.orchestrator.v1.SubmitWorkItemRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12B\n" +
 	"\x06Signal\x12\".msn.orchestrator.v1.SignalRequest\x1a\x14.msn.common.v1.Error\x12P\n" +
-	"\bDescribe\x12 .msn.orchestrator.v1.WorkflowRef\x1a\".msn.orchestrator.v1.WorkflowStateBZZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1b\x06proto3"
+	"\bDescribe\x12 .msn.orchestrator.v1.WorkflowRef\x1a\".msn.orchestrator.v1.WorkflowState\x12Z\n" +
+	"\fStartRelease\x12(.msn.orchestrator.v1.StartReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12`\n" +
+	"\x0fRequestRollback\x12+.msn.orchestrator.v1.RollbackReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRefBZZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1b\x06proto3"
 
 var (
 	file_msn_orchestrator_v1_orchestrator_proto_rawDescOnce sync.Once
@@ -367,33 +517,41 @@ func file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP() []byte {
 	return file_msn_orchestrator_v1_orchestrator_proto_rawDescData
 }
 
-var file_msn_orchestrator_v1_orchestrator_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_msn_orchestrator_v1_orchestrator_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_msn_orchestrator_v1_orchestrator_proto_goTypes = []any{
-	(*SubmitWorkItemRequest)(nil), // 0: msn.orchestrator.v1.SubmitWorkItemRequest
-	(*WorkflowRef)(nil),           // 1: msn.orchestrator.v1.WorkflowRef
-	(*SignalRequest)(nil),         // 2: msn.orchestrator.v1.SignalRequest
-	(*WorkflowState)(nil),         // 3: msn.orchestrator.v1.WorkflowState
-	(*v1.TenantScope)(nil),        // 4: msn.common.v1.TenantScope
-	(*structpb.Struct)(nil),       // 5: google.protobuf.Struct
-	(*v1.Error)(nil),              // 6: msn.common.v1.Error
+	(*SubmitWorkItemRequest)(nil),  // 0: msn.orchestrator.v1.SubmitWorkItemRequest
+	(*WorkflowRef)(nil),            // 1: msn.orchestrator.v1.WorkflowRef
+	(*SignalRequest)(nil),          // 2: msn.orchestrator.v1.SignalRequest
+	(*WorkflowState)(nil),          // 3: msn.orchestrator.v1.WorkflowState
+	(*StartReleaseRequest)(nil),    // 4: msn.orchestrator.v1.StartReleaseRequest
+	(*RollbackReleaseRequest)(nil), // 5: msn.orchestrator.v1.RollbackReleaseRequest
+	(*v1.TenantScope)(nil),         // 6: msn.common.v1.TenantScope
+	(*structpb.Struct)(nil),        // 7: google.protobuf.Struct
+	(*v1.Error)(nil),               // 8: msn.common.v1.Error
 }
 var file_msn_orchestrator_v1_orchestrator_proto_depIdxs = []int32{
-	4, // 0: msn.orchestrator.v1.SubmitWorkItemRequest.scope:type_name -> msn.common.v1.TenantScope
-	1, // 1: msn.orchestrator.v1.SignalRequest.ref:type_name -> msn.orchestrator.v1.WorkflowRef
-	5, // 2: msn.orchestrator.v1.SignalRequest.payload:type_name -> google.protobuf.Struct
-	1, // 3: msn.orchestrator.v1.WorkflowState.ref:type_name -> msn.orchestrator.v1.WorkflowRef
-	5, // 4: msn.orchestrator.v1.WorkflowState.detail:type_name -> google.protobuf.Struct
-	0, // 5: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:input_type -> msn.orchestrator.v1.SubmitWorkItemRequest
-	2, // 6: msn.orchestrator.v1.OrchestratorService.Signal:input_type -> msn.orchestrator.v1.SignalRequest
-	1, // 7: msn.orchestrator.v1.OrchestratorService.Describe:input_type -> msn.orchestrator.v1.WorkflowRef
-	1, // 8: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:output_type -> msn.orchestrator.v1.WorkflowRef
-	6, // 9: msn.orchestrator.v1.OrchestratorService.Signal:output_type -> msn.common.v1.Error
-	3, // 10: msn.orchestrator.v1.OrchestratorService.Describe:output_type -> msn.orchestrator.v1.WorkflowState
-	8, // [8:11] is the sub-list for method output_type
-	5, // [5:8] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	6,  // 0: msn.orchestrator.v1.SubmitWorkItemRequest.scope:type_name -> msn.common.v1.TenantScope
+	1,  // 1: msn.orchestrator.v1.SignalRequest.ref:type_name -> msn.orchestrator.v1.WorkflowRef
+	7,  // 2: msn.orchestrator.v1.SignalRequest.payload:type_name -> google.protobuf.Struct
+	1,  // 3: msn.orchestrator.v1.WorkflowState.ref:type_name -> msn.orchestrator.v1.WorkflowRef
+	7,  // 4: msn.orchestrator.v1.WorkflowState.detail:type_name -> google.protobuf.Struct
+	6,  // 5: msn.orchestrator.v1.StartReleaseRequest.scope:type_name -> msn.common.v1.TenantScope
+	6,  // 6: msn.orchestrator.v1.RollbackReleaseRequest.scope:type_name -> msn.common.v1.TenantScope
+	0,  // 7: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:input_type -> msn.orchestrator.v1.SubmitWorkItemRequest
+	2,  // 8: msn.orchestrator.v1.OrchestratorService.Signal:input_type -> msn.orchestrator.v1.SignalRequest
+	1,  // 9: msn.orchestrator.v1.OrchestratorService.Describe:input_type -> msn.orchestrator.v1.WorkflowRef
+	4,  // 10: msn.orchestrator.v1.OrchestratorService.StartRelease:input_type -> msn.orchestrator.v1.StartReleaseRequest
+	5,  // 11: msn.orchestrator.v1.OrchestratorService.RequestRollback:input_type -> msn.orchestrator.v1.RollbackReleaseRequest
+	1,  // 12: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:output_type -> msn.orchestrator.v1.WorkflowRef
+	8,  // 13: msn.orchestrator.v1.OrchestratorService.Signal:output_type -> msn.common.v1.Error
+	3,  // 14: msn.orchestrator.v1.OrchestratorService.Describe:output_type -> msn.orchestrator.v1.WorkflowState
+	1,  // 15: msn.orchestrator.v1.OrchestratorService.StartRelease:output_type -> msn.orchestrator.v1.WorkflowRef
+	1,  // 16: msn.orchestrator.v1.OrchestratorService.RequestRollback:output_type -> msn.orchestrator.v1.WorkflowRef
+	12, // [12:17] is the sub-list for method output_type
+	7,  // [7:12] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_msn_orchestrator_v1_orchestrator_proto_init() }
@@ -407,7 +565,7 @@ func file_msn_orchestrator_v1_orchestrator_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_orchestrator_v1_orchestrator_proto_rawDesc), len(file_msn_orchestrator_v1_orchestrator_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

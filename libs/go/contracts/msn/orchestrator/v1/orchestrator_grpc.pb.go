@@ -20,9 +20,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	OrchestratorService_SubmitWorkItem_FullMethodName = "/msn.orchestrator.v1.OrchestratorService/SubmitWorkItem"
-	OrchestratorService_Signal_FullMethodName         = "/msn.orchestrator.v1.OrchestratorService/Signal"
-	OrchestratorService_Describe_FullMethodName       = "/msn.orchestrator.v1.OrchestratorService/Describe"
+	OrchestratorService_SubmitWorkItem_FullMethodName  = "/msn.orchestrator.v1.OrchestratorService/SubmitWorkItem"
+	OrchestratorService_Signal_FullMethodName          = "/msn.orchestrator.v1.OrchestratorService/Signal"
+	OrchestratorService_Describe_FullMethodName        = "/msn.orchestrator.v1.OrchestratorService/Describe"
+	OrchestratorService_StartRelease_FullMethodName    = "/msn.orchestrator.v1.OrchestratorService/StartRelease"
+	OrchestratorService_RequestRollback_FullMethodName = "/msn.orchestrator.v1.OrchestratorService/RequestRollback"
 )
 
 // OrchestratorServiceClient is the client API for OrchestratorService service.
@@ -36,6 +38,10 @@ type OrchestratorServiceClient interface {
 	SubmitWorkItem(ctx context.Context, in *SubmitWorkItemRequest, opts ...grpc.CallOption) (*WorkflowRef, error)
 	Signal(ctx context.Context, in *SignalRequest, opts ...grpc.CallOption) (*v1.Error, error)
 	Describe(ctx context.Context, in *WorkflowRef, opts ...grpc.CallOption) (*WorkflowState, error)
+	// Deployments: ReleaseWorkflow (id rel-<tenant>-<deployment_id>); signals approval_decided | cancel | rollback via Signal.
+	StartRelease(ctx context.Context, in *StartReleaseRequest, opts ...grpc.CallOption) (*WorkflowRef, error)
+	// Manual rollback: signals `rollback` to a running ReleaseWorkflow, else starts RollbackWorkflow (id rb-<tenant>-<deployment_id>).
+	RequestRollback(ctx context.Context, in *RollbackReleaseRequest, opts ...grpc.CallOption) (*WorkflowRef, error)
 }
 
 type orchestratorServiceClient struct {
@@ -76,6 +82,26 @@ func (c *orchestratorServiceClient) Describe(ctx context.Context, in *WorkflowRe
 	return out, nil
 }
 
+func (c *orchestratorServiceClient) StartRelease(ctx context.Context, in *StartReleaseRequest, opts ...grpc.CallOption) (*WorkflowRef, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowRef)
+	err := c.cc.Invoke(ctx, OrchestratorService_StartRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orchestratorServiceClient) RequestRollback(ctx context.Context, in *RollbackReleaseRequest, opts ...grpc.CallOption) (*WorkflowRef, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowRef)
+	err := c.cc.Invoke(ctx, OrchestratorService_RequestRollback_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OrchestratorServiceServer is the server API for OrchestratorService service.
 // All implementations must embed UnimplementedOrchestratorServiceServer
 // for forward compatibility.
@@ -87,6 +113,10 @@ type OrchestratorServiceServer interface {
 	SubmitWorkItem(context.Context, *SubmitWorkItemRequest) (*WorkflowRef, error)
 	Signal(context.Context, *SignalRequest) (*v1.Error, error)
 	Describe(context.Context, *WorkflowRef) (*WorkflowState, error)
+	// Deployments: ReleaseWorkflow (id rel-<tenant>-<deployment_id>); signals approval_decided | cancel | rollback via Signal.
+	StartRelease(context.Context, *StartReleaseRequest) (*WorkflowRef, error)
+	// Manual rollback: signals `rollback` to a running ReleaseWorkflow, else starts RollbackWorkflow (id rb-<tenant>-<deployment_id>).
+	RequestRollback(context.Context, *RollbackReleaseRequest) (*WorkflowRef, error)
 	mustEmbedUnimplementedOrchestratorServiceServer()
 }
 
@@ -105,6 +135,12 @@ func (UnimplementedOrchestratorServiceServer) Signal(context.Context, *SignalReq
 }
 func (UnimplementedOrchestratorServiceServer) Describe(context.Context, *WorkflowRef) (*WorkflowState, error) {
 	return nil, status.Error(codes.Unimplemented, "method Describe not implemented")
+}
+func (UnimplementedOrchestratorServiceServer) StartRelease(context.Context, *StartReleaseRequest) (*WorkflowRef, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartRelease not implemented")
+}
+func (UnimplementedOrchestratorServiceServer) RequestRollback(context.Context, *RollbackReleaseRequest) (*WorkflowRef, error) {
+	return nil, status.Error(codes.Unimplemented, "method RequestRollback not implemented")
 }
 func (UnimplementedOrchestratorServiceServer) mustEmbedUnimplementedOrchestratorServiceServer() {}
 func (UnimplementedOrchestratorServiceServer) testEmbeddedByValue()                             {}
@@ -181,6 +217,42 @@ func _OrchestratorService_Describe_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrchestratorService_StartRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrchestratorServiceServer).StartRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrchestratorService_StartRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrchestratorServiceServer).StartRelease(ctx, req.(*StartReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrchestratorService_RequestRollback_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RollbackReleaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrchestratorServiceServer).RequestRollback(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrchestratorService_RequestRollback_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrchestratorServiceServer).RequestRollback(ctx, req.(*RollbackReleaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OrchestratorService_ServiceDesc is the grpc.ServiceDesc for OrchestratorService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -199,6 +271,14 @@ var OrchestratorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Describe",
 			Handler:    _OrchestratorService_Describe_Handler,
+		},
+		{
+			MethodName: "StartRelease",
+			Handler:    _OrchestratorService_StartRelease_Handler,
+		},
+		{
+			MethodName: "RequestRollback",
+			Handler:    _OrchestratorService_RequestRollback_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

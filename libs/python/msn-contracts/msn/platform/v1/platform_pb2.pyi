@@ -316,3 +316,273 @@ class InboxItemRef(_message.Message):
     INBOX_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
     inbox_item_id: str
     def __init__(self, inbox_item_id: _Optional[str] = ...) -> None: ...
+
+class ReleaseRunRef(_message.Message):
+    __slots__ = ("tenant_id", "release_id", "deployment_id")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    release_id: str
+    deployment_id: str
+    def __init__(self, tenant_id: _Optional[str] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ...) -> None: ...
+
+class ReleaseArtifact(_message.Message):
+    __slots__ = ("name", "digest")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    DIGEST_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    digest: str
+    def __init__(self, name: _Optional[str] = ..., digest: _Optional[str] = ...) -> None: ...
+
+class ReleaseWorkItem(_message.Message):
+    __slots__ = ("work_item_id", "title", "tier", "status", "gates_passed", "reasons")
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    TIER_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    GATES_PASSED_FIELD_NUMBER: _ClassVar[int]
+    REASONS_FIELD_NUMBER: _ClassVar[int]
+    work_item_id: str
+    title: str
+    tier: str
+    status: str
+    gates_passed: bool
+    reasons: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, work_item_id: _Optional[str] = ..., title: _Optional[str] = ..., tier: _Optional[str] = ..., status: _Optional[str] = ..., gates_passed: _Optional[bool] = ..., reasons: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class RollbackPlan(_message.Message):
+    __slots__ = ("strategy", "to_release_id", "to_version", "artifacts", "steps", "previous_deployment_id")
+    STRATEGY_FIELD_NUMBER: _ClassVar[int]
+    TO_RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    TO_VERSION_FIELD_NUMBER: _ClassVar[int]
+    ARTIFACTS_FIELD_NUMBER: _ClassVar[int]
+    STEPS_FIELD_NUMBER: _ClassVar[int]
+    PREVIOUS_DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    strategy: str
+    to_release_id: str
+    to_version: str
+    artifacts: _containers.RepeatedCompositeFieldContainer[ReleaseArtifact]
+    steps: _containers.RepeatedScalarFieldContainer[str]
+    previous_deployment_id: str
+    def __init__(self, strategy: _Optional[str] = ..., to_release_id: _Optional[str] = ..., to_version: _Optional[str] = ..., artifacts: _Optional[_Iterable[_Union[ReleaseArtifact, _Mapping]]] = ..., steps: _Optional[_Iterable[str]] = ..., previous_deployment_id: _Optional[str] = ...) -> None: ...
+
+class ReleaseRunPlan(_message.Message):
+    __slots__ = ("release_id", "version", "project_id", "deployment_id", "environment_id", "environment_name", "environment_kind", "production", "max_tier", "driver", "target_config", "artifacts", "work_items", "rollback_plan", "required_approvals", "ready", "blockers", "frozen_until", "release_status", "deployment_status")
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    PROJECT_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_NAME_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_KIND_FIELD_NUMBER: _ClassVar[int]
+    PRODUCTION_FIELD_NUMBER: _ClassVar[int]
+    MAX_TIER_FIELD_NUMBER: _ClassVar[int]
+    DRIVER_FIELD_NUMBER: _ClassVar[int]
+    TARGET_CONFIG_FIELD_NUMBER: _ClassVar[int]
+    ARTIFACTS_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEMS_FIELD_NUMBER: _ClassVar[int]
+    ROLLBACK_PLAN_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_APPROVALS_FIELD_NUMBER: _ClassVar[int]
+    READY_FIELD_NUMBER: _ClassVar[int]
+    BLOCKERS_FIELD_NUMBER: _ClassVar[int]
+    FROZEN_UNTIL_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_STATUS_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_STATUS_FIELD_NUMBER: _ClassVar[int]
+    release_id: str
+    version: str
+    project_id: str
+    deployment_id: str
+    environment_id: str
+    environment_name: str
+    environment_kind: str
+    production: bool
+    max_tier: str
+    driver: str
+    target_config: _struct_pb2.Struct
+    artifacts: _containers.RepeatedCompositeFieldContainer[ReleaseArtifact]
+    work_items: _containers.RepeatedCompositeFieldContainer[ReleaseWorkItem]
+    rollback_plan: RollbackPlan
+    required_approvals: int
+    ready: bool
+    blockers: _containers.RepeatedScalarFieldContainer[str]
+    frozen_until: str
+    release_status: str
+    deployment_status: str
+    def __init__(self, release_id: _Optional[str] = ..., version: _Optional[str] = ..., project_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., environment_id: _Optional[str] = ..., environment_name: _Optional[str] = ..., environment_kind: _Optional[str] = ..., production: _Optional[bool] = ..., max_tier: _Optional[str] = ..., driver: _Optional[str] = ..., target_config: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., artifacts: _Optional[_Iterable[_Union[ReleaseArtifact, _Mapping]]] = ..., work_items: _Optional[_Iterable[_Union[ReleaseWorkItem, _Mapping]]] = ..., rollback_plan: _Optional[_Union[RollbackPlan, _Mapping]] = ..., required_approvals: _Optional[int] = ..., ready: _Optional[bool] = ..., blockers: _Optional[_Iterable[str]] = ..., frozen_until: _Optional[str] = ..., release_status: _Optional[str] = ..., deployment_status: _Optional[str] = ...) -> None: ...
+
+class ReleaseTransition(_message.Message):
+    __slots__ = ("tenant_id", "release_id", "deployment_id", "to", "reason", "actor", "detail")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    TO_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    ACTOR_FIELD_NUMBER: _ClassVar[int]
+    DETAIL_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    release_id: str
+    deployment_id: str
+    to: str
+    reason: str
+    actor: str
+    detail: _struct_pb2.Struct
+    def __init__(self, tenant_id: _Optional[str] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., to: _Optional[str] = ..., reason: _Optional[str] = ..., actor: _Optional[str] = ..., detail: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ...) -> None: ...
+
+class ReleaseApprovalRef(_message.Message):
+    __slots__ = ("inbox_item_id", "approval_id", "required_approvals", "auto_approved", "package_hash")
+    INBOX_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    APPROVAL_ID_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_APPROVALS_FIELD_NUMBER: _ClassVar[int]
+    AUTO_APPROVED_FIELD_NUMBER: _ClassVar[int]
+    PACKAGE_HASH_FIELD_NUMBER: _ClassVar[int]
+    inbox_item_id: str
+    approval_id: str
+    required_approvals: int
+    auto_approved: bool
+    package_hash: str
+    def __init__(self, inbox_item_id: _Optional[str] = ..., approval_id: _Optional[str] = ..., required_approvals: _Optional[int] = ..., auto_approved: _Optional[bool] = ..., package_hash: _Optional[str] = ...) -> None: ...
+
+class ReleaseApprovalQuery(_message.Message):
+    __slots__ = ("tenant_id", "approval_id")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    APPROVAL_ID_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    approval_id: str
+    def __init__(self, tenant_id: _Optional[str] = ..., approval_id: _Optional[str] = ...) -> None: ...
+
+class ReleaseApprovalStatus(_message.Message):
+    __slots__ = ("decision", "approvers", "required_approvals", "rationale")
+    DECISION_FIELD_NUMBER: _ClassVar[int]
+    APPROVERS_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_APPROVALS_FIELD_NUMBER: _ClassVar[int]
+    RATIONALE_FIELD_NUMBER: _ClassVar[int]
+    decision: str
+    approvers: _containers.RepeatedScalarFieldContainer[str]
+    required_approvals: int
+    rationale: str
+    def __init__(self, decision: _Optional[str] = ..., approvers: _Optional[_Iterable[str]] = ..., required_approvals: _Optional[int] = ..., rationale: _Optional[str] = ...) -> None: ...
+
+class DeploymentLogLine(_message.Message):
+    __slots__ = ("seq", "at", "stream", "line")
+    SEQ_FIELD_NUMBER: _ClassVar[int]
+    AT_FIELD_NUMBER: _ClassVar[int]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    LINE_FIELD_NUMBER: _ClassVar[int]
+    seq: int
+    at: str
+    stream: str
+    line: str
+    def __init__(self, seq: _Optional[int] = ..., at: _Optional[str] = ..., stream: _Optional[str] = ..., line: _Optional[str] = ...) -> None: ...
+
+class DeploymentLogs(_message.Message):
+    __slots__ = ("tenant_id", "deployment_id", "lines")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    LINES_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    deployment_id: str
+    lines: _containers.RepeatedCompositeFieldContainer[DeploymentLogLine]
+    def __init__(self, tenant_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., lines: _Optional[_Iterable[_Union[DeploymentLogLine, _Mapping]]] = ...) -> None: ...
+
+class ProductionEvidenceRequest(_message.Message):
+    __slots__ = ("tenant_id", "deployment_id", "kind", "passed", "examined", "total", "observations", "summary")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    EXAMINED_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_FIELD_NUMBER: _ClassVar[int]
+    OBSERVATIONS_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    deployment_id: str
+    kind: str
+    passed: bool
+    examined: int
+    total: int
+    observations: _struct_pb2.Struct
+    summary: str
+    def __init__(self, tenant_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., kind: _Optional[str] = ..., passed: _Optional[bool] = ..., examined: _Optional[int] = ..., total: _Optional[int] = ..., observations: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., summary: _Optional[str] = ...) -> None: ...
+
+class ProductionEvidenceResult(_message.Message):
+    __slots__ = ("evidence_id", "method", "work_item_ids", "evidence_version")
+    EVIDENCE_ID_FIELD_NUMBER: _ClassVar[int]
+    METHOD_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_IDS_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_VERSION_FIELD_NUMBER: _ClassVar[int]
+    evidence_id: str
+    method: str
+    work_item_ids: _containers.RepeatedScalarFieldContainer[str]
+    evidence_version: int
+    def __init__(self, evidence_id: _Optional[str] = ..., method: _Optional[str] = ..., work_item_ids: _Optional[_Iterable[str]] = ..., evidence_version: _Optional[int] = ...) -> None: ...
+
+class StartRollbackRequest(_message.Message):
+    __slots__ = ("tenant_id", "release_id", "deployment_id", "trigger", "reason", "requested_by")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    REQUESTED_BY_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    release_id: str
+    deployment_id: str
+    trigger: str
+    reason: str
+    requested_by: str
+    def __init__(self, tenant_id: _Optional[str] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., trigger: _Optional[str] = ..., reason: _Optional[str] = ..., requested_by: _Optional[str] = ...) -> None: ...
+
+class RollbackRun(_message.Message):
+    __slots__ = ("rollback_id", "rollback_deployment_id", "plan", "driver", "target_config", "environment_id")
+    ROLLBACK_ID_FIELD_NUMBER: _ClassVar[int]
+    ROLLBACK_DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    PLAN_FIELD_NUMBER: _ClassVar[int]
+    DRIVER_FIELD_NUMBER: _ClassVar[int]
+    TARGET_CONFIG_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    rollback_id: str
+    rollback_deployment_id: str
+    plan: RollbackPlan
+    driver: str
+    target_config: _struct_pb2.Struct
+    environment_id: str
+    def __init__(self, rollback_id: _Optional[str] = ..., rollback_deployment_id: _Optional[str] = ..., plan: _Optional[_Union[RollbackPlan, _Mapping]] = ..., driver: _Optional[str] = ..., target_config: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., environment_id: _Optional[str] = ...) -> None: ...
+
+class FinishRollbackRequest(_message.Message):
+    __slots__ = ("tenant_id", "rollback_id", "succeeded", "error")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    ROLLBACK_ID_FIELD_NUMBER: _ClassVar[int]
+    SUCCEEDED_FIELD_NUMBER: _ClassVar[int]
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    rollback_id: str
+    succeeded: bool
+    error: str
+    def __init__(self, tenant_id: _Optional[str] = ..., rollback_id: _Optional[str] = ..., succeeded: _Optional[bool] = ..., error: _Optional[str] = ...) -> None: ...
+
+class FinalizeWorkItemsRequest(_message.Message):
+    __slots__ = ("tenant_id", "deployment_id", "work_item_ids")
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_IDS_FIELD_NUMBER: _ClassVar[int]
+    tenant_id: str
+    deployment_id: str
+    work_item_ids: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, tenant_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., work_item_ids: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class WorkItemFinalization(_message.Message):
+    __slots__ = ("work_item_id", "status", "reason")
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    work_item_id: str
+    status: str
+    reason: str
+    def __init__(self, work_item_id: _Optional[str] = ..., status: _Optional[str] = ..., reason: _Optional[str] = ...) -> None: ...
+
+class FinalizeWorkItemsResult(_message.Message):
+    __slots__ = ("items",)
+    ITEMS_FIELD_NUMBER: _ClassVar[int]
+    items: _containers.RepeatedCompositeFieldContainer[WorkItemFinalization]
+    def __init__(self, items: _Optional[_Iterable[_Union[WorkItemFinalization, _Mapping]]] = ...) -> None: ...

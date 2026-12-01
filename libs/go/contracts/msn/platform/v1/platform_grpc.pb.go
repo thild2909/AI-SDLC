@@ -1043,3 +1043,423 @@ var EventService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "msn/platform/v1/platform.proto",
 }
+
+const (
+	ReleaseService_PrepareRelease_FullMethodName           = "/msn.platform.v1.ReleaseService/PrepareRelease"
+	ReleaseService_TransitionRelease_FullMethodName        = "/msn.platform.v1.ReleaseService/TransitionRelease"
+	ReleaseService_RequestReleaseApproval_FullMethodName   = "/msn.platform.v1.ReleaseService/RequestReleaseApproval"
+	ReleaseService_GetReleaseApproval_FullMethodName       = "/msn.platform.v1.ReleaseService/GetReleaseApproval"
+	ReleaseService_AppendDeploymentLogs_FullMethodName     = "/msn.platform.v1.ReleaseService/AppendDeploymentLogs"
+	ReleaseService_RecordProductionEvidence_FullMethodName = "/msn.platform.v1.ReleaseService/RecordProductionEvidence"
+	ReleaseService_StartRollback_FullMethodName            = "/msn.platform.v1.ReleaseService/StartRollback"
+	ReleaseService_FinishRollback_FullMethodName           = "/msn.platform.v1.ReleaseService/FinishRollback"
+	ReleaseService_FinalizeWorkItems_FullMethodName        = "/msn.platform.v1.ReleaseService/FinalizeWorkItems"
+)
+
+// ReleaseServiceClient is the client API for ReleaseService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// ======================================================================== Deployments (release management)
+// Served by the platform (services/control-plane/platform/src/deployments), called by the Go ReleaseWorkflow /
+// RollbackWorkflow activities. Every rule (pre-checks, promotion order, tier limits, freeze windows, approvals
+// required, risk summary, rollback plan, production evidence → work-item bindings) is evaluated by the platform;
+// the workflow only orchestrates. A "run" is one deployment of a release to one environment (deployment_id).
+// Domain refusals of RPCs returning msn.common.v1.Error are in-band (code != UNSPECIFIED).
+type ReleaseServiceClient interface {
+	PrepareRelease(ctx context.Context, in *ReleaseRunRef, opts ...grpc.CallOption) (*ReleaseRunPlan, error)
+	TransitionRelease(ctx context.Context, in *ReleaseTransition, opts ...grpc.CallOption) (*v1.Error, error)
+	RequestReleaseApproval(ctx context.Context, in *ReleaseRunRef, opts ...grpc.CallOption) (*ReleaseApprovalRef, error)
+	GetReleaseApproval(ctx context.Context, in *ReleaseApprovalQuery, opts ...grpc.CallOption) (*ReleaseApprovalStatus, error)
+	AppendDeploymentLogs(ctx context.Context, in *DeploymentLogs, opts ...grpc.CallOption) (*v1.Error, error)
+	RecordProductionEvidence(ctx context.Context, in *ProductionEvidenceRequest, opts ...grpc.CallOption) (*ProductionEvidenceResult, error)
+	StartRollback(ctx context.Context, in *StartRollbackRequest, opts ...grpc.CallOption) (*RollbackRun, error)
+	FinishRollback(ctx context.Context, in *FinishRollbackRequest, opts ...grpc.CallOption) (*v1.Error, error)
+	FinalizeWorkItems(ctx context.Context, in *FinalizeWorkItemsRequest, opts ...grpc.CallOption) (*FinalizeWorkItemsResult, error)
+}
+
+type releaseServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewReleaseServiceClient(cc grpc.ClientConnInterface) ReleaseServiceClient {
+	return &releaseServiceClient{cc}
+}
+
+func (c *releaseServiceClient) PrepareRelease(ctx context.Context, in *ReleaseRunRef, opts ...grpc.CallOption) (*ReleaseRunPlan, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReleaseRunPlan)
+	err := c.cc.Invoke(ctx, ReleaseService_PrepareRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) TransitionRelease(ctx context.Context, in *ReleaseTransition, opts ...grpc.CallOption) (*v1.Error, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Error)
+	err := c.cc.Invoke(ctx, ReleaseService_TransitionRelease_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) RequestReleaseApproval(ctx context.Context, in *ReleaseRunRef, opts ...grpc.CallOption) (*ReleaseApprovalRef, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReleaseApprovalRef)
+	err := c.cc.Invoke(ctx, ReleaseService_RequestReleaseApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) GetReleaseApproval(ctx context.Context, in *ReleaseApprovalQuery, opts ...grpc.CallOption) (*ReleaseApprovalStatus, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReleaseApprovalStatus)
+	err := c.cc.Invoke(ctx, ReleaseService_GetReleaseApproval_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) AppendDeploymentLogs(ctx context.Context, in *DeploymentLogs, opts ...grpc.CallOption) (*v1.Error, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Error)
+	err := c.cc.Invoke(ctx, ReleaseService_AppendDeploymentLogs_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) RecordProductionEvidence(ctx context.Context, in *ProductionEvidenceRequest, opts ...grpc.CallOption) (*ProductionEvidenceResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProductionEvidenceResult)
+	err := c.cc.Invoke(ctx, ReleaseService_RecordProductionEvidence_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) StartRollback(ctx context.Context, in *StartRollbackRequest, opts ...grpc.CallOption) (*RollbackRun, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RollbackRun)
+	err := c.cc.Invoke(ctx, ReleaseService_StartRollback_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) FinishRollback(ctx context.Context, in *FinishRollbackRequest, opts ...grpc.CallOption) (*v1.Error, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.Error)
+	err := c.cc.Invoke(ctx, ReleaseService_FinishRollback_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) FinalizeWorkItems(ctx context.Context, in *FinalizeWorkItemsRequest, opts ...grpc.CallOption) (*FinalizeWorkItemsResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FinalizeWorkItemsResult)
+	err := c.cc.Invoke(ctx, ReleaseService_FinalizeWorkItems_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// ReleaseServiceServer is the server API for ReleaseService service.
+// All implementations must embed UnimplementedReleaseServiceServer
+// for forward compatibility.
+//
+// ======================================================================== Deployments (release management)
+// Served by the platform (services/control-plane/platform/src/deployments), called by the Go ReleaseWorkflow /
+// RollbackWorkflow activities. Every rule (pre-checks, promotion order, tier limits, freeze windows, approvals
+// required, risk summary, rollback plan, production evidence → work-item bindings) is evaluated by the platform;
+// the workflow only orchestrates. A "run" is one deployment of a release to one environment (deployment_id).
+// Domain refusals of RPCs returning msn.common.v1.Error are in-band (code != UNSPECIFIED).
+type ReleaseServiceServer interface {
+	PrepareRelease(context.Context, *ReleaseRunRef) (*ReleaseRunPlan, error)
+	TransitionRelease(context.Context, *ReleaseTransition) (*v1.Error, error)
+	RequestReleaseApproval(context.Context, *ReleaseRunRef) (*ReleaseApprovalRef, error)
+	GetReleaseApproval(context.Context, *ReleaseApprovalQuery) (*ReleaseApprovalStatus, error)
+	AppendDeploymentLogs(context.Context, *DeploymentLogs) (*v1.Error, error)
+	RecordProductionEvidence(context.Context, *ProductionEvidenceRequest) (*ProductionEvidenceResult, error)
+	StartRollback(context.Context, *StartRollbackRequest) (*RollbackRun, error)
+	FinishRollback(context.Context, *FinishRollbackRequest) (*v1.Error, error)
+	FinalizeWorkItems(context.Context, *FinalizeWorkItemsRequest) (*FinalizeWorkItemsResult, error)
+	mustEmbedUnimplementedReleaseServiceServer()
+}
+
+// UnimplementedReleaseServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedReleaseServiceServer struct{}
+
+func (UnimplementedReleaseServiceServer) PrepareRelease(context.Context, *ReleaseRunRef) (*ReleaseRunPlan, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareRelease not implemented")
+}
+func (UnimplementedReleaseServiceServer) TransitionRelease(context.Context, *ReleaseTransition) (*v1.Error, error) {
+	return nil, status.Error(codes.Unimplemented, "method TransitionRelease not implemented")
+}
+func (UnimplementedReleaseServiceServer) RequestReleaseApproval(context.Context, *ReleaseRunRef) (*ReleaseApprovalRef, error) {
+	return nil, status.Error(codes.Unimplemented, "method RequestReleaseApproval not implemented")
+}
+func (UnimplementedReleaseServiceServer) GetReleaseApproval(context.Context, *ReleaseApprovalQuery) (*ReleaseApprovalStatus, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetReleaseApproval not implemented")
+}
+func (UnimplementedReleaseServiceServer) AppendDeploymentLogs(context.Context, *DeploymentLogs) (*v1.Error, error) {
+	return nil, status.Error(codes.Unimplemented, "method AppendDeploymentLogs not implemented")
+}
+func (UnimplementedReleaseServiceServer) RecordProductionEvidence(context.Context, *ProductionEvidenceRequest) (*ProductionEvidenceResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method RecordProductionEvidence not implemented")
+}
+func (UnimplementedReleaseServiceServer) StartRollback(context.Context, *StartRollbackRequest) (*RollbackRun, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartRollback not implemented")
+}
+func (UnimplementedReleaseServiceServer) FinishRollback(context.Context, *FinishRollbackRequest) (*v1.Error, error) {
+	return nil, status.Error(codes.Unimplemented, "method FinishRollback not implemented")
+}
+func (UnimplementedReleaseServiceServer) FinalizeWorkItems(context.Context, *FinalizeWorkItemsRequest) (*FinalizeWorkItemsResult, error) {
+	return nil, status.Error(codes.Unimplemented, "method FinalizeWorkItems not implemented")
+}
+func (UnimplementedReleaseServiceServer) mustEmbedUnimplementedReleaseServiceServer() {}
+func (UnimplementedReleaseServiceServer) testEmbeddedByValue()                        {}
+
+// UnsafeReleaseServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to ReleaseServiceServer will
+// result in compilation errors.
+type UnsafeReleaseServiceServer interface {
+	mustEmbedUnimplementedReleaseServiceServer()
+}
+
+func RegisterReleaseServiceServer(s grpc.ServiceRegistrar, srv ReleaseServiceServer) {
+	// If the following call panics, it indicates UnimplementedReleaseServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&ReleaseService_ServiceDesc, srv)
+}
+
+func _ReleaseService_PrepareRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseRunRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).PrepareRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_PrepareRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).PrepareRelease(ctx, req.(*ReleaseRunRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_TransitionRelease_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseTransition)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).TransitionRelease(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_TransitionRelease_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).TransitionRelease(ctx, req.(*ReleaseTransition))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_RequestReleaseApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseRunRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).RequestReleaseApproval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_RequestReleaseApproval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).RequestReleaseApproval(ctx, req.(*ReleaseRunRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_GetReleaseApproval_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReleaseApprovalQuery)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).GetReleaseApproval(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_GetReleaseApproval_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).GetReleaseApproval(ctx, req.(*ReleaseApprovalQuery))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_AppendDeploymentLogs_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeploymentLogs)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).AppendDeploymentLogs(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_AppendDeploymentLogs_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).AppendDeploymentLogs(ctx, req.(*DeploymentLogs))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_RecordProductionEvidence_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProductionEvidenceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).RecordProductionEvidence(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_RecordProductionEvidence_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).RecordProductionEvidence(ctx, req.(*ProductionEvidenceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_StartRollback_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartRollbackRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).StartRollback(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_StartRollback_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).StartRollback(ctx, req.(*StartRollbackRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_FinishRollback_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FinishRollbackRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).FinishRollback(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_FinishRollback_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).FinishRollback(ctx, req.(*FinishRollbackRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_FinalizeWorkItems_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FinalizeWorkItemsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).FinalizeWorkItems(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_FinalizeWorkItems_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).FinalizeWorkItems(ctx, req.(*FinalizeWorkItemsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// ReleaseService_ServiceDesc is the grpc.ServiceDesc for ReleaseService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var ReleaseService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "msn.platform.v1.ReleaseService",
+	HandlerType: (*ReleaseServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "PrepareRelease",
+			Handler:    _ReleaseService_PrepareRelease_Handler,
+		},
+		{
+			MethodName: "TransitionRelease",
+			Handler:    _ReleaseService_TransitionRelease_Handler,
+		},
+		{
+			MethodName: "RequestReleaseApproval",
+			Handler:    _ReleaseService_RequestReleaseApproval_Handler,
+		},
+		{
+			MethodName: "GetReleaseApproval",
+			Handler:    _ReleaseService_GetReleaseApproval_Handler,
+		},
+		{
+			MethodName: "AppendDeploymentLogs",
+			Handler:    _ReleaseService_AppendDeploymentLogs_Handler,
+		},
+		{
+			MethodName: "RecordProductionEvidence",
+			Handler:    _ReleaseService_RecordProductionEvidence_Handler,
+		},
+		{
+			MethodName: "StartRollback",
+			Handler:    _ReleaseService_StartRollback_Handler,
+		},
+		{
+			MethodName: "FinishRollback",
+			Handler:    _ReleaseService_FinishRollback_Handler,
+		},
+		{
+			MethodName: "FinalizeWorkItems",
+			Handler:    _ReleaseService_FinalizeWorkItems_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "msn/platform/v1/platform.proto",
+}

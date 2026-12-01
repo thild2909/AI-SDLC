@@ -79,3 +79,59 @@ message InboxItemRef { string inbox_item_id = 1; }
 service EventService {
   rpc Append(msn.common.v1.EventEnvelope) returns (msn.common.v1.EventEnvelope);
 }
+
+// ======================================================================== Deployments (release management)
+// Served by the platform (services/control-plane/platform/src/deployments), called by the Go ReleaseWorkflow /
+// RollbackWorkflow activities. Every rule (pre-checks, promotion order, tier limits, freeze windows, approvals
+// required, risk summary, rollback plan, production evidence → work-item bindings) is evaluated by the platform;
+// the workflow only orchestrates. A "run" is one deployment of a release to one environment (deployment_id).
+// Domain refusals of RPCs returning msn.common.v1.Error are in-band (code != UNSPECIFIED).
+service ReleaseService {
+  rpc PrepareRelease(ReleaseRunRef) returns (ReleaseRunPlan);                       // pre-checks + target + rollback plan
+  rpc TransitionRelease(ReleaseTransition) returns (msn.common.v1.Error);           // release + deployment + item states
+  rpc RequestReleaseApproval(ReleaseRunRef) returns (ReleaseApprovalRef);           // Inbox approval with the risk summary
+  rpc GetReleaseApproval(ReleaseApprovalQuery) returns (ReleaseApprovalStatus);     // decision + DISTINCT approvers
+  rpc AppendDeploymentLogs(DeploymentLogs) returns (msn.common.v1.Error);           // idempotent on (deployment_id, seq)
+  rpc RecordProductionEvidence(ProductionEvidenceRequest) returns (ProductionEvidenceResult);
+  rpc StartRollback(StartRollbackRequest) returns (RollbackRun);                    // rollback record + rollback deployment
+  rpc FinishRollback(FinishRollbackRequest) returns (msn.common.v1.Error);
+  rpc FinalizeWorkItems(FinalizeWorkItemsRequest) returns (FinalizeWorkItemsResult); // releasing → done when no lifecycle workflow runs
+}
+message ReleaseRunRef { string tenant_id = 1; string release_id = 2; string deployment_id = 3; }
+message ReleaseArtifact { string name = 1; string digest = 2; }
+message ReleaseWorkItem { string work_item_id = 1; string title = 2; string tier = 3; string status = 4; bool gates_passed = 5; repeated string reasons = 6; }
+// strategy: redeploy_previous (driver deploys to_version with its artifacts) | undeploy (first release: driver undeploy) | none
+message RollbackPlan { string strategy = 1; string to_release_id = 2; string to_version = 3; repeated ReleaseArtifact artifacts = 4; repeated string steps = 5; string previous_deployment_id = 6; }
+message ReleaseRunPlan {
+  string release_id = 1; string version = 2; string project_id = 3; string deployment_id = 4;
+  string environment_id = 5; string environment_name = 6; string environment_kind = 7; bool production = 8;
+  string max_tier = 9;                         // highest tier among the included work items (T0..T4)
+  string driver = 10;                          // local-process | noop
+  google.protobuf.Struct target_config = 11;   // validated against deploy.target_schemas[driver]
+  repeated ReleaseArtifact artifacts = 12; repeated ReleaseWorkItem work_items = 13; RollbackPlan rollback_plan = 14;
+  int32 required_approvals = 15;               // 0 = approved by rule; 2 for T3+ or production (2-person rule)
+  bool ready = 16; repeated string blockers = 17; // pre-checks
+  string frozen_until = 18;                    // RFC3339, non-empty while a freeze window is active
+  string release_status = 19; string deployment_status = 20;
+}
+// to: release status (pending_approval|approved|rejected|deploying|verifying|released|failed|rolled_back|cancelled)
+message ReleaseTransition { string tenant_id = 1; string release_id = 2; string deployment_id = 3; string to = 4; string reason = 5; string actor = 6; google.protobuf.Struct detail = 7; }
+message ReleaseApprovalRef { string inbox_item_id = 1; string approval_id = 2; int32 required_approvals = 3; bool auto_approved = 4; string package_hash = 5; }
+message ReleaseApprovalQuery { string tenant_id = 1; string approval_id = 2; }
+message ReleaseApprovalStatus { string decision = 1; repeated string approvers = 2; int32 required_approvals = 3; string rationale = 4; }
+message DeploymentLogLine { int64 seq = 1; string at = 2; string stream = 3; string line = 4; }
+message DeploymentLogs { string tenant_id = 1; string deployment_id = 2; repeated DeploymentLogLine lines = 3; }
+// kind: smoke | canary | telemetry. Bound as proof to every work item of the release (G6 production evidence when
+// the environment is production; G5 `smoke` otherwise) and as verification to the release.
+message ProductionEvidenceRequest {
+  string tenant_id = 1; string deployment_id = 2; string kind = 3; bool passed = 4; int32 examined = 5; int32 total = 6;
+  google.protobuf.Struct observations = 7; string summary = 8;
+}
+message ProductionEvidenceResult { string evidence_id = 1; string method = 2; repeated string work_item_ids = 3; int32 evidence_version = 4; }
+// trigger: automatic | manual
+message StartRollbackRequest { string tenant_id = 1; string release_id = 2; string deployment_id = 3; string trigger = 4; string reason = 5; string requested_by = 6; }
+message RollbackRun { string rollback_id = 1; string rollback_deployment_id = 2; RollbackPlan plan = 3; string driver = 4; google.protobuf.Struct target_config = 5; string environment_id = 6; }
+message FinishRollbackRequest { string tenant_id = 1; string rollback_id = 2; bool succeeded = 3; string error = 4; }
+message FinalizeWorkItemsRequest { string tenant_id = 1; string deployment_id = 2; repeated string work_item_ids = 3; }
+message WorkItemFinalization { string work_item_id = 1; string status = 2; string reason = 3; }
+message FinalizeWorkItemsResult { repeated WorkItemFinalization items = 1; }

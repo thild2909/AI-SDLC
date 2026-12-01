@@ -61,3 +61,27 @@ class WorkflowState(_message.Message):
     detail: _struct_pb2.Struct
     pending_signals: _containers.RepeatedScalarFieldContainer[str]
     def __init__(self, ref: _Optional[_Union[WorkflowRef, _Mapping]] = ..., phase: _Optional[str] = ..., status: _Optional[str] = ..., detail: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., pending_signals: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class StartReleaseRequest(_message.Message):
+    __slots__ = ("scope", "release_id", "deployment_id")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    release_id: str
+    deployment_id: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ...) -> None: ...
+
+class RollbackReleaseRequest(_message.Message):
+    __slots__ = ("scope", "release_id", "deployment_id", "reason", "actor")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    ACTOR_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    release_id: str
+    deployment_id: str
+    reason: str
+    actor: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., reason: _Optional[str] = ..., actor: _Optional[str] = ...) -> None: ...

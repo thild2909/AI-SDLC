@@ -53,6 +53,16 @@ class OrchestratorServiceStub:
                 request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.SerializeToString,
                 response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowState.FromString,
                 _registered_method=True)
+        self.StartRelease = channel.unary_unary(
+                '/msn.orchestrator.v1.OrchestratorService/StartRelease',
+                request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.StartReleaseRequest.SerializeToString,
+                response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
+                _registered_method=True)
+        self.RequestRollback = channel.unary_unary(
+                '/msn.orchestrator.v1.OrchestratorService/RequestRollback',
+                request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.RollbackReleaseRequest.SerializeToString,
+                response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
+                _registered_method=True)
 
 
 class OrchestratorServiceServicer:
@@ -80,6 +90,20 @@ class OrchestratorServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def StartRelease(self, request, context):
+        """Deployments: ReleaseWorkflow (id rel-<tenant>-<deployment_id>); signals approval_decided | cancel | rollback via Signal.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RequestRollback(self, request, context):
+        """Manual rollback: signals `rollback` to a running ReleaseWorkflow, else starts RollbackWorkflow (id rb-<tenant>-<deployment_id>).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_OrchestratorServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -97,6 +121,16 @@ def add_OrchestratorServiceServicer_to_server(servicer, server):
                     servicer.Describe,
                     request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
                     response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowState.SerializeToString,
+            ),
+            'StartRelease': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartRelease,
+                    request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.StartReleaseRequest.FromString,
+                    response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.SerializeToString,
+            ),
+            'RequestRollback': grpc.unary_unary_rpc_method_handler(
+                    servicer.RequestRollback,
+                    request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.RollbackReleaseRequest.FromString,
+                    response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -183,6 +217,60 @@ class OrchestratorService:
             '/msn.orchestrator.v1.OrchestratorService/Describe',
             msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.SerializeToString,
             msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowState.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartRelease(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.orchestrator.v1.OrchestratorService/StartRelease',
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.StartReleaseRequest.SerializeToString,
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RequestRollback(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.orchestrator.v1.OrchestratorService/RequestRollback',
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.RollbackReleaseRequest.SerializeToString,
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
             options,
             channel_credentials,
             insecure,
