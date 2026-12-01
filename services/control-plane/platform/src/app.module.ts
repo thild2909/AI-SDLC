@@ -7,6 +7,7 @@ import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import { REST_CONTROLLERS } from './api/controllers.js';
 import { AdminModule } from './admin/admin.module.js';
 import { ArchitectureModule } from './architecture/architecture.module.js';
+import { ReviewsModule } from './reviews/reviews.module.js';
 import { DeploymentsModule } from './deployments/deployments.module.js';
 import { HarnessOpsModule } from './harness-ops/harness-ops.module.js';
 import { ApiFacade } from './api/facade.js';
@@ -44,7 +45,7 @@ export class MetricsController {
 }
 
 @Module({
-  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, DeploymentsModule, HarnessOpsModule],
+  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule],
   controllers: [...REST_CONTROLLERS, HealthController, MetricsController],
   providers: [DrainState, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
   exports: [DrainState],

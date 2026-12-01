@@ -11,6 +11,7 @@ import type { ApiFacade, Caller } from '../api/facade.js';
 import * as S from '../api/schemas.js';
 import { adminRouter } from './admin.router.js';
 import { architectureRouter } from './architecture.router.js';
+import { reviewsRouter } from './reviews.router.js';
 import { deploymentsRouter } from './deployments.router.js';
 import { harnessOpsRouter } from './harness-ops.router.js';
 
@@ -110,6 +111,7 @@ export const appRouter = t.router({
     reconstruct: withRoles('lead', 'admin', 'auditor').input(z.object({ executionId: S.Id })).query(({ ctx, input }) => ctx.facade.reconstruct(ctx.caller, input.executionId)),
   }),
   architecture: architectureRouter({ t, authed, withRoles }),
+  reviews: reviewsRouter({ t, authed, withRoles }),
   deployments: deploymentsRouter({ t, authed, withRoles }),
   harness: harnessOpsRouter({ t, authed, withRoles }),
 });
