@@ -23,6 +23,7 @@ type MemStore struct {
 	checkpoints map[string][]Checkpoint
 	ledger      map[string]SideEffect
 	sessions    map[string]SessionRecord
+	resumeReqs  map[string]ResumeRequest
 	// AfterAppend is a test hook called after a successful append; a returned error simulates a crash.
 	AfterAppend func(JournalEntry) error
 }

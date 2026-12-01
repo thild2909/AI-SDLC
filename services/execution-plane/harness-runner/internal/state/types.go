@@ -267,4 +267,7 @@ type Store interface {
 	UpsertSession(ctx context.Context, s SessionRecord) error
 	GetSession(ctx context.Context, tenantID, sessionID string) (*SessionRecord, error)
 	FindSessionByIdempotency(ctx context.Context, tenantID, key string) (*SessionRecord, error)
+
+	// Operator read models + resume requests (admin.go, migration 0020).
+	AdminStore
 }

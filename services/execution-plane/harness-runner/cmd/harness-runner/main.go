@@ -144,11 +144,14 @@ func run(log *slog.Logger) error {
 	}
 	gs := grpc.NewServer()
 	harnessv1.RegisterHarnessServiceServer(gs, svc)
+	// operator read models + resume requests (console "Harness"); tenant-scoped, executes nothing
+	harnessv1.RegisterHarnessAdminServiceServer(gs, service.NewAdmin(svc))
 	hs := health.NewServer()
 	healthpb.RegisterHealthServer(gs, hs)
 	reflection.Register(gs)
 	hs.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	hs.SetServingStatus(harnessv1.HarnessService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	hs.SetServingStatus(harnessv1.HarnessAdminService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
 
 	// ---- metrics + probes
 	mux := http.NewServeMux()

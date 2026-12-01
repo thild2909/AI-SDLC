@@ -258,3 +258,33 @@ func (m *Manager) SetExpiry(id string, t time.Time) {
 		}
 	}
 }
+
+// CanProvision is the dry-run of Create's refusal rules (driver isolation vs profile, pinned image, approval token):
+// nil when an attested sandbox of profile could be created with img. Used by operator preflights (resume requests,
+// runner health) so a request that can never execute is refused up front; Create + Attest still re-check everything.
+func (m *Manager) CanProvision(id ProfileID, img ImageRef, hasApprovalToken bool) error {
+	d := m.o.Driver
+	if d == nil {
+		return herr.New(herr.SandboxNotAttested, "no sandbox driver configured")
+	}
+	prof, err := GetProfile(id)
+	if err != nil {
+		return herr.Wrap(herr.BadInput, err, "sandbox profile")
+	}
+	if d.Isolation() == IsolationNone && !m.o.AllowUnisolated {
+		return herr.New(herr.SandboxNotAttested, "driver %s provides no isolation", d.Name())
+	}
+	if d.Isolation() != IsolationNone && isoRank[d.Isolation()] < isoRank[prof.MinIsolation] && !m.o.AllowWeakerIsolation {
+		return herr.New(herr.SandboxNotAttested, "profile %s requires %s isolation; driver %s provides %s", prof.ID, prof.MinIsolation, d.Name(), d.Isolation())
+	}
+	if !ImageDigestRe.MatchString(img.Digest) {
+		return herr.New(herr.SandboxNotAttested, "no image pinned by sha256 digest for profile %s", prof.ID)
+	}
+	if prof.RequiresApprovalToken && (!hasApprovalToken || m.o.VerifyApprovalToken == nil) {
+		return herr.New(herr.ApprovalRequired, "profile %s requires a verified approval token", prof.ID)
+	}
+	return nil
+}
+
+// WeakerIsolationAllowed reports the AllowWeakerIsolation dev flag (runner health).
+func (m *Manager) WeakerIsolationAllowed() bool { return m.o.AllowWeakerIsolation }

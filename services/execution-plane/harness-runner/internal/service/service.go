@@ -107,6 +107,7 @@ type Service struct {
 	draining atomic.Bool
 	base     context.Context
 	stop     context.CancelFunc
+	started  time.Time
 	wg       sync.WaitGroup
 }
 
@@ -161,6 +162,7 @@ func New(o Options, store state.Store, sm *state.Manager, sbx *sandbox.Manager, 
 		sessions: map[string]*rec{}, slots: make(chan struct{}, o.MaxSessions), base: ctx, stop: cancel}
 	s.Metrics = NewMetrics(func() float64 { return float64(s.Backlog()) })
 	s.Metrics.Capacity.Set(float64(o.MaxSessions))
+	s.started = s.Now()
 	return s
 }
 
@@ -730,6 +732,8 @@ func (s *Service) Resume(ctx context.Context, req *harnessv1.ResumeRequest) (*ha
 	if cur, err := s.Store.CurrentFence(ctx, r.tenant, r.task); err == nil && req.FencingToken <= cur {
 		return nil, gerr(herr.New(herr.StaleFencingToken, "resume requires a fencing token greater than %d", cur))
 	}
+	// an operator resume request (HarnessAdminService.ResumeFromCheckpoint) is honoured here, on the normal path
+	cp := s.honourResumeRequest(ctx, r, req.CheckpointId, req.FencingToken)
 	r.mu.Lock()
 	r.token = req.FencingToken
 	r.ctl.ClearPause()
@@ -737,7 +741,7 @@ func (s *Service) Resume(ctx context.Context, req *harnessv1.ResumeRequest) (*ha
 	r.mu.Unlock()
 	s.setState(r, StQueued)
 	s.persist(ctx, r)
-	s.launch(r, "resume", req.CheckpointId)
+	s.launch(r, "resume", cp)
 	return &harnessv1.TaskSession{SessionId: r.id, TaskId: r.task, State: StQueued, FencingToken: req.FencingToken}, nil
 }
 
