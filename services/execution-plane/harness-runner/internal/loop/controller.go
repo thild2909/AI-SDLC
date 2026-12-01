@@ -487,7 +487,7 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 	for {
 		if cn := s.Ctl.cancelled(); cn != nil {
 			c.intervention(ctx, s, "cancel", cn.Actor, "OTHER", "")
-			return c.finish(ctx, s, Cancelled, fmt.Sprintf("cancelled by %s: %s", cn.Actor, cn.Message), finishOpts{})
+			return c.finish(ctx, s, Cancelled, fmt.Sprintf("cancelled by %s: %s", firstActor(cn.Actor), cn.Message), finishOpts{})
 		}
 		if st.PendingTurn == nil {
 			if why := s.Ctl.pauseReason(); why != "" {
@@ -1794,12 +1794,17 @@ func (c *Controller) hook(ctx context.Context, s *Session, ev hooks.Event, paylo
 // Intervention records a human intervention (docs/06 §8) via InboxService.RecordIntervention + journal.
 func (c *Controller) intervention(ctx context.Context, s *Session, typ, actor, reasonCode, linked string) {
 	ct := s.Contract
-	iv := map[string]any{"intervention_id": c.D.IDs("iv"), "tenant_id": ct.Scope.TenantId, "task_id": ct.TaskId, "work_item_id": ct.WorkItemId, "type": typ,
+	actor, pre := SplitActor(actor)
+	id := c.D.IDs("iv")
+	if pre != "" {
+		id = pre
+	}
+	iv := map[string]any{"intervention_id": id, "tenant_id": ct.Scope.TenantId, "task_id": ct.TaskId, "work_item_id": ct.WorkItemId, "type": typ,
 		"actor": actor, "reason_code": reasonCode, "created_at": state.NormTime(c.D.Now()).Format(time.RFC3339Nano)}
 	if linked != "" {
 		iv["linked_attribution"] = linked
 	}
-	if in := c.D.Svc.Inbox; in != nil {
+	if in := c.D.Svc.Inbox; in != nil && pre == "" {
 		if err := in.RecordIntervention(ctx, toStruct(iv)); err != nil {
 			c.D.Log.Warn("record intervention failed", "err", err)
 		}
@@ -1807,6 +1812,16 @@ func (c *Controller) intervention(ctx context.Context, s *Session, typ, actor, r
 	if s.J != nil {
 		_, _ = s.J.Append(ctx, state.KIntervention, iv)
 	}
+}
+
+// SplitActor splits "user:alice#iv_123" into ("user:alice", "iv_123"). The suffix means the caller (the platform's
+// console BFF) already recorded this intervention through the InterventionLogger, so the harness journals it under
+// that id instead of recording it a second time (the HIR KPI counts each human intervention once).
+func SplitActor(actor string) (string, string) {
+	if i := strings.LastIndex(actor, "#iv_"); i > 0 {
+		return actor[:i], actor[i+1:]
+	}
+	return actor, ""
 }
 
 // RecordIntervention is the public entry for service-level interventions (steering, cancel before start).
@@ -1897,3 +1912,5 @@ func uniq(l []string) []string {
 	}
 	return out
 }
+
+func firstActor(a string) string { who, _ := SplitActor(a); return who }

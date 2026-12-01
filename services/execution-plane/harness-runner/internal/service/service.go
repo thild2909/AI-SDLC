@@ -588,13 +588,10 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 		}
 		r.mu.Unlock()
 	case cn != nil:
-		out = &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_CANCELLED, Reason: fmt.Sprintf("cancelled by %s: %s", cn.Actor, cn.Message)}
+		who, _ := loop.SplitActor(cn.Actor)
+		out = &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_CANCELLED, Reason: fmt.Sprintf("cancelled by %s: %s", who, cn.Message)}
 		st = StCancelled
-		if in := s.Svc.Inbox; in != nil {
-			iv, _ := structpb.NewStruct(map[string]any{"intervention_id": "iv_" + randHex(8), "tenant_id": r.tenant, "task_id": r.task, "work_item_id": r.workItem,
-				"type": "cancel", "actor": cn.Actor, "reason_code": "OTHER", "created_at": s.Now().UTC().Format(time.RFC3339Nano)})
-			_ = in.RecordIntervention(ctx, iv)
-		}
+		s.recordIntervention(ctx, r, "cancel", cn.Actor, "OTHER")
 	case shutdown:
 		out = &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_PAUSED, Reason: "runner shutdown before start", Error: herr.ToProto(err)}
 		st = StPaused
@@ -673,13 +670,24 @@ func (s *Service) Steer(ctx context.Context, req *harnessv1.SteerRequest) (*harn
 	s.Metrics.Interventions.WithLabelValues("steering").Inc()
 	if ctl != nil && ls != nil {
 		ctl.RecordIntervention(ctx, ls, "steering", req.Actor, "AGENT_WRONG_APPROACH")
-	} else if in := s.Svc.Inbox; in != nil {
-		iv, _ := structpb.NewStruct(map[string]any{"intervention_id": "iv_" + randHex(8), "tenant_id": r.tenant, "task_id": r.task, "work_item_id": r.workItem,
-			"type": "steering", "actor": req.Actor, "reason_code": "AGENT_WRONG_APPROACH", "created_at": s.Now().UTC().Format(time.RFC3339Nano)})
-		_ = in.RecordIntervention(ctx, iv)
+	} else {
+		s.recordIntervention(ctx, r, "steering", req.Actor, "AGENT_WRONG_APPROACH")
 	}
 	r.bus.publish("steer.received", map[string]any{"actor": req.Actor}, s.Now())
 	return &harnessv1.Ack{Ok: true}, nil
+}
+
+// recordIntervention records a service-level intervention (no loop session yet) unless the caller pre-recorded it
+// (actor suffix "#iv_<id>", see loop.SplitActor).
+func (s *Service) recordIntervention(ctx context.Context, r *rec, typ, actor, reason string) {
+	actor, pre := loop.SplitActor(actor)
+	in := s.Svc.Inbox
+	if in == nil || pre != "" {
+		return
+	}
+	iv, _ := structpb.NewStruct(map[string]any{"intervention_id": "iv_" + randHex(8), "tenant_id": r.tenant, "task_id": r.task, "work_item_id": r.workItem,
+		"type": typ, "actor": actor, "reason_code": reason, "created_at": s.Now().UTC().Format(time.RFC3339Nano)})
+	_ = in.RecordIntervention(ctx, iv)
 }
 
 // Pause checkpoints at the next turn boundary and returns the checkpoint.
@@ -768,16 +776,13 @@ func (s *Service) Cancel(ctx context.Context, req *harnessv1.CancelRequest) (*ha
 		r.ctl.Cancel(req.Actor, req.Cause) // the loop records the intervention and finishes "cancelled"
 		return &harnessv1.Ack{Ok: true}, nil
 	}
-	if in := s.Svc.Inbox; in != nil {
-		iv, _ := structpb.NewStruct(map[string]any{"intervention_id": "iv_" + randHex(8), "tenant_id": r.tenant, "task_id": r.task, "work_item_id": r.workItem,
-			"type": "cancel", "actor": req.Actor, "reason_code": "OTHER", "created_at": s.Now().UTC().Format(time.RFC3339Nano)})
-		_ = in.RecordIntervention(ctx, iv)
-	}
+	s.recordIntervention(ctx, r, "cancel", req.Actor, "OTHER")
 	r.mu.Lock()
 	sid := r.sandboxID
 	r.mu.Unlock()
 	s.setState(r, StCancelled)
-	s.finishRec(r, &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_CANCELLED, Reason: fmt.Sprintf("cancelled by %s: %s", req.Actor, req.Cause)})
+	who, _ := loop.SplitActor(req.Actor)
+	s.finishRec(r, &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_CANCELLED, Reason: fmt.Sprintf("cancelled by %s: %s", who, req.Cause)})
 	s.persist(ctx, r)
 	if sid != "" {
 		_ = s.Sandbox.Destroy(ctx, sid)

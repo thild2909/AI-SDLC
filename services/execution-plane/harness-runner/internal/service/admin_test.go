@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	harnessv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/harness/v1"
@@ -361,5 +362,51 @@ func TestPhaseOfCoversLoop(t *testing.T) {
 	}
 	if statePhase(StQueued, PhAct) != PhIdle || statePhase(StFailed, PhAct) != PhDone || statePhase(StPaused, PhAct) != PhAct {
 		t.Fatal("state phase")
+	}
+}
+
+func TestPreRecordedInterventionIsNotRecordedTwice(t *testing.T) {
+	gate := make(chan struct{})
+	e := newEnv(t, func() []adapters.MockTurn {
+		return []adapters.MockTurn{adapters.TurnFn(func(adapters.MockTurnContext) ([]adapters.Event, error) {
+			<-gate
+			return []adapters.Event{adapters.Ev.Text("x")}, nil
+		}), adapters.Turn(adapters.Ev.Claim("x"))}
+	})
+	ctx := context.Background()
+	ts, _ := e.svc.StartTask(ctx, &harnessv1.StartTaskRequest{IdempotencyKey: "k", FencingToken: 1, Contract: contractPB(true)})
+	for i := 0; i < 200; i++ {
+		if st, _ := e.svc.GetStatus(ctx, ref(ts)); st.State == StRunning {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if _, err := e.svc.Steer(ctx, &harnessv1.SteerRequest{Session: ref(ts), Message: "use the existing helper", Actor: "user:lead#iv_console1"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Cancel(ctx, &harnessv1.CancelRequest{Session: ref(ts), Cause: "scope changed", Actor: "user:lead#iv_console2"}); err != nil {
+		t.Fatal(err)
+	}
+	close(gate)
+	o := await(t, e.svc, ref(ts))
+	if o.Outcome != harnessv1.Outcome_OUTCOME_CANCELLED || strings.Contains(o.Reason, "#iv_") || !strings.Contains(o.Reason, "user:lead") {
+		t.Fatalf("%+v", o)
+	}
+	if n := len(e.inbox.Interventions); n != 0 { // the session has ended: no concurrent writer
+		t.Fatalf("pre-recorded interventions were recorded again: %d", n)
+	}
+	d, err := NewAdmin(e.svc).GetSession(ctx, ref(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, iv := range d.Interventions {
+		if iv.Actor != "user:lead" {
+			t.Fatalf("actor %q", iv.Actor)
+		}
+		ids[iv.Type] = true
+	}
+	if !ids["steering"] || !ids["cancel"] {
+		t.Fatalf("journal interventions %+v", d.Interventions)
 	}
 }
