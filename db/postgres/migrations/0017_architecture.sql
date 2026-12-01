@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS arch.documents (
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
   current_version int NOT NULL DEFAULT 0 CHECK (current_version >= 0),   -- latest version in force (0 = none yet)
   latest_version int NOT NULL DEFAULT 0 CHECK (latest_version >= 0),     -- highest version number ever saved
+  work_item_id text,                                                     -- origin work item (drafted from), if any
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now());
@@ -34,6 +35,7 @@ CREATE TABLE IF NOT EXISTS arch.document_versions (
   message text NOT NULL DEFAULT '',
   source text NOT NULL DEFAULT 'manual' CHECK (source IN ('manual','repo','agent')),
   generator text,
+  work_item_id text,                                  -- the work item whose design change this version records
   status text NOT NULL CHECK (status IN ('current','superseded','pending_approval','rejected')),
   approval_id text,
   decided_by text,
@@ -41,6 +43,7 @@ CREATE TABLE IF NOT EXISTS arch.document_versions (
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (document_id, version));
+CREATE INDEX IF NOT EXISTS document_versions_wi_idx ON arch.document_versions (tenant_id, work_item_id) WHERE work_item_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS document_versions_approval_idx ON arch.document_versions (tenant_id, approval_id) WHERE approval_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS arch.diagrams (
