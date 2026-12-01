@@ -98,6 +98,10 @@ async def test_credential_store_envelope_only_and_rls():
         await svc.activate(a, "openai", version=recs[0].pending.version, actor="user:y")
         assert svc.secret((await svc.records(a))[0]) == "sk-pg-secret-0002"
         assert await svc.records(b) == []
+        # last test result persists, also for a provider without a stored credential (env-only)
+        await svc.record_test(a, "anthropic", {"ok": False, "detail": "401", "latencyMs": 7, "at": "2026-12-01T00:00:00Z"}, kind="anthropic")
+        rec = next(r for r in await svc.records(a) if r.provider_id == "anthropic")
+        assert rec.last_test == {"ok": False, "detail": "401", "latencyMs": 7, "at": "2026-12-01T00:00:00Z"} and rec.envelope is None
     finally:
         conn.execute("DELETE FROM llm.provider_credentials WHERE tenant_id IN (%s, %s)", (a, b))
         conn.close()

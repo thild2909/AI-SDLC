@@ -294,11 +294,15 @@ class CredentialService:
         self.invalidate(tenant_id)
         return rec
 
-    async def record_test(self, tenant_id: str, provider_id: str, result: dict[str, Any]) -> None:
+    async def record_test(self, tenant_id: str, provider_id: str, result: dict[str, Any], *, kind: str = "openai",
+                          enabled: bool = True, actor: str = "system:test") -> None:
+        """Persist the last test result. Env-only providers get a settings-only row (no credential, never applied to
+        the runtime: `apply_credentials` skips rows that were never activated)."""
         cur = await self.store.get(tenant_id, provider_id)
-        if cur is not None:
-            await self.store.save(replace(cur, last_test=result))
-            self.invalidate(tenant_id)
+        if cur is None:
+            cur = ProviderRecord(tenant_id, provider_id, kind, None, None, enabled, None, None, None, 1, actor, None, None)
+        await self.store.save(replace(cur, last_test=result))
+        self.invalidate(tenant_id)
 
     def secret(self, r: ProviderRecord) -> Any:
         if r.envelope is None:

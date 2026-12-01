@@ -283,8 +283,9 @@ def build_admin_router(gw: Gateway, authenticate: Any) -> APIRouter:
                 msg = str(getattr(e, "message", None) or e).replace("\n", " ")[:300]
                 result = {"ok": False, "detail": f"{type(e).__name__}: {msg}", "latencyMs": int((time.monotonic() - t0) * 1000), "at": now_iso()}
         if gw.credentials is not None:
-            if await gw.credentials.store.get(tenant, pid) is not None:
-                await gw.credentials.record_test(tenant, pid, result)
+            base = next((p for p in gw.cfg.providers if p.id == pid), None)
+            await gw.credentials.record_test(tenant, pid, result, kind=base.kind if base else "openai",
+                                             enabled=base.enabled if base else False)
         v = await one(tenant, pid)
         return {**v, "lastTest": result}
 

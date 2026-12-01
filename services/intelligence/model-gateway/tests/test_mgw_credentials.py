@@ -159,3 +159,21 @@ async def test_admin_provider_api_requires_service_token(gw):
     assert (await gw.client.get("/admin/providers")).status_code == 401
     tok = gw.session_token()
     assert (await gw.client.get("/admin/providers", headers={"authorization": f"Bearer {tok}"})).status_code == 403
+
+
+async def test_test_result_is_persisted_and_listed_even_for_env_only_providers(gw):
+    """Regression (Settings UI): after `test`, `list` must return lastTest {ok, detail, latencyMs, at}."""
+    r = await act(gw, "openai", "test")  # env key only, no stored credential
+    assert r.json()["lastTest"]["ok"] is True
+    gw.gateway.credentials.invalidate("t_acme")
+    listed = {v["providerId"]: v for v in (await gw.client.get("/admin/providers", headers=admin())).json()["providers"]}
+    lt = listed["openai"]["lastTest"]
+    assert lt is not None and lt["ok"] is True and set(lt) == {"ok", "detail", "latencyMs", "at"}
+    assert listed["openai"]["hasCredential"] is False and listed["openai"]["enabled"] is True
+    # the settings-only row never changes routing: the env key is still used
+    await gw.post("/v1/chat/completions", chat("hi", "gpt"), gw.svc())
+    assert gw.upstream.calls_to("openai")[-1].headers["authorization"] == "Bearer sk-openai-upstream-0000000000000"
+    # and survives a later credential set (last test kept until the next test)
+    await put(gw, "openai", {"kind": "openai", "secret": "sk-stored-openai-123456"})
+    again = {v["providerId"]: v for v in (await gw.client.get("/admin/providers", headers=admin())).json()["providers"]}
+    assert again["openai"]["lastTest"]["ok"] is True
