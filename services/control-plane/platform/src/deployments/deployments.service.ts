@@ -41,6 +41,7 @@ export interface DeploymentDeps {
 const ACTIVE_DEPLOYMENT: ReadonlySet<string> = new Set(['pending', 'awaiting_approval', 'running', 'verifying']);
 const RUN_TRANSITIONS: ReadonlySet<ReleaseStatus> = new Set(['approved', 'rejected', 'cancelled', 'deploying', 'verifying', 'released', 'failed']);
 const SYSTEM_ACTOR = 'system:deployments';
+const SYSTEM_LOG_SEQ_BASE = 9_000_000_000;
 
 export interface RunPlan {
   releaseId: string; version: string; projectId: string; deploymentId: string; environmentId: string; environmentName: string; environmentKind: string; production: boolean;
@@ -597,8 +598,10 @@ export class DeploymentService {
       return { appended: await this.store.appendLogs(tx, tenantId, deploymentId, clean) };
     });
   }
+  /** Platform-written lines use their own seq range so they never collide with the worker's (deploy 1…, verify 900000…, retries n·1e6). */
   private async systemLog(tx: SqlExecutor, tenantId: string, deploymentId: string, line: string) {
-    await this.store.appendLogs(tx, tenantId, deploymentId, [{ seq: await this.store.nextLogSeq(tx, deploymentId), at: this.now(), stream: 'system', line: sanitizeLogLine(line) }]);
+    const seq = Math.max(SYSTEM_LOG_SEQ_BASE, await this.store.nextLogSeq(tx, deploymentId));
+    await this.store.appendLogs(tx, tenantId, deploymentId, [{ seq, at: this.now(), stream: 'system', line: sanitizeLogLine(line) }]);
   }
 
   /** Spec-qualified AC targets of a work item with a platform spec (production evidence proves them at P4). */

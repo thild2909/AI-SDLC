@@ -183,3 +183,19 @@ Uses tables of `0000`–`0009`; `db/postgres/migrations/0010_platform.sql` adds 
   request ADR acceptance, deprecate, lower a T2+ tier or archive. RLS on every `arch.*` table (forced), content immutability by grants.
 - Env: `MSN_ARCH_AI_ADDR` (default `localhost:50051`), `MSN_ARCH_AI_DEADLINE_MS` (default 30000).
 - Tests: `test/architecture.test.ts`, `test/architecture.int.test.ts` (Postgres + fake agent over real gRPC).
+
+## Deployments (`src/deployments/`, docs/modules/deployments.md)
+
+- `DeploymentsModule` (global, imported by `AppModule`): `DeploymentService` (environments with promotion order + protection
+  rules, target config validated against the JSON Schema in `deploy.target_schemas`, releases from `releasing`/`done` work
+  items, submit with pre-checks, Inbox approvals with risk summary and 2-person rule, production evidence → work items,
+  rollback records, `releasing → done` fallback), REST controllers `/v1/environments`, `/v1/releases`, `/v1/deployments`,
+  `/v1/deploy/*`, tRPC sub-router `deployments.*` (`src/trpc/deployments.router.ts`, API bound to the facade in
+  `src/deployments/api.ts`), gRPC `msn.platform.v1.ReleaseService` (registered by `src/grpc/server.ts` when wired), and the
+  release client of `OrchestratorService` (`StartRelease`, `RequestRollback`, release signals; token `RELEASE_ORCHESTRATOR_CLIENT`).
+- `LifecycleService.addApprovalListener`: modules owning an approval action route final Inbox decisions themselves —
+  deployments forwards `deploy:` decisions to the release workflow as `approval_decided`.
+- Gate change: G5's required approval `release` is satisfied by the orchestrator's `release:<workItemId>` approval.
+- RBAC: viewer reads; member creates/edits/submits/cancels releases; lead/admin manage environments; approver/lead/admin
+  approve and roll back. RLS forced on every `deploy.*` table; logs append-only for `aeip_app`.
+- Tests: `test/deployments.test.ts`, `test/deployments.int.test.ts` (Postgres, fake release orchestrator, real gRPC).

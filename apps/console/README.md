@@ -116,3 +116,13 @@ component → code links, Mermaid source, version history, visual before/after d
 edit → new immutable version, ADR list/detail with lifecycle actions, "Generate from repo" and "Draft from work item" (Architect
 Agent via the platform). The work item page has an Architecture section (`components/architecture/work-item-architecture.tsx`).
 Tests: `test/architecture.test.ts`.
+
+## Deployments (`/deployments`, docs/modules/deployments.md)
+
+Environment board (version running per environment, health and when it was checked, run in flight, last run, protection,
+freeze), release list + deployment history; `/deployments/releases/new` (releasable work items, artifact digests, notes);
+`/deployments/releases/[id]` (work items with lifecycle + G5/G6, production evidence, timeline, runs, live log viewer,
+approvals with risk summary and Inbox link, rollbacks, RBAC-aware actions: submit along the promotion path, approve/reject,
+cancel, rollback with the recorded plan in an in-page `<dialog>` — `components/deployments/confirm-dialog.tsx`);
+`/deployments/runs/[id]` (run detail + log); `/deployments/environments` (create/edit protection, driver + JSON config with the
+driver schema, archive). Logic in `lib/deployments.ts`; tests `test/deployments.test.ts`.

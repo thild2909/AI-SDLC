@@ -29,7 +29,7 @@ export const NAV: readonly NavGroup[] = [
       { href: '/architecture', label: 'Architecture', icon: 'architecture' },
       { href: '/reviews', label: 'Code & Reviews', icon: 'reviews', status: 'preview' },
       { href: '/testing', label: 'Testing & QA', icon: 'testing' },
-      { href: '/deployments', label: 'Deployments', icon: 'deployments', status: 'preview' },
+      { href: '/deployments', label: 'Deployments', icon: 'deployments' },
     ],
   },
   {
