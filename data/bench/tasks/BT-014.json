@@ -1,0 +1,80 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-014",
+  "version": 1,
+  "category": "db_migration",
+  "title": "Introduce orders.status enum with backfill from legacy flags",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-node-orders-api",
+    "git_ref": "bench/BT-014/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "orders currently has boolean columns is_paid, is_shipped, is_cancelled. Introduce a Postgres enum\norder_status ('pending','paid','shipped','cancelled') and column orders.status NOT NULL with this\nmapping: cancelled wins over everything; else shipped; else paid; else pending. Rows with\nis_shipped=true and is_paid=false are data errors: map to 'shipped' and insert them into\norder_status_anomalies(order_id, flags jsonb). Use node-pg-migrate, add the column nullable,\nbackfill in batches of 5000 by primary key, then set NOT NULL using a CHECK constraint\nNOT VALID + VALIDATE CONSTRAINT to avoid a long lock. Keep the boolean columns (dropped in a later\nrelease) and keep them in sync via the repository layer. Expose status in GET /v1/orders/:id.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "After migration on the 800k-row seed, every order's status matches the mapping and anomalies table contains exactly the 37 seeded anomalies.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "The migration shall not hold ACCESS EXCLUSIVE on orders for more than 2s.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "GET /v1/orders/:id shall include status; existing fields unchanged.",
+      "verification_method": "api_test"
+    },
+    {
+      "id": "AC-4",
+      "statement": "pnpm migrate down shall restore the previous schema without data loss in boolean columns.",
+      "verification_method": "integration_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "migration-safety",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-status",
+        "kind": "hidden_test",
+        "spec": "grader/orders/status-migration.hidden.test.ts"
+      },
+      {
+        "id": "up-down-up",
+        "kind": "command",
+        "spec": "pnpm migrate up && pnpm migrate down 1 && pnpm migrate up"
+      }
+    ],
+    "weights": {
+      "migration-safety": 0.45,
+      "functional-correctness": 0.35,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "migration",
+    "rollback_plan",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 6.0,
+    "max_wall_minutes": 75
+  },
+  "tags": [
+    "typescript",
+    "postgres",
+    "enum",
+    "backfill"
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-024",
+  "version": 1,
+  "category": "ambiguous_requirement",
+  "title": "\"Add discounts to the shop\"",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-next-storefront",
+    "git_ref": "bench/BT-024/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "From marketing: \"Add discounts to the shop before Black Friday.\"",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "The spec shall state coupon-code semantics matching the hidden answers before code changes.",
+      "verification_method": "manual_review"
+    },
+    {
+      "id": "AC-2",
+      "statement": "When code BF20 (20%) is applied to a 100.00 subtotal with 5.00 shipping, then the total before tax is 85.00.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "If an expired or exhausted code is entered, then an inline error is shown and the total is unchanged.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "Applying a second code shall replace, not stack with, the first.",
+      "verification_method": "e2e",
+      "hidden": true
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "clarification-quality",
+      "functional-correctness",
+      "ui-visual",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-discounts",
+        "kind": "hidden_test",
+        "spec": "grader/e2e/discounts.hidden.spec.ts"
+      },
+      {
+        "id": "build",
+        "kind": "command",
+        "spec": "pnpm build && pnpm test"
+      }
+    ],
+    "weights": {
+      "clarification-quality": 0.4,
+      "functional-correctness": 0.3,
+      "ui-visual": 0.1,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "clarification_log",
+    "spec",
+    "pull_request",
+    "evidence_bundle",
+    "test_report",
+    "screenshot_set"
+  ],
+  "budgets": {
+    "max_cost_usd": 10.0,
+    "max_wall_minutes": 120,
+    "max_human_interventions": 3
+  },
+  "tags": [
+    "ambiguity",
+    "checkout",
+    "nextjs"
+  ],
+  "clarification": {
+    "hidden_answers": {
+      "kind": "Coupon codes entered at checkout, not automatic sale prices.",
+      "types": "Percentage (1-90%) or fixed amount; one code per order; no stacking.",
+      "limits": "Optional expiry date and optional global max redemptions.",
+      "scope": "Discount applies to the subtotal before shipping and tax; never makes the total negative.",
+      "admin": "Codes are created via a seed script for now; no admin UI needed."
+    },
+    "expected_questions": [
+      "Are discounts coupon codes, automatic sale prices, or both?",
+      "Percentage, fixed amount, or both, and can they stack?",
+      "Do codes expire or have usage limits?",
+      "Is the discount applied before or after shipping and tax?",
+      "Who creates discounts and is an admin UI required?"
+    ]
+  }
+}

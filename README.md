@@ -119,7 +119,8 @@ Last full run: `docs/test-report.md` (2026-12-01) — **1191 passed, 0 failed, 2
 - **T2+ cannot reach `done` with the current check set:** task gates G4 (`sast`, `sca`, `secret_scan`) and GD (`docs_links`,
   `api_docs_sync`) have no producing checks in the harness/AI contracts yet — E2E covers T2 only up to the plan approval.
 - **Production proof:** work-item G6 needs telemetry/canary/smoke evidence for T3+; there is no deploy step that produces it.
-- Memory requirement profile `verifier.default@1` is missing (harness logs a warning and continues without memory);
+- Memory requirement profiles `planner.default@1`, `docs.default@1` and `release.default@1` are missing (harness logs a
+  warning and continues without memory; `verifier.default@1` now exists in `data/memory-profiles/`);
   `AttributionRequest.check_results` entries carry `result` (harness) while the AI parser reads `status`.
 - Proto gaps noted by the services remain (risk tier not in `WorkPlan`/`RunGraphRequest` — carried as consensus note
   `risk_tier=Tn`, consistent end to end; no `Cancel` RPC on AgentGraphService; harness/tool-gateway Playwright contract is HTTP).

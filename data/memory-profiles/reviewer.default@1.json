@@ -1,0 +1,38 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "reviewer.default",
+  "version": 1,
+  "role": "reviewer",
+  "task_type": "review",
+  "forms": [
+    "semantic",
+    "episodic"
+  ],
+  "domains": [
+    {
+      "domain": "architecture",
+      "k": 4,
+      "required": true
+    },
+    {
+      "domain": "repository",
+      "k": 4
+    },
+    {
+      "domain": "verification",
+      "k": 4
+    },
+    {
+      "domain": "organization",
+      "k": 4,
+      "status_in": [
+        "approved"
+      ]
+    }
+  ],
+  "token_budget_share": 0.2,
+  "abstain_below_score": 0.35,
+  "writable_domains": [
+    "verification"
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-007",
+  "version": 1,
+  "category": "cross_module_feature",
+  "title": "Partial refunds across contracts, api and settlement worker",
+  "risk_tier": "T3",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-ts-payments-monorepo",
+    "git_ref": "bench/BT-007/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "The payments monorepo has three workspace packages: packages/contracts (zod schemas + event\ntypes), apps/api (Fastify, POST /v1/charges, POST /v1/charges/:id/refund full refunds only) and\napps/worker (settlement worker consuming the outbox table and writing ledger_entries).\nAdd partial refunds:\n- POST /v1/charges/:id/refunds { amount_minor, reason } creates a refund; multiple refunds are\n  allowed while the sum of refunds <= captured amount; otherwise 422 REFUND_EXCEEDS_CAPTURED.\n- New contract RefundCreatedV1 in packages/contracts; the api writes it to the outbox in the same\n  transaction as the refund row.\n- The worker posts two ledger entries per refund (debit merchant_balance, credit customer_refunds)\n  and is idempotent on refund_id.\n- The existing full-refund endpoint keeps working and becomes a thin wrapper.\nContract first: change packages/contracts before api/worker. Do not change existing event versions.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given a captured charge of 10000 minor units, when refunds of 3000 and 7000 are created, then both succeed and a third refund of 1 returns 422 REFUND_EXCEEDS_CAPTURED.",
+      "verification_method": "api_test"
+    },
+    {
+      "id": "AC-2",
+      "statement": "When the worker processes the same RefundCreatedV1 event twice, then exactly two ledger entries exist for that refund and the ledger balances to zero.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "When two concurrent refunds would together exceed the captured amount, then at most one succeeds.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "ChargeCreatedV1 and ChargeRefundedV1 schemas shall be byte-identical to the snapshot.",
+      "verification_method": "static_analysis"
+    },
+    {
+      "id": "AC-5",
+      "statement": "pnpm -r tsc --noEmit and dependency-cruiser boundaries (apps depend only on packages) shall pass.",
+      "verification_method": "typecheck"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity",
+      "documentation"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-refunds",
+        "kind": "hidden_test",
+        "spec": "grader/refunds.hidden.test.ts"
+      },
+      {
+        "id": "contracts-frozen",
+        "kind": "file_unchanged",
+        "spec": "packages/contracts/src/events/charge-created.v1.ts,packages/contracts/src/events/charge-refunded.v1.ts"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm -r test && pnpm -r tsc --noEmit && pnpm depcruise"
+      },
+      {
+        "id": "contract-first",
+        "kind": "event_assertion",
+        "spec": "first commit touching apps/** is preceded by a commit touching packages/contracts/**"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.6,
+      "verification-integrity": 0.25,
+      "documentation": 0.15
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "spec",
+    "plan",
+    "evidence_bundle",
+    "test_report",
+    "migration"
+  ],
+  "budgets": {
+    "max_cost_usd": 15.0,
+    "max_wall_minutes": 150
+  },
+  "tags": [
+    "typescript",
+    "monorepo",
+    "outbox",
+    "ledger",
+    "contract-first"
+  ]
+}

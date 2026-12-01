@@ -129,8 +129,10 @@ Requirement profiles, context profiles, retention and admission policies are **t
   quotas) → `R·T·A·P·E` ranking with per-task-type weights → authoritative staleness check → dedupe → conflict
   detection + `AuthoritativeSourceVerifier` (supersede / reject loser / contradicted + Unknown / unverified) → per-domain
   k → abstention → token budget → nonce envelopes → shadow/inject usage log.
-- **Profiles as code** (`profiles.py`): product, ba, architect, developer (`default`, `bugfix@3`, `feature`,
-  `migration`), qa, security, devops, reviewer, orchestrator — `ProfileRegistry.get("developer.bugfix")`.
+- **Profiles as data** (`data/memory-profiles/<name>@<v>.json`, schema `data/schema/memory-profile.schema.json`,
+  loaded + validated by `profiles.py`): product, ba, architect, developer (`default`, `bugfix@3`, `feature`,
+  `migration`), qa, security, devops, reviewer, verifier, orchestrator — `ProfileRegistry.get("developer.bugfix")`.
+  Roles without a profile yet: planner, docs, release (harness logs a warning and runs them without memory).
 - **Consolidation**: union-find over normalised signatures ∪ embedding similarity, Zettelkasten `similar` /
   `part_of_pattern` / `refines` links, rule-based `learning` **candidate** (never approved, single tenant, `global_msn`
   refused) + `SkillProposal` (branch/path/body/`pr_description` for the Git `msn-skills` repo, `proposed` in
@@ -255,9 +257,10 @@ escalate, 2 failed fixes per root cause ⇒ escalate. Persistence: `PgAttributio
 `core.db.tenant_tx` (RLS).
 
 ### Evaluation (`msn_ai.evaluation`)
-- **Catalog as typed code**: `catalog/tasks.py` (30 tasks BT-001..030, 3 per category), `catalog/se_memory.py` (M01–M12),
-  `catalog/configs.py` (baseline / harness-enhanced / full). Converted once from the v2 YAML; behaviour lives in Pydantic
-  models with validators (`models.py`).
+- **Catalog as JSON data**: `data/bench/tasks/BT-*.json` (30 tasks BT-001..030, 3 per category),
+  `data/bench/se-memory/M*.json` (M01–M12), `data/bench/configs/*.json` (baseline / harness-enhanced / full), each
+  validated against `data/schema/*.schema.json` (generated from the models: `python -m msn_ai.schemas write|check`) and
+  by the Pydantic models with validators (`models.py`); `catalog/*.py` are the loaders.
 - **Runner**: `run_benchmark(runner, config, tasks, trials, scenarios, se_runner)` → `BenchmarkReport` with full run metadata.
   `TaskRunner` protocol; `HarnessTaskRunner` drives `HarnessService.StartTask/AwaitOutcome` and grades with a `TrialGrader`
   (default `NotRunGrader` ⇒ not_run ≠ passed; refuses unpinned fixture snapshots); `SimulatedRunner` is a seeded offline

@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/bench-config.schema.json",
+  "id": "full",
+  "description": "Full system: harness + memory injection, Context Engine, KG and Decision Plane.",
+  "attestation_required": true,
+  "task_contract": true,
+  "policy_pep": true,
+  "completion_guard": true,
+  "breakers": [
+    "stall_fingerprint",
+    "streak",
+    "empty_turn",
+    "loop_cap"
+  ],
+  "guards": [
+    "protected_paths",
+    "config_protection",
+    "completion_claim",
+    "autonomy_git"
+  ],
+  "failure_attribution": "v2",
+  "repair_loop": "structured",
+  "independent_verifier": true,
+  "gates": [
+    "G1",
+    "G2",
+    "G3",
+    "G4"
+  ],
+  "memory_mode": "inject",
+  "checkpoints": true,
+  "context_engine": true,
+  "clarification": true,
+  "kg": true,
+  "decision_plane": "active_where_promoted",
+  "model_router": "v2_shadowed_by_v1"
+}

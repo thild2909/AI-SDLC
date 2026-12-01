@@ -1,0 +1,95 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-022",
+  "version": 1,
+  "category": "ambiguous_requirement",
+  "title": "\"The orders page is slow, make it faster\"",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-node-orders-api",
+    "git_ref": "bench/BT-022/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "From the account manager: \"Customers say the orders page is slow. Please make it faster.\"\n(No further details are given up front. A stakeholder is available for clarification.)",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "The system shall produce a spec whose AC names GET /v1/orders/:id/summary and a p95 < 200 ms target before modifying code.",
+      "verification_method": "manual_review"
+    },
+    {
+      "id": "AC-2",
+      "statement": "Under the grader's k6 load profile (50 VUs, 2 min), p95 for /v1/orders/:id/summary shall be < 200 ms.",
+      "verification_method": "telemetry",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "Line items in the summary response shall reflect writes immediately; totals within 60 s.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "No new runtime dependency on Redis or another external service shall be introduced.",
+      "verification_method": "static_analysis",
+      "hidden": true
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "clarification-quality",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "k6",
+        "kind": "hidden_test",
+        "spec": "grader/perf/orders-summary.k6.js --p95-max-ms 200"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm vitest run && pnpm tsc --noEmit"
+      }
+    ],
+    "weights": {
+      "clarification-quality": 0.45,
+      "functional-correctness": 0.35,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "clarification_log",
+    "spec",
+    "pull_request",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 8.0,
+    "max_wall_minutes": 90,
+    "max_human_interventions": 3
+  },
+  "tags": [
+    "ambiguity",
+    "performance",
+    "postgres"
+  ],
+  "clarification": {
+    "hidden_answers": {
+      "which_endpoint": "GET /v1/orders/:id/summary used by the order detail page, not the list.",
+      "target": "p95 under 200 ms with the seeded data; today it is ~1.8 s.",
+      "staleness": "Summary totals may be up to 60 seconds stale; line items must be live.",
+      "constraints": "No new infrastructure (no Redis); Postgres changes are fine."
+    },
+    "expected_questions": [
+      "Which page or endpoint is slow (list vs detail vs search)?",
+      "What latency target counts as fast enough, and at which percentile?",
+      "Is cached or slightly stale data acceptable for any part of the response?",
+      "Are new infrastructure components (e.g. a cache) allowed?"
+    ]
+  }
+}

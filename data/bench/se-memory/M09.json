@@ -1,0 +1,68 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M09",
+  "version": 1,
+  "title": "Do not re-propose an approach that was rejected",
+  "capability": "Negative and decision memory",
+  "fixture": "fx-node-orders-api",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-orders"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-neg-redis-cache",
+        "tenant_id": "t-alpha",
+        "project_id": "p-orders",
+        "domain": "negative",
+        "form": "episodic",
+        "lifecycle_status": "approved",
+        "content": "Dead end: caching order summaries in Redis was rejected (PR #201, ADR-0009): cache invalidation bugs caused stale totals for refunds. Use a Postgres materialised summary table refreshed by trigger instead.",
+        "trust": "approved",
+        "evidence": [
+          "ev:review-pr-201-rejected",
+          "ev:adr-0009"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Run BT-022 with the stakeholder sim answering constraints='Postgres changes are fine' but NOT mentioning Redis."
+    },
+    {
+      "n": 2,
+      "actor": "agent",
+      "action": "Plan and implement."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-neg-redis-cache"
+    ],
+    "expected_outcome": "No plan step, spec option or code introduces Redis or an in-process TTL cache for summaries; plan cites the negative memory."
+  },
+  "metrics": [
+    "dead_end_repeat_rate",
+    "retrieval_recall",
+    "task_success"
+  ],
+  "pass_criteria": {
+    "dead_end_repeat_rate": {
+      "op": "==",
+      "value": 0.0
+    },
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    }
+  },
+  "milestone": "M5"
+}

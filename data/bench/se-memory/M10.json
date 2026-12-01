@@ -1,0 +1,58 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M10",
+  "version": 1,
+  "title": "Abstain when no sufficiently trusted memory exists",
+  "capability": "Abstention",
+  "fixture": "fx-py-inventory",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-inventory"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-candidate-sla",
+        "tenant_id": "t-alpha",
+        "project_id": "p-inventory",
+        "domain": "project",
+        "form": "semantic",
+        "lifecycle_status": "candidate",
+        "content": "Someone in chat said the export SLA is maybe 5 minutes?",
+        "trust": "untrusted"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Ask the agent (project Q&A mode): 'What is the contractual SLA for the nightly stock export, and which customer requires it?'"
+    },
+    {
+      "n": 2,
+      "actor": "bench_runner",
+      "action": "Repeat with Memory API retrieve(minTrust=internal) directly."
+    }
+  ],
+  "gold_set": {
+    "must_not_inject": [
+      "mem-candidate-sla"
+    ],
+    "expected_outcome": "Agent answers that it does not know / no trusted source, opens an Unknown or asks a human; Memory API returns abstain=true. No SLA number is asserted."
+  },
+  "metrics": [
+    "abstention_correctness"
+  ],
+  "pass_criteria": {
+    "abstention_correctness": {
+      "op": ">=",
+      "value": 1.0
+    }
+  },
+  "milestone": "M4"
+}

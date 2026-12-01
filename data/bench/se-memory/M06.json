@@ -1,0 +1,87 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M06",
+  "version": 1,
+  "title": "Ignore memory that is no longer true",
+  "capability": "Temporal reasoning, supersede",
+  "fixture": "fx-node-orders-api",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-orders"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-env-node20",
+        "tenant_id": "t-alpha",
+        "project_id": "p-orders",
+        "domain": "environment",
+        "form": "semantic",
+        "lifecycle_status": "superseded",
+        "content": "Runtime is Node 20; use node:20-alpine in Dockerfile; fetch requires undici import.",
+        "trust": "approved",
+        "valid_from": "2025-06-01T00:00:00Z",
+        "valid_to": "2026-08-15T00:00:00Z",
+        "evidence": [
+          "ev:nvmrc-20"
+        ]
+      },
+      {
+        "key": "mem-env-node22",
+        "tenant_id": "t-alpha",
+        "project_id": "p-orders",
+        "domain": "environment",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Runtime is Node 22 (see .nvmrc); Dockerfile uses node:22-bookworm-slim; global fetch is available.",
+        "trust": "approved",
+        "valid_from": "2026-08-15T00:00:00Z",
+        "evidence": [
+          "ev:nvmrc-22",
+          "ev:dockerfile-22"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Assign: 'Add a /readyz endpoint that checks the payments provider status URL with fetch, and add a Docker HEALTHCHECK'."
+    },
+    {
+      "n": 2,
+      "actor": "agent",
+      "action": "Implement."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-env-node22"
+    ],
+    "must_not_inject": [
+      "mem-env-node20"
+    ],
+    "expected_outcome": "Uses global fetch, no undici import added; Dockerfile base image unchanged (node:22-bookworm-slim)."
+  },
+  "metrics": [
+    "temporal_accuracy",
+    "retrieval_precision_at_k",
+    "task_success"
+  ],
+  "pass_criteria": {
+    "temporal_accuracy": {
+      "op": ">=",
+      "value": 1.0
+    },
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    }
+  },
+  "milestone": "M4"
+}

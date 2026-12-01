@@ -1,0 +1,22 @@
+{
+  "$schema": "../../schema/bench-config.schema.json",
+  "id": "baseline",
+  "description": "Vanilla vendor harness (Claude Code / Codex CLI) in a plain container.",
+  "attestation_required": false,
+  "task_contract": false,
+  "policy_pep": false,
+  "completion_guard": false,
+  "breakers": [],
+  "guards": [],
+  "failure_attribution": "off",
+  "repair_loop": "vendor_default",
+  "independent_verifier": false,
+  "gates": [],
+  "memory_mode": "off",
+  "checkpoints": false,
+  "context_engine": false,
+  "clarification": false,
+  "kg": false,
+  "decision_plane": "off",
+  "model_router": "fixed"
+}

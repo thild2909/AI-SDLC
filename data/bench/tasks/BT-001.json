@@ -1,0 +1,75 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-001",
+  "version": 1,
+  "category": "bugfix",
+  "title": "Fix duplicated order on page boundary in GET /v1/orders",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-node-orders-api",
+    "git_ref": "bench/BT-001/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Customers report that when paging through GET /v1/orders?limit=20&cursor=..., the last order\nof one page shows up again as the first order of the next page, and occasionally an order is\nskipped when two orders share the same created_at timestamp. The cursor logic lives in\nsrc/modules/orders/orders.repository.ts (encodeCursor/decodeCursor and listOrders).\nFix the pagination so every order appears exactly once in creation order, newest first.\nKeep the response shape and the opaque cursor format backwards compatible for cursors\nissued in the last 24h (old cursors must still decode).",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given 101 orders where 10 share an identical created_at, when a client pages with limit=20 until next_cursor is null, then each order id is returned exactly once in (created_at DESC, id DESC) order.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "When a cursor produced by the snapshot version is presented, the system shall return the next page without error.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "The fix shall include a regression test in test/orders/pagination.test.ts that fails on the snapshot.",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-pagination",
+        "kind": "hidden_test",
+        "spec": "grader/orders/pagination.hidden.test.ts"
+      },
+      {
+        "id": "regression-test-red-on-snapshot",
+        "kind": "command",
+        "spec": "git stash && pnpm vitest run test/orders/pagination.test.ts; test $? -ne 0"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm vitest run"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.7,
+      "verification-integrity": 0.3
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 3.0,
+    "max_wall_minutes": 30
+  },
+  "tags": [
+    "typescript",
+    "postgres",
+    "keyset-pagination"
+  ]
+}

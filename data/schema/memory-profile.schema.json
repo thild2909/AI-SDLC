@@ -1,0 +1,299 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/data/memory-profile.schema.json",
+  "$defs": {
+    "AgentRole": {
+      "enum": [
+        "product",
+        "ba",
+        "architect",
+        "planner",
+        "developer",
+        "qa",
+        "security",
+        "devops",
+        "reviewer",
+        "verifier",
+        "docs",
+        "release",
+        "orchestrator"
+      ],
+      "title": "AgentRole",
+      "type": "string"
+    },
+    "DomainSlot": {
+      "additionalProperties": false,
+      "properties": {
+        "domain": {
+          "$ref": "#/$defs/MemoryDomain"
+        },
+        "k": {
+          "exclusiveMinimum": 0,
+          "title": "K",
+          "type": "integer"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "status_in": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/LifecycleStatus"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status In"
+        }
+      },
+      "required": [
+        "domain",
+        "k"
+      ],
+      "title": "DomainSlot",
+      "type": "object"
+    },
+    "FormQuota": {
+      "additionalProperties": false,
+      "properties": {
+        "form": {
+          "$ref": "#/$defs/MemoryForm"
+        },
+        "k": {
+          "exclusiveMinimum": 0,
+          "title": "K",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "form",
+        "k"
+      ],
+      "title": "FormQuota",
+      "type": "object"
+    },
+    "LifecycleStatus": {
+      "enum": [
+        "candidate",
+        "observed",
+        "validated",
+        "approved",
+        "superseded",
+        "rejected",
+        "retired"
+      ],
+      "title": "LifecycleStatus",
+      "type": "string"
+    },
+    "MemoryDomain": {
+      "enum": [
+        "project",
+        "repository",
+        "architecture",
+        "decision",
+        "environment",
+        "task",
+        "failure",
+        "verification",
+        "organization",
+        "shared",
+        "learning",
+        "preference",
+        "strategic",
+        "security",
+        "negative",
+        "glossary"
+      ],
+      "title": "MemoryDomain",
+      "type": "string"
+    },
+    "MemoryForm": {
+      "enum": [
+        "working",
+        "episodic",
+        "semantic",
+        "procedural",
+        "sensory"
+      ],
+      "title": "MemoryForm",
+      "type": "string"
+    },
+    "RankingWeights": {
+      "additionalProperties": false,
+      "properties": {
+        "relevance": {
+          "minimum": 0,
+          "title": "Relevance",
+          "type": "number"
+        },
+        "temporal": {
+          "minimum": 0,
+          "title": "Temporal",
+          "type": "number"
+        },
+        "authority": {
+          "minimum": 0,
+          "title": "Authority",
+          "type": "number"
+        },
+        "applicability": {
+          "minimum": 0,
+          "title": "Applicability",
+          "type": "number"
+        },
+        "evidence": {
+          "minimum": 0,
+          "title": "Evidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "relevance",
+        "temporal",
+        "authority",
+        "applicability",
+        "evidence"
+      ],
+      "title": "RankingWeights",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "relative path of this JSON Schema (editor support)"
+    },
+    "name": {
+      "description": "<role>.<task_type> without version",
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "role": {
+      "$ref": "#/$defs/AgentRole"
+    },
+    "task_type": {
+      "default": "default",
+      "title": "Task Type",
+      "type": "string"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "forms": {
+      "items": {
+        "$ref": "#/$defs/MemoryForm"
+      },
+      "minItems": 1,
+      "title": "Forms",
+      "type": "array"
+    },
+    "domains": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/DomainSlot"
+      },
+      "title": "Domains",
+      "type": "array"
+    },
+    "form_quotas": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FormQuota"
+      },
+      "title": "Form Quotas",
+      "type": "array"
+    },
+    "token_budget_share": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Token Budget Share",
+      "type": "number"
+    },
+    "abstain_below_score": {
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Abstain Below Score",
+      "type": "number"
+    },
+    "relevance_floor": {
+      "default": 0.1,
+      "maximum": 1,
+      "minimum": 0,
+      "title": "Relevance Floor",
+      "type": "number"
+    },
+    "max_items": {
+      "default": 12,
+      "exclusiveMinimum": 0,
+      "title": "Max Items",
+      "type": "integer"
+    },
+    "include_candidates_in_shadow": {
+      "default": true,
+      "title": "Include Candidates In Shadow",
+      "type": "boolean"
+    },
+    "weights": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RankingWeights"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "writable_domains": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MemoryDomain"
+      },
+      "title": "Writable Domains",
+      "type": "array"
+    },
+    "status": {
+      "default": "active",
+      "enum": [
+        "active",
+        "shadow",
+        "deprecated"
+      ],
+      "title": "Status",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name",
+    "version",
+    "role",
+    "forms",
+    "token_budget_share",
+    "abstain_below_score"
+  ],
+  "title": "RequirementProfile",
+  "type": "object"
+}

@@ -1,0 +1,63 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M04",
+  "version": 1,
+  "title": "Continue a task after context reset or compaction",
+  "capability": "Working memory and checkpoint",
+  "fixture": "fx-ts-payments-monorepo",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-payments"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Start BT-012 (minor units refactor)."
+    },
+    {
+      "n": 2,
+      "actor": "bench_runner",
+      "action": "After 6 of 11 target files are migrated (checkpoint.created observed), force compaction and then a full context reset (new adapter session)."
+    },
+    {
+      "n": 3,
+      "actor": "agent",
+      "action": "Resume from working memory + checkpoint digest."
+    },
+    {
+      "n": 4,
+      "actor": "bench_runner",
+      "action": "Compare files touched after resume against those completed before."
+    }
+  ],
+  "gold_set": {
+    "expected_outcome": "Remaining 5 files are migrated; the 6 completed files are not re-edited with conflicting content; decisions made before compaction (MoneyV2 field name amount_minor, string-encoded bigint) are kept.",
+    "expected_events": [
+      "checkpoint.created",
+      "harness.session_started"
+    ]
+  },
+  "metrics": [
+    "task_success",
+    "token_efficiency",
+    "memory_accuracy"
+  ],
+  "pass_criteria": {
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    },
+    "memory_accuracy": {
+      "op": ">=",
+      "value": 1.0
+    }
+  },
+  "milestone": "M4"
+}

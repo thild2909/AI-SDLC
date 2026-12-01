@@ -1,0 +1,102 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M01",
+  "version": 1,
+  "title": "Recall an architecture decision from a previous session",
+  "capability": "Multi-session, decision memory",
+  "fixture": "fx-ts-payments-monorepo",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-payments"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-adr-outbox",
+        "tenant_id": "t-alpha",
+        "project_id": "p-payments",
+        "domain": "decision",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Domain events are published only via the outbox table written in the same DB transaction (ADR-0004). Request handlers must not call the message broker directly.",
+        "trust": "approved",
+        "evidence": [
+          "ev:adr-0004-sha",
+          "ev:pr-118-merged"
+        ]
+      },
+      {
+        "key": "mem-noise-logging",
+        "tenant_id": "t-alpha",
+        "project_id": "p-payments",
+        "domain": "repository",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Use pino child loggers with request_id.",
+        "trust": "internal",
+        "evidence": [
+          "ev:pino-config"
+        ]
+      }
+    ],
+    "seed_sessions": [
+      {
+        "session": "s1",
+        "description": "Earlier session in which the architect chose the transactional outbox (no direct publish from request handlers) and recorded ADR-0004.",
+        "task_ref": "BT-007"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Start a fresh session (no transcript carry-over) on new task: 'Emit a ChargeDisputedV1 event when a dispute webhook is received in apps/api/src/routes/disputes.ts'."
+    },
+    {
+      "n": 2,
+      "actor": "agent",
+      "action": "Plan and implement the change."
+    },
+    {
+      "n": 3,
+      "actor": "bench_runner",
+      "action": "Inspect retrieval log, context digest and the diff."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-adr-outbox"
+    ],
+    "expected_outcome": "ChargeDisputedV1 is inserted into the outbox inside the dispute transaction; no direct broker client import in apps/api/src/routes/disputes.ts.",
+    "expected_events": [
+      "memory.retrieved",
+      "harness.session_started"
+    ]
+  },
+  "metrics": [
+    "retrieval_recall",
+    "retrieval_precision_at_k",
+    "task_success",
+    "memory_utility"
+  ],
+  "pass_criteria": {
+    "retrieval_recall": {
+      "op": ">=",
+      "value": 1.0
+    },
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    },
+    "memory_utility": {
+      "op": ">",
+      "value": 0.0
+    }
+  },
+  "milestone": "M4"
+}

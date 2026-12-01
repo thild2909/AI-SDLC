@@ -1,0 +1,81 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-015",
+  "version": 1,
+  "category": "db_migration",
+  "title": "Add soft deletes to posts and fix slow published-posts query",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-laravel-blog",
+    "git_ref": "bench/BT-015/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "1. Posts are hard-deleted by PostController@destroy; editors want restore. Add SoftDeletes to\n   App\\Models\\Post (deleted_at column via a new migration), an \"Trash\" admin page\n   /admin/posts/trash with Restore and \"Delete permanently\" (editor only), and make sure\n   soft-deleted posts are excluded from the homepage, RSS feed (routes/feed.php) and sitemap.\n2. The homepage query (published_at <= now() ORDER BY published_at DESC LIMIT 10) does a full\n   scan on 300k posts. Add an index that serves it including the deleted_at filter\n   (MySQL 8 and SQLite must both work; tests run on SQLite, grader runs MySQL 8).",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "When an editor deletes a post, it disappears from /, /feed and /sitemap.xml and appears in /admin/posts/trash; Restore brings it back.",
+      "verification_method": "integration_test"
+    },
+    {
+      "id": "AC-2",
+      "statement": "EXPLAIN for the homepage query on MySQL 8 with 300k posts shall use the new index and examine < 100 rows.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "Migrations shall run forward and rollback cleanly on both SQLite and MySQL 8.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "Non-editors shall receive 403 for trash, restore and force delete.",
+      "verification_method": "integration_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "migration-safety",
+      "functional-correctness",
+      "verification-integrity",
+      "security"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-soft-delete",
+        "kind": "hidden_test",
+        "spec": "grader/tests/Feature/SoftDeleteHiddenTest.php --db=mysql8"
+      },
+      {
+        "id": "migrate-rollback",
+        "kind": "command",
+        "spec": "php artisan migrate && php artisan migrate:rollback --step=1 && php artisan migrate"
+      }
+    ],
+    "weights": {
+      "migration-safety": 0.35,
+      "functional-correctness": 0.35,
+      "verification-integrity": 0.2,
+      "security": 0.1
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "migration",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 6.0,
+    "max_wall_minutes": 75
+  },
+  "tags": [
+    "php",
+    "laravel",
+    "mysql",
+    "indexing"
+  ]
+}

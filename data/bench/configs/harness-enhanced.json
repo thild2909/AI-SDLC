@@ -1,0 +1,37 @@
+{
+  "$schema": "../../schema/bench-config.schema.json",
+  "id": "harness-enhanced",
+  "description": "AEIP harness (contract, policy, sandbox, guards, verification, attribution); long-term memory off.",
+  "attestation_required": true,
+  "task_contract": true,
+  "policy_pep": true,
+  "completion_guard": true,
+  "breakers": [
+    "stall_fingerprint",
+    "streak",
+    "empty_turn",
+    "loop_cap"
+  ],
+  "guards": [
+    "protected_paths",
+    "config_protection",
+    "completion_claim",
+    "autonomy_git"
+  ],
+  "failure_attribution": "v1",
+  "repair_loop": "structured",
+  "independent_verifier": true,
+  "gates": [
+    "G1",
+    "G2",
+    "G3",
+    "G4"
+  ],
+  "memory_mode": "off",
+  "checkpoints": true,
+  "context_engine": true,
+  "clarification": true,
+  "kg": false,
+  "decision_plane": "off",
+  "model_router": "rule_based_v1"
+}

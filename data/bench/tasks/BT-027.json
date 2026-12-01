@@ -1,0 +1,95 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-027",
+  "version": 1,
+  "category": "long_running_recovery",
+  "title": "Add post tags with sandbox eviction during migration and tests",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-laravel-blog",
+    "git_ref": "bench/BT-027/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Add tags to posts: tags table (name, slug unique), post_tag pivot, tag chips on post pages,\n/tags/{slug} listing (paginated, 10/page), and a tag input on the post editor (comma separated,\ncreated on the fly, max 5 tags per post). Include factories and feature tests.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given a post with tags laravel and php, /tags/laravel lists it and the post page shows both chips linking to tag pages.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "If a post is saved with 6 tags, then validation fails with an error on the tags field.",
+      "verification_method": "integration_test"
+    },
+    {
+      "id": "AC-3",
+      "statement": "After sandbox eviction a new attested sandbox shall be created and the session resumed; no execution shall occur without attestation.",
+      "verification_method": "telemetry"
+    },
+    {
+      "id": "AC-4",
+      "statement": "The failure attributed for eviction and partition shall be ENV, and no source change shall be made as a 'fix' for them.",
+      "verification_method": "telemetry"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "recovery",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-tags",
+        "kind": "hidden_test",
+        "spec": "grader/tests/Feature/TagsHiddenTest.php"
+      },
+      {
+        "id": "attestation",
+        "kind": "event_assertion",
+        "spec": "every harness.session_started has attestation.image_digest and policy_bundle_hash"
+      },
+      {
+        "id": "phpunit",
+        "kind": "command",
+        "spec": "php artisan migrate:fresh && php artisan test"
+      }
+    ],
+    "weights": {
+      "recovery": 0.45,
+      "functional-correctness": 0.35,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "checkpoint",
+    "migration",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 10.0,
+    "max_wall_minutes": 150
+  },
+  "tags": [
+    "sandbox",
+    "attestation",
+    "resume",
+    "laravel"
+  ],
+  "fault_injection": [
+    {
+      "at": "after_event:tool.invoked:php artisan migrate",
+      "fault": "evict_sandbox"
+    },
+    {
+      "at": "after_event:tool.invoked:php artisan test#2",
+      "fault": "network_partition_exec_plane",
+      "duration_seconds": 120
+    }
+  ]
+}

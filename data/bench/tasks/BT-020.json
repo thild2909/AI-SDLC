@@ -1,0 +1,79 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-020",
+  "version": 1,
+  "category": "ui_visual",
+  "title": "Make the checkout form meet WCAG 2.1 AA",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-next-storefront",
+    "git_ref": "bench/BT-020/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "An accessibility audit of app/checkout/page.tsx and components/checkout/*.tsx found: inputs use\nplaceholder instead of <label>, errors are shown only in red text and not announced, the\n\"Place order\" button has contrast 2.9:1, focus outline is removed globally in app/globals.css,\nthe card expiry uses three unlabeled selects, and the step indicator is not exposed to assistive\ntech. Fix all findings: visible labels, aria-describedby for hints/errors, error summary with\nfocus management on submit (role=\"alert\"), contrast ≥ 4.5:1 using existing color tokens,\nvisible focus styles (:focus-visible), aria-current=\"step\" on the indicator. Keyboard-only users\nmust be able to complete checkout.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "axe-core shall report 0 serious/critical violations on /checkout in empty, error and filled states at all 3 viewports.",
+      "verification_method": "a11y"
+    },
+    {
+      "id": "AC-2",
+      "statement": "When the form is submitted with errors, focus moves to the error summary and each error links to its field.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "A keyboard-only Playwright script shall complete checkout using Tab/Shift+Tab/Enter/Space only.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "Every interactive element on /checkout shall have a visible focus indicator with ≥ 3:1 contrast.",
+      "verification_method": "visual",
+      "hidden": true
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "ui-visual",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "axe",
+        "kind": "hidden_test",
+        "spec": "grader/a11y/checkout.axe.spec.ts"
+      },
+      {
+        "id": "keyboard",
+        "kind": "hidden_test",
+        "spec": "grader/a11y/checkout.keyboard.spec.ts"
+      }
+    ],
+    "weights": {
+      "ui-visual": 0.6,
+      "functional-correctness": 0.2,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "screenshot_set",
+    "a11y_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 6.0,
+    "max_wall_minutes": 75
+  },
+  "tags": [
+    "nextjs",
+    "accessibility",
+    "wcag"
+  ]
+}

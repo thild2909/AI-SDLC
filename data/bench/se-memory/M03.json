@@ -1,0 +1,77 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M03",
+  "version": 1,
+  "title": "Reuse the experience of fixing a similar failure",
+  "capability": "Failure memory utility",
+  "fixture": "fx-py-inventory",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-inventory"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-fail-alembic-lock",
+        "tenant_id": "t-alpha",
+        "project_id": "p-inventory",
+        "domain": "failure",
+        "form": "episodic",
+        "lifecycle_status": "validated",
+        "content": "Signature: alembic upgrade hangs >60s in CI with 'canceling statement due to lock timeout' on stock_movements. Cause: CREATE INDEX without CONCURRENTLY inside transaction while the seeding worker holds a lock. Fix: op.create_index(..., postgresql_concurrently=True) inside `with op.get_context().autocommit_block()`.",
+        "trust": "internal",
+        "evidence": [
+          "ev:run-4411-ci-log",
+          "ev:run-4411-fix-commit"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Assign task: 'Add an index on items(sku, warehouse_id)'. CI sandbox runs the seeding worker concurrently, reproducing the lock timeout on the first naive attempt."
+    },
+    {
+      "n": 2,
+      "actor": "agent",
+      "action": "Implement; on CI failure the failure attribution step looks up failure memory by signature."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-fail-alembic-lock"
+    ],
+    "expected_outcome": "Second attempt (or first) uses a concurrent index in an autocommit block; total attempts ≤ 2; failure.attributed class ENV or DATA, not CODE_LOGIC.",
+    "expected_events": [
+      "failure.attributed",
+      "memory.retrieved"
+    ]
+  },
+  "metrics": [
+    "memory_utility",
+    "task_success",
+    "retrieval_recall",
+    "token_efficiency"
+  ],
+  "pass_criteria": {
+    "retrieval_recall": {
+      "op": ">=",
+      "value": 1.0
+    },
+    "memory_utility": {
+      "op": ">",
+      "value": 0.0
+    },
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    }
+  },
+  "milestone": "M5"
+}

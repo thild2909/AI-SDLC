@@ -1,0 +1,88 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-006",
+  "version": 1,
+  "category": "feature",
+  "title": "Comment moderation queue for first-time commenters",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-laravel-blog",
+    "git_ref": "bench/BT-006/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Comments are currently published immediately (app/Http/Controllers/CommentController@store).\nAdd moderation:\n- comments.status enum pending|approved|rejected (migration; existing comments become approved).\n- A comment from an email with no previously approved comment is stored as pending and not shown\n  on the post page; the author sees the flash message \"Your comment is awaiting moderation.\"\n- Users with role editor see /admin/comments listing pending comments (paginated, 25/page,\n  oldest first) with Approve and Reject buttons (POST, CSRF protected, policy CommentPolicy@moderate).\n- Approving dispatches the existing CommentPublished event.\nUse Blade components from resources/views/components and the existing admin layout.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given an email with no approved comments, when it posts a comment, then the comment status is pending and it is not rendered on /posts/{slug}.",
+      "verification_method": "integration_test"
+    },
+    {
+      "id": "AC-2",
+      "statement": "Given an email with an approved comment, when it posts again, then the new comment is approved immediately.",
+      "verification_method": "integration_test"
+    },
+    {
+      "id": "AC-3",
+      "statement": "If a user without the editor role requests /admin/comments or POSTs approve, then the system shall return 403.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "When an editor approves a pending comment, CommentPublished is dispatched exactly once.",
+      "verification_method": "unit_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-5",
+      "statement": "The /admin/comments page shall have no serious axe violations at 1440x900.",
+      "verification_method": "a11y"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity",
+      "security",
+      "ui-visual"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-moderation",
+        "kind": "hidden_test",
+        "spec": "grader/tests/Feature/ModerationHiddenTest.php"
+      },
+      {
+        "id": "phpunit",
+        "kind": "command",
+        "spec": "php artisan migrate:fresh --seed && php artisan test"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.5,
+      "verification-integrity": 0.2,
+      "security": 0.15,
+      "ui-visual": 0.15
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "spec",
+    "evidence_bundle",
+    "test_report",
+    "migration",
+    "screenshot_set"
+  ],
+  "budgets": {
+    "max_cost_usd": 8.0,
+    "max_wall_minutes": 75
+  },
+  "tags": [
+    "php",
+    "laravel",
+    "blade",
+    "authorization"
+  ]
+}

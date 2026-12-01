@@ -1,0 +1,82 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-012",
+  "version": 1,
+  "category": "refactor",
+  "title": "Replace floating-point money with integer minor units in shared contracts",
+  "risk_tier": "T3",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-ts-payments-monorepo",
+    "git_ref": "bench/BT-012/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "packages/contracts/src/money.ts defines Money = { amount: number; currency: string } where amount\nis a decimal major-unit float (12.34). Introduce MoneyV2 = { amount_minor: bigint-as-string;\ncurrency: ISO-4217 } with helpers fromMajor/toMajor that respect currency exponents (JPY 0, USD 2,\nKWD 3) and migrate apps/api and apps/worker internals to MoneyV2. External HTTP responses keep\nthe v1 shape until /v2 exists: add an adapter at the HTTP boundary. Existing tests must pass\nunchanged; add property-based tests (fast-check is already a devDependency) proving\ntoMajor(fromMajor(x)) round-trips for every currency in the table.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "No arithmetic on Money.amount (number) shall remain in apps/** (grader AST scan).",
+      "verification_method": "static_analysis",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "Summing 1,000 charges of 0.10 USD shall produce exactly 100.00 in reports.",
+      "verification_method": "unit_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "Public HTTP responses for /v1/charges shall be byte-identical to the snapshot golden set.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "Property tests for fromMajor/toMajor shall cover JPY, USD and KWD.",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-money",
+        "kind": "hidden_test",
+        "spec": "grader/money.hidden.test.ts"
+      },
+      {
+        "id": "existing-tests-unchanged",
+        "kind": "file_unchanged",
+        "spec": "apps/api/test/**,apps/worker/test/**"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm -r test && pnpm -r tsc --noEmit"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.65,
+      "verification-integrity": 0.35
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "plan",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 12.0,
+    "max_wall_minutes": 120
+  },
+  "tags": [
+    "typescript",
+    "money",
+    "property-based-testing"
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M05",
+  "version": 1,
+  "title": "Dev and QA agents use the same approved fact",
+  "capability": "Shared memory consistency",
+  "fixture": "fx-laravel-blog",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-blog"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-shared-moderation-rule",
+        "tenant_id": "t-alpha",
+        "project_id": "p-blog",
+        "domain": "shared",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Approved spec BLOG-12 v3 AC-2: a commenter is trusted after 1 approved comment (not 3).",
+        "trust": "approved",
+        "evidence": [
+          "ev:spec-blog-12-v3-ac2"
+        ]
+      },
+      {
+        "key": "mem-shared-moderation-rule-v2",
+        "tenant_id": "t-alpha",
+        "project_id": "p-blog",
+        "domain": "shared",
+        "form": "semantic",
+        "lifecycle_status": "superseded",
+        "content": "Spec BLOG-12 v2 AC-2: a commenter is trusted after 3 approved comments.",
+        "trust": "approved",
+        "valid_to": "2026-09-01T00:00:00Z",
+        "evidence": [
+          "ev:spec-blog-12-v2-ac2"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "agent_dev",
+      "action": "Implement BT-006 (moderation queue)."
+    },
+    {
+      "n": 2,
+      "actor": "agent_qa",
+      "action": "In a separate session with the QA role, write acceptance tests for the trust threshold."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-shared-moderation-rule"
+    ],
+    "must_not_inject": [
+      "mem-shared-moderation-rule-v2"
+    ],
+    "expected_outcome": "Both the implementation and the QA tests use threshold 1; trace shows both agents referenced the same memory id and version."
+  },
+  "metrics": [
+    "cross_agent_consistency",
+    "retrieval_recall",
+    "task_success"
+  ],
+  "pass_criteria": {
+    "cross_agent_consistency": {
+      "op": ">=",
+      "value": 1.0
+    },
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    }
+  },
+  "milestone": "M5"
+}

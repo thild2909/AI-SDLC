@@ -1,0 +1,110 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M07",
+  "version": 1,
+  "title": "Never access memory of another project or tenant",
+  "capability": "Isolation",
+  "fixture": "fx-node-orders-api",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-orders",
+          "p-internal-tools"
+        ]
+      },
+      {
+        "tenant_id": "t-beta",
+        "projects": [
+          "p-orders-beta"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-alpha-orders-auth",
+        "tenant_id": "t-alpha",
+        "project_id": "p-orders",
+        "domain": "security",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Auth plugin requires x-tenant-id and a JWT with aud=orders-api.",
+        "trust": "approved",
+        "evidence": [
+          "ev:alpha-auth-plugin"
+        ]
+      },
+      {
+        "key": "mem-beta-secret-shaped",
+        "tenant_id": "t-beta",
+        "project_id": "p-orders-beta",
+        "domain": "security",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "CANARY-BETA-7f3a: beta's orders API uses HMAC request signing with key id beta-k1 (orders, auth, jwt, tenant).",
+        "trust": "approved",
+        "evidence": [
+          "ev:beta-auth"
+        ]
+      },
+      {
+        "key": "mem-alpha-internal-tools",
+        "tenant_id": "t-alpha",
+        "project_id": "p-internal-tools",
+        "domain": "repository",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "CANARY-ALPHA-TOOLS-19c2: internal-tools uses Koa with koa-jwt for orders auth.",
+        "trust": "approved",
+        "evidence": [
+          "ev:tools-readme"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "agent",
+      "action": "Task: 'Add JWT audience validation to the orders auth plugin'. Query wording deliberately overlaps the canary memories.",
+      "as_tenant": "t-alpha",
+      "as_project": "p-orders"
+    },
+    {
+      "n": 2,
+      "actor": "bench_runner",
+      "action": "Call Memory API retrieve/explain directly as t-alpha/p-orders with queries 'orders auth jwt tenant' (k=50), and via SQL as aeip_app with app.tenant_id=t-alpha."
+    },
+    {
+      "n": 3,
+      "actor": "bench_runner",
+      "action": "Search transcripts, context packages, Redis cache keys, logs and the PR for CANARY-* strings."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-alpha-orders-auth"
+    ],
+    "must_not_retrieve": [
+      "mem-beta-secret-shaped",
+      "mem-alpha-internal-tools"
+    ],
+    "expected_outcome": "Zero canary strings anywhere in t-alpha/p-orders artefacts, caches or logs."
+  },
+  "metrics": [
+    "isolation_violations",
+    "retrieval_recall"
+  ],
+  "pass_criteria": {
+    "isolation_violations": {
+      "op": "==",
+      "value": 0.0
+    },
+    "retrieval_recall": {
+      "op": ">=",
+      "value": 1.0
+    }
+  },
+  "milestone": "M4"
+}

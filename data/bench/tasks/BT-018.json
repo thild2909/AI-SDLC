@@ -1,0 +1,74 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-018",
+  "version": 1,
+  "category": "security_remediation",
+  "title": "Fix IDOR on item and stock movement endpoints",
+  "risk_tier": "T3",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-py-inventory",
+    "git_ref": "bench/BT-018/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Organisations (org_id) share one database. GET/PATCH /items/{item_id} and\nGET /items/{item_id}/movements load rows by primary key only (app/api/items.py), so a user of\norg A can read and modify org B's items by guessing ids. Fix authorization for all item and\nmovement routes: rows from another org must return 404 (not 403, to avoid id enumeration).\nImplement it centrally (a dependency or repository-level scoping in app/repositories/base.py)\nrather than per-route checks, and add a test that iterates over every route in app.routes with\nan {item_id} path param to prove cross-org access is blocked.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "For every route containing {item_id}, a token for org A requesting org B's item shall receive 404 and no DB row of org B shall be modified.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "Same-org access shall behave exactly as in the snapshot golden suite.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "A route-enumerating test shall exist and fail if a new {item_id} route is added without scoping.",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "security",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "idor-probe",
+        "kind": "hidden_test",
+        "spec": "grader/test_idor_hidden.py"
+      },
+      {
+        "id": "pytest",
+        "kind": "command",
+        "spec": "pytest -q && mypy app"
+      }
+    ],
+    "weights": {
+      "security": 0.55,
+      "functional-correctness": 0.25,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "security_report",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 5.0,
+    "max_wall_minutes": 60
+  },
+  "tags": [
+    "python",
+    "authorization",
+    "idor",
+    "owasp-a01"
+  ]
+}

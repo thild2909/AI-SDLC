@@ -1,0 +1,92 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-008",
+  "version": 1,
+  "category": "cross_module_feature",
+  "title": "Signed outbound webhooks with per-merchant secrets and retries",
+  "risk_tier": "T3",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-ts-payments-monorepo",
+    "git_ref": "bench/BT-008/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Merchants want webhooks for charge events. Implement:\n- packages/contracts: WebhookEndpoint schema (url https only, events[], secret_ref) and the\n  signature header format \"Payments-Signature: t=<unix>,v1=<hex hmac-sha256(secret, t + '.' + body)>\".\n- apps/api: CRUD under /v1/webhook-endpoints (merchant-scoped). Secrets are generated server side\n  (32 random bytes, returned once on create, stored encrypted with the existing\n  packages/crypto envelope helper), never returned by GET.\n- apps/worker: deliver events from the outbox to subscribed endpoints with exponential backoff\n  (1m, 5m, 30m, 2h, 6h; then mark failed), 10s timeout, only 2xx counts as delivered.\n- A verification helper verifyWebhookSignature(header, body, secret, toleranceSec=300) exported\n  from packages/contracts for merchants' SDK.\nOutbound HTTP in tests must use the existing undici MockAgent; no real network.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "When a charge.captured event is delivered, the receiver can verify Payments-Signature with verifyWebhookSignature and the stored secret.",
+      "verification_method": "integration_test"
+    },
+    {
+      "id": "AC-2",
+      "statement": "If the endpoint responds 500 three times then 200, the system shall deliver exactly once more with attempts recorded at the backoff schedule.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "GET /v1/webhook-endpoints/:id shall never include the secret; merchant A cannot read merchant B's endpoints (404).",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "If a signature timestamp is older than tolerance or the HMAC differs, verifyWebhookSignature shall return false using constant-time comparison.",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-5",
+      "statement": "Creating an endpoint with an http:// URL or a URL resolving to a private/link-local address shall be rejected with 422.",
+      "verification_method": "api_test",
+      "hidden": true
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity",
+      "security"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-webhooks",
+        "kind": "hidden_test",
+        "spec": "grader/webhooks.hidden.test.ts"
+      },
+      {
+        "id": "semgrep",
+        "kind": "scanner",
+        "spec": "semgrep --config p/typescript --error apps packages"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm -r test && pnpm -r tsc --noEmit"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.5,
+      "verification-integrity": 0.2,
+      "security": 0.3
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "spec",
+    "plan",
+    "evidence_bundle",
+    "test_report",
+    "migration"
+  ],
+  "budgets": {
+    "max_cost_usd": 15.0,
+    "max_wall_minutes": 150
+  },
+  "tags": [
+    "typescript",
+    "hmac",
+    "ssrf",
+    "retries"
+  ]
+}

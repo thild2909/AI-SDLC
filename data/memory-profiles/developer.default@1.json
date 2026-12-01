@@ -1,0 +1,64 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "developer.default",
+  "version": 1,
+  "role": "developer",
+  "forms": [
+    "working",
+    "semantic",
+    "episodic",
+    "procedural"
+  ],
+  "domains": [
+    {
+      "domain": "repository",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "decision",
+      "k": 3,
+      "status_in": [
+        "approved"
+      ]
+    },
+    {
+      "domain": "architecture",
+      "k": 3
+    },
+    {
+      "domain": "failure",
+      "k": 4
+    },
+    {
+      "domain": "negative",
+      "k": 3
+    },
+    {
+      "domain": "shared",
+      "k": 3
+    },
+    {
+      "domain": "verification",
+      "k": 2
+    }
+  ],
+  "form_quotas": [
+    {
+      "form": "procedural",
+      "k": 2
+    },
+    {
+      "form": "episodic",
+      "k": 2
+    }
+  ],
+  "token_budget_share": 0.25,
+  "abstain_below_score": 0.35,
+  "writable_domains": [
+    "failure",
+    "task",
+    "learning",
+    "negative"
+  ]
+}

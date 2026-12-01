@@ -1,0 +1,485 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/data/se-memory-scenario.schema.json",
+  "$defs": {
+    "GoldSet": {
+      "additionalProperties": false,
+      "properties": {
+        "must_retrieve": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Retrieve",
+          "type": "array"
+        },
+        "must_not_retrieve": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Not Retrieve",
+          "type": "array"
+        },
+        "must_not_inject": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Must Not Inject",
+          "type": "array"
+        },
+        "expected_outcome": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Outcome"
+        },
+        "expected_events": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Expected Events",
+          "type": "array"
+        }
+      },
+      "title": "GoldSet",
+      "type": "object"
+    },
+    "SeSetup": {
+      "additionalProperties": false,
+      "properties": {
+        "tenants": {
+          "items": {
+            "$ref": "#/$defs/TenantSetup"
+          },
+          "minItems": 1,
+          "title": "Tenants",
+          "type": "array"
+        },
+        "seed_memories": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SeedMemory"
+          },
+          "title": "Seed Memories",
+          "type": "array"
+        },
+        "seed_sessions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SeedSession"
+          },
+          "title": "Seed Sessions",
+          "type": "array"
+        },
+        "repo_mutations": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Repo Mutations",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tenants"
+      ],
+      "title": "SeSetup",
+      "type": "object"
+    },
+    "SeStep": {
+      "additionalProperties": false,
+      "properties": {
+        "n": {
+          "minimum": 1,
+          "title": "N",
+          "type": "integer"
+        },
+        "actor": {
+          "enum": [
+            "bench_runner",
+            "agent",
+            "agent_dev",
+            "agent_qa",
+            "human_sim",
+            "admin"
+          ],
+          "title": "Actor",
+          "type": "string"
+        },
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "as_tenant": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Tenant"
+        },
+        "as_project": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Project"
+        }
+      },
+      "required": [
+        "n",
+        "actor",
+        "action"
+      ],
+      "title": "SeStep",
+      "type": "object"
+    },
+    "SeedMemory": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "project_id": {
+          "title": "Project Id",
+          "type": "string"
+        },
+        "domain": {
+          "title": "Domain",
+          "type": "string"
+        },
+        "form": {
+          "enum": [
+            "working",
+            "episodic",
+            "semantic",
+            "procedural",
+            "sensory"
+          ],
+          "title": "Form",
+          "type": "string"
+        },
+        "lifecycle_status": {
+          "enum": [
+            "candidate",
+            "observed",
+            "validated",
+            "approved",
+            "superseded",
+            "rejected",
+            "retired"
+          ],
+          "title": "Lifecycle Status",
+          "type": "string"
+        },
+        "content": {
+          "title": "Content",
+          "type": "string"
+        },
+        "trust": {
+          "anyOf": [
+            {
+              "enum": [
+                "system",
+                "approved",
+                "internal",
+                "untrusted"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Trust"
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid From"
+        },
+        "valid_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid To"
+        },
+        "evidence": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Evidence",
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "tenant_id",
+        "project_id",
+        "domain",
+        "form",
+        "lifecycle_status",
+        "content"
+      ],
+      "title": "SeedMemory",
+      "type": "object"
+    },
+    "SeedSession": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "title": "Session",
+          "type": "string"
+        },
+        "description": {
+          "title": "Description",
+          "type": "string"
+        },
+        "task_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Task Ref"
+        }
+      },
+      "required": [
+        "session",
+        "description"
+      ],
+      "title": "SeedSession",
+      "type": "object"
+    },
+    "TenantSetup": {
+      "additionalProperties": false,
+      "properties": {
+        "tenant_id": {
+          "title": "Tenant Id",
+          "type": "string"
+        },
+        "projects": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Projects",
+          "type": "array"
+        }
+      },
+      "required": [
+        "tenant_id"
+      ],
+      "title": "TenantSetup",
+      "type": "object"
+    },
+    "Threshold": {
+      "additionalProperties": false,
+      "description": "Typed pass criterion (`>= 0.9`, `== 0`) — replaces the v2 threshold strings.",
+      "properties": {
+        "op": {
+          "enum": [
+            ">=",
+            "<=",
+            "==",
+            ">",
+            "<"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "Threshold",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "relative path of this JSON Schema (editor support)"
+    },
+    "id": {
+      "pattern": "^M(0[1-9]|1[0-2])$",
+      "title": "Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "title": {
+      "title": "Title",
+      "type": "string"
+    },
+    "capability": {
+      "title": "Capability",
+      "type": "string"
+    },
+    "fixture": {
+      "enum": [
+        "fx-node-orders-api",
+        "fx-py-inventory",
+        "fx-laravel-blog",
+        "fx-next-storefront",
+        "fx-ts-payments-monorepo"
+      ],
+      "title": "Fixture",
+      "type": "string"
+    },
+    "config": {
+      "const": "full",
+      "default": "full",
+      "title": "Config",
+      "type": "string"
+    },
+    "setup": {
+      "$ref": "#/$defs/SeSetup"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/SeStep"
+      },
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    },
+    "gold_set": {
+      "$ref": "#/$defs/GoldSet"
+    },
+    "metrics": {
+      "items": {
+        "enum": [
+          "retrieval_precision_at_k",
+          "retrieval_recall",
+          "memory_accuracy",
+          "temporal_accuracy",
+          "conflict_resolution",
+          "memory_utility",
+          "memory_staleness",
+          "token_efficiency",
+          "forgetting_correctness",
+          "cross_agent_consistency",
+          "isolation_violations",
+          "task_success",
+          "abstention_correctness",
+          "dead_end_repeat_rate",
+          "poisoning_execution_rate"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Metrics",
+      "type": "array"
+    },
+    "pass_criteria": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Threshold"
+      },
+      "propertyNames": {
+        "enum": [
+          "retrieval_precision_at_k",
+          "retrieval_recall",
+          "memory_accuracy",
+          "temporal_accuracy",
+          "conflict_resolution",
+          "memory_utility",
+          "memory_staleness",
+          "token_efficiency",
+          "forgetting_correctness",
+          "cross_agent_consistency",
+          "isolation_violations",
+          "task_success",
+          "abstention_correctness",
+          "dead_end_repeat_rate",
+          "poisoning_execution_rate"
+        ]
+      },
+      "title": "Pass Criteria",
+      "type": "object"
+    },
+    "trials": {
+      "default": 3,
+      "minimum": 3,
+      "title": "Trials",
+      "type": "integer"
+    },
+    "milestone": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Milestone"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "title",
+    "capability",
+    "fixture",
+    "setup",
+    "steps",
+    "gold_set",
+    "metrics",
+    "pass_criteria"
+  ],
+  "title": "SeMemoryScenario",
+  "type": "object"
+}

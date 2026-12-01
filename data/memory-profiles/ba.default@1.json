@@ -1,0 +1,34 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "ba.default",
+  "version": 1,
+  "role": "ba",
+  "description": "Requirements analysis and acceptance-criteria drafting.",
+  "forms": [
+    "semantic"
+  ],
+  "domains": [
+    {
+      "domain": "project",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "decision",
+      "k": 4,
+      "status_in": [
+        "approved"
+      ]
+    },
+    {
+      "domain": "glossary",
+      "k": 4
+    }
+  ],
+  "token_budget_share": 0.2,
+  "abstain_below_score": 0.35,
+  "writable_domains": [
+    "project",
+    "glossary"
+  ]
+}

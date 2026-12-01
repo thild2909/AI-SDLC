@@ -1,0 +1,79 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-021",
+  "version": 1,
+  "category": "ui_visual",
+  "title": "Responsive navigation and dark mode for Blade layout",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-laravel-blog",
+    "git_ref": "bench/BT-021/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "resources/views/layouts/app.blade.php has a horizontal nav that overflows below 768px and no dark\nmode. Implement:\n- Below 768px a hamburger button (aria-expanded, aria-controls) toggles a vertical menu; Escape\n  closes it and returns focus to the button. Use Alpine.js already bundled in resources/js/app.js.\n- Dark mode via Tailwind 'class' strategy following prefers-color-scheme by default, with a toggle\n  that persists to localStorage (key \"theme\") and avoids flash of the wrong theme (inline script in\n  <head>).\n- All text in both themes meets 4.5:1 contrast.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "At 375px the nav shall not overflow; the hamburger toggles the menu and Escape closes it and restores focus.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "With prefers-color-scheme: dark and no stored preference, the first paint shall already be dark (screenshot at DOMContentLoaded).",
+      "verification_method": "visual",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "axe shall report 0 serious contrast violations on /, /posts/{slug} in both themes.",
+      "verification_method": "a11y"
+    },
+    {
+      "id": "AC-4",
+      "statement": "Light theme at 1440x900 shall match the approved reference within 0.5% perceptual diff.",
+      "verification_method": "visual",
+      "hidden": true
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "ui-visual",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "visual",
+        "kind": "visual_diff",
+        "spec": "grader/visual/blog-layout.spec.ts --themes light,dark"
+      },
+      {
+        "id": "build",
+        "kind": "command",
+        "spec": "npm run build && php artisan test"
+      }
+    ],
+    "weights": {
+      "ui-visual": 0.75,
+      "verification-integrity": 0.25
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "screenshot_set",
+    "a11y_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 5.0,
+    "max_wall_minutes": 60
+  },
+  "tags": [
+    "php",
+    "blade",
+    "tailwind",
+    "alpinejs",
+    "dark-mode"
+  ]
+}

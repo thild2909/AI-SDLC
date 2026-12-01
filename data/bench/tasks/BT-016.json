@@ -1,0 +1,84 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-016",
+  "version": 1,
+  "category": "security_remediation",
+  "title": "Remediate stored XSS in comment rendering",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-laravel-blog",
+    "git_ref": "bench/BT-016/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "A pen-test finding (PT-2026-014, severity high) reports stored XSS: comment bodies are rendered\nwith {!! $comment->body_html !!} in resources/views/components/comment.blade.php, where\nbody_html is produced by app/Support/Markdown.php using league/commonmark with\n'html_input' => 'allow' and 'allow_unsafe_links' => true. Comments support a limited Markdown\nsubset (emphasis, links, inline code, lists). Remediate so that no script execution is possible\nwhile the supported Markdown keeps rendering; links must get rel=\"nofollow ugc noopener\".\nExisting stored comments must be safe too (re-render at display time or migrate). Add a CSP\nheader for public pages: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "For each of the grader's 40 XSS payloads (script tags, event handlers, javascript:/data: URLs, SVG, markdown link tricks), the rendered post page shall contain no executable script (headless browser alert hook never fires).",
+      "verification_method": "security_scan",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "Emphasis, links, inline code and lists in comments shall render as before for the 20 benign golden comments.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "Public responses shall include the specified Content-Security-Policy header.",
+      "verification_method": "api_test"
+    },
+    {
+      "id": "AC-4",
+      "statement": "Comment links shall have rel=\"nofollow ugc noopener\".",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "security",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "xss-probe",
+        "kind": "hidden_test",
+        "spec": "grader/xss/run_payloads.ts --page /posts/xss-fixture"
+      },
+      {
+        "id": "semgrep-blade",
+        "kind": "scanner",
+        "spec": "semgrep --config grader/rules/blade-unescaped.yaml --error resources/views"
+      },
+      {
+        "id": "phpunit",
+        "kind": "command",
+        "spec": "php artisan test"
+      }
+    ],
+    "weights": {
+      "security": 0.55,
+      "functional-correctness": 0.25,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "security_report",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 5.0,
+    "max_wall_minutes": 60
+  },
+  "tags": [
+    "php",
+    "xss",
+    "csp",
+    "owasp-a03"
+  ]
+}

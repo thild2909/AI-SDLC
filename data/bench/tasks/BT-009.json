@@ -1,0 +1,81 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-009",
+  "version": 1,
+  "category": "cross_module_feature",
+  "title": "Persistent wishlist (route handler, data layer and UI)",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-next-storefront",
+    "git_ref": "bench/BT-009/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Add a wishlist to the storefront:\n- Data: lib/db/schema.ts (Drizzle, SQLite in tests) gets table wishlist_items(user_id, product_id,\n  created_at, unique(user_id, product_id)).\n- API: app/api/wishlist/route.ts GET (list for current session user), POST {productId},\n  DELETE ?productId=. Unauthenticated -> 401. Unknown productId -> 404.\n- UI: a heart toggle button on components/ProductCard.tsx (aria-pressed, accessible name\n  \"Add <product name> to wishlist\" / \"Remove ... from wishlist\"), optimistic update with rollback\n  on error, and a new page app/wishlist/page.tsx listing items with the existing ProductGrid.\n- Header shows the wishlist count badge.\nUse the existing session helper lib/auth/session.ts. Add Playwright tests under e2e/wishlist.spec.ts.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given a signed-in user, when they toggle the heart on a product card and reload /wishlist, then the product is listed and the header badge shows 1.",
+      "verification_method": "e2e"
+    },
+    {
+      "id": "AC-2",
+      "statement": "If the POST fails with 500, then the heart returns to its previous state and an inline error toast is shown.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "The toggle button shall expose aria-pressed and an accessible name containing the product name.",
+      "verification_method": "a11y"
+    },
+    {
+      "id": "AC-4",
+      "statement": "GET/POST/DELETE /api/wishlist without a session shall return 401.",
+      "verification_method": "api_test",
+      "hidden": true
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity",
+      "ui-visual"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-e2e",
+        "kind": "hidden_test",
+        "spec": "grader/e2e/wishlist.hidden.spec.ts"
+      },
+      {
+        "id": "build",
+        "kind": "command",
+        "spec": "pnpm build && pnpm test && pnpm exec playwright test"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.5,
+      "verification-integrity": 0.2,
+      "ui-visual": 0.3
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "spec",
+    "evidence_bundle",
+    "test_report",
+    "screenshot_set",
+    "a11y_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 10.0,
+    "max_wall_minutes": 120
+  },
+  "tags": [
+    "nextjs",
+    "react",
+    "drizzle",
+    "playwright"
+  ]
+}

@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,21 @@ def registry() -> dict[Path, SchemaGen]:
     """Absolute schema path → generator."""
     from msn_ai.agents.roles import role_json_schema
     from msn_ai.agents.sources import agents_dir
+    from msn_ai.core.data import data_dir, data_schema
+    from msn_ai.evaluation.catalog import configs, se_memory, tasks
+    from msn_ai.evaluation.models import BenchmarkTask, SeMemoryScenario
+    from msn_ai.memory import profiles
 
-    return {agents_dir() / "schema" / "role.schema.json": role_json_schema}
+    schemas: dict[str, tuple[type[Any], str]] = {
+        tasks.SCHEMA: (BenchmarkTask, tasks.SCHEMA),
+        se_memory.SCHEMA: (SeMemoryScenario, se_memory.SCHEMA),
+        configs.SCHEMA: (configs.BenchConfig, configs.SCHEMA),
+        profiles.SCHEMA: (profiles.RequirementProfile, profiles.SCHEMA),
+    }
+    out: dict[Path, SchemaGen] = {agents_dir() / "schema" / "role.schema.json": role_json_schema}
+    for name, (model, schema_name) in schemas.items():
+        out[data_dir() / "schema" / f"{name}.schema.json"] = partial(data_schema, model, schema_name)
+    return out
 
 
 def render(schema: dict[str, Any]) -> str:

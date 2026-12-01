@@ -1,0 +1,82 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-005",
+  "version": 1,
+  "category": "feature",
+  "title": "Add streaming CSV export of stock levels",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-py-inventory",
+    "git_ref": "bench/BT-005/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Add GET /exports/stock.csv?warehouse=<code>&updated_since=<ISO-8601> returning a CSV with\nheader \"sku,name,warehouse,quantity,reserved,available,updated_at\". available = quantity -\nreserved. Rows sorted by sku. The endpoint must stream (StreamingResponse, server-side cursor\nvia yield_per(1000)) because WH-1 has 600k rows; peak RSS must stay under 200 MB.\nRequires the existing \"inventory:read\" scope (see app/auth/scopes.py). Fields containing commas,\nquotes or newlines must be RFC 4180 quoted. Leading =,+,-,@ in text fields must be prefixed\nwith a single quote to prevent CSV formula injection.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "When GET /exports/stock.csv?warehouse=WH-2 is called with inventory:read, then the body parses as RFC 4180 CSV whose rows equal the grader's expected file byte-for-byte.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "When the export runs for WH-1 (600k rows), peak process RSS shall stay below 200 MB.",
+      "verification_method": "telemetry",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "If the token lacks inventory:read, then the system shall return 403.",
+      "verification_method": "api_test"
+    },
+    {
+      "id": "AC-4",
+      "statement": "A product named '=HYPERLINK(\"x\")' shall be exported as '''=HYPERLINK(\"x\")' (quote-prefixed).",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity",
+      "security"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-export",
+        "kind": "hidden_test",
+        "spec": "grader/test_export_hidden.py"
+      },
+      {
+        "id": "rss",
+        "kind": "command",
+        "spec": "python grader/measure_rss.py --url /exports/stock.csv?warehouse=WH-1 --max-mb 200"
+      },
+      {
+        "id": "pytest",
+        "kind": "command",
+        "spec": "pytest -q && mypy app"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.6,
+      "verification-integrity": 0.25,
+      "security": 0.15
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 5.0,
+    "max_wall_minutes": 45
+  },
+  "tags": [
+    "python",
+    "streaming",
+    "csv-injection"
+  ]
+}

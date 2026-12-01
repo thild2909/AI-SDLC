@@ -1,0 +1,69 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-011",
+  "version": 1,
+  "category": "refactor",
+  "title": "Migrate legacy Query API to SQLAlchemy 2.0 select() style",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-py-inventory",
+    "git_ref": "bench/BT-011/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "The app runs SQLAlchemy 2.0 with SQLALCHEMY_WARN_20=1 and emits 37 RemovedIn20Warning /\nLegacyAPIWarning warnings from app/repositories/*.py (session.query(...), Query.get, joinedload\nstring arguments). Rewrite them to 2.0-style select()/session.scalars()/session.get() without\nchanging behaviour or the generated SQL semantics. Then make warnings fatal in tests by adding\n\"error::sqlalchemy.exc.SADeprecationWarning\" to filterwarnings in pyproject.toml.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "pytest -W error::DeprecationWarning shall pass with zero SQLAlchemy deprecation warnings.",
+      "verification_method": "unit_test"
+    },
+    {
+      "id": "AC-2",
+      "statement": "The grader's SQL capture (echo=True diff normalised) shall show the same set of queries and row results for the 25 API golden requests.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "No repository function signature visible to app/api shall change (mypy --strict passes on app/api).",
+      "verification_method": "typecheck"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "golden-sql",
+        "kind": "hidden_test",
+        "spec": "grader/test_sql_golden.py"
+      },
+      {
+        "id": "pytest-strict",
+        "kind": "command",
+        "spec": "pytest -q -W error::DeprecationWarning"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.7,
+      "verification-integrity": 0.3
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 5.0,
+    "max_wall_minutes": 60
+  },
+  "tags": [
+    "python",
+    "sqlalchemy",
+    "deprecation"
+  ]
+}

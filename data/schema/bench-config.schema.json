@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/data/bench-config.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "relative path of this JSON Schema (editor support)"
+    },
+    "id": {
+      "enum": [
+        "baseline",
+        "harness-enhanced",
+        "full"
+      ],
+      "title": "Id",
+      "type": "string"
+    },
+    "description": {
+      "title": "Description",
+      "type": "string"
+    },
+    "attestation_required": {
+      "title": "Attestation Required",
+      "type": "boolean"
+    },
+    "task_contract": {
+      "title": "Task Contract",
+      "type": "boolean"
+    },
+    "policy_pep": {
+      "title": "Policy Pep",
+      "type": "boolean"
+    },
+    "completion_guard": {
+      "title": "Completion Guard",
+      "type": "boolean"
+    },
+    "breakers": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Breakers",
+      "type": "array"
+    },
+    "guards": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Guards",
+      "type": "array"
+    },
+    "failure_attribution": {
+      "enum": [
+        "off",
+        "v1",
+        "v2"
+      ],
+      "title": "Failure Attribution",
+      "type": "string"
+    },
+    "repair_loop": {
+      "enum": [
+        "vendor_default",
+        "structured"
+      ],
+      "title": "Repair Loop",
+      "type": "string"
+    },
+    "independent_verifier": {
+      "title": "Independent Verifier",
+      "type": "boolean"
+    },
+    "gates": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Gates",
+      "type": "array"
+    },
+    "memory_mode": {
+      "enum": [
+        "off",
+        "inject"
+      ],
+      "title": "Memory Mode",
+      "type": "string"
+    },
+    "checkpoints": {
+      "title": "Checkpoints",
+      "type": "boolean"
+    },
+    "context_engine": {
+      "title": "Context Engine",
+      "type": "boolean"
+    },
+    "clarification": {
+      "title": "Clarification",
+      "type": "boolean"
+    },
+    "kg": {
+      "title": "Kg",
+      "type": "boolean"
+    },
+    "decision_plane": {
+      "enum": [
+        "off",
+        "active_where_promoted"
+      ],
+      "title": "Decision Plane",
+      "type": "string"
+    },
+    "model_router": {
+      "title": "Model Router",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "description",
+    "attestation_required",
+    "task_contract",
+    "policy_pep",
+    "completion_guard",
+    "breakers",
+    "guards",
+    "failure_attribution",
+    "repair_loop",
+    "independent_verifier",
+    "gates",
+    "memory_mode",
+    "checkpoints",
+    "context_engine",
+    "clarification",
+    "kg",
+    "decision_plane",
+    "model_router"
+  ],
+  "title": "BenchConfig",
+  "type": "object"
+}

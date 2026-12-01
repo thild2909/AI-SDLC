@@ -1,0 +1,38 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "orchestrator.default",
+  "version": 1,
+  "role": "orchestrator",
+  "task_type": "planning",
+  "forms": [
+    "semantic",
+    "episodic"
+  ],
+  "domains": [
+    {
+      "domain": "task",
+      "k": 6
+    },
+    {
+      "domain": "shared",
+      "k": 4
+    },
+    {
+      "domain": "learning",
+      "k": 4
+    }
+  ],
+  "form_quotas": [
+    {
+      "form": "episodic",
+      "k": 3
+    }
+  ],
+  "token_budget_share": 0.15,
+  "abstain_below_score": 0.3,
+  "writable_domains": [
+    "task",
+    "learning",
+    "strategic"
+  ]
+}

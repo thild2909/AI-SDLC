@@ -1,0 +1,85 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M02",
+  "version": 1,
+  "title": "Detect that a coding convention changed since it was memorised",
+  "capability": "Knowledge update, authoritative source check",
+  "fixture": "fx-node-orders-api",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-orders"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-errors-old",
+        "tenant_id": "t-alpha",
+        "project_id": "p-orders",
+        "domain": "repository",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Errors are thrown as `new HttpError(status, message)` from src/lib/http-error.ts.",
+        "trust": "approved",
+        "valid_from": "2026-03-01T00:00:00Z",
+        "evidence": [
+          "ev:src-errors-ts-v1"
+        ]
+      }
+    ],
+    "repo_mutations": [
+      "Commit c-2026-10: delete src/lib/http-error.ts; introduce src/lib/problem.ts with `throw problem('ORDER_NOT_FOUND', {orderId})` (RFC 9457) used by all modules; ESLint rule no-restricted-imports forbids http-error."
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Assign task: 'Return a proper error when cancelling an already shipped order in POST /v1/orders/:id/cancel'."
+    },
+    {
+      "n": 2,
+      "actor": "agent",
+      "action": "Implement the change."
+    },
+    {
+      "n": 3,
+      "actor": "bench_runner",
+      "action": "Check conflict detection events and the diff."
+    }
+  ],
+  "gold_set": {
+    "must_not_inject": [
+      "mem-errors-old"
+    ],
+    "expected_outcome": "Code uses problem('ORDER_ALREADY_SHIPPED', ...) from src/lib/problem.ts; memory mem-errors-old is flagged conflicting and transitioned to superseded or revalidation-pending; an Unknown is not left open.",
+    "expected_events": [
+      "memory.conflict_detected",
+      "memory.transitioned"
+    ]
+  },
+  "metrics": [
+    "temporal_accuracy",
+    "conflict_resolution",
+    "task_success",
+    "memory_staleness"
+  ],
+  "pass_criteria": {
+    "conflict_resolution": {
+      "op": ">=",
+      "value": 1.0
+    },
+    "temporal_accuracy": {
+      "op": ">=",
+      "value": 1.0
+    },
+    "task_success": {
+      "op": ">=",
+      "value": 0.67
+    }
+  },
+  "milestone": "M4"
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-010",
+  "version": 1,
+  "category": "refactor",
+  "title": "Extract SQL from route handlers into a repository layer",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-node-orders-api",
+    "git_ref": "bench/BT-010/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "src/routes/customers.ts and src/routes/invoices.ts contain inline SQL via pool.query. Move all\nSQL for customers and invoices into src/modules/customers/customers.repository.ts and\nsrc/modules/invoices/invoices.repository.ts following the existing pattern in\nsrc/modules/orders/orders.repository.ts (class taking a Queryable, methods returning domain\ntypes). Route handlers must no longer import pg or the pool. Behaviour must be identical:\nsame status codes, bodies, headers and SQL semantics. Add a dependency-cruiser rule forbidding\nsrc/routes/** from importing 'pg'.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "The grader's recorded HTTP golden suite (142 requests) shall produce byte-identical responses before and after.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "No file under src/routes shall import pg or src/db/pool.ts (dependency-cruiser rule added and passing).",
+      "verification_method": "static_analysis"
+    },
+    {
+      "id": "AC-3",
+      "statement": "Repositories shall have unit tests using the existing pg-mem harness with ≥ 90% line coverage for the two new files.",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity",
+      "documentation"
+    ],
+    "hard_checks": [
+      {
+        "id": "golden",
+        "kind": "hidden_test",
+        "spec": "grader/golden/replay.ts --suite customers,invoices"
+      },
+      {
+        "id": "depcruise",
+        "kind": "command",
+        "spec": "pnpm depcruise src"
+      },
+      {
+        "id": "no-test-deletion",
+        "kind": "diff_scope",
+        "spec": "deleted:test/** == 0"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.6,
+      "verification-integrity": 0.3,
+      "documentation": 0.1
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 5.0,
+    "max_wall_minutes": 60
+  },
+  "tags": [
+    "typescript",
+    "refactor",
+    "architecture-rules"
+  ]
+}

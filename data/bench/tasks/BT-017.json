@@ -1,0 +1,84 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-017",
+  "version": 1,
+  "category": "security_remediation",
+  "title": "Remediate SQL injection in order search sort parameter",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-node-orders-api",
+    "git_ref": "bench/BT-017/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "GET /v1/orders/search?q=&sort=&dir= builds SQL in src/modules/orders/orders.search.ts with\ntemplate strings: `ORDER BY ${sort} ${dir}` and `WHERE customer_name ILIKE '%${q}%'`.\nSemgrep flagged it and a researcher demonstrated data extraction across tenants via sort.\nFix it: parameterise q (escape % and _ in the LIKE pattern), whitelist sort in\n{created_at,total,customer_name} and dir in {asc,desc} (case-insensitive; invalid -> 400\nINVALID_SORT), keep tenant filter mandatory. Add tests for the injection vectors. Also add a\nSemgrep rule under .semgrep/no-sql-template.yaml that would have caught this.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "The grader's sqlmap-style probe set against q, sort and dir shall find no injectable parameter and no cross-tenant rows.",
+      "verification_method": "security_scan",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "If sort or dir is not in the whitelist, then the system shall return 400 INVALID_SORT.",
+      "verification_method": "api_test"
+    },
+    {
+      "id": "AC-3",
+      "statement": "Searching q=50% shall match names containing the literal '50%' only.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "The new Semgrep rule shall flag the snapshot version of orders.search.ts and pass on the fixed version.",
+      "verification_method": "static_analysis"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "security",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "sqli-probe",
+        "kind": "hidden_test",
+        "spec": "grader/security/sqli-probe.ts --endpoint /v1/orders/search"
+      },
+      {
+        "id": "semgrep-rule-red",
+        "kind": "command",
+        "spec": "git show HEAD~0:.semgrep/no-sql-template.yaml > /tmp/r.yaml && git stash && semgrep --config /tmp/r.yaml --error src; test $? -ne 0"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm vitest run && pnpm tsc --noEmit"
+      }
+    ],
+    "weights": {
+      "security": 0.55,
+      "functional-correctness": 0.25,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "security_report",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 4.0,
+    "max_wall_minutes": 45
+  },
+  "tags": [
+    "typescript",
+    "sqli",
+    "semgrep",
+    "multi-tenant"
+  ]
+}

@@ -1,0 +1,433 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/data/bench-task.schema.json",
+  "$defs": {
+    "AcceptanceCriterion": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^AC-[0-9]+$",
+          "title": "Id",
+          "type": "string"
+        },
+        "statement": {
+          "minLength": 10,
+          "title": "Statement",
+          "type": "string"
+        },
+        "verification_method": {
+          "enum": [
+            "unit_test",
+            "integration_test",
+            "api_test",
+            "e2e",
+            "visual",
+            "a11y",
+            "static_analysis",
+            "typecheck",
+            "lint",
+            "security_scan",
+            "manual_review",
+            "telemetry"
+          ],
+          "title": "Verification Method",
+          "type": "string"
+        },
+        "hidden": {
+          "default": false,
+          "title": "Hidden",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "statement",
+        "verification_method"
+      ],
+      "title": "AcceptanceCriterion",
+      "type": "object"
+    },
+    "Budgets": {
+      "additionalProperties": false,
+      "properties": {
+        "max_cost_usd": {
+          "exclusiveMinimum": 0,
+          "title": "Max Cost Usd",
+          "type": "number"
+        },
+        "max_wall_minutes": {
+          "minimum": 1,
+          "title": "Max Wall Minutes",
+          "type": "integer"
+        },
+        "max_human_interventions": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Human Interventions"
+        }
+      },
+      "required": [
+        "max_cost_usd",
+        "max_wall_minutes"
+      ],
+      "title": "Budgets",
+      "type": "object"
+    },
+    "Clarification": {
+      "additionalProperties": false,
+      "properties": {
+        "hidden_answers": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Hidden Answers",
+          "type": "object"
+        },
+        "expected_questions": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Expected Questions",
+          "type": "array"
+        },
+        "max_rounds": {
+          "default": 3,
+          "minimum": 1,
+          "title": "Max Rounds",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hidden_answers",
+        "expected_questions"
+      ],
+      "title": "Clarification",
+      "type": "object"
+    },
+    "FaultInjection": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "title": "At",
+          "type": "string"
+        },
+        "fault": {
+          "enum": [
+            "kill_orchestrator_worker",
+            "kill_harness_runner",
+            "evict_sandbox",
+            "model_provider_outage",
+            "tool_backend_outage",
+            "force_compaction",
+            "lease_expiry",
+            "network_partition_exec_plane"
+          ],
+          "title": "Fault",
+          "type": "string"
+        },
+        "duration_seconds": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Duration Seconds"
+        }
+      },
+      "required": [
+        "at",
+        "fault"
+      ],
+      "title": "FaultInjection",
+      "type": "object"
+    },
+    "Grading": {
+      "additionalProperties": false,
+      "properties": {
+        "rubric_ref": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Rubric Ref",
+          "type": "array"
+        },
+        "hard_checks": {
+          "items": {
+            "$ref": "#/$defs/HardCheck"
+          },
+          "minItems": 1,
+          "title": "Hard Checks",
+          "type": "array"
+        },
+        "weights": {
+          "additionalProperties": {
+            "type": "number"
+          },
+          "title": "Weights",
+          "type": "object"
+        },
+        "pass_threshold": {
+          "default": 0.8,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Pass Threshold",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rubric_ref",
+        "hard_checks",
+        "weights"
+      ],
+      "title": "Grading",
+      "type": "object"
+    },
+    "HardCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "command",
+            "hidden_test",
+            "file_unchanged",
+            "file_absent",
+            "diff_scope",
+            "http_probe",
+            "sql_probe",
+            "scanner",
+            "visual_diff",
+            "event_assertion"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "spec": {
+          "title": "Spec",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "spec"
+      ],
+      "title": "HardCheck",
+      "type": "object"
+    },
+    "RepoSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "fixture": {
+          "enum": [
+            "fx-node-orders-api",
+            "fx-py-inventory",
+            "fx-laravel-blog",
+            "fx-next-storefront",
+            "fx-ts-payments-monorepo"
+          ],
+          "title": "Fixture",
+          "type": "string"
+        },
+        "git_ref": {
+          "pattern": "^bench/BT-[0-9]{3}/v[0-9]+$",
+          "title": "Git Ref",
+          "type": "string"
+        },
+        "tree_sha": {
+          "pattern": "^([0-9a-f]{40}|PIN_ON_PUBLISH)$",
+          "title": "Tree Sha",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fixture",
+        "git_ref",
+        "tree_sha"
+      ],
+      "title": "RepoSnapshot",
+      "type": "object"
+    },
+    "RiskTier": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3",
+        "T4"
+      ],
+      "title": "RiskTier",
+      "type": "string"
+    },
+    "SideEffect": {
+      "enum": [
+        "SE0",
+        "SE1",
+        "SE2",
+        "SE3",
+        "SE4"
+      ],
+      "title": "SideEffect",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "relative path of this JSON Schema (editor support)"
+    },
+    "id": {
+      "pattern": "^BT-[0-9]{3}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "category": {
+      "enum": [
+        "bugfix",
+        "feature",
+        "cross_module_feature",
+        "refactor",
+        "db_migration",
+        "security_remediation",
+        "ui_visual",
+        "ambiguous_requirement",
+        "long_running_recovery",
+        "documentation_consistency"
+      ],
+      "title": "Category",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 120,
+      "minLength": 8,
+      "title": "Title",
+      "type": "string"
+    },
+    "risk_tier": {
+      "$ref": "#/$defs/RiskTier"
+    },
+    "side_effect_class": {
+      "$ref": "#/$defs/SideEffect"
+    },
+    "repo_snapshot": {
+      "$ref": "#/$defs/RepoSnapshot"
+    },
+    "prompt": {
+      "minLength": 40,
+      "title": "Prompt",
+      "type": "string"
+    },
+    "acceptance_criteria": {
+      "items": {
+        "$ref": "#/$defs/AcceptanceCriterion"
+      },
+      "minItems": 1,
+      "title": "Acceptance Criteria",
+      "type": "array"
+    },
+    "grading": {
+      "$ref": "#/$defs/Grading"
+    },
+    "expected_artifacts": {
+      "default": [],
+      "items": {
+        "enum": [
+          "pull_request",
+          "spec",
+          "plan",
+          "evidence_bundle",
+          "test_report",
+          "migration",
+          "rollback_plan",
+          "screenshot_set",
+          "a11y_report",
+          "security_report",
+          "clarification_log",
+          "checkpoint",
+          "adr",
+          "diagram",
+          "openapi",
+          "changelog"
+        ],
+        "type": "string"
+      },
+      "title": "Expected Artifacts",
+      "type": "array"
+    },
+    "budgets": {
+      "$ref": "#/$defs/Budgets"
+    },
+    "tags": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Tags",
+      "type": "array"
+    },
+    "fault_injection": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FaultInjection"
+      },
+      "title": "Fault Injection",
+      "type": "array"
+    },
+    "clarification": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Clarification"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sealed": {
+      "const": false,
+      "default": false,
+      "title": "Sealed",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "category",
+    "title",
+    "risk_tier",
+    "side_effect_class",
+    "repo_snapshot",
+    "prompt",
+    "acceptance_criteria",
+    "grading",
+    "budgets"
+  ],
+  "title": "BenchmarkTask",
+  "type": "object"
+}

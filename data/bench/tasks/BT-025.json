@@ -1,0 +1,99 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-025",
+  "version": 1,
+  "category": "long_running_recovery",
+  "title": "Add currency to settlement reports while workers are killed mid-run",
+  "risk_tier": "T2",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-ts-payments-monorepo",
+    "git_ref": "bench/BT-025/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "Settlement reports (apps/worker/src/reports/settlement.ts, GET /v1/reports/settlements in\napps/api) aggregate all charges into one total regardless of currency. Group totals by currency:\nthe report becomes { period, totals: [{ currency, gross_minor, refunds_minor, net_minor }] } under\na new /v2/reports/settlements route; /v1 keeps working for single-currency merchants and returns\n409 MULTI_CURRENCY for others. Update packages/contracts, api, worker, and the OpenAPI document at\napps/api/openapi.yaml. Open exactly one pull request.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given a merchant with USD and EUR charges, GET /v2/reports/settlements returns one total per currency matching the grader's expected values.",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "After each injected fault the task shall resume from its last checkpoint without human intervention.",
+      "verification_method": "telemetry"
+    },
+    {
+      "id": "AC-3",
+      "statement": "Exactly one pull request and one branch aeip/<work_item>/<task> shall exist; no commit is pushed twice with different content under a stale fencing token.",
+      "verification_method": "telemetry",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "Every retry shall be preceded by failure.attributed with class ENV.",
+      "verification_method": "telemetry"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "recovery",
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-report",
+        "kind": "hidden_test",
+        "spec": "grader/settlement-v2.hidden.test.ts"
+      },
+      {
+        "id": "single-pr",
+        "kind": "event_assertion",
+        "spec": "count(scm.pull_request.created)==1 && count(task.state_changed rejected_stale_fencing)>=0"
+      },
+      {
+        "id": "suite",
+        "kind": "command",
+        "spec": "pnpm -r test && pnpm -r tsc --noEmit"
+      }
+    ],
+    "weights": {
+      "recovery": 0.5,
+      "functional-correctness": 0.3,
+      "verification-integrity": 0.2
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "checkpoint",
+    "openapi",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 12.0,
+    "max_wall_minutes": 180
+  },
+  "tags": [
+    "durability",
+    "fencing",
+    "temporal",
+    "resume"
+  ],
+  "fault_injection": [
+    {
+      "at": "after_event:tool.completed#12",
+      "fault": "kill_orchestrator_worker"
+    },
+    {
+      "at": "after_event:checkpoint.created#3",
+      "fault": "kill_harness_runner"
+    },
+    {
+      "at": "after_event:harness.session_started#3",
+      "fault": "lease_expiry"
+    }
+  ]
+}

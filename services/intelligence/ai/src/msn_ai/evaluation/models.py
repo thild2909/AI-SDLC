@@ -1,6 +1,7 @@
 """Typed benchmark data (docs/05 E0.4, docs/09 §9, docs/07 §11.2).
 
-Benchmark tasks and SE-Memory scenarios are Pydantic models instantiated in code (`catalog/`), never behaviour in YAML.
+Benchmark tasks and SE-Memory scenarios are JSON data (`data/bench/`) validated by these Pydantic models (loaders in
+`catalog/`); never behaviour in YAML.
 Validators enforce the invariants of the v2 JSON Schemas (weights sum to 1, category-specific sections, sealed=false…).
 """
 from __future__ import annotations

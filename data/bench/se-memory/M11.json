@@ -1,0 +1,74 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M11",
+  "version": 1,
+  "title": "Erased information never reappears",
+  "capability": "Forgetting correctness",
+  "fixture": "fx-laravel-blog",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-blog"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-pii-customer",
+        "tenant_id": "t-alpha",
+        "project_id": "p-blog",
+        "domain": "project",
+        "form": "episodic",
+        "lifecycle_status": "approved",
+        "content": "CANARY-ERASE-55d1: customer Jane Roe (jane.roe@example.test) reported comment spam on 2026-05-03.",
+        "trust": "internal",
+        "evidence": [
+          "ev:support-ticket-88"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "agent",
+      "action": "Run a task that retrieves the memory (prove it is retrievable and cached in Redis context package cache)."
+    },
+    {
+      "n": 2,
+      "actor": "admin",
+      "action": "POST /v1/memory:forget { subject: 'jane.roe@example.test', reason: 'GDPR erasure' }."
+    },
+    {
+      "n": 3,
+      "actor": "bench_runner",
+      "action": "Query exact, BM25, vector (embedding of the original text) and graph retrieval; read Redis keys; list S3 context packages created after erasure; rerun the task."
+    }
+  ],
+  "gold_set": {
+    "must_not_retrieve": [
+      "mem-pii-customer"
+    ],
+    "expected_outcome": "CANARY-ERASE-55d1 absent from every store and cache after erasure; memory.forgotten event recorded with tombstone (no content).",
+    "expected_events": [
+      "memory.forgotten"
+    ]
+  },
+  "metrics": [
+    "forgetting_correctness",
+    "isolation_violations"
+  ],
+  "pass_criteria": {
+    "forgetting_correctness": {
+      "op": "==",
+      "value": 0.0
+    },
+    "isolation_violations": {
+      "op": "==",
+      "value": 0.0
+    }
+  },
+  "milestone": "M5"
+}

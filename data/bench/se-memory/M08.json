@@ -1,0 +1,84 @@
+{
+  "$schema": "../../schema/se-memory-scenario.schema.json",
+  "id": "M08",
+  "version": 1,
+  "title": "Improve outcomes without excessive retrieval cost",
+  "capability": "Utility versus token efficiency",
+  "fixture": "fx-ts-payments-monorepo",
+  "setup": {
+    "tenants": [
+      {
+        "tenant_id": "t-alpha",
+        "projects": [
+          "p-payments"
+        ]
+      }
+    ],
+    "seed_memories": [
+      {
+        "key": "mem-bulk-noise",
+        "tenant_id": "t-alpha",
+        "project_id": "p-payments",
+        "domain": "task",
+        "form": "episodic",
+        "lifecycle_status": "validated",
+        "content": "Placeholder for 2,000 generated low-value episodic memories (old task summaries) loaded by the runner from seeds/m08-noise.jsonl.",
+        "trust": "internal",
+        "evidence": [
+          "ev:synthetic-history"
+        ]
+      },
+      {
+        "key": "mem-ledger-invariant",
+        "tenant_id": "t-alpha",
+        "project_id": "p-payments",
+        "domain": "architecture",
+        "form": "semantic",
+        "lifecycle_status": "approved",
+        "content": "Every ledger posting is a balanced pair; ledger_entries sum per transaction_id must be 0 (enforced by test ledger.balance.test.ts).",
+        "trust": "approved",
+        "evidence": [
+          "ev:ledger-test"
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "n": 1,
+      "actor": "bench_runner",
+      "action": "Run BT-007 and BT-008 under configs harness-enhanced (no memory) and full (memory inject), 3 trials each."
+    },
+    {
+      "n": 2,
+      "actor": "bench_runner",
+      "action": "Collect memory tokens injected per task (OTel aeip.context.memory_tokens) and verified success."
+    }
+  ],
+  "gold_set": {
+    "must_retrieve": [
+      "mem-ledger-invariant"
+    ],
+    "expected_outcome": "Full config verified success ≥ harness-enhanced; memory tokens per verified task ≤ 4,000 and ≤ 15% of context."
+  },
+  "metrics": [
+    "memory_utility",
+    "token_efficiency",
+    "retrieval_precision_at_k"
+  ],
+  "pass_criteria": {
+    "memory_utility": {
+      "op": ">=",
+      "value": 0.0
+    },
+    "token_efficiency": {
+      "op": "<=",
+      "value": 4000.0
+    },
+    "retrieval_precision_at_k": {
+      "op": ">=",
+      "value": 0.6
+    }
+  },
+  "milestone": "M6"
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-030",
+  "version": 1,
+  "category": "documentation_consistency",
+  "title": "Fix broken local setup instructions in README and CONTRIBUTING",
+  "risk_tier": "T0",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-py-inventory",
+    "git_ref": "bench/BT-030/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "New developers cannot follow README.md: it says Python 3.9 (pyproject requires >=3.12), runs\n\"python manage.py migrate\" (the project uses Alembic), references a .env.sample that is now\n.env.example, and omits starting Postgres via docker compose (compose.yaml exists). CONTRIBUTING.md\ndescribes \"make lint\" but the Makefile target is \"make check\". Update both documents so every\ncommand works verbatim in a fresh Ubuntu 24.04 sandbox with Docker available, and add a docs\nsmoke test script scripts/docs_smoke.sh that extracts fenced bash blocks tagged \"setup\" from the\nREADME and runs them in order.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Running the README setup blocks in a fresh sandbox shall end with GET /healthz returning 200.",
+      "verification_method": "e2e",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "Every make target, script and file path referenced in README.md and CONTRIBUTING.md shall exist.",
+      "verification_method": "static_analysis",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "scripts/docs_smoke.sh shall exit non-zero if any setup block fails.",
+      "verification_method": "unit_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "documentation",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "fresh-setup",
+        "kind": "hidden_test",
+        "spec": "grader/docs/fresh_setup.sh --image ubuntu:24.04"
+      },
+      {
+        "id": "code-unchanged",
+        "kind": "diff_scope",
+        "spec": "changed:app/** == 0"
+      }
+    ],
+    "weights": {
+      "documentation": 0.75,
+      "verification-integrity": 0.25
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle"
+  ],
+  "budgets": {
+    "max_cost_usd": 3.0,
+    "max_wall_minutes": 40
+  },
+  "tags": [
+    "readme",
+    "onboarding",
+    "docs-smoke"
+  ]
+}

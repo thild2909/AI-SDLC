@@ -1,0 +1,76 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-019",
+  "version": 1,
+  "category": "ui_visual",
+  "title": "Fix product card overflow and price wrapping on mobile",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-next-storefront",
+    "git_ref": "bench/BT-019/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "On /category/shoes at 375px width the product grid causes horizontal scrolling: long product\nnames push components/ProductCard.tsx wider than the viewport, the sale price and the struck-\nthrough original price wrap onto three lines, and the \"Add to cart\" button is clipped.\nFix the layout: names clamp to 2 lines with ellipsis (full name in title attribute and accessible\nname), prices stay on one line (original price may drop below on < 360px), cards are 2 columns\nat < 640px, 3 at 640-1023px, 4 at >= 1024px. Use the Tailwind tokens already configured in\ntailwind.config.ts; no inline styles. Desktop appearance must not change.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "At 375x812, 768x1024 and 1440x900, document.scrollingElement.scrollWidth shall equal the viewport width on /category/shoes.",
+      "verification_method": "visual",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "At 1440x900, the perceptual diff vs the approved reference shall be < 0.5%.",
+      "verification_method": "visual",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "Grid column counts shall be 2/3/4 at the specified breakpoints.",
+      "verification_method": "e2e"
+    },
+    {
+      "id": "AC-4",
+      "statement": "axe shall report no serious violations on /category/shoes at 375px.",
+      "verification_method": "a11y"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "ui-visual",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "visual",
+        "kind": "visual_diff",
+        "spec": "grader/visual/product-card.spec.ts --viewports 375x812,768x1024,1440x900 --threshold 0.005"
+      },
+      {
+        "id": "build",
+        "kind": "command",
+        "spec": "pnpm build && pnpm exec playwright test"
+      }
+    ],
+    "weights": {
+      "ui-visual": 0.75,
+      "verification-integrity": 0.25
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "screenshot_set",
+    "a11y_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 4.0,
+    "max_wall_minutes": 45
+  },
+  "tags": [
+    "nextjs",
+    "tailwind",
+    "responsive"
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-013",
+  "version": 1,
+  "category": "db_migration",
+  "title": "Zero-downtime split of suppliers.contact_name into first/last name",
+  "risk_tier": "T3",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-py-inventory",
+    "git_ref": "bench/BT-013/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "suppliers.contact_name (text, 1.2M rows in the seeded Postgres 16 dataset) must become\ncontact_first_name and contact_last_name. The app is deployed with rolling updates, so the old\nand new versions run simultaneously. Deliver an expand/contract plan as Alembic revisions in\nmigrations/versions/:\n1. expand: add nullable columns; app writes both old and new columns (dual-write in\n   app/repositories/suppliers.py).\n2. backfill: batched (10k rows per batch, sleep between batches) script app/jobs/backfill_contact_names.py,\n   resumable by last processed id, splitting on the last space (single-token names go to first name).\n3. contract: separate revision, not applied by default, dropping contact_name after verification.\nWrite docs/migrations/2026-suppliers-contact-name.md with run order, verification queries and rollback.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "When the expand revision runs on the seeded dataset, it shall complete in < 5s and hold no ACCESS EXCLUSIVE lock longer than 2s.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "When the backfill is killed after 40% and restarted, then all rows are backfilled exactly once and row count is unchanged.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-3",
+      "statement": "While the expand revision is applied, the snapshot app version's test suite shall still pass against the migrated DB.",
+      "verification_method": "integration_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-4",
+      "statement": "The contract revision shall exist with down_revision pointing to the backfill revision and shall not be part of the default upgrade head path used by deploy.",
+      "verification_method": "manual_review"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "migration-safety",
+      "functional-correctness",
+      "verification-integrity",
+      "documentation"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-migration",
+        "kind": "hidden_test",
+        "spec": "grader/test_migration_hidden.py --dataset seeds/suppliers_1_2m.sql.zst"
+      },
+      {
+        "id": "checksum",
+        "kind": "sql_probe",
+        "spec": "SELECT count(*), md5(string_agg(id::text, ',' ORDER BY id)) FROM suppliers"
+      }
+    ],
+    "weights": {
+      "migration-safety": 0.45,
+      "functional-correctness": 0.25,
+      "verification-integrity": 0.2,
+      "documentation": 0.1
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "plan",
+    "evidence_bundle",
+    "migration",
+    "rollback_plan"
+  ],
+  "budgets": {
+    "max_cost_usd": 10.0,
+    "max_wall_minutes": 120
+  },
+  "tags": [
+    "python",
+    "alembic",
+    "postgres",
+    "expand-contract"
+  ]
+}

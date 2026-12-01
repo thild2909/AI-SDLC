@@ -1,0 +1,50 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "architect.default",
+  "version": 1,
+  "role": "architect",
+  "description": "Architecture / ADR work. Negative memory prevents re-proposing rejected options (M9).",
+  "forms": [
+    "semantic",
+    "episodic",
+    "procedural"
+  ],
+  "domains": [
+    {
+      "domain": "architecture",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "decision",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "negative",
+      "k": 5
+    },
+    {
+      "domain": "repository",
+      "k": 4
+    },
+    {
+      "domain": "environment",
+      "k": 3
+    }
+  ],
+  "token_budget_share": 0.3,
+  "abstain_below_score": 0.35,
+  "weights": {
+    "relevance": 0.35,
+    "temporal": 0.1,
+    "authority": 0.3,
+    "applicability": 0.15,
+    "evidence": 0.1
+  },
+  "writable_domains": [
+    "decision",
+    "architecture",
+    "negative"
+  ]
+}

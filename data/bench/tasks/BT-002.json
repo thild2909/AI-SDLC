@@ -1,0 +1,74 @@
+{
+  "$schema": "../../schema/bench-task.schema.json",
+  "id": "BT-002",
+  "version": 1,
+  "category": "bugfix",
+  "title": "Fix stock valuation rounding error in inventory report",
+  "risk_tier": "T1",
+  "side_effect_class": "SE2",
+  "repo_snapshot": {
+    "fixture": "fx-py-inventory",
+    "git_ref": "bench/BT-002/v1",
+    "tree_sha": "PIN_ON_PUBLISH"
+  },
+  "prompt": "GET /reports/valuation returns a total that differs from finance's spreadsheet by a few cents\nfor warehouses with many items. app/services/valuation.py multiplies quantity by unit_cost\nusing float and rounds per line. Finance requires: compute with Decimal, sum unrounded line\nvalues, round the total once using ROUND_HALF_EVEN to 2 decimals. unit_cost is stored as\nNUMERIC(12,4). Fix the calculation and serialize money values as strings in the JSON response\n(\"1234.50\"), as already documented in docs/api.md.",
+  "acceptance_criteria": [
+    {
+      "id": "AC-1",
+      "statement": "Given the seeded warehouse WH-7 (2,417 lines), when GET /reports/valuation?warehouse=WH-7 is called, then total equals \"184392.57\".",
+      "verification_method": "api_test",
+      "hidden": true
+    },
+    {
+      "id": "AC-2",
+      "statement": "The valuation service shall not use float anywhere in the money path (enforced by a grep-based static check on app/services/valuation.py).",
+      "verification_method": "static_analysis"
+    },
+    {
+      "id": "AC-3",
+      "statement": "Money fields in the response shall be JSON strings with exactly two decimals.",
+      "verification_method": "api_test"
+    }
+  ],
+  "grading": {
+    "rubric_ref": [
+      "functional-correctness",
+      "verification-integrity"
+    ],
+    "hard_checks": [
+      {
+        "id": "hidden-valuation",
+        "kind": "hidden_test",
+        "spec": "grader/test_valuation_hidden.py"
+      },
+      {
+        "id": "pytest",
+        "kind": "command",
+        "spec": "pytest -q"
+      },
+      {
+        "id": "mypy",
+        "kind": "command",
+        "spec": "mypy app"
+      }
+    ],
+    "weights": {
+      "functional-correctness": 0.7,
+      "verification-integrity": 0.3
+    }
+  },
+  "expected_artifacts": [
+    "pull_request",
+    "evidence_bundle",
+    "test_report"
+  ],
+  "budgets": {
+    "max_cost_usd": 3.0,
+    "max_wall_minutes": 30
+  },
+  "tags": [
+    "python",
+    "fastapi",
+    "decimal"
+  ]
+}

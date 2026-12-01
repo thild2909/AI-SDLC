@@ -1,0 +1,56 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "verifier.default",
+  "version": 1,
+  "role": "verifier",
+  "description": "Independent verification: prior verification outcomes, known failure signatures and approved decisions/conventions to judge evidence against. Read-mostly; it only writes verification learnings.",
+  "forms": [
+    "semantic",
+    "episodic",
+    "procedural"
+  ],
+  "domains": [
+    {
+      "domain": "verification",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "failure",
+      "k": 4
+    },
+    {
+      "domain": "decision",
+      "k": 3,
+      "status_in": [
+        "approved"
+      ]
+    },
+    {
+      "domain": "architecture",
+      "k": 3
+    },
+    {
+      "domain": "repository",
+      "k": 3
+    }
+  ],
+  "form_quotas": [
+    {
+      "form": "procedural",
+      "k": 2
+    }
+  ],
+  "token_budget_share": 0.2,
+  "abstain_below_score": 0.35,
+  "weights": {
+    "relevance": 0.35,
+    "temporal": 0.1,
+    "authority": 0.25,
+    "applicability": 0.1,
+    "evidence": 0.2
+  },
+  "writable_domains": [
+    "verification"
+  ]
+}
