@@ -848,6 +848,2858 @@ func (x *TaskOutcome) GetDiffRef() string {
 	return ""
 }
 
+type ListSessionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	States        []string               `protobuf:"bytes,2,rep,name=states,proto3" json:"states,omitempty"` // queued | provisioning | running | pausing | paused | ready_for_verification | escalated | refused | failed | cancelled
+	TaskId        string                 `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	WorkItemId    string                 `protobuf:"bytes,4,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	AgentRole     string                 `protobuf:"bytes,5,opt,name=agent_role,json=agentRole,proto3" json:"agent_role,omitempty"` // developer | qa | ... (TaskContract.role)
+	Adapter       string                 `protobuf:"bytes,6,opt,name=adapter,proto3" json:"adapter,omitempty"`                      // claude-code | codex | mock
+	PageSize      int32                  `protobuf:"varint,7,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`   // default 50, max 200
+	PageToken     string                 `protobuf:"bytes,8,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSessionsRequest) Reset() {
+	*x = ListSessionsRequest{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionsRequest) ProtoMessage() {}
+
+func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ListSessionsRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetStates() []string {
+	if x != nil {
+		return x.States
+	}
+	return nil
+}
+
+func (x *ListSessionsRequest) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetAgentRole() string {
+	if x != nil {
+		return x.AgentRole
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetAdapter() string {
+	if x != nil {
+		return x.Adapter
+	}
+	return ""
+}
+
+func (x *ListSessionsRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListSessionsRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListSessionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sessions      []*SessionSummary      `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	NextPageToken string                 `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSessionsResponse) Reset() {
+	*x = ListSessionsResponse{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSessionsResponse) ProtoMessage() {}
+
+func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ListSessionsResponse) GetSessions() []*SessionSummary {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+func (x *ListSessionsResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type SessionSummary struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	SessionId        string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	TaskId           string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	WorkItemId       string                 `protobuf:"bytes,3,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	ProjectId        string                 `protobuf:"bytes,4,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	State            string                 `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	Adapter          string                 `protobuf:"bytes,6,opt,name=adapter,proto3" json:"adapter,omitempty"`
+	SandboxProfile   string                 `protobuf:"bytes,7,opt,name=sandbox_profile,json=sandboxProfile,proto3" json:"sandbox_profile,omitempty"`
+	AgentRole        string                 `protobuf:"bytes,8,opt,name=agent_role,json=agentRole,proto3" json:"agent_role,omitempty"`
+	RiskTier         string                 `protobuf:"bytes,9,opt,name=risk_tier,json=riskTier,proto3" json:"risk_tier,omitempty"`
+	FencingToken     int64                  `protobuf:"varint,10,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	Turn             int32                  `protobuf:"varint,11,opt,name=turn,proto3" json:"turn,omitempty"`
+	RepairLoops      int32                  `protobuf:"varint,12,opt,name=repair_loops,json=repairLoops,proto3" json:"repair_loops,omitempty"`
+	LastCheckpointId string                 `protobuf:"bytes,13,opt,name=last_checkpoint_id,json=lastCheckpointId,proto3" json:"last_checkpoint_id,omitempty"`
+	Outcome          string                 `protobuf:"bytes,14,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	OutcomeReason    string                 `protobuf:"bytes,15,opt,name=outcome_reason,json=outcomeReason,proto3" json:"outcome_reason,omitempty"`
+	RunnerId         string                 `protobuf:"bytes,16,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	Live             bool                   `protobuf:"varint,17,opt,name=live,proto3" json:"live,omitempty"`
+	LoopPhase        string                 `protobuf:"bytes,18,opt,name=loop_phase,json=loopPhase,proto3" json:"loop_phase,omitempty"`
+	Spent            *v1.Budget             `protobuf:"bytes,19,opt,name=spent,proto3" json:"spent,omitempty"`
+	Limit            *v1.Budget             `protobuf:"bytes,20,opt,name=limit,proto3" json:"limit,omitempty"`
+	CreatedAt        string                 `protobuf:"bytes,21,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	UpdatedAt        string                 `protobuf:"bytes,22,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	AgentRunId       string                 `protobuf:"bytes,23,opt,name=agent_run_id,json=agentRunId,proto3" json:"agent_run_id,omitempty"`
+	Goal             string                 `protobuf:"bytes,24,opt,name=goal,proto3" json:"goal,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *SessionSummary) Reset() {
+	*x = SessionSummary{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionSummary) ProtoMessage() {}
+
+func (x *SessionSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionSummary.ProtoReflect.Descriptor instead.
+func (*SessionSummary) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *SessionSummary) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetAdapter() string {
+	if x != nil {
+		return x.Adapter
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetSandboxProfile() string {
+	if x != nil {
+		return x.SandboxProfile
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetAgentRole() string {
+	if x != nil {
+		return x.AgentRole
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetRiskTier() string {
+	if x != nil {
+		return x.RiskTier
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetFencingToken() int64 {
+	if x != nil {
+		return x.FencingToken
+	}
+	return 0
+}
+
+func (x *SessionSummary) GetTurn() int32 {
+	if x != nil {
+		return x.Turn
+	}
+	return 0
+}
+
+func (x *SessionSummary) GetRepairLoops() int32 {
+	if x != nil {
+		return x.RepairLoops
+	}
+	return 0
+}
+
+func (x *SessionSummary) GetLastCheckpointId() string {
+	if x != nil {
+		return x.LastCheckpointId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetOutcome() string {
+	if x != nil {
+		return x.Outcome
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetOutcomeReason() string {
+	if x != nil {
+		return x.OutcomeReason
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetLive() bool {
+	if x != nil {
+		return x.Live
+	}
+	return false
+}
+
+func (x *SessionSummary) GetLoopPhase() string {
+	if x != nil {
+		return x.LoopPhase
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetSpent() *v1.Budget {
+	if x != nil {
+		return x.Spent
+	}
+	return nil
+}
+
+func (x *SessionSummary) GetLimit() *v1.Budget {
+	if x != nil {
+		return x.Limit
+	}
+	return nil
+}
+
+func (x *SessionSummary) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetUpdatedAt() string {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetAgentRunId() string {
+	if x != nil {
+		return x.AgentRunId
+	}
+	return ""
+}
+
+func (x *SessionSummary) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+type ContractSummary struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	TaskId               string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	WorkItemId           string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	ProjectId            string                 `protobuf:"bytes,3,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	AgentRole            string                 `protobuf:"bytes,4,opt,name=agent_role,json=agentRole,proto3" json:"agent_role,omitempty"`
+	Goal                 string                 `protobuf:"bytes,5,opt,name=goal,proto3" json:"goal,omitempty"`
+	RiskTier             string                 `protobuf:"bytes,6,opt,name=risk_tier,json=riskTier,proto3" json:"risk_tier,omitempty"`
+	Autonomy             string                 `protobuf:"bytes,7,opt,name=autonomy,proto3" json:"autonomy,omitempty"`
+	ContractHash         string                 `protobuf:"bytes,8,opt,name=contract_hash,json=contractHash,proto3" json:"contract_hash,omitempty"`
+	SpecId               string                 `protobuf:"bytes,9,opt,name=spec_id,json=specId,proto3" json:"spec_id,omitempty"`
+	SpecVersion          int32                  `protobuf:"varint,10,opt,name=spec_version,json=specVersion,proto3" json:"spec_version,omitempty"`
+	AcceptanceIds        []string               `protobuf:"bytes,11,rep,name=acceptance_ids,json=acceptanceIds,proto3" json:"acceptance_ids,omitempty"`
+	RequiredChecks       []string               `protobuf:"bytes,12,rep,name=required_checks,json=requiredChecks,proto3" json:"required_checks,omitempty"`
+	OwnershipPaths       []string               `protobuf:"bytes,13,rep,name=ownership_paths,json=ownershipPaths,proto3" json:"ownership_paths,omitempty"`
+	ProtectedPaths       []string               `protobuf:"bytes,14,rep,name=protected_paths,json=protectedPaths,proto3" json:"protected_paths,omitempty"`
+	AllowedCapabilities  []string               `protobuf:"bytes,15,rep,name=allowed_capabilities,json=allowedCapabilities,proto3" json:"allowed_capabilities,omitempty"`
+	ForbiddenActions     []string               `protobuf:"bytes,16,rep,name=forbidden_actions,json=forbiddenActions,proto3" json:"forbidden_actions,omitempty"`
+	MemoryProfile        string                 `protobuf:"bytes,17,opt,name=memory_profile,json=memoryProfile,proto3" json:"memory_profile,omitempty"`
+	ContextProfile       string                 `protobuf:"bytes,18,opt,name=context_profile,json=contextProfile,proto3" json:"context_profile,omitempty"`
+	RepoRef              string                 `protobuf:"bytes,19,opt,name=repo_ref,json=repoRef,proto3" json:"repo_ref,omitempty"`
+	BaseCommit           string                 `protobuf:"bytes,20,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	EscalationSlaMinutes int32                  `protobuf:"varint,21,opt,name=escalation_sla_minutes,json=escalationSlaMinutes,proto3" json:"escalation_sla_minutes,omitempty"`
+	Budget               *v1.Budget             `protobuf:"bytes,22,opt,name=budget,proto3" json:"budget,omitempty"`
+	NonGoals             []string               `protobuf:"bytes,23,rep,name=non_goals,json=nonGoals,proto3" json:"non_goals,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ContractSummary) Reset() {
+	*x = ContractSummary{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ContractSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ContractSummary) ProtoMessage() {}
+
+func (x *ContractSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ContractSummary.ProtoReflect.Descriptor instead.
+func (*ContractSummary) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ContractSummary) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetAgentRole() string {
+	if x != nil {
+		return x.AgentRole
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetRiskTier() string {
+	if x != nil {
+		return x.RiskTier
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetAutonomy() string {
+	if x != nil {
+		return x.Autonomy
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetContractHash() string {
+	if x != nil {
+		return x.ContractHash
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetSpecId() string {
+	if x != nil {
+		return x.SpecId
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetSpecVersion() int32 {
+	if x != nil {
+		return x.SpecVersion
+	}
+	return 0
+}
+
+func (x *ContractSummary) GetAcceptanceIds() []string {
+	if x != nil {
+		return x.AcceptanceIds
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetRequiredChecks() []string {
+	if x != nil {
+		return x.RequiredChecks
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetOwnershipPaths() []string {
+	if x != nil {
+		return x.OwnershipPaths
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetProtectedPaths() []string {
+	if x != nil {
+		return x.ProtectedPaths
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetAllowedCapabilities() []string {
+	if x != nil {
+		return x.AllowedCapabilities
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetForbiddenActions() []string {
+	if x != nil {
+		return x.ForbiddenActions
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetMemoryProfile() string {
+	if x != nil {
+		return x.MemoryProfile
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetContextProfile() string {
+	if x != nil {
+		return x.ContextProfile
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetRepoRef() string {
+	if x != nil {
+		return x.RepoRef
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *ContractSummary) GetEscalationSlaMinutes() int32 {
+	if x != nil {
+		return x.EscalationSlaMinutes
+	}
+	return 0
+}
+
+func (x *ContractSummary) GetBudget() *v1.Budget {
+	if x != nil {
+		return x.Budget
+	}
+	return nil
+}
+
+func (x *ContractSummary) GetNonGoals() []string {
+	if x != nil {
+		return x.NonGoals
+	}
+	return nil
+}
+
+type ToolCallStep struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	CallId           string                 `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	Capability       string                 `protobuf:"bytes,2,opt,name=capability,proto3" json:"capability,omitempty"`
+	ToolId           string                 `protobuf:"bytes,3,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
+	SideEffectClass  string                 `protobuf:"bytes,4,opt,name=side_effect_class,json=sideEffectClass,proto3" json:"side_effect_class,omitempty"`
+	Status           string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"` // ok | error | denied | pending
+	ErrorCode        string                 `protobuf:"bytes,6,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	Message          string                 `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
+	DurationMs       int64                  `protobuf:"varint,8,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	LatencyMs        int64                  `protobuf:"varint,9,opt,name=latency_ms,json=latencyMs,proto3" json:"latency_ms,omitempty"`
+	PolicyDecisionId string                 `protobuf:"bytes,10,opt,name=policy_decision_id,json=policyDecisionId,proto3" json:"policy_decision_id,omitempty"`
+	Verdict          string                 `protobuf:"bytes,11,opt,name=verdict,proto3" json:"verdict,omitempty"`
+	PolicyReason     string                 `protobuf:"bytes,12,opt,name=policy_reason,json=policyReason,proto3" json:"policy_reason,omitempty"`
+	DecidingPolicies []string               `protobuf:"bytes,13,rep,name=deciding_policies,json=decidingPolicies,proto3" json:"deciding_policies,omitempty"`
+	GuardVerdict     string                 `protobuf:"bytes,14,opt,name=guard_verdict,json=guardVerdict,proto3" json:"guard_verdict,omitempty"`
+	HookReasons      []string               `protobuf:"bytes,15,rep,name=hook_reasons,json=hookReasons,proto3" json:"hook_reasons,omitempty"`
+	Args             *structpb.Struct       `protobuf:"bytes,16,opt,name=args,proto3" json:"args,omitempty"`
+	Result           *structpb.Struct       `protobuf:"bytes,17,opt,name=result,proto3" json:"result,omitempty"`
+	Native           bool                   `protobuf:"varint,18,opt,name=native,proto3" json:"native,omitempty"`
+	SideEffect       bool                   `protobuf:"varint,19,opt,name=side_effect,json=sideEffect,proto3" json:"side_effect,omitempty"`
+	IdempotencyKey   string                 `protobuf:"bytes,20,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	Backend          string                 `protobuf:"bytes,21,opt,name=backend,proto3" json:"backend,omitempty"`
+	RequestedAt      string                 `protobuf:"bytes,22,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
+	CompletedAt      string                 `protobuf:"bytes,23,opt,name=completed_at,json=completedAt,proto3" json:"completed_at,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *ToolCallStep) Reset() {
+	*x = ToolCallStep{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ToolCallStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ToolCallStep) ProtoMessage() {}
+
+func (x *ToolCallStep) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ToolCallStep.ProtoReflect.Descriptor instead.
+func (*ToolCallStep) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ToolCallStep) GetCallId() string {
+	if x != nil {
+		return x.CallId
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetCapability() string {
+	if x != nil {
+		return x.Capability
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetToolId() string {
+	if x != nil {
+		return x.ToolId
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetSideEffectClass() string {
+	if x != nil {
+		return x.SideEffectClass
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *ToolCallStep) GetLatencyMs() int64 {
+	if x != nil {
+		return x.LatencyMs
+	}
+	return 0
+}
+
+func (x *ToolCallStep) GetPolicyDecisionId() string {
+	if x != nil {
+		return x.PolicyDecisionId
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetVerdict() string {
+	if x != nil {
+		return x.Verdict
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetPolicyReason() string {
+	if x != nil {
+		return x.PolicyReason
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetDecidingPolicies() []string {
+	if x != nil {
+		return x.DecidingPolicies
+	}
+	return nil
+}
+
+func (x *ToolCallStep) GetGuardVerdict() string {
+	if x != nil {
+		return x.GuardVerdict
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetHookReasons() []string {
+	if x != nil {
+		return x.HookReasons
+	}
+	return nil
+}
+
+func (x *ToolCallStep) GetArgs() *structpb.Struct {
+	if x != nil {
+		return x.Args
+	}
+	return nil
+}
+
+func (x *ToolCallStep) GetResult() *structpb.Struct {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+func (x *ToolCallStep) GetNative() bool {
+	if x != nil {
+		return x.Native
+	}
+	return false
+}
+
+func (x *ToolCallStep) GetSideEffect() bool {
+	if x != nil {
+		return x.SideEffect
+	}
+	return false
+}
+
+func (x *ToolCallStep) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetBackend() string {
+	if x != nil {
+		return x.Backend
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetRequestedAt() string {
+	if x != nil {
+		return x.RequestedAt
+	}
+	return ""
+}
+
+func (x *ToolCallStep) GetCompletedAt() string {
+	if x != nil {
+		return x.CompletedAt
+	}
+	return ""
+}
+
+type StepEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Seq           int64                  `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Phase         string                 `protobuf:"bytes,3,opt,name=phase,proto3" json:"phase,omitempty"`
+	At            string                 `protobuf:"bytes,4,opt,name=at,proto3" json:"at,omitempty"`
+	Summary       string                 `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	Data          *structpb.Struct       `protobuf:"bytes,6,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StepEvent) Reset() {
+	*x = StepEvent{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StepEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StepEvent) ProtoMessage() {}
+
+func (x *StepEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StepEvent.ProtoReflect.Descriptor instead.
+func (*StepEvent) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *StepEvent) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *StepEvent) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *StepEvent) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *StepEvent) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *StepEvent) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *StepEvent) GetData() *structpb.Struct {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+type LoopStep struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Turn                 int32                  `protobuf:"varint,1,opt,name=turn,proto3" json:"turn,omitempty"`
+	StartedAt            string                 `protobuf:"bytes,2,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	EndedAt              string                 `protobuf:"bytes,3,opt,name=ended_at,json=endedAt,proto3" json:"ended_at,omitempty"`
+	DurationMs           int64                  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	ToolCalls            []*ToolCallStep        `protobuf:"bytes,5,rep,name=tool_calls,json=toolCalls,proto3" json:"tool_calls,omitempty"`
+	Events               []*StepEvent           `protobuf:"bytes,6,rep,name=events,proto3" json:"events,omitempty"`
+	TokensIn             int64                  `protobuf:"varint,7,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut            int64                  `protobuf:"varint,8,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	Usd                  float64                `protobuf:"fixed64,9,opt,name=usd,proto3" json:"usd,omitempty"`
+	WorkspaceFingerprint string                 `protobuf:"bytes,10,opt,name=workspace_fingerprint,json=workspaceFingerprint,proto3" json:"workspace_fingerprint,omitempty"`
+	Text                 string                 `protobuf:"bytes,11,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *LoopStep) Reset() {
+	*x = LoopStep{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoopStep) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoopStep) ProtoMessage() {}
+
+func (x *LoopStep) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoopStep.ProtoReflect.Descriptor instead.
+func (*LoopStep) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *LoopStep) GetTurn() int32 {
+	if x != nil {
+		return x.Turn
+	}
+	return 0
+}
+
+func (x *LoopStep) GetStartedAt() string {
+	if x != nil {
+		return x.StartedAt
+	}
+	return ""
+}
+
+func (x *LoopStep) GetEndedAt() string {
+	if x != nil {
+		return x.EndedAt
+	}
+	return ""
+}
+
+func (x *LoopStep) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *LoopStep) GetToolCalls() []*ToolCallStep {
+	if x != nil {
+		return x.ToolCalls
+	}
+	return nil
+}
+
+func (x *LoopStep) GetEvents() []*StepEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *LoopStep) GetTokensIn() int64 {
+	if x != nil {
+		return x.TokensIn
+	}
+	return 0
+}
+
+func (x *LoopStep) GetTokensOut() int64 {
+	if x != nil {
+		return x.TokensOut
+	}
+	return 0
+}
+
+func (x *LoopStep) GetUsd() float64 {
+	if x != nil {
+		return x.Usd
+	}
+	return 0
+}
+
+func (x *LoopStep) GetWorkspaceFingerprint() string {
+	if x != nil {
+		return x.WorkspaceFingerprint
+	}
+	return ""
+}
+
+func (x *LoopStep) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type CheckpointInfo struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	CheckpointId         string                 `protobuf:"bytes,1,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
+	Kind                 string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Sequence             int32                  `protobuf:"varint,3,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	JournalSeq           int64                  `protobuf:"varint,4,opt,name=journal_seq,json=journalSeq,proto3" json:"journal_seq,omitempty"`
+	WorkspaceFingerprint string                 `protobuf:"bytes,5,opt,name=workspace_fingerprint,json=workspaceFingerprint,proto3" json:"workspace_fingerprint,omitempty"`
+	FencingToken         int64                  `protobuf:"varint,6,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	AgentRunId           string                 `protobuf:"bytes,7,opt,name=agent_run_id,json=agentRunId,proto3" json:"agent_run_id,omitempty"`
+	CreatedAt            string                 `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	Latest               bool                   `protobuf:"varint,9,opt,name=latest,proto3" json:"latest,omitempty"`
+	Resumable            bool                   `protobuf:"varint,10,opt,name=resumable,proto3" json:"resumable,omitempty"`
+	NotResumableReason   string                 `protobuf:"bytes,11,opt,name=not_resumable_reason,json=notResumableReason,proto3" json:"not_resumable_reason,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *CheckpointInfo) Reset() {
+	*x = CheckpointInfo{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CheckpointInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CheckpointInfo) ProtoMessage() {}
+
+func (x *CheckpointInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CheckpointInfo.ProtoReflect.Descriptor instead.
+func (*CheckpointInfo) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *CheckpointInfo) GetCheckpointId() string {
+	if x != nil {
+		return x.CheckpointId
+	}
+	return ""
+}
+
+func (x *CheckpointInfo) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CheckpointInfo) GetSequence() int32 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *CheckpointInfo) GetJournalSeq() int64 {
+	if x != nil {
+		return x.JournalSeq
+	}
+	return 0
+}
+
+func (x *CheckpointInfo) GetWorkspaceFingerprint() string {
+	if x != nil {
+		return x.WorkspaceFingerprint
+	}
+	return ""
+}
+
+func (x *CheckpointInfo) GetFencingToken() int64 {
+	if x != nil {
+		return x.FencingToken
+	}
+	return 0
+}
+
+func (x *CheckpointInfo) GetAgentRunId() string {
+	if x != nil {
+		return x.AgentRunId
+	}
+	return ""
+}
+
+func (x *CheckpointInfo) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *CheckpointInfo) GetLatest() bool {
+	if x != nil {
+		return x.Latest
+	}
+	return false
+}
+
+func (x *CheckpointInfo) GetResumable() bool {
+	if x != nil {
+		return x.Resumable
+	}
+	return false
+}
+
+func (x *CheckpointInfo) GetNotResumableReason() string {
+	if x != nil {
+		return x.NotResumableReason
+	}
+	return ""
+}
+
+type ListCheckpointsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Checkpoints   []*CheckpointInfo      `protobuf:"bytes,1,rep,name=checkpoints,proto3" json:"checkpoints,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCheckpointsResponse) Reset() {
+	*x = ListCheckpointsResponse{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCheckpointsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCheckpointsResponse) ProtoMessage() {}
+
+func (x *ListCheckpointsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCheckpointsResponse.ProtoReflect.Descriptor instead.
+func (*ListCheckpointsResponse) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ListCheckpointsResponse) GetCheckpoints() []*CheckpointInfo {
+	if x != nil {
+		return x.Checkpoints
+	}
+	return nil
+}
+
+type BudgetDimension struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Used          float64                `protobuf:"fixed64,2,opt,name=used,proto3" json:"used,omitempty"`
+	Limit         float64                `protobuf:"fixed64,3,opt,name=limit,proto3" json:"limit,omitempty"`
+	Pct           float64                `protobuf:"fixed64,4,opt,name=pct,proto3" json:"pct,omitempty"`
+	Status        string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BudgetDimension) Reset() {
+	*x = BudgetDimension{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BudgetDimension) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BudgetDimension) ProtoMessage() {}
+
+func (x *BudgetDimension) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BudgetDimension.ProtoReflect.Descriptor instead.
+func (*BudgetDimension) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *BudgetDimension) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *BudgetDimension) GetUsed() float64 {
+	if x != nil {
+		return x.Used
+	}
+	return 0
+}
+
+func (x *BudgetDimension) GetLimit() float64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *BudgetDimension) GetPct() float64 {
+	if x != nil {
+		return x.Pct
+	}
+	return 0
+}
+
+func (x *BudgetDimension) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type BudgetMeter struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Dimensions    []*BudgetDimension     `protobuf:"bytes,1,rep,name=dimensions,proto3" json:"dimensions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BudgetMeter) Reset() {
+	*x = BudgetMeter{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BudgetMeter) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BudgetMeter) ProtoMessage() {}
+
+func (x *BudgetMeter) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BudgetMeter.ProtoReflect.Descriptor instead.
+func (*BudgetMeter) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *BudgetMeter) GetDimensions() []*BudgetDimension {
+	if x != nil {
+		return x.Dimensions
+	}
+	return nil
+}
+
+type AttestationInfo struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	AttestationId    string                 `protobuf:"bytes,1,opt,name=attestation_id,json=attestationId,proto3" json:"attestation_id,omitempty"`
+	Digest           string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	Signed           bool                   `protobuf:"varint,3,opt,name=signed,proto3" json:"signed,omitempty"`
+	SignatureKeyId   string                 `protobuf:"bytes,4,opt,name=signature_key_id,json=signatureKeyId,proto3" json:"signature_key_id,omitempty"`
+	IssuedAt         string                 `protobuf:"bytes,5,opt,name=issued_at,json=issuedAt,proto3" json:"issued_at,omitempty"`
+	ExpiresAt        string                 `protobuf:"bytes,6,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	PolicyBundleHash string                 `protobuf:"bytes,7,opt,name=policy_bundle_hash,json=policyBundleHash,proto3" json:"policy_bundle_hash,omitempty"`
+	Kernel           string                 `protobuf:"bytes,8,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	Verified         bool                   `protobuf:"varint,9,opt,name=verified,proto3" json:"verified,omitempty"`
+	Problems         []string               `protobuf:"bytes,10,rep,name=problems,proto3" json:"problems,omitempty"`
+	ProfileHash      string                 `protobuf:"bytes,11,opt,name=profile_hash,json=profileHash,proto3" json:"profile_hash,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *AttestationInfo) Reset() {
+	*x = AttestationInfo{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AttestationInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AttestationInfo) ProtoMessage() {}
+
+func (x *AttestationInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AttestationInfo.ProtoReflect.Descriptor instead.
+func (*AttestationInfo) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *AttestationInfo) GetAttestationId() string {
+	if x != nil {
+		return x.AttestationId
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetDigest() string {
+	if x != nil {
+		return x.Digest
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetSigned() bool {
+	if x != nil {
+		return x.Signed
+	}
+	return false
+}
+
+func (x *AttestationInfo) GetSignatureKeyId() string {
+	if x != nil {
+		return x.SignatureKeyId
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetIssuedAt() string {
+	if x != nil {
+		return x.IssuedAt
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetExpiresAt() string {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetPolicyBundleHash() string {
+	if x != nil {
+		return x.PolicyBundleHash
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetKernel() string {
+	if x != nil {
+		return x.Kernel
+	}
+	return ""
+}
+
+func (x *AttestationInfo) GetVerified() bool {
+	if x != nil {
+		return x.Verified
+	}
+	return false
+}
+
+func (x *AttestationInfo) GetProblems() []string {
+	if x != nil {
+		return x.Problems
+	}
+	return nil
+}
+
+func (x *AttestationInfo) GetProfileHash() string {
+	if x != nil {
+		return x.ProfileHash
+	}
+	return ""
+}
+
+type SandboxInfo struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SandboxId         string                 `protobuf:"bytes,1,opt,name=sandbox_id,json=sandboxId,proto3" json:"sandbox_id,omitempty"`
+	Driver            string                 `protobuf:"bytes,2,opt,name=driver,proto3" json:"driver,omitempty"`
+	ImageRef          string                 `protobuf:"bytes,3,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`
+	ImageDigest       string                 `protobuf:"bytes,4,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"`
+	ProfileId         string                 `protobuf:"bytes,5,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	Isolation         string                 `protobuf:"bytes,6,opt,name=isolation,proto3" json:"isolation,omitempty"`
+	MinIsolation      string                 `protobuf:"bytes,7,opt,name=min_isolation,json=minIsolation,proto3" json:"min_isolation,omitempty"`
+	NetworkMode       string                 `protobuf:"bytes,8,opt,name=network_mode,json=networkMode,proto3" json:"network_mode,omitempty"`
+	EgressAllow       []string               `protobuf:"bytes,9,rep,name=egress_allow,json=egressAllow,proto3" json:"egress_allow,omitempty"`
+	CredentialProxy   string                 `protobuf:"bytes,10,opt,name=credential_proxy,json=credentialProxy,proto3" json:"credential_proxy,omitempty"` // configured | not_required | missing
+	Attestation       *AttestationInfo       `protobuf:"bytes,11,opt,name=attestation,proto3" json:"attestation,omitempty"`
+	Live              bool                   `protobuf:"varint,12,opt,name=live,proto3" json:"live,omitempty"`
+	Status            string                 `protobuf:"bytes,13,opt,name=status,proto3" json:"status,omitempty"`
+	Cpus              float64                `protobuf:"fixed64,14,opt,name=cpus,proto3" json:"cpus,omitempty"`
+	MemoryMb          int64                  `protobuf:"varint,15,opt,name=memory_mb,json=memoryMb,proto3" json:"memory_mb,omitempty"`
+	TtlSec            int64                  `protobuf:"varint,16,opt,name=ttl_sec,json=ttlSec,proto3" json:"ttl_sec,omitempty"`
+	ReadOnlyWorkspace bool                   `protobuf:"varint,17,opt,name=read_only_workspace,json=readOnlyWorkspace,proto3" json:"read_only_workspace,omitempty"`
+	SideEffects       []string               `protobuf:"bytes,18,rep,name=side_effects,json=sideEffects,proto3" json:"side_effects,omitempty"`
+	Source            string                 `protobuf:"bytes,19,opt,name=source,proto3" json:"source,omitempty"` // source: live | journal
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SandboxInfo) Reset() {
+	*x = SandboxInfo{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxInfo) ProtoMessage() {}
+
+func (x *SandboxInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxInfo.ProtoReflect.Descriptor instead.
+func (*SandboxInfo) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *SandboxInfo) GetSandboxId() string {
+	if x != nil {
+		return x.SandboxId
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetDriver() string {
+	if x != nil {
+		return x.Driver
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetImageRef() string {
+	if x != nil {
+		return x.ImageRef
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetImageDigest() string {
+	if x != nil {
+		return x.ImageDigest
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetIsolation() string {
+	if x != nil {
+		return x.Isolation
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetMinIsolation() string {
+	if x != nil {
+		return x.MinIsolation
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetNetworkMode() string {
+	if x != nil {
+		return x.NetworkMode
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetEgressAllow() []string {
+	if x != nil {
+		return x.EgressAllow
+	}
+	return nil
+}
+
+func (x *SandboxInfo) GetCredentialProxy() string {
+	if x != nil {
+		return x.CredentialProxy
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetAttestation() *AttestationInfo {
+	if x != nil {
+		return x.Attestation
+	}
+	return nil
+}
+
+func (x *SandboxInfo) GetLive() bool {
+	if x != nil {
+		return x.Live
+	}
+	return false
+}
+
+func (x *SandboxInfo) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *SandboxInfo) GetCpus() float64 {
+	if x != nil {
+		return x.Cpus
+	}
+	return 0
+}
+
+func (x *SandboxInfo) GetMemoryMb() int64 {
+	if x != nil {
+		return x.MemoryMb
+	}
+	return 0
+}
+
+func (x *SandboxInfo) GetTtlSec() int64 {
+	if x != nil {
+		return x.TtlSec
+	}
+	return 0
+}
+
+func (x *SandboxInfo) GetReadOnlyWorkspace() bool {
+	if x != nil {
+		return x.ReadOnlyWorkspace
+	}
+	return false
+}
+
+func (x *SandboxInfo) GetSideEffects() []string {
+	if x != nil {
+		return x.SideEffects
+	}
+	return nil
+}
+
+func (x *SandboxInfo) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type FailureAttribution struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AttributionId   string                 `protobuf:"bytes,1,opt,name=attribution_id,json=attributionId,proto3" json:"attribution_id,omitempty"`
+	FailureClass    string                 `protobuf:"bytes,2,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
+	Confidence      float64                `protobuf:"fixed64,3,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	RootCause       string                 `protobuf:"bytes,4,opt,name=root_cause,json=rootCause,proto3" json:"root_cause,omitempty"`
+	RootCauseKey    string                 `protobuf:"bytes,5,opt,name=root_cause_key,json=rootCauseKey,proto3" json:"root_cause_key,omitempty"`
+	RecoveryKind    string                 `protobuf:"bytes,6,opt,name=recovery_kind,json=recoveryKind,proto3" json:"recovery_kind,omitempty"`
+	RecoveryPlanned string                 `protobuf:"bytes,7,opt,name=recovery_planned,json=recoveryPlanned,proto3" json:"recovery_planned,omitempty"`
+	Escalated       bool                   `protobuf:"varint,8,opt,name=escalated,proto3" json:"escalated,omitempty"`
+	At              string                 `protobuf:"bytes,9,opt,name=at,proto3" json:"at,omitempty"`
+	Seq             int64                  `protobuf:"varint,10,opt,name=seq,proto3" json:"seq,omitempty"`
+	Error           string                 `protobuf:"bytes,11,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *FailureAttribution) Reset() {
+	*x = FailureAttribution{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FailureAttribution) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FailureAttribution) ProtoMessage() {}
+
+func (x *FailureAttribution) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FailureAttribution.ProtoReflect.Descriptor instead.
+func (*FailureAttribution) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *FailureAttribution) GetAttributionId() string {
+	if x != nil {
+		return x.AttributionId
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetFailureClass() string {
+	if x != nil {
+		return x.FailureClass
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetConfidence() float64 {
+	if x != nil {
+		return x.Confidence
+	}
+	return 0
+}
+
+func (x *FailureAttribution) GetRootCause() string {
+	if x != nil {
+		return x.RootCause
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetRootCauseKey() string {
+	if x != nil {
+		return x.RootCauseKey
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetRecoveryKind() string {
+	if x != nil {
+		return x.RecoveryKind
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetRecoveryPlanned() string {
+	if x != nil {
+		return x.RecoveryPlanned
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetEscalated() bool {
+	if x != nil {
+		return x.Escalated
+	}
+	return false
+}
+
+func (x *FailureAttribution) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *FailureAttribution) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *FailureAttribution) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type EntropyAudit struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	EvidenceId       string                 `protobuf:"bytes,1,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
+	Score            float64                `protobuf:"fixed64,2,opt,name=score,proto3" json:"score,omitempty"`
+	Blocking         int32                  `protobuf:"varint,3,opt,name=blocking,proto3" json:"blocking,omitempty"`
+	Warnings         int32                  `protobuf:"varint,4,opt,name=warnings,proto3" json:"warnings,omitempty"`
+	WithinThresholds bool                   `protobuf:"varint,5,opt,name=within_thresholds,json=withinThresholds,proto3" json:"within_thresholds,omitempty"`
+	At               string                 `protobuf:"bytes,6,opt,name=at,proto3" json:"at,omitempty"`
+	Seq              int64                  `protobuf:"varint,7,opt,name=seq,proto3" json:"seq,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *EntropyAudit) Reset() {
+	*x = EntropyAudit{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EntropyAudit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EntropyAudit) ProtoMessage() {}
+
+func (x *EntropyAudit) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EntropyAudit.ProtoReflect.Descriptor instead.
+func (*EntropyAudit) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *EntropyAudit) GetEvidenceId() string {
+	if x != nil {
+		return x.EvidenceId
+	}
+	return ""
+}
+
+func (x *EntropyAudit) GetScore() float64 {
+	if x != nil {
+		return x.Score
+	}
+	return 0
+}
+
+func (x *EntropyAudit) GetBlocking() int32 {
+	if x != nil {
+		return x.Blocking
+	}
+	return 0
+}
+
+func (x *EntropyAudit) GetWarnings() int32 {
+	if x != nil {
+		return x.Warnings
+	}
+	return 0
+}
+
+func (x *EntropyAudit) GetWithinThresholds() bool {
+	if x != nil {
+		return x.WithinThresholds
+	}
+	return false
+}
+
+func (x *EntropyAudit) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *EntropyAudit) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+type JournalIntegrity struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       int64                  `protobuf:"varint,1,opt,name=entries,proto3" json:"entries,omitempty"`
+	ChainValid    bool                   `protobuf:"varint,2,opt,name=chain_valid,json=chainValid,proto3" json:"chain_valid,omitempty"`
+	BrokenAtSeq   int64                  `protobuf:"varint,3,opt,name=broken_at_seq,json=brokenAtSeq,proto3" json:"broken_at_seq,omitempty"`
+	HeadHash      string                 `protobuf:"bytes,4,opt,name=head_hash,json=headHash,proto3" json:"head_hash,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JournalIntegrity) Reset() {
+	*x = JournalIntegrity{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JournalIntegrity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JournalIntegrity) ProtoMessage() {}
+
+func (x *JournalIntegrity) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JournalIntegrity.ProtoReflect.Descriptor instead.
+func (*JournalIntegrity) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *JournalIntegrity) GetEntries() int64 {
+	if x != nil {
+		return x.Entries
+	}
+	return 0
+}
+
+func (x *JournalIntegrity) GetChainValid() bool {
+	if x != nil {
+		return x.ChainValid
+	}
+	return false
+}
+
+func (x *JournalIntegrity) GetBrokenAtSeq() int64 {
+	if x != nil {
+		return x.BrokenAtSeq
+	}
+	return 0
+}
+
+func (x *JournalIntegrity) GetHeadHash() string {
+	if x != nil {
+		return x.HeadHash
+	}
+	return ""
+}
+
+type InterventionEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
+	Actor         string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
+	ReasonCode    string                 `protobuf:"bytes,3,opt,name=reason_code,json=reasonCode,proto3" json:"reason_code,omitempty"`
+	At            string                 `protobuf:"bytes,4,opt,name=at,proto3" json:"at,omitempty"`
+	Seq           int64                  `protobuf:"varint,5,opt,name=seq,proto3" json:"seq,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InterventionEntry) Reset() {
+	*x = InterventionEntry{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InterventionEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InterventionEntry) ProtoMessage() {}
+
+func (x *InterventionEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InterventionEntry.ProtoReflect.Descriptor instead.
+func (*InterventionEntry) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *InterventionEntry) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *InterventionEntry) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *InterventionEntry) GetReasonCode() string {
+	if x != nil {
+		return x.ReasonCode
+	}
+	return ""
+}
+
+func (x *InterventionEntry) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *InterventionEntry) GetSeq() int64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+type ResumeFromCheckpointRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       *SessionRef            `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	CheckpointId  string                 `protobuf:"bytes,2,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
+	Actor         string                 `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	FencingToken  int64                  `protobuf:"varint,5,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResumeFromCheckpointRequest) Reset() {
+	*x = ResumeFromCheckpointRequest{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeFromCheckpointRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeFromCheckpointRequest) ProtoMessage() {}
+
+func (x *ResumeFromCheckpointRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeFromCheckpointRequest.ProtoReflect.Descriptor instead.
+func (*ResumeFromCheckpointRequest) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ResumeFromCheckpointRequest) GetSession() *SessionRef {
+	if x != nil {
+		return x.Session
+	}
+	return nil
+}
+
+func (x *ResumeFromCheckpointRequest) GetCheckpointId() string {
+	if x != nil {
+		return x.CheckpointId
+	}
+	return ""
+}
+
+func (x *ResumeFromCheckpointRequest) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *ResumeFromCheckpointRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ResumeFromCheckpointRequest) GetFencingToken() int64 {
+	if x != nil {
+		return x.FencingToken
+	}
+	return 0
+}
+
+type ResumeRequestRecord struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	RequestId            string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	SessionId            string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	TaskId               string                 `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	CheckpointId         string                 `protobuf:"bytes,4,opt,name=checkpoint_id,json=checkpointId,proto3" json:"checkpoint_id,omitempty"`
+	RequestedBy          string                 `protobuf:"bytes,5,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	Reason               string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Status               string                 `protobuf:"bytes,7,opt,name=status,proto3" json:"status,omitempty"` // pending | honoured | superseded | cancelled
+	HonouredFencingToken int64                  `protobuf:"varint,8,opt,name=honoured_fencing_token,json=honouredFencingToken,proto3" json:"honoured_fencing_token,omitempty"`
+	CreatedAt            string                 `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	ResolvedAt           string                 `protobuf:"bytes,10,opt,name=resolved_at,json=resolvedAt,proto3" json:"resolved_at,omitempty"`
+	Note                 string                 `protobuf:"bytes,11,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ResumeRequestRecord) Reset() {
+	*x = ResumeRequestRecord{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeRequestRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeRequestRecord) ProtoMessage() {}
+
+func (x *ResumeRequestRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeRequestRecord.ProtoReflect.Descriptor instead.
+func (*ResumeRequestRecord) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ResumeRequestRecord) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetCheckpointId() string {
+	if x != nil {
+		return x.CheckpointId
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetRequestedBy() string {
+	if x != nil {
+		return x.RequestedBy
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetHonouredFencingToken() int64 {
+	if x != nil {
+		return x.HonouredFencingToken
+	}
+	return 0
+}
+
+func (x *ResumeRequestRecord) GetCreatedAt() string {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetResolvedAt() string {
+	if x != nil {
+		return x.ResolvedAt
+	}
+	return ""
+}
+
+func (x *ResumeRequestRecord) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
+type SessionDetail struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Summary        *SessionSummary        `protobuf:"bytes,1,opt,name=summary,proto3" json:"summary,omitempty"`
+	Contract       *ContractSummary       `protobuf:"bytes,2,opt,name=contract,proto3" json:"contract,omitempty"`
+	LoopPhase      string                 `protobuf:"bytes,3,opt,name=loop_phase,json=loopPhase,proto3" json:"loop_phase,omitempty"`
+	Steps          []*LoopStep            `protobuf:"bytes,4,rep,name=steps,proto3" json:"steps,omitempty"`
+	Checkpoints    []*CheckpointInfo      `protobuf:"bytes,5,rep,name=checkpoints,proto3" json:"checkpoints,omitempty"`
+	Budget         *BudgetMeter           `protobuf:"bytes,6,opt,name=budget,proto3" json:"budget,omitempty"`
+	Sandbox        *SandboxInfo           `protobuf:"bytes,7,opt,name=sandbox,proto3" json:"sandbox,omitempty"`
+	Attributions   []*FailureAttribution  `protobuf:"bytes,8,rep,name=attributions,proto3" json:"attributions,omitempty"`
+	Entropy        []*EntropyAudit        `protobuf:"bytes,9,rep,name=entropy,proto3" json:"entropy,omitempty"`
+	ResumeRequests []*ResumeRequestRecord `protobuf:"bytes,10,rep,name=resume_requests,json=resumeRequests,proto3" json:"resume_requests,omitempty"`
+	Journal        *JournalIntegrity      `protobuf:"bytes,11,opt,name=journal,proto3" json:"journal,omitempty"`
+	DecisionTrace  []string               `protobuf:"bytes,12,rep,name=decision_trace,json=decisionTrace,proto3" json:"decision_trace,omitempty"`
+	Outcome        *TaskOutcome           `protobuf:"bytes,13,opt,name=outcome,proto3" json:"outcome,omitempty"`
+	Interventions  []*InterventionEntry   `protobuf:"bytes,14,rep,name=interventions,proto3" json:"interventions,omitempty"`
+	Lifecycle      []*StepEvent           `protobuf:"bytes,15,rep,name=lifecycle,proto3" json:"lifecycle,omitempty"` // journal entries outside turns (start, resume, completion, gates, escalation, result)
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *SessionDetail) Reset() {
+	*x = SessionDetail{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SessionDetail) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SessionDetail) ProtoMessage() {}
+
+func (x *SessionDetail) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SessionDetail.ProtoReflect.Descriptor instead.
+func (*SessionDetail) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *SessionDetail) GetSummary() *SessionSummary {
+	if x != nil {
+		return x.Summary
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetContract() *ContractSummary {
+	if x != nil {
+		return x.Contract
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetLoopPhase() string {
+	if x != nil {
+		return x.LoopPhase
+	}
+	return ""
+}
+
+func (x *SessionDetail) GetSteps() []*LoopStep {
+	if x != nil {
+		return x.Steps
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetCheckpoints() []*CheckpointInfo {
+	if x != nil {
+		return x.Checkpoints
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetBudget() *BudgetMeter {
+	if x != nil {
+		return x.Budget
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetSandbox() *SandboxInfo {
+	if x != nil {
+		return x.Sandbox
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetAttributions() []*FailureAttribution {
+	if x != nil {
+		return x.Attributions
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetEntropy() []*EntropyAudit {
+	if x != nil {
+		return x.Entropy
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetResumeRequests() []*ResumeRequestRecord {
+	if x != nil {
+		return x.ResumeRequests
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetJournal() *JournalIntegrity {
+	if x != nil {
+		return x.Journal
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetDecisionTrace() []string {
+	if x != nil {
+		return x.DecisionTrace
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetOutcome() *TaskOutcome {
+	if x != nil {
+		return x.Outcome
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetInterventions() []*InterventionEntry {
+	if x != nil {
+		return x.Interventions
+	}
+	return nil
+}
+
+func (x *SessionDetail) GetLifecycle() []*StepEvent {
+	if x != nil {
+		return x.Lifecycle
+	}
+	return nil
+}
+
+type RunnerHealthRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunnerHealthRequest) Reset() {
+	*x = RunnerHealthRequest{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunnerHealthRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunnerHealthRequest) ProtoMessage() {}
+
+func (x *RunnerHealthRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunnerHealthRequest.ProtoReflect.Descriptor instead.
+func (*RunnerHealthRequest) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *RunnerHealthRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type DriverInfo struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Name             string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Isolation        string                 `protobuf:"bytes,2,opt,name=isolation,proto3" json:"isolation,omitempty"`
+	Kernel           string                 `protobuf:"bytes,3,opt,name=kernel,proto3" json:"kernel,omitempty"`
+	AllowedIsolation []string               `protobuf:"bytes,4,rep,name=allowed_isolation,json=allowedIsolation,proto3" json:"allowed_isolation,omitempty"`
+	Healthy          bool                   `protobuf:"varint,5,opt,name=healthy,proto3" json:"healthy,omitempty"`
+	Detail           string                 `protobuf:"bytes,6,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *DriverInfo) Reset() {
+	*x = DriverInfo{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DriverInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DriverInfo) ProtoMessage() {}
+
+func (x *DriverInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DriverInfo.ProtoReflect.Descriptor instead.
+func (*DriverInfo) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *DriverInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *DriverInfo) GetIsolation() string {
+	if x != nil {
+		return x.Isolation
+	}
+	return ""
+}
+
+func (x *DriverInfo) GetKernel() string {
+	if x != nil {
+		return x.Kernel
+	}
+	return ""
+}
+
+func (x *DriverInfo) GetAllowedIsolation() []string {
+	if x != nil {
+		return x.AllowedIsolation
+	}
+	return nil
+}
+
+func (x *DriverInfo) GetHealthy() bool {
+	if x != nil {
+		return x.Healthy
+	}
+	return false
+}
+
+func (x *DriverInfo) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+type SandboxProfileInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ProfileId     string                 `protobuf:"bytes,1,opt,name=profile_id,json=profileId,proto3" json:"profile_id,omitempty"`
+	ImagePinned   bool                   `protobuf:"varint,2,opt,name=image_pinned,json=imagePinned,proto3" json:"image_pinned,omitempty"`
+	ImageDigest   string                 `protobuf:"bytes,3,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"`
+	MinIsolation  string                 `protobuf:"bytes,4,opt,name=min_isolation,json=minIsolation,proto3" json:"min_isolation,omitempty"`
+	NetworkMode   string                 `protobuf:"bytes,5,opt,name=network_mode,json=networkMode,proto3" json:"network_mode,omitempty"`
+	Attestable    bool                   `protobuf:"varint,6,opt,name=attestable,proto3" json:"attestable,omitempty"`
+	Detail        string                 `protobuf:"bytes,7,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SandboxProfileInfo) Reset() {
+	*x = SandboxProfileInfo{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SandboxProfileInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SandboxProfileInfo) ProtoMessage() {}
+
+func (x *SandboxProfileInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SandboxProfileInfo.ProtoReflect.Descriptor instead.
+func (*SandboxProfileInfo) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *SandboxProfileInfo) GetProfileId() string {
+	if x != nil {
+		return x.ProfileId
+	}
+	return ""
+}
+
+func (x *SandboxProfileInfo) GetImagePinned() bool {
+	if x != nil {
+		return x.ImagePinned
+	}
+	return false
+}
+
+func (x *SandboxProfileInfo) GetImageDigest() string {
+	if x != nil {
+		return x.ImageDigest
+	}
+	return ""
+}
+
+func (x *SandboxProfileInfo) GetMinIsolation() string {
+	if x != nil {
+		return x.MinIsolation
+	}
+	return ""
+}
+
+func (x *SandboxProfileInfo) GetNetworkMode() string {
+	if x != nil {
+		return x.NetworkMode
+	}
+	return ""
+}
+
+func (x *SandboxProfileInfo) GetAttestable() bool {
+	if x != nil {
+		return x.Attestable
+	}
+	return false
+}
+
+func (x *SandboxProfileInfo) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+type HookInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Version       string                 `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Events        []string               `protobuf:"bytes,3,rep,name=events,proto3" json:"events,omitempty"`
+	FailMode      string                 `protobuf:"bytes,4,opt,name=fail_mode,json=failMode,proto3" json:"fail_mode,omitempty"`
+	Profile       string                 `protobuf:"bytes,5,opt,name=profile,proto3" json:"profile,omitempty"`
+	Protected     bool                   `protobuf:"varint,6,opt,name=protected,proto3" json:"protected,omitempty"`
+	Owner         string                 `protobuf:"bytes,7,opt,name=owner,proto3" json:"owner,omitempty"`
+	Disabled      bool                   `protobuf:"varint,8,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HookInfo) Reset() {
+	*x = HookInfo{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HookInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HookInfo) ProtoMessage() {}
+
+func (x *HookInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HookInfo.ProtoReflect.Descriptor instead.
+func (*HookInfo) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *HookInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *HookInfo) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *HookInfo) GetEvents() []string {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *HookInfo) GetFailMode() string {
+	if x != nil {
+		return x.FailMode
+	}
+	return ""
+}
+
+func (x *HookInfo) GetProfile() string {
+	if x != nil {
+		return x.Profile
+	}
+	return ""
+}
+
+func (x *HookInfo) GetProtected() bool {
+	if x != nil {
+		return x.Protected
+	}
+	return false
+}
+
+func (x *HookInfo) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *HookInfo) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
+}
+
+type RunnerHealth struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	RunnerId              string                 `protobuf:"bytes,1,opt,name=runner_id,json=runnerId,proto3" json:"runner_id,omitempty"`
+	HarnessVersion        string                 `protobuf:"bytes,2,opt,name=harness_version,json=harnessVersion,proto3" json:"harness_version,omitempty"`
+	Draining              bool                   `protobuf:"varint,3,opt,name=draining,proto3" json:"draining,omitempty"`
+	MaxSessions           int32                  `protobuf:"varint,4,opt,name=max_sessions,json=maxSessions,proto3" json:"max_sessions,omitempty"`
+	ActiveSessions        int32                  `protobuf:"varint,5,opt,name=active_sessions,json=activeSessions,proto3" json:"active_sessions,omitempty"`
+	Backlog               int64                  `protobuf:"varint,6,opt,name=backlog,proto3" json:"backlog,omitempty"`
+	TenantSessionsByState map[string]int32       `protobuf:"bytes,7,rep,name=tenant_sessions_by_state,json=tenantSessionsByState,proto3" json:"tenant_sessions_by_state,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	Drivers               []*DriverInfo          `protobuf:"bytes,8,rep,name=drivers,proto3" json:"drivers,omitempty"`
+	Profiles              []*SandboxProfileInfo  `protobuf:"bytes,9,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	HooksManifestDigest   string                 `protobuf:"bytes,10,opt,name=hooks_manifest_digest,json=hooksManifestDigest,proto3" json:"hooks_manifest_digest,omitempty"`
+	Hooks                 []*HookInfo            `protobuf:"bytes,11,rep,name=hooks,proto3" json:"hooks,omitempty"`
+	HookProfile           string                 `protobuf:"bytes,12,opt,name=hook_profile,json=hookProfile,proto3" json:"hook_profile,omitempty"`
+	DefaultAdapter        string                 `protobuf:"bytes,13,opt,name=default_adapter,json=defaultAdapter,proto3" json:"default_adapter,omitempty"`
+	Adapters              []string               `protobuf:"bytes,14,rep,name=adapters,proto3" json:"adapters,omitempty"`
+	PolicyBundleHash      string                 `protobuf:"bytes,15,opt,name=policy_bundle_hash,json=policyBundleHash,proto3" json:"policy_bundle_hash,omitempty"`
+	StartedAt             string                 `protobuf:"bytes,16,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	UptimeSec             int64                  `protobuf:"varint,17,opt,name=uptime_sec,json=uptimeSec,proto3" json:"uptime_sec,omitempty"`
+	FreeSlots             int32                  `protobuf:"varint,18,opt,name=free_slots,json=freeSlots,proto3" json:"free_slots,omitempty"`
+	Store                 string                 `protobuf:"bytes,19,opt,name=store,proto3" json:"store,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *RunnerHealth) Reset() {
+	*x = RunnerHealth{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunnerHealth) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunnerHealth) ProtoMessage() {}
+
+func (x *RunnerHealth) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunnerHealth.ProtoReflect.Descriptor instead.
+func (*RunnerHealth) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *RunnerHealth) GetRunnerId() string {
+	if x != nil {
+		return x.RunnerId
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetHarnessVersion() string {
+	if x != nil {
+		return x.HarnessVersion
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetDraining() bool {
+	if x != nil {
+		return x.Draining
+	}
+	return false
+}
+
+func (x *RunnerHealth) GetMaxSessions() int32 {
+	if x != nil {
+		return x.MaxSessions
+	}
+	return 0
+}
+
+func (x *RunnerHealth) GetActiveSessions() int32 {
+	if x != nil {
+		return x.ActiveSessions
+	}
+	return 0
+}
+
+func (x *RunnerHealth) GetBacklog() int64 {
+	if x != nil {
+		return x.Backlog
+	}
+	return 0
+}
+
+func (x *RunnerHealth) GetTenantSessionsByState() map[string]int32 {
+	if x != nil {
+		return x.TenantSessionsByState
+	}
+	return nil
+}
+
+func (x *RunnerHealth) GetDrivers() []*DriverInfo {
+	if x != nil {
+		return x.Drivers
+	}
+	return nil
+}
+
+func (x *RunnerHealth) GetProfiles() []*SandboxProfileInfo {
+	if x != nil {
+		return x.Profiles
+	}
+	return nil
+}
+
+func (x *RunnerHealth) GetHooksManifestDigest() string {
+	if x != nil {
+		return x.HooksManifestDigest
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetHooks() []*HookInfo {
+	if x != nil {
+		return x.Hooks
+	}
+	return nil
+}
+
+func (x *RunnerHealth) GetHookProfile() string {
+	if x != nil {
+		return x.HookProfile
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetDefaultAdapter() string {
+	if x != nil {
+		return x.DefaultAdapter
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetAdapters() []string {
+	if x != nil {
+		return x.Adapters
+	}
+	return nil
+}
+
+func (x *RunnerHealth) GetPolicyBundleHash() string {
+	if x != nil {
+		return x.PolicyBundleHash
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetStartedAt() string {
+	if x != nil {
+		return x.StartedAt
+	}
+	return ""
+}
+
+func (x *RunnerHealth) GetUptimeSec() int64 {
+	if x != nil {
+		return x.UptimeSec
+	}
+	return 0
+}
+
+func (x *RunnerHealth) GetFreeSlots() int32 {
+	if x != nil {
+		return x.FreeSlots
+	}
+	return 0
+}
+
+func (x *RunnerHealth) GetStore() string {
+	if x != nil {
+		return x.Store
+	}
+	return ""
+}
+
 var File_msn_harness_v1_harness_proto protoreflect.FileDescriptor
 
 const file_msn_harness_v1_harness_proto_rawDesc = "" +
@@ -917,7 +3769,341 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\vhead_commit\x18\n" +
 	" \x01(\tR\n" +
 	"headCommit\x12\x19\n" +
-	"\bdiff_ref\x18\v \x01(\tR\adiffRef*\xb1\x01\n" +
+	"\bdiff_ref\x18\v \x01(\tR\adiffRef\"\xfa\x01\n" +
+	"\x13ListSessionsRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
+	"\x06states\x18\x02 \x03(\tR\x06states\x12\x17\n" +
+	"\atask_id\x18\x03 \x01(\tR\x06taskId\x12 \n" +
+	"\fwork_item_id\x18\x04 \x01(\tR\n" +
+	"workItemId\x12\x1d\n" +
+	"\n" +
+	"agent_role\x18\x05 \x01(\tR\tagentRole\x12\x18\n" +
+	"\aadapter\x18\x06 \x01(\tR\aadapter\x12\x1b\n" +
+	"\tpage_size\x18\a \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\b \x01(\tR\tpageToken\"z\n" +
+	"\x14ListSessionsResponse\x12:\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1e.msn.harness.v1.SessionSummaryR\bsessions\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x87\x06\n" +
+	"\x0eSessionSummary\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12 \n" +
+	"\fwork_item_id\x18\x03 \x01(\tR\n" +
+	"workItemId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x04 \x01(\tR\tprojectId\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\x12\x18\n" +
+	"\aadapter\x18\x06 \x01(\tR\aadapter\x12'\n" +
+	"\x0fsandbox_profile\x18\a \x01(\tR\x0esandboxProfile\x12\x1d\n" +
+	"\n" +
+	"agent_role\x18\b \x01(\tR\tagentRole\x12\x1b\n" +
+	"\trisk_tier\x18\t \x01(\tR\briskTier\x12#\n" +
+	"\rfencing_token\x18\n" +
+	" \x01(\x03R\ffencingToken\x12\x12\n" +
+	"\x04turn\x18\v \x01(\x05R\x04turn\x12!\n" +
+	"\frepair_loops\x18\f \x01(\x05R\vrepairLoops\x12,\n" +
+	"\x12last_checkpoint_id\x18\r \x01(\tR\x10lastCheckpointId\x12\x18\n" +
+	"\aoutcome\x18\x0e \x01(\tR\aoutcome\x12%\n" +
+	"\x0eoutcome_reason\x18\x0f \x01(\tR\routcomeReason\x12\x1b\n" +
+	"\trunner_id\x18\x10 \x01(\tR\brunnerId\x12\x12\n" +
+	"\x04live\x18\x11 \x01(\bR\x04live\x12\x1d\n" +
+	"\n" +
+	"loop_phase\x18\x12 \x01(\tR\tloopPhase\x12+\n" +
+	"\x05spent\x18\x13 \x01(\v2\x15.msn.common.v1.BudgetR\x05spent\x12+\n" +
+	"\x05limit\x18\x14 \x01(\v2\x15.msn.common.v1.BudgetR\x05limit\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\x15 \x01(\tR\tcreatedAt\x12\x1d\n" +
+	"\n" +
+	"updated_at\x18\x16 \x01(\tR\tupdatedAt\x12 \n" +
+	"\fagent_run_id\x18\x17 \x01(\tR\n" +
+	"agentRunId\x12\x12\n" +
+	"\x04goal\x18\x18 \x01(\tR\x04goal\"\xc8\x06\n" +
+	"\x0fContractSummary\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12 \n" +
+	"\fwork_item_id\x18\x02 \x01(\tR\n" +
+	"workItemId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x03 \x01(\tR\tprojectId\x12\x1d\n" +
+	"\n" +
+	"agent_role\x18\x04 \x01(\tR\tagentRole\x12\x12\n" +
+	"\x04goal\x18\x05 \x01(\tR\x04goal\x12\x1b\n" +
+	"\trisk_tier\x18\x06 \x01(\tR\briskTier\x12\x1a\n" +
+	"\bautonomy\x18\a \x01(\tR\bautonomy\x12#\n" +
+	"\rcontract_hash\x18\b \x01(\tR\fcontractHash\x12\x17\n" +
+	"\aspec_id\x18\t \x01(\tR\x06specId\x12!\n" +
+	"\fspec_version\x18\n" +
+	" \x01(\x05R\vspecVersion\x12%\n" +
+	"\x0eacceptance_ids\x18\v \x03(\tR\racceptanceIds\x12'\n" +
+	"\x0frequired_checks\x18\f \x03(\tR\x0erequiredChecks\x12'\n" +
+	"\x0fownership_paths\x18\r \x03(\tR\x0eownershipPaths\x12'\n" +
+	"\x0fprotected_paths\x18\x0e \x03(\tR\x0eprotectedPaths\x121\n" +
+	"\x14allowed_capabilities\x18\x0f \x03(\tR\x13allowedCapabilities\x12+\n" +
+	"\x11forbidden_actions\x18\x10 \x03(\tR\x10forbiddenActions\x12%\n" +
+	"\x0ememory_profile\x18\x11 \x01(\tR\rmemoryProfile\x12'\n" +
+	"\x0fcontext_profile\x18\x12 \x01(\tR\x0econtextProfile\x12\x19\n" +
+	"\brepo_ref\x18\x13 \x01(\tR\arepoRef\x12\x1f\n" +
+	"\vbase_commit\x18\x14 \x01(\tR\n" +
+	"baseCommit\x124\n" +
+	"\x16escalation_sla_minutes\x18\x15 \x01(\x05R\x14escalationSlaMinutes\x12-\n" +
+	"\x06budget\x18\x16 \x01(\v2\x15.msn.common.v1.BudgetR\x06budget\x12\x1b\n" +
+	"\tnon_goals\x18\x17 \x03(\tR\bnonGoals\"\x9f\x06\n" +
+	"\fToolCallStep\x12\x17\n" +
+	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x1e\n" +
+	"\n" +
+	"capability\x18\x02 \x01(\tR\n" +
+	"capability\x12\x17\n" +
+	"\atool_id\x18\x03 \x01(\tR\x06toolId\x12*\n" +
+	"\x11side_effect_class\x18\x04 \x01(\tR\x0fsideEffectClass\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x06 \x01(\tR\terrorCode\x12\x18\n" +
+	"\amessage\x18\a \x01(\tR\amessage\x12\x1f\n" +
+	"\vduration_ms\x18\b \x01(\x03R\n" +
+	"durationMs\x12\x1d\n" +
+	"\n" +
+	"latency_ms\x18\t \x01(\x03R\tlatencyMs\x12,\n" +
+	"\x12policy_decision_id\x18\n" +
+	" \x01(\tR\x10policyDecisionId\x12\x18\n" +
+	"\averdict\x18\v \x01(\tR\averdict\x12#\n" +
+	"\rpolicy_reason\x18\f \x01(\tR\fpolicyReason\x12+\n" +
+	"\x11deciding_policies\x18\r \x03(\tR\x10decidingPolicies\x12#\n" +
+	"\rguard_verdict\x18\x0e \x01(\tR\fguardVerdict\x12!\n" +
+	"\fhook_reasons\x18\x0f \x03(\tR\vhookReasons\x12+\n" +
+	"\x04args\x18\x10 \x01(\v2\x17.google.protobuf.StructR\x04args\x12/\n" +
+	"\x06result\x18\x11 \x01(\v2\x17.google.protobuf.StructR\x06result\x12\x16\n" +
+	"\x06native\x18\x12 \x01(\bR\x06native\x12\x1f\n" +
+	"\vside_effect\x18\x13 \x01(\bR\n" +
+	"sideEffect\x12'\n" +
+	"\x0fidempotency_key\x18\x14 \x01(\tR\x0eidempotencyKey\x12\x18\n" +
+	"\abackend\x18\x15 \x01(\tR\abackend\x12!\n" +
+	"\frequested_at\x18\x16 \x01(\tR\vrequestedAt\x12!\n" +
+	"\fcompleted_at\x18\x17 \x01(\tR\vcompletedAt\"\x9e\x01\n" +
+	"\tStepEvent\x12\x10\n" +
+	"\x03seq\x18\x01 \x01(\x03R\x03seq\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05phase\x18\x03 \x01(\tR\x05phase\x12\x0e\n" +
+	"\x02at\x18\x04 \x01(\tR\x02at\x12\x18\n" +
+	"\asummary\x18\x05 \x01(\tR\asummary\x12+\n" +
+	"\x04data\x18\x06 \x01(\v2\x17.google.protobuf.StructR\x04data\"\x80\x03\n" +
+	"\bLoopStep\x12\x12\n" +
+	"\x04turn\x18\x01 \x01(\x05R\x04turn\x12\x1d\n" +
+	"\n" +
+	"started_at\x18\x02 \x01(\tR\tstartedAt\x12\x19\n" +
+	"\bended_at\x18\x03 \x01(\tR\aendedAt\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMs\x12;\n" +
+	"\n" +
+	"tool_calls\x18\x05 \x03(\v2\x1c.msn.harness.v1.ToolCallStepR\ttoolCalls\x121\n" +
+	"\x06events\x18\x06 \x03(\v2\x19.msn.harness.v1.StepEventR\x06events\x12\x1b\n" +
+	"\ttokens_in\x18\a \x01(\x03R\btokensIn\x12\x1d\n" +
+	"\n" +
+	"tokens_out\x18\b \x01(\x03R\ttokensOut\x12\x10\n" +
+	"\x03usd\x18\t \x01(\x01R\x03usd\x123\n" +
+	"\x15workspace_fingerprint\x18\n" +
+	" \x01(\tR\x14workspaceFingerprint\x12\x12\n" +
+	"\x04text\x18\v \x01(\tR\x04text\"\x89\x03\n" +
+	"\x0eCheckpointInfo\x12#\n" +
+	"\rcheckpoint_id\x18\x01 \x01(\tR\fcheckpointId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1a\n" +
+	"\bsequence\x18\x03 \x01(\x05R\bsequence\x12\x1f\n" +
+	"\vjournal_seq\x18\x04 \x01(\x03R\n" +
+	"journalSeq\x123\n" +
+	"\x15workspace_fingerprint\x18\x05 \x01(\tR\x14workspaceFingerprint\x12#\n" +
+	"\rfencing_token\x18\x06 \x01(\x03R\ffencingToken\x12 \n" +
+	"\fagent_run_id\x18\a \x01(\tR\n" +
+	"agentRunId\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\b \x01(\tR\tcreatedAt\x12\x16\n" +
+	"\x06latest\x18\t \x01(\bR\x06latest\x12\x1c\n" +
+	"\tresumable\x18\n" +
+	" \x01(\bR\tresumable\x120\n" +
+	"\x14not_resumable_reason\x18\v \x01(\tR\x12notResumableReason\"[\n" +
+	"\x17ListCheckpointsResponse\x12@\n" +
+	"\vcheckpoints\x18\x01 \x03(\v2\x1e.msn.harness.v1.CheckpointInfoR\vcheckpoints\"y\n" +
+	"\x0fBudgetDimension\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04used\x18\x02 \x01(\x01R\x04used\x12\x14\n" +
+	"\x05limit\x18\x03 \x01(\x01R\x05limit\x12\x10\n" +
+	"\x03pct\x18\x04 \x01(\x01R\x03pct\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\"N\n" +
+	"\vBudgetMeter\x12?\n" +
+	"\n" +
+	"dimensions\x18\x01 \x03(\v2\x1f.msn.harness.v1.BudgetDimensionR\n" +
+	"dimensions\"\xef\x02\n" +
+	"\x0fAttestationInfo\x12%\n" +
+	"\x0eattestation_id\x18\x01 \x01(\tR\rattestationId\x12\x16\n" +
+	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x16\n" +
+	"\x06signed\x18\x03 \x01(\bR\x06signed\x12(\n" +
+	"\x10signature_key_id\x18\x04 \x01(\tR\x0esignatureKeyId\x12\x1b\n" +
+	"\tissued_at\x18\x05 \x01(\tR\bissuedAt\x12\x1d\n" +
+	"\n" +
+	"expires_at\x18\x06 \x01(\tR\texpiresAt\x12,\n" +
+	"\x12policy_bundle_hash\x18\a \x01(\tR\x10policyBundleHash\x12\x16\n" +
+	"\x06kernel\x18\b \x01(\tR\x06kernel\x12\x1a\n" +
+	"\bverified\x18\t \x01(\bR\bverified\x12\x1a\n" +
+	"\bproblems\x18\n" +
+	" \x03(\tR\bproblems\x12!\n" +
+	"\fprofile_hash\x18\v \x01(\tR\vprofileHash\"\xfb\x04\n" +
+	"\vSandboxInfo\x12\x1d\n" +
+	"\n" +
+	"sandbox_id\x18\x01 \x01(\tR\tsandboxId\x12\x16\n" +
+	"\x06driver\x18\x02 \x01(\tR\x06driver\x12\x1b\n" +
+	"\timage_ref\x18\x03 \x01(\tR\bimageRef\x12!\n" +
+	"\fimage_digest\x18\x04 \x01(\tR\vimageDigest\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x05 \x01(\tR\tprofileId\x12\x1c\n" +
+	"\tisolation\x18\x06 \x01(\tR\tisolation\x12#\n" +
+	"\rmin_isolation\x18\a \x01(\tR\fminIsolation\x12!\n" +
+	"\fnetwork_mode\x18\b \x01(\tR\vnetworkMode\x12!\n" +
+	"\fegress_allow\x18\t \x03(\tR\vegressAllow\x12)\n" +
+	"\x10credential_proxy\x18\n" +
+	" \x01(\tR\x0fcredentialProxy\x12A\n" +
+	"\vattestation\x18\v \x01(\v2\x1f.msn.harness.v1.AttestationInfoR\vattestation\x12\x12\n" +
+	"\x04live\x18\f \x01(\bR\x04live\x12\x16\n" +
+	"\x06status\x18\r \x01(\tR\x06status\x12\x12\n" +
+	"\x04cpus\x18\x0e \x01(\x01R\x04cpus\x12\x1b\n" +
+	"\tmemory_mb\x18\x0f \x01(\x03R\bmemoryMb\x12\x17\n" +
+	"\attl_sec\x18\x10 \x01(\x03R\x06ttlSec\x12.\n" +
+	"\x13read_only_workspace\x18\x11 \x01(\bR\x11readOnlyWorkspace\x12!\n" +
+	"\fside_effects\x18\x12 \x03(\tR\vsideEffects\x12\x16\n" +
+	"\x06source\x18\x13 \x01(\tR\x06source\"\xeb\x02\n" +
+	"\x12FailureAttribution\x12%\n" +
+	"\x0eattribution_id\x18\x01 \x01(\tR\rattributionId\x12#\n" +
+	"\rfailure_class\x18\x02 \x01(\tR\ffailureClass\x12\x1e\n" +
+	"\n" +
+	"confidence\x18\x03 \x01(\x01R\n" +
+	"confidence\x12\x1d\n" +
+	"\n" +
+	"root_cause\x18\x04 \x01(\tR\trootCause\x12$\n" +
+	"\x0eroot_cause_key\x18\x05 \x01(\tR\frootCauseKey\x12#\n" +
+	"\rrecovery_kind\x18\x06 \x01(\tR\frecoveryKind\x12)\n" +
+	"\x10recovery_planned\x18\a \x01(\tR\x0frecoveryPlanned\x12\x1c\n" +
+	"\tescalated\x18\b \x01(\bR\tescalated\x12\x0e\n" +
+	"\x02at\x18\t \x01(\tR\x02at\x12\x10\n" +
+	"\x03seq\x18\n" +
+	" \x01(\x03R\x03seq\x12\x14\n" +
+	"\x05error\x18\v \x01(\tR\x05error\"\xcc\x01\n" +
+	"\fEntropyAudit\x12\x1f\n" +
+	"\vevidence_id\x18\x01 \x01(\tR\n" +
+	"evidenceId\x12\x14\n" +
+	"\x05score\x18\x02 \x01(\x01R\x05score\x12\x1a\n" +
+	"\bblocking\x18\x03 \x01(\x05R\bblocking\x12\x1a\n" +
+	"\bwarnings\x18\x04 \x01(\x05R\bwarnings\x12+\n" +
+	"\x11within_thresholds\x18\x05 \x01(\bR\x10withinThresholds\x12\x0e\n" +
+	"\x02at\x18\x06 \x01(\tR\x02at\x12\x10\n" +
+	"\x03seq\x18\a \x01(\x03R\x03seq\"\x8e\x01\n" +
+	"\x10JournalIntegrity\x12\x18\n" +
+	"\aentries\x18\x01 \x01(\x03R\aentries\x12\x1f\n" +
+	"\vchain_valid\x18\x02 \x01(\bR\n" +
+	"chainValid\x12\"\n" +
+	"\rbroken_at_seq\x18\x03 \x01(\x03R\vbrokenAtSeq\x12\x1b\n" +
+	"\thead_hash\x18\x04 \x01(\tR\bheadHash\"\x80\x01\n" +
+	"\x11InterventionEntry\x12\x12\n" +
+	"\x04type\x18\x01 \x01(\tR\x04type\x12\x14\n" +
+	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x1f\n" +
+	"\vreason_code\x18\x03 \x01(\tR\n" +
+	"reasonCode\x12\x0e\n" +
+	"\x02at\x18\x04 \x01(\tR\x02at\x12\x10\n" +
+	"\x03seq\x18\x05 \x01(\x03R\x03seq\"\xcb\x01\n" +
+	"\x1bResumeFromCheckpointRequest\x124\n" +
+	"\asession\x18\x01 \x01(\v2\x1a.msn.harness.v1.SessionRefR\asession\x12#\n" +
+	"\rcheckpoint_id\x18\x02 \x01(\tR\fcheckpointId\x12\x14\n" +
+	"\x05actor\x18\x03 \x01(\tR\x05actor\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12#\n" +
+	"\rfencing_token\x18\x05 \x01(\x03R\ffencingToken\"\xee\x02\n" +
+	"\x13ResumeRequestRecord\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x17\n" +
+	"\atask_id\x18\x03 \x01(\tR\x06taskId\x12#\n" +
+	"\rcheckpoint_id\x18\x04 \x01(\tR\fcheckpointId\x12!\n" +
+	"\frequested_by\x18\x05 \x01(\tR\vrequestedBy\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x16\n" +
+	"\x06status\x18\a \x01(\tR\x06status\x124\n" +
+	"\x16honoured_fencing_token\x18\b \x01(\x03R\x14honouredFencingToken\x12\x1d\n" +
+	"\n" +
+	"created_at\x18\t \x01(\tR\tcreatedAt\x12\x1f\n" +
+	"\vresolved_at\x18\n" +
+	" \x01(\tR\n" +
+	"resolvedAt\x12\x12\n" +
+	"\x04note\x18\v \x01(\tR\x04note\"\xed\x06\n" +
+	"\rSessionDetail\x128\n" +
+	"\asummary\x18\x01 \x01(\v2\x1e.msn.harness.v1.SessionSummaryR\asummary\x12;\n" +
+	"\bcontract\x18\x02 \x01(\v2\x1f.msn.harness.v1.ContractSummaryR\bcontract\x12\x1d\n" +
+	"\n" +
+	"loop_phase\x18\x03 \x01(\tR\tloopPhase\x12.\n" +
+	"\x05steps\x18\x04 \x03(\v2\x18.msn.harness.v1.LoopStepR\x05steps\x12@\n" +
+	"\vcheckpoints\x18\x05 \x03(\v2\x1e.msn.harness.v1.CheckpointInfoR\vcheckpoints\x123\n" +
+	"\x06budget\x18\x06 \x01(\v2\x1b.msn.harness.v1.BudgetMeterR\x06budget\x125\n" +
+	"\asandbox\x18\a \x01(\v2\x1b.msn.harness.v1.SandboxInfoR\asandbox\x12F\n" +
+	"\fattributions\x18\b \x03(\v2\".msn.harness.v1.FailureAttributionR\fattributions\x126\n" +
+	"\aentropy\x18\t \x03(\v2\x1c.msn.harness.v1.EntropyAuditR\aentropy\x12L\n" +
+	"\x0fresume_requests\x18\n" +
+	" \x03(\v2#.msn.harness.v1.ResumeRequestRecordR\x0eresumeRequests\x12:\n" +
+	"\ajournal\x18\v \x01(\v2 .msn.harness.v1.JournalIntegrityR\ajournal\x12%\n" +
+	"\x0edecision_trace\x18\f \x03(\tR\rdecisionTrace\x125\n" +
+	"\aoutcome\x18\r \x01(\v2\x1b.msn.harness.v1.TaskOutcomeR\aoutcome\x12G\n" +
+	"\rinterventions\x18\x0e \x03(\v2!.msn.harness.v1.InterventionEntryR\rinterventions\x127\n" +
+	"\tlifecycle\x18\x0f \x03(\v2\x19.msn.harness.v1.StepEventR\tlifecycle\"2\n" +
+	"\x13RunnerHealthRequest\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xb5\x01\n" +
+	"\n" +
+	"DriverInfo\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
+	"\tisolation\x18\x02 \x01(\tR\tisolation\x12\x16\n" +
+	"\x06kernel\x18\x03 \x01(\tR\x06kernel\x12+\n" +
+	"\x11allowed_isolation\x18\x04 \x03(\tR\x10allowedIsolation\x12\x18\n" +
+	"\ahealthy\x18\x05 \x01(\bR\ahealthy\x12\x16\n" +
+	"\x06detail\x18\x06 \x01(\tR\x06detail\"\xf9\x01\n" +
+	"\x12SandboxProfileInfo\x12\x1d\n" +
+	"\n" +
+	"profile_id\x18\x01 \x01(\tR\tprofileId\x12!\n" +
+	"\fimage_pinned\x18\x02 \x01(\bR\vimagePinned\x12!\n" +
+	"\fimage_digest\x18\x03 \x01(\tR\vimageDigest\x12#\n" +
+	"\rmin_isolation\x18\x04 \x01(\tR\fminIsolation\x12!\n" +
+	"\fnetwork_mode\x18\x05 \x01(\tR\vnetworkMode\x12\x1e\n" +
+	"\n" +
+	"attestable\x18\x06 \x01(\bR\n" +
+	"attestable\x12\x16\n" +
+	"\x06detail\x18\a \x01(\tR\x06detail\"\xd3\x01\n" +
+	"\bHookInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12\x16\n" +
+	"\x06events\x18\x03 \x03(\tR\x06events\x12\x1b\n" +
+	"\tfail_mode\x18\x04 \x01(\tR\bfailMode\x12\x18\n" +
+	"\aprofile\x18\x05 \x01(\tR\aprofile\x12\x1c\n" +
+	"\tprotected\x18\x06 \x01(\bR\tprotected\x12\x14\n" +
+	"\x05owner\x18\a \x01(\tR\x05owner\x12\x1a\n" +
+	"\bdisabled\x18\b \x01(\bR\bdisabled\"\xf5\x06\n" +
+	"\fRunnerHealth\x12\x1b\n" +
+	"\trunner_id\x18\x01 \x01(\tR\brunnerId\x12'\n" +
+	"\x0fharness_version\x18\x02 \x01(\tR\x0eharnessVersion\x12\x1a\n" +
+	"\bdraining\x18\x03 \x01(\bR\bdraining\x12!\n" +
+	"\fmax_sessions\x18\x04 \x01(\x05R\vmaxSessions\x12'\n" +
+	"\x0factive_sessions\x18\x05 \x01(\x05R\x0eactiveSessions\x12\x18\n" +
+	"\abacklog\x18\x06 \x01(\x03R\abacklog\x12p\n" +
+	"\x18tenant_sessions_by_state\x18\a \x03(\v27.msn.harness.v1.RunnerHealth.TenantSessionsByStateEntryR\x15tenantSessionsByState\x124\n" +
+	"\adrivers\x18\b \x03(\v2\x1a.msn.harness.v1.DriverInfoR\adrivers\x12>\n" +
+	"\bprofiles\x18\t \x03(\v2\".msn.harness.v1.SandboxProfileInfoR\bprofiles\x122\n" +
+	"\x15hooks_manifest_digest\x18\n" +
+	" \x01(\tR\x13hooksManifestDigest\x12.\n" +
+	"\x05hooks\x18\v \x03(\v2\x18.msn.harness.v1.HookInfoR\x05hooks\x12!\n" +
+	"\fhook_profile\x18\f \x01(\tR\vhookProfile\x12'\n" +
+	"\x0fdefault_adapter\x18\r \x01(\tR\x0edefaultAdapter\x12\x1a\n" +
+	"\badapters\x18\x0e \x03(\tR\badapters\x12,\n" +
+	"\x12policy_bundle_hash\x18\x0f \x01(\tR\x10policyBundleHash\x12\x1d\n" +
+	"\n" +
+	"started_at\x18\x10 \x01(\tR\tstartedAt\x12\x1d\n" +
+	"\n" +
+	"uptime_sec\x18\x11 \x01(\x03R\tuptimeSec\x12\x1d\n" +
+	"\n" +
+	"free_slots\x18\x12 \x01(\x05R\tfreeSlots\x12\x14\n" +
+	"\x05store\x18\x13 \x01(\tR\x05store\x1aH\n" +
+	"\x1aTenantSessionsByStateEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x05R\x05value:\x028\x01*\xb1\x01\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\"\n" +
 	"\x1eOUTCOME_READY_FOR_VERIFICATION\x10\x01\x12\x15\n" +
@@ -934,7 +4120,14 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\x06Cancel\x12\x1d.msn.harness.v1.CancelRequest\x1a\x13.msn.harness.v1.Ack\x12J\n" +
 	"\tGetStatus\x12\x1a.msn.harness.v1.SessionRef\x1a!.msn.harness.v1.TaskSessionStatus\x12J\n" +
 	"\fStreamEvents\x12\x1a.msn.harness.v1.SessionRef\x1a\x1c.msn.harness.v1.HarnessEvent0\x01\x12G\n" +
-	"\fAwaitOutcome\x12\x1a.msn.harness.v1.SessionRef\x1a\x1b.msn.harness.v1.TaskOutcomeBPZNgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/harness/v1;harnessv1b\x06proto3"
+	"\fAwaitOutcome\x12\x1a.msn.harness.v1.SessionRef\x1a\x1b.msn.harness.v1.TaskOutcome2\xd1\x03\n" +
+	"\x13HarnessAdminService\x12Y\n" +
+	"\fListSessions\x12#.msn.harness.v1.ListSessionsRequest\x1a$.msn.harness.v1.ListSessionsResponse\x12G\n" +
+	"\n" +
+	"GetSession\x12\x1a.msn.harness.v1.SessionRef\x1a\x1d.msn.harness.v1.SessionDetail\x12V\n" +
+	"\x0fListCheckpoints\x12\x1a.msn.harness.v1.SessionRef\x1a'.msn.harness.v1.ListCheckpointsResponse\x12h\n" +
+	"\x14ResumeFromCheckpoint\x12+.msn.harness.v1.ResumeFromCheckpointRequest\x1a#.msn.harness.v1.ResumeRequestRecord\x12T\n" +
+	"\x0fGetRunnerHealth\x12#.msn.harness.v1.RunnerHealthRequest\x1a\x1c.msn.harness.v1.RunnerHealthBPZNgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/harness/v1;harnessv1b\x06proto3"
 
 var (
 	file_msn_harness_v1_harness_proto_rawDescOnce sync.Once
@@ -949,57 +4142,123 @@ func file_msn_harness_v1_harness_proto_rawDescGZIP() []byte {
 }
 
 var file_msn_harness_v1_harness_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_msn_harness_v1_harness_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_msn_harness_v1_harness_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_msn_harness_v1_harness_proto_goTypes = []any{
-	(Outcome)(0),              // 0: msn.harness.v1.Outcome
-	(*StartTaskRequest)(nil),  // 1: msn.harness.v1.StartTaskRequest
-	(*TaskSession)(nil),       // 2: msn.harness.v1.TaskSession
-	(*SessionRef)(nil),        // 3: msn.harness.v1.SessionRef
-	(*SteerRequest)(nil),      // 4: msn.harness.v1.SteerRequest
-	(*ResumeRequest)(nil),     // 5: msn.harness.v1.ResumeRequest
-	(*CancelRequest)(nil),     // 6: msn.harness.v1.CancelRequest
-	(*CheckpointRef)(nil),     // 7: msn.harness.v1.CheckpointRef
-	(*Ack)(nil),               // 8: msn.harness.v1.Ack
-	(*TaskSessionStatus)(nil), // 9: msn.harness.v1.TaskSessionStatus
-	(*HarnessEvent)(nil),      // 10: msn.harness.v1.HarnessEvent
-	(*TaskOutcome)(nil),       // 11: msn.harness.v1.TaskOutcome
-	(*v1.TaskContract)(nil),   // 12: msn.common.v1.TaskContract
-	(*v1.Error)(nil),          // 13: msn.common.v1.Error
-	(*v1.Budget)(nil),         // 14: msn.common.v1.Budget
-	(*structpb.Struct)(nil),   // 15: google.protobuf.Struct
+	(Outcome)(0),                        // 0: msn.harness.v1.Outcome
+	(*StartTaskRequest)(nil),            // 1: msn.harness.v1.StartTaskRequest
+	(*TaskSession)(nil),                 // 2: msn.harness.v1.TaskSession
+	(*SessionRef)(nil),                  // 3: msn.harness.v1.SessionRef
+	(*SteerRequest)(nil),                // 4: msn.harness.v1.SteerRequest
+	(*ResumeRequest)(nil),               // 5: msn.harness.v1.ResumeRequest
+	(*CancelRequest)(nil),               // 6: msn.harness.v1.CancelRequest
+	(*CheckpointRef)(nil),               // 7: msn.harness.v1.CheckpointRef
+	(*Ack)(nil),                         // 8: msn.harness.v1.Ack
+	(*TaskSessionStatus)(nil),           // 9: msn.harness.v1.TaskSessionStatus
+	(*HarnessEvent)(nil),                // 10: msn.harness.v1.HarnessEvent
+	(*TaskOutcome)(nil),                 // 11: msn.harness.v1.TaskOutcome
+	(*ListSessionsRequest)(nil),         // 12: msn.harness.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),        // 13: msn.harness.v1.ListSessionsResponse
+	(*SessionSummary)(nil),              // 14: msn.harness.v1.SessionSummary
+	(*ContractSummary)(nil),             // 15: msn.harness.v1.ContractSummary
+	(*ToolCallStep)(nil),                // 16: msn.harness.v1.ToolCallStep
+	(*StepEvent)(nil),                   // 17: msn.harness.v1.StepEvent
+	(*LoopStep)(nil),                    // 18: msn.harness.v1.LoopStep
+	(*CheckpointInfo)(nil),              // 19: msn.harness.v1.CheckpointInfo
+	(*ListCheckpointsResponse)(nil),     // 20: msn.harness.v1.ListCheckpointsResponse
+	(*BudgetDimension)(nil),             // 21: msn.harness.v1.BudgetDimension
+	(*BudgetMeter)(nil),                 // 22: msn.harness.v1.BudgetMeter
+	(*AttestationInfo)(nil),             // 23: msn.harness.v1.AttestationInfo
+	(*SandboxInfo)(nil),                 // 24: msn.harness.v1.SandboxInfo
+	(*FailureAttribution)(nil),          // 25: msn.harness.v1.FailureAttribution
+	(*EntropyAudit)(nil),                // 26: msn.harness.v1.EntropyAudit
+	(*JournalIntegrity)(nil),            // 27: msn.harness.v1.JournalIntegrity
+	(*InterventionEntry)(nil),           // 28: msn.harness.v1.InterventionEntry
+	(*ResumeFromCheckpointRequest)(nil), // 29: msn.harness.v1.ResumeFromCheckpointRequest
+	(*ResumeRequestRecord)(nil),         // 30: msn.harness.v1.ResumeRequestRecord
+	(*SessionDetail)(nil),               // 31: msn.harness.v1.SessionDetail
+	(*RunnerHealthRequest)(nil),         // 32: msn.harness.v1.RunnerHealthRequest
+	(*DriverInfo)(nil),                  // 33: msn.harness.v1.DriverInfo
+	(*SandboxProfileInfo)(nil),          // 34: msn.harness.v1.SandboxProfileInfo
+	(*HookInfo)(nil),                    // 35: msn.harness.v1.HookInfo
+	(*RunnerHealth)(nil),                // 36: msn.harness.v1.RunnerHealth
+	nil,                                 // 37: msn.harness.v1.RunnerHealth.TenantSessionsByStateEntry
+	(*v1.TaskContract)(nil),             // 38: msn.common.v1.TaskContract
+	(*v1.Error)(nil),                    // 39: msn.common.v1.Error
+	(*v1.Budget)(nil),                   // 40: msn.common.v1.Budget
+	(*structpb.Struct)(nil),             // 41: google.protobuf.Struct
 }
 var file_msn_harness_v1_harness_proto_depIdxs = []int32{
-	12, // 0: msn.harness.v1.StartTaskRequest.contract:type_name -> msn.common.v1.TaskContract
+	38, // 0: msn.harness.v1.StartTaskRequest.contract:type_name -> msn.common.v1.TaskContract
 	3,  // 1: msn.harness.v1.SteerRequest.session:type_name -> msn.harness.v1.SessionRef
 	3,  // 2: msn.harness.v1.ResumeRequest.session:type_name -> msn.harness.v1.SessionRef
 	3,  // 3: msn.harness.v1.CancelRequest.session:type_name -> msn.harness.v1.SessionRef
-	13, // 4: msn.harness.v1.Ack.error:type_name -> msn.common.v1.Error
-	14, // 5: msn.harness.v1.TaskSessionStatus.spent:type_name -> msn.common.v1.Budget
-	15, // 6: msn.harness.v1.HarnessEvent.data:type_name -> google.protobuf.Struct
+	39, // 4: msn.harness.v1.Ack.error:type_name -> msn.common.v1.Error
+	40, // 5: msn.harness.v1.TaskSessionStatus.spent:type_name -> msn.common.v1.Budget
+	41, // 6: msn.harness.v1.HarnessEvent.data:type_name -> google.protobuf.Struct
 	0,  // 7: msn.harness.v1.TaskOutcome.outcome:type_name -> msn.harness.v1.Outcome
-	13, // 8: msn.harness.v1.TaskOutcome.error:type_name -> msn.common.v1.Error
-	14, // 9: msn.harness.v1.TaskOutcome.usage:type_name -> msn.common.v1.Budget
-	1,  // 10: msn.harness.v1.HarnessService.StartTask:input_type -> msn.harness.v1.StartTaskRequest
-	4,  // 11: msn.harness.v1.HarnessService.Steer:input_type -> msn.harness.v1.SteerRequest
-	3,  // 12: msn.harness.v1.HarnessService.Pause:input_type -> msn.harness.v1.SessionRef
-	5,  // 13: msn.harness.v1.HarnessService.Resume:input_type -> msn.harness.v1.ResumeRequest
-	6,  // 14: msn.harness.v1.HarnessService.Cancel:input_type -> msn.harness.v1.CancelRequest
-	3,  // 15: msn.harness.v1.HarnessService.GetStatus:input_type -> msn.harness.v1.SessionRef
-	3,  // 16: msn.harness.v1.HarnessService.StreamEvents:input_type -> msn.harness.v1.SessionRef
-	3,  // 17: msn.harness.v1.HarnessService.AwaitOutcome:input_type -> msn.harness.v1.SessionRef
-	2,  // 18: msn.harness.v1.HarnessService.StartTask:output_type -> msn.harness.v1.TaskSession
-	8,  // 19: msn.harness.v1.HarnessService.Steer:output_type -> msn.harness.v1.Ack
-	7,  // 20: msn.harness.v1.HarnessService.Pause:output_type -> msn.harness.v1.CheckpointRef
-	2,  // 21: msn.harness.v1.HarnessService.Resume:output_type -> msn.harness.v1.TaskSession
-	8,  // 22: msn.harness.v1.HarnessService.Cancel:output_type -> msn.harness.v1.Ack
-	9,  // 23: msn.harness.v1.HarnessService.GetStatus:output_type -> msn.harness.v1.TaskSessionStatus
-	10, // 24: msn.harness.v1.HarnessService.StreamEvents:output_type -> msn.harness.v1.HarnessEvent
-	11, // 25: msn.harness.v1.HarnessService.AwaitOutcome:output_type -> msn.harness.v1.TaskOutcome
-	18, // [18:26] is the sub-list for method output_type
-	10, // [10:18] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	39, // 8: msn.harness.v1.TaskOutcome.error:type_name -> msn.common.v1.Error
+	40, // 9: msn.harness.v1.TaskOutcome.usage:type_name -> msn.common.v1.Budget
+	14, // 10: msn.harness.v1.ListSessionsResponse.sessions:type_name -> msn.harness.v1.SessionSummary
+	40, // 11: msn.harness.v1.SessionSummary.spent:type_name -> msn.common.v1.Budget
+	40, // 12: msn.harness.v1.SessionSummary.limit:type_name -> msn.common.v1.Budget
+	40, // 13: msn.harness.v1.ContractSummary.budget:type_name -> msn.common.v1.Budget
+	41, // 14: msn.harness.v1.ToolCallStep.args:type_name -> google.protobuf.Struct
+	41, // 15: msn.harness.v1.ToolCallStep.result:type_name -> google.protobuf.Struct
+	41, // 16: msn.harness.v1.StepEvent.data:type_name -> google.protobuf.Struct
+	16, // 17: msn.harness.v1.LoopStep.tool_calls:type_name -> msn.harness.v1.ToolCallStep
+	17, // 18: msn.harness.v1.LoopStep.events:type_name -> msn.harness.v1.StepEvent
+	19, // 19: msn.harness.v1.ListCheckpointsResponse.checkpoints:type_name -> msn.harness.v1.CheckpointInfo
+	21, // 20: msn.harness.v1.BudgetMeter.dimensions:type_name -> msn.harness.v1.BudgetDimension
+	23, // 21: msn.harness.v1.SandboxInfo.attestation:type_name -> msn.harness.v1.AttestationInfo
+	3,  // 22: msn.harness.v1.ResumeFromCheckpointRequest.session:type_name -> msn.harness.v1.SessionRef
+	14, // 23: msn.harness.v1.SessionDetail.summary:type_name -> msn.harness.v1.SessionSummary
+	15, // 24: msn.harness.v1.SessionDetail.contract:type_name -> msn.harness.v1.ContractSummary
+	18, // 25: msn.harness.v1.SessionDetail.steps:type_name -> msn.harness.v1.LoopStep
+	19, // 26: msn.harness.v1.SessionDetail.checkpoints:type_name -> msn.harness.v1.CheckpointInfo
+	22, // 27: msn.harness.v1.SessionDetail.budget:type_name -> msn.harness.v1.BudgetMeter
+	24, // 28: msn.harness.v1.SessionDetail.sandbox:type_name -> msn.harness.v1.SandboxInfo
+	25, // 29: msn.harness.v1.SessionDetail.attributions:type_name -> msn.harness.v1.FailureAttribution
+	26, // 30: msn.harness.v1.SessionDetail.entropy:type_name -> msn.harness.v1.EntropyAudit
+	30, // 31: msn.harness.v1.SessionDetail.resume_requests:type_name -> msn.harness.v1.ResumeRequestRecord
+	27, // 32: msn.harness.v1.SessionDetail.journal:type_name -> msn.harness.v1.JournalIntegrity
+	11, // 33: msn.harness.v1.SessionDetail.outcome:type_name -> msn.harness.v1.TaskOutcome
+	28, // 34: msn.harness.v1.SessionDetail.interventions:type_name -> msn.harness.v1.InterventionEntry
+	17, // 35: msn.harness.v1.SessionDetail.lifecycle:type_name -> msn.harness.v1.StepEvent
+	37, // 36: msn.harness.v1.RunnerHealth.tenant_sessions_by_state:type_name -> msn.harness.v1.RunnerHealth.TenantSessionsByStateEntry
+	33, // 37: msn.harness.v1.RunnerHealth.drivers:type_name -> msn.harness.v1.DriverInfo
+	34, // 38: msn.harness.v1.RunnerHealth.profiles:type_name -> msn.harness.v1.SandboxProfileInfo
+	35, // 39: msn.harness.v1.RunnerHealth.hooks:type_name -> msn.harness.v1.HookInfo
+	1,  // 40: msn.harness.v1.HarnessService.StartTask:input_type -> msn.harness.v1.StartTaskRequest
+	4,  // 41: msn.harness.v1.HarnessService.Steer:input_type -> msn.harness.v1.SteerRequest
+	3,  // 42: msn.harness.v1.HarnessService.Pause:input_type -> msn.harness.v1.SessionRef
+	5,  // 43: msn.harness.v1.HarnessService.Resume:input_type -> msn.harness.v1.ResumeRequest
+	6,  // 44: msn.harness.v1.HarnessService.Cancel:input_type -> msn.harness.v1.CancelRequest
+	3,  // 45: msn.harness.v1.HarnessService.GetStatus:input_type -> msn.harness.v1.SessionRef
+	3,  // 46: msn.harness.v1.HarnessService.StreamEvents:input_type -> msn.harness.v1.SessionRef
+	3,  // 47: msn.harness.v1.HarnessService.AwaitOutcome:input_type -> msn.harness.v1.SessionRef
+	12, // 48: msn.harness.v1.HarnessAdminService.ListSessions:input_type -> msn.harness.v1.ListSessionsRequest
+	3,  // 49: msn.harness.v1.HarnessAdminService.GetSession:input_type -> msn.harness.v1.SessionRef
+	3,  // 50: msn.harness.v1.HarnessAdminService.ListCheckpoints:input_type -> msn.harness.v1.SessionRef
+	29, // 51: msn.harness.v1.HarnessAdminService.ResumeFromCheckpoint:input_type -> msn.harness.v1.ResumeFromCheckpointRequest
+	32, // 52: msn.harness.v1.HarnessAdminService.GetRunnerHealth:input_type -> msn.harness.v1.RunnerHealthRequest
+	2,  // 53: msn.harness.v1.HarnessService.StartTask:output_type -> msn.harness.v1.TaskSession
+	8,  // 54: msn.harness.v1.HarnessService.Steer:output_type -> msn.harness.v1.Ack
+	7,  // 55: msn.harness.v1.HarnessService.Pause:output_type -> msn.harness.v1.CheckpointRef
+	2,  // 56: msn.harness.v1.HarnessService.Resume:output_type -> msn.harness.v1.TaskSession
+	8,  // 57: msn.harness.v1.HarnessService.Cancel:output_type -> msn.harness.v1.Ack
+	9,  // 58: msn.harness.v1.HarnessService.GetStatus:output_type -> msn.harness.v1.TaskSessionStatus
+	10, // 59: msn.harness.v1.HarnessService.StreamEvents:output_type -> msn.harness.v1.HarnessEvent
+	11, // 60: msn.harness.v1.HarnessService.AwaitOutcome:output_type -> msn.harness.v1.TaskOutcome
+	13, // 61: msn.harness.v1.HarnessAdminService.ListSessions:output_type -> msn.harness.v1.ListSessionsResponse
+	31, // 62: msn.harness.v1.HarnessAdminService.GetSession:output_type -> msn.harness.v1.SessionDetail
+	20, // 63: msn.harness.v1.HarnessAdminService.ListCheckpoints:output_type -> msn.harness.v1.ListCheckpointsResponse
+	30, // 64: msn.harness.v1.HarnessAdminService.ResumeFromCheckpoint:output_type -> msn.harness.v1.ResumeRequestRecord
+	36, // 65: msn.harness.v1.HarnessAdminService.GetRunnerHealth:output_type -> msn.harness.v1.RunnerHealth
+	53, // [53:66] is the sub-list for method output_type
+	40, // [40:53] is the sub-list for method input_type
+	40, // [40:40] is the sub-list for extension type_name
+	40, // [40:40] is the sub-list for extension extendee
+	0,  // [0:40] is the sub-list for field type_name
 }
 
 func init() { file_msn_harness_v1_harness_proto_init() }
@@ -1013,9 +4272,9 @@ func file_msn_harness_v1_harness_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_harness_v1_harness_proto_rawDesc), len(file_msn_harness_v1_harness_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   11,
+			NumMessages:   37,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_msn_harness_v1_harness_proto_goTypes,
 		DependencyIndexes: file_msn_harness_v1_harness_proto_depIdxs,

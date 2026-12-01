@@ -55,3 +55,118 @@ message TaskOutcome {
   msn.common.v1.Error error = 7; msn.common.v1.Budget usage = 8; string attestation_digest = 9;
   string head_commit = 10; string diff_ref = 11;
 }
+
+// ================================================================ admin / observability (operator console, docs/06 §9)
+// Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /
+// tenant_id): a session of another tenant is NOT_FOUND. Read models are derived from the hash-chained journal,
+// checkpoints, the session registry and the live sandbox manager; nothing here executes agent work.
+service HarnessAdminService {
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc GetSession(SessionRef) returns (SessionDetail);
+  rpc ListCheckpoints(SessionRef) returns (ListCheckpointsResponse);
+  // Operator action: records a resume request for the session's latest checkpoint. It is honoured through the
+  // existing pause/resume path (the next Resume by the lease holder, or immediately when a strictly higher fencing
+  // token is supplied). Refused when the runner cannot provide an attested sandbox for the session's profile.
+  rpc ResumeFromCheckpoint(ResumeFromCheckpointRequest) returns (ResumeRequestRecord);
+  rpc GetRunnerHealth(RunnerHealthRequest) returns (RunnerHealth);
+}
+
+message ListSessionsRequest {
+  string tenant_id = 1;
+  repeated string states = 2;          // queued | provisioning | running | pausing | paused | ready_for_verification | escalated | refused | failed | cancelled
+  string task_id = 3;
+  string work_item_id = 4;
+  string agent_role = 5;               // developer | qa | ... (TaskContract.role)
+  string adapter = 6;                  // claude-code | codex | mock
+  int32 page_size = 7;                 // default 50, max 200
+  string page_token = 8;
+}
+message ListSessionsResponse { repeated SessionSummary sessions = 1; string next_page_token = 2; }
+
+message SessionSummary {
+  string session_id = 1; string task_id = 2; string work_item_id = 3; string project_id = 4;
+  string state = 5; string adapter = 6; string sandbox_profile = 7; string agent_role = 8; string risk_tier = 9;
+  int64 fencing_token = 10; int32 turn = 11; int32 repair_loops = 12; string last_checkpoint_id = 13;
+  string outcome = 14; string outcome_reason = 15; string runner_id = 16; bool live = 17;
+  string loop_phase = 18; msn.common.v1.Budget spent = 19; msn.common.v1.Budget limit = 20;
+  string created_at = 21; string updated_at = 22; string agent_run_id = 23; string goal = 24;
+}
+
+message ContractSummary {
+  string task_id = 1; string work_item_id = 2; string project_id = 3; string agent_role = 4; string goal = 5;
+  string risk_tier = 6; string autonomy = 7; string contract_hash = 8; string spec_id = 9; int32 spec_version = 10;
+  repeated string acceptance_ids = 11; repeated string required_checks = 12; repeated string ownership_paths = 13;
+  repeated string protected_paths = 14; repeated string allowed_capabilities = 15; repeated string forbidden_actions = 16;
+  string memory_profile = 17; string context_profile = 18; string repo_ref = 19; string base_commit = 20;
+  int32 escalation_sla_minutes = 21; msn.common.v1.Budget budget = 22; repeated string non_goals = 23;
+}
+
+message ToolCallStep {
+  string call_id = 1; string capability = 2; string tool_id = 3; string side_effect_class = 4;
+  string status = 5;                   // ok | error | denied | pending
+  string error_code = 6; string message = 7; int64 duration_ms = 8; int64 latency_ms = 9;
+  string policy_decision_id = 10; string verdict = 11; string policy_reason = 12; repeated string deciding_policies = 13;
+  string guard_verdict = 14; repeated string hook_reasons = 15; google.protobuf.Struct args = 16; google.protobuf.Struct result = 17;
+  bool native = 18; bool side_effect = 19; string idempotency_key = 20; string backend = 21; string requested_at = 22; string completed_at = 23;
+}
+message StepEvent { int64 seq = 1; string kind = 2; string phase = 3; string at = 4; string summary = 5; google.protobuf.Struct data = 6; }
+message LoopStep {
+  int32 turn = 1; string started_at = 2; string ended_at = 3; int64 duration_ms = 4;
+  repeated ToolCallStep tool_calls = 5; repeated StepEvent events = 6;
+  int64 tokens_in = 7; int64 tokens_out = 8; double usd = 9; string workspace_fingerprint = 10; string text = 11;
+}
+
+message CheckpointInfo {
+  string checkpoint_id = 1; string kind = 2; int32 sequence = 3; int64 journal_seq = 4; string workspace_fingerprint = 5;
+  int64 fencing_token = 6; string agent_run_id = 7; string created_at = 8; bool latest = 9; bool resumable = 10; string not_resumable_reason = 11;
+}
+message ListCheckpointsResponse { repeated CheckpointInfo checkpoints = 1; }
+
+message BudgetDimension { string name = 1; double used = 2; double limit = 3; double pct = 4; string status = 5; }   // status ok | ask | exhausted | unlimited
+message BudgetMeter { repeated BudgetDimension dimensions = 1; }
+
+message AttestationInfo {
+  string attestation_id = 1; string digest = 2; bool signed = 3; string signature_key_id = 4; string issued_at = 5; string expires_at = 6;
+  string policy_bundle_hash = 7; string kernel = 8; bool verified = 9; repeated string problems = 10; string profile_hash = 11;
+}
+message SandboxInfo {
+  string sandbox_id = 1; string driver = 2; string image_ref = 3; string image_digest = 4; string profile_id = 5; string isolation = 6;
+  string min_isolation = 7; string network_mode = 8; repeated string egress_allow = 9;
+  string credential_proxy = 10;        // configured | not_required | missing
+  AttestationInfo attestation = 11; bool live = 12; string status = 13; double cpus = 14; int64 memory_mb = 15; int64 ttl_sec = 16;
+  bool read_only_workspace = 17; repeated string side_effects = 18; string source = 19;   // source: live | journal
+}
+
+message FailureAttribution {
+  string attribution_id = 1; string failure_class = 2; double confidence = 3; string root_cause = 4; string root_cause_key = 5;
+  string recovery_kind = 6; string recovery_planned = 7; bool escalated = 8; string at = 9; int64 seq = 10; string error = 11;
+}
+message EntropyAudit { string evidence_id = 1; double score = 2; int32 blocking = 3; int32 warnings = 4; bool within_thresholds = 5; string at = 6; int64 seq = 7; }
+message JournalIntegrity { int64 entries = 1; bool chain_valid = 2; int64 broken_at_seq = 3; string head_hash = 4; }
+message InterventionEntry { string type = 1; string actor = 2; string reason_code = 3; string at = 4; int64 seq = 5; }
+
+message ResumeFromCheckpointRequest { SessionRef session = 1; string checkpoint_id = 2; string actor = 3; string reason = 4; int64 fencing_token = 5; }
+message ResumeRequestRecord {
+  string request_id = 1; string session_id = 2; string task_id = 3; string checkpoint_id = 4; string requested_by = 5; string reason = 6;
+  string status = 7;                   // pending | honoured | superseded | cancelled
+  int64 honoured_fencing_token = 8; string created_at = 9; string resolved_at = 10; string note = 11;
+}
+
+message SessionDetail {
+  SessionSummary summary = 1; ContractSummary contract = 2; string loop_phase = 3;
+  repeated LoopStep steps = 4; repeated CheckpointInfo checkpoints = 5; BudgetMeter budget = 6; SandboxInfo sandbox = 7;
+  repeated FailureAttribution attributions = 8; repeated EntropyAudit entropy = 9; repeated ResumeRequestRecord resume_requests = 10;
+  JournalIntegrity journal = 11; repeated string decision_trace = 12; TaskOutcome outcome = 13; repeated InterventionEntry interventions = 14;
+  repeated StepEvent lifecycle = 15;   // journal entries outside turns (start, resume, completion, gates, escalation, result)
+}
+
+message RunnerHealthRequest { string tenant_id = 1; }
+message DriverInfo { string name = 1; string isolation = 2; string kernel = 3; repeated string allowed_isolation = 4; bool healthy = 5; string detail = 6; }
+message SandboxProfileInfo { string profile_id = 1; bool image_pinned = 2; string image_digest = 3; string min_isolation = 4; string network_mode = 5; bool attestable = 6; string detail = 7; }
+message HookInfo { string id = 1; string version = 2; repeated string events = 3; string fail_mode = 4; string profile = 5; bool protected = 6; string owner = 7; bool disabled = 8; }
+message RunnerHealth {
+  string runner_id = 1; string harness_version = 2; bool draining = 3; int32 max_sessions = 4; int32 active_sessions = 5; int64 backlog = 6;
+  map<string, int32> tenant_sessions_by_state = 7; repeated DriverInfo drivers = 8; repeated SandboxProfileInfo profiles = 9;
+  string hooks_manifest_digest = 10; repeated HookInfo hooks = 11; string hook_profile = 12; string default_adapter = 13; repeated string adapters = 14;
+  string policy_bundle_hash = 15; string started_at = 16; int64 uptime_sec = 17; int32 free_slots = 18; string store = 19;
+}

@@ -408,3 +408,262 @@ class HarnessService:
             timeout,
             metadata,
             _registered_method=True)
+
+
+class HarnessAdminServiceStub:
+    """================================================================ admin / observability (operator console, docs/06 §9)
+    Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /
+    tenant_id): a session of another tenant is NOT_FOUND. Read models are derived from the hash-chained journal,
+    checkpoints, the session registry and the live sandbox manager; nothing here executes agent work.
+    """
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.ListSessions = channel.unary_unary(
+                '/msn.harness.v1.HarnessAdminService/ListSessions',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.ListSessionsRequest.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.ListSessionsResponse.FromString,
+                _registered_method=True)
+        self.GetSession = channel.unary_unary(
+                '/msn.harness.v1.HarnessAdminService/GetSession',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionDetail.FromString,
+                _registered_method=True)
+        self.ListCheckpoints = channel.unary_unary(
+                '/msn.harness.v1.HarnessAdminService/ListCheckpoints',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.ListCheckpointsResponse.FromString,
+                _registered_method=True)
+        self.ResumeFromCheckpoint = channel.unary_unary(
+                '/msn.harness.v1.HarnessAdminService/ResumeFromCheckpoint',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.ResumeFromCheckpointRequest.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.ResumeRequestRecord.FromString,
+                _registered_method=True)
+        self.GetRunnerHealth = channel.unary_unary(
+                '/msn.harness.v1.HarnessAdminService/GetRunnerHealth',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.RunnerHealthRequest.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.RunnerHealth.FromString,
+                _registered_method=True)
+
+
+class HarnessAdminServiceServicer:
+    """================================================================ admin / observability (operator console, docs/06 §9)
+    Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /
+    tenant_id): a session of another tenant is NOT_FOUND. Read models are derived from the hash-chained journal,
+    checkpoints, the session registry and the live sandbox manager; nothing here executes agent work.
+    """
+
+    def ListSessions(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetSession(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ListCheckpoints(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ResumeFromCheckpoint(self, request, context):
+        """Operator action: records a resume request for the session's latest checkpoint. It is honoured through the
+        existing pause/resume path (the next Resume by the lease holder, or immediately when a strictly higher fencing
+        token is supplied). Refused when the runner cannot provide an attested sandbox for the session's profile.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetRunnerHealth(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_HarnessAdminServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'ListSessions': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListSessions,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.ListSessionsRequest.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.ListSessionsResponse.SerializeToString,
+            ),
+            'GetSession': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetSession,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionDetail.SerializeToString,
+            ),
+            'ListCheckpoints': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListCheckpoints,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.ListCheckpointsResponse.SerializeToString,
+            ),
+            'ResumeFromCheckpoint': grpc.unary_unary_rpc_method_handler(
+                    servicer.ResumeFromCheckpoint,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.ResumeFromCheckpointRequest.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.ResumeRequestRecord.SerializeToString,
+            ),
+            'GetRunnerHealth': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetRunnerHealth,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.RunnerHealthRequest.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.RunnerHealth.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'msn.harness.v1.HarnessAdminService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('msn.harness.v1.HarnessAdminService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class HarnessAdminService:
+    """================================================================ admin / observability (operator console, docs/06 §9)
+    Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /
+    tenant_id): a session of another tenant is NOT_FOUND. Read models are derived from the hash-chained journal,
+    checkpoints, the session registry and the live sandbox manager; nothing here executes agent work.
+    """
+
+    @staticmethod
+    def ListSessions(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessAdminService/ListSessions',
+            msn_dot_harness_dot_v1_dot_harness__pb2.ListSessionsRequest.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.ListSessionsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetSession(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessAdminService/GetSession',
+            msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.SessionDetail.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListCheckpoints(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessAdminService/ListCheckpoints',
+            msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.ListCheckpointsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ResumeFromCheckpoint(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessAdminService/ResumeFromCheckpoint',
+            msn_dot_harness_dot_v1_dot_harness__pb2.ResumeFromCheckpointRequest.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.ResumeRequestRecord.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetRunnerHealth(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessAdminService/GetRunnerHealth',
+            msn_dot_harness_dot_v1_dot_harness__pb2.RunnerHealthRequest.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.RunnerHealth.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)

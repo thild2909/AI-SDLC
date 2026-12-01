@@ -397,3 +397,273 @@ var HarnessService_ServiceDesc = grpc.ServiceDesc{
 	},
 	Metadata: "msn/harness/v1/harness.proto",
 }
+
+const (
+	HarnessAdminService_ListSessions_FullMethodName         = "/msn.harness.v1.HarnessAdminService/ListSessions"
+	HarnessAdminService_GetSession_FullMethodName           = "/msn.harness.v1.HarnessAdminService/GetSession"
+	HarnessAdminService_ListCheckpoints_FullMethodName      = "/msn.harness.v1.HarnessAdminService/ListCheckpoints"
+	HarnessAdminService_ResumeFromCheckpoint_FullMethodName = "/msn.harness.v1.HarnessAdminService/ResumeFromCheckpoint"
+	HarnessAdminService_GetRunnerHealth_FullMethodName      = "/msn.harness.v1.HarnessAdminService/GetRunnerHealth"
+)
+
+// HarnessAdminServiceClient is the client API for HarnessAdminService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// ================================================================ admin / observability (operator console, docs/06 §9)
+// Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /
+// tenant_id): a session of another tenant is NOT_FOUND. Read models are derived from the hash-chained journal,
+// checkpoints, the session registry and the live sandbox manager; nothing here executes agent work.
+type HarnessAdminServiceClient interface {
+	ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*ListSessionsResponse, error)
+	GetSession(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (*SessionDetail, error)
+	ListCheckpoints(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (*ListCheckpointsResponse, error)
+	// Operator action: records a resume request for the session's latest checkpoint. It is honoured through the
+	// existing pause/resume path (the next Resume by the lease holder, or immediately when a strictly higher fencing
+	// token is supplied). Refused when the runner cannot provide an attested sandbox for the session's profile.
+	ResumeFromCheckpoint(ctx context.Context, in *ResumeFromCheckpointRequest, opts ...grpc.CallOption) (*ResumeRequestRecord, error)
+	GetRunnerHealth(ctx context.Context, in *RunnerHealthRequest, opts ...grpc.CallOption) (*RunnerHealth, error)
+}
+
+type harnessAdminServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewHarnessAdminServiceClient(cc grpc.ClientConnInterface) HarnessAdminServiceClient {
+	return &harnessAdminServiceClient{cc}
+}
+
+func (c *harnessAdminServiceClient) ListSessions(ctx context.Context, in *ListSessionsRequest, opts ...grpc.CallOption) (*ListSessionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSessionsResponse)
+	err := c.cc.Invoke(ctx, HarnessAdminService_ListSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *harnessAdminServiceClient) GetSession(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (*SessionDetail, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SessionDetail)
+	err := c.cc.Invoke(ctx, HarnessAdminService_GetSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *harnessAdminServiceClient) ListCheckpoints(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (*ListCheckpointsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListCheckpointsResponse)
+	err := c.cc.Invoke(ctx, HarnessAdminService_ListCheckpoints_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *harnessAdminServiceClient) ResumeFromCheckpoint(ctx context.Context, in *ResumeFromCheckpointRequest, opts ...grpc.CallOption) (*ResumeRequestRecord, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResumeRequestRecord)
+	err := c.cc.Invoke(ctx, HarnessAdminService_ResumeFromCheckpoint_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *harnessAdminServiceClient) GetRunnerHealth(ctx context.Context, in *RunnerHealthRequest, opts ...grpc.CallOption) (*RunnerHealth, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunnerHealth)
+	err := c.cc.Invoke(ctx, HarnessAdminService_GetRunnerHealth_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// HarnessAdminServiceServer is the server API for HarnessAdminService service.
+// All implementations must embed UnimplementedHarnessAdminServiceServer
+// for forward compatibility.
+//
+// ================================================================ admin / observability (operator console, docs/06 §9)
+// Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /
+// tenant_id): a session of another tenant is NOT_FOUND. Read models are derived from the hash-chained journal,
+// checkpoints, the session registry and the live sandbox manager; nothing here executes agent work.
+type HarnessAdminServiceServer interface {
+	ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error)
+	GetSession(context.Context, *SessionRef) (*SessionDetail, error)
+	ListCheckpoints(context.Context, *SessionRef) (*ListCheckpointsResponse, error)
+	// Operator action: records a resume request for the session's latest checkpoint. It is honoured through the
+	// existing pause/resume path (the next Resume by the lease holder, or immediately when a strictly higher fencing
+	// token is supplied). Refused when the runner cannot provide an attested sandbox for the session's profile.
+	ResumeFromCheckpoint(context.Context, *ResumeFromCheckpointRequest) (*ResumeRequestRecord, error)
+	GetRunnerHealth(context.Context, *RunnerHealthRequest) (*RunnerHealth, error)
+	mustEmbedUnimplementedHarnessAdminServiceServer()
+}
+
+// UnimplementedHarnessAdminServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedHarnessAdminServiceServer struct{}
+
+func (UnimplementedHarnessAdminServiceServer) ListSessions(context.Context, *ListSessionsRequest) (*ListSessionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSessions not implemented")
+}
+func (UnimplementedHarnessAdminServiceServer) GetSession(context.Context, *SessionRef) (*SessionDetail, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetSession not implemented")
+}
+func (UnimplementedHarnessAdminServiceServer) ListCheckpoints(context.Context, *SessionRef) (*ListCheckpointsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListCheckpoints not implemented")
+}
+func (UnimplementedHarnessAdminServiceServer) ResumeFromCheckpoint(context.Context, *ResumeFromCheckpointRequest) (*ResumeRequestRecord, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResumeFromCheckpoint not implemented")
+}
+func (UnimplementedHarnessAdminServiceServer) GetRunnerHealth(context.Context, *RunnerHealthRequest) (*RunnerHealth, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRunnerHealth not implemented")
+}
+func (UnimplementedHarnessAdminServiceServer) mustEmbedUnimplementedHarnessAdminServiceServer() {}
+func (UnimplementedHarnessAdminServiceServer) testEmbeddedByValue()                             {}
+
+// UnsafeHarnessAdminServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to HarnessAdminServiceServer will
+// result in compilation errors.
+type UnsafeHarnessAdminServiceServer interface {
+	mustEmbedUnimplementedHarnessAdminServiceServer()
+}
+
+func RegisterHarnessAdminServiceServer(s grpc.ServiceRegistrar, srv HarnessAdminServiceServer) {
+	// If the following call panics, it indicates UnimplementedHarnessAdminServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&HarnessAdminService_ServiceDesc, srv)
+}
+
+func _HarnessAdminService_ListSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSessionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessAdminServiceServer).ListSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessAdminService_ListSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessAdminServiceServer).ListSessions(ctx, req.(*ListSessionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HarnessAdminService_GetSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SessionRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessAdminServiceServer).GetSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessAdminService_GetSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessAdminServiceServer).GetSession(ctx, req.(*SessionRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HarnessAdminService_ListCheckpoints_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SessionRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessAdminServiceServer).ListCheckpoints(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessAdminService_ListCheckpoints_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessAdminServiceServer).ListCheckpoints(ctx, req.(*SessionRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HarnessAdminService_ResumeFromCheckpoint_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResumeFromCheckpointRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessAdminServiceServer).ResumeFromCheckpoint(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessAdminService_ResumeFromCheckpoint_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessAdminServiceServer).ResumeFromCheckpoint(ctx, req.(*ResumeFromCheckpointRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HarnessAdminService_GetRunnerHealth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunnerHealthRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessAdminServiceServer).GetRunnerHealth(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessAdminService_GetRunnerHealth_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessAdminServiceServer).GetRunnerHealth(ctx, req.(*RunnerHealthRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// HarnessAdminService_ServiceDesc is the grpc.ServiceDesc for HarnessAdminService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var HarnessAdminService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "msn.harness.v1.HarnessAdminService",
+	HandlerType: (*HarnessAdminServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ListSessions",
+			Handler:    _HarnessAdminService_ListSessions_Handler,
+		},
+		{
+			MethodName: "GetSession",
+			Handler:    _HarnessAdminService_GetSession_Handler,
+		},
+		{
+			MethodName: "ListCheckpoints",
+			Handler:    _HarnessAdminService_ListCheckpoints_Handler,
+		},
+		{
+			MethodName: "ResumeFromCheckpoint",
+			Handler:    _HarnessAdminService_ResumeFromCheckpoint_Handler,
+		},
+		{
+			MethodName: "GetRunnerHealth",
+			Handler:    _HarnessAdminService_GetRunnerHealth_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "msn/harness/v1/harness.proto",
+}
