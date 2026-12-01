@@ -188,3 +188,10 @@ Interventions pre-recorded by the platform carry the actor suffix `#iv_<id>` (`l
 them under that id and does not call `InboxService.RecordIntervention` again. Tests: `internal/service/admin_test.go`,
 `internal/state/admin_test.go`; integration (`-tags integration`): `internal/state/admin_pg_integration_test.go`,
 `internal/service/admin_pg_integration_test.go` (apply `0015` + `0020` idempotently).
+
+## Code & Reviews: `workspace_diff` evidence
+
+At ready-for-verification the loop records `workspace_diff` evidence (`{base_commit, unified_diff, changed_files,
+truncated}`; the diff is capped at 4 MiB on whole-file boundaries so it always parses). The platform stores the diff as a
+CAS artifact and the reviews module turns it into a change set + review evidence for G4/GD (docs/modules/reviews.md).
+Test: `internal/loop/workspace_diff_test.go`.

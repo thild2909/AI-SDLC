@@ -241,3 +241,19 @@ REST `/v1/admin/**` + public sign-in `/v1/auth/**`; tRPC `admin.*` (`src/trpc/ad
   the human approval points.
 - Env: `MSN_HARNESS_ADDR` (default `localhost:50061`), `MSN_HARNESS_DEADLINE_MS` (default 5000; Pause waits ≤ 65 s).
 - Tests: `test/harness-ops.test.ts` (unit + in-process gRPC server), `test/harness-ops.int.test.ts` (Postgres, RBAC, RLS).
+
+## Code & Reviews (`src/reviews/`, docs/modules/reviews.md)
+
+- Change sets from the harness workspace diff (`workspace_diff` evidence → CAS artifact, ingested by an in-process
+  `evidence.created` hook), GitHub PRs (Tool Gateway `pr.get` / `pr.files`) or a pasted diff; revisions; server-side
+  unified-diff parser (`diff.ts`: files → hunks → numbered lines, patch application for findings).
+- Threads (anchored to revision/file/line/side), decisions with risk-tier approval rules (`rules.ts`: T2+ human approver,
+  T3+ two distinct approvers, never the author, never an agent), Code Review Agent runs (`msn.review.v1` on the AI service),
+  findings apply (proposed revision, human confirmation) / reject (reason → memory feedback).
+- **Evidence producer for G4/GD**: each review check (`secret_scan`, `sca`, `sast`, `docs_links`, `api_docs_sync`) is
+  recorded as typed evidence bound to the task (proof; lineage task+method; `params.check_id` = check id); an approved
+  task-linked change set records `review` evidence (human_review).
+- tRPC `reviews.*`, REST `/v1/reviews/...` (service token = agent: comment / request changes / propose, never approve).
+- Schema `review` (migration `0018_reviews.sql`, RLS forced). Env: `MSN_REVIEW_AI_ADDR` (50051), `MSN_REVIEW_TOOL_GATEWAY_ADDR`
+  (50081), `MSN_REVIEW_DEADLINE_MS` (120000).
+- Tests: `test/reviews-diff.test.ts`, `test/reviews-rules.test.ts`, `test/reviews.int.test.ts`, `test/reviews.api.int.test.ts`.

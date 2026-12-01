@@ -37,6 +37,7 @@ Invariants enforced in code and tested:
 | core | `code.search` → `github.code_search` | SE0 | `github_app`, `gh_cli` |
 | core | `web.fetch` → `web.fetch` | SE0 | `web_fetch`(1, egress-checked) |
 | core | `issue.get` → `jira.issue_get` | SE0 | `jira` |
+| core | `pr.get` → `github.pr_get` (pulls.get), `pr.files` → `github.pr_files` (pulls.listFiles, `page`/`per_page`; `patch` absent for binary/huge files) — used by Code & Reviews (docs/modules/reviews.md); test `test/github-pulls.test.ts` against a fake GitHub HTTP server | SE0 | `github_app`, `gh_cli` |
 | scm_write | `git.branch.create` (creates owned branch, TTL 7 d), `git.commit` (requires owned branch), `pr.open` (requires owned head, creates owned PR, TTL 14 d), `pr.comment` | SE2 | `github_app`, `gh_cli` |
 | tracker | `issue.search` (SE0), `issue.comment`, `issue.transition` | SE2 | `jira` |
 | ci | `ci.dispatch` (SE2), `ci.run_status` (SE0) | | `github_actions` |

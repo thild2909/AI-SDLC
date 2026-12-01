@@ -349,3 +349,14 @@ module only builds models. Design: `docs/modules/architecture.md`.
   `CaptureTaskEnd` maps harness outcomes (`ready_for_verification` → success, others → failure); a `PAUSED` outcome without an
   inbox item re-requests a lease and resumes (no human question); DSPy uses chat completions (`model_type="chat"`) with a
   service tenant header (`MSN_LLM_SERVICE_TENANT`).
+
+## Code Review Agent (`msn_ai/review/`, docs/modules/reviews.md)
+
+gRPC `msn.review.v1.CodeReviewService` (`Review`, `RecordFeedback`), mounted in `server_main.registrars()`. Deterministic
+analyzers first: Rust guard `ParseDiff` + `ScanSecrets` (`GrpcGuard`, local fallback reported as `guard_used=false`), rule
+checks (debug leftovers with a removal patch, TODO/FIXME, large files, missing tests), SCA over manifests/lockfiles against
+the offline advisory list `data/advisories/*.json` (schema `data/schema/advisory.schema.json`, model `review.sca.Advisory`),
+SAST pattern rules, docs checks (`docs_links`, `api_docs_sync`). Then one LLM pass (`structured(..., LlmReview)`, tier
+`frontier`) with the diff in an `<untrusted-data-NONCE>` envelope; output filtered by code (no verdict field). Rejected
+findings → `MemoryManager.write` (domain `negative`, subject `review:rule:<id>`). deps: `review_agent` (optional),
+`memory_manager`. Tests: `tests/review/test_review_agent.py` (incl. prompt injection inside the diff).

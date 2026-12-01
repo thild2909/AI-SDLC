@@ -16,7 +16,8 @@ sidebar (`lib/nav.ts`, `components/nav.tsx`). Key surfaces:
 | `/workspace` | AI Workspace, 3 panels: conversations + work in flight · chat with Claude (tool steps, proposals) · activity / approvals / context. **Supervised** mode: every write is a proposal the user confirms (executed via tRPC); **Autonomous**: writes execute within platform policy. Inbox approvals are never a tool. |
 | `/analytics` | The former KPI dashboard |
 | `/agents`, `/testing` | Agent catalog + model routing tiers; items in verification (live) |
-| `/architecture`, `/reviews`, `/deployments`, `/ai-ops`, `/admin` | Roadmap pages: planned capabilities + links to what exists. No fake data. |
+| `/architecture`, `/deployments`, `/ai-ops`, `/admin` | Roadmap pages: planned capabilities + links to what exists. No fake data. |
+| `/reviews`, `/reviews/[id]` | Code & Reviews (docs/modules/reviews.md): change sets (filters status / project / needs my review, new from task diff, GitHub PR or pasted diff); detail with unified + side-by-side diff, inline threads, AI findings (Apply with confirmation / Reject with reason), AC × proof-level traceability, security & docs checks (G4/GD), activity; approve / request changes gated by RBAC + tier rules. Logic `lib/reviews.ts`, tests `test/reviews.test.ts`. |
 
 Chat: `POST /api/chat` (same-origin, session required) streams NDJSON `ChatEvent`s (`lib/chat.ts`). `lib/server/assistant.ts` uses the
 Anthropic TypeScript SDK beta tool runner (streaming, adaptive thinking, effort `medium`, server-side refusal fallback
