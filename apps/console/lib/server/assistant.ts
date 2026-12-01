@@ -14,10 +14,13 @@ import * as z from 'zod/v4';
 import type { ChatEvent, ChatRequest, ProposedAction } from '../chat';
 import { trimHistory } from '../chat';
 import { describeError } from '../errors';
+import { effectiveMode } from '../settings-assistant';
 import type { RouterInputs } from '../trpc/types';
+import { readSettings } from './console-settings';
 import { api } from './trpc';
 
-export const ASSISTANT_MODEL = process.env.MSN_ASSISTANT_MODEL || 'claude-opus-5-5';
+/** Models that accept the server-side `fallbacks` parameter (Claude Haiku has no server-side refusal fallback). */
+export const supportsRefusalFallback = (model: string) => /^claude-(opus|sonnet|fable|mythos)-/.test(model);
 const MAX_RESULT_CHARS = 12_000;
 
 const SYSTEM_PROMPT = `You are the MSN AI SDLC workspace assistant, embedded in the MSN engineering console.
@@ -166,6 +169,9 @@ class TruncatedToolInput extends Error {}
 
 /** Run one assistant turn, streaming ChatEvents through `emit`. Never throws: failures become an `error` event. */
 export async function runAssistant(req: ChatRequest, emit: Emit, signal: AbortSignal): Promise<void> {
+  // Settings → Workspace assistant (admin-managed). Autonomous mode is downgraded when an admin disabled it.
+  const settings = (await readSettings()).assistant;
+  req = { ...req, mode: effectiveMode(req.mode, settings) };
   const history = trimHistory(req.messages);
   if (!history.length || history[history.length - 1]!.role !== 'user') {
     emit({ type: 'error', message: 'The conversation must end with a user message.' });
@@ -183,13 +189,13 @@ export async function runAssistant(req: ChatRequest, emit: Emit, signal: AbortSi
   let emittedText = false;
 
   let runner = client.beta.messages.toolRunner({
-    model: ASSISTANT_MODEL,
+    model: settings.model,
     max_tokens: 64_000,
-    max_iterations: 12,
+    max_iterations: settings.maxIterations,
     thinking: { type: 'adaptive' },
-    output_config: { effort: 'medium' },
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
+    output_config: { effort: settings.effort },
+    // Server-side refusal fallback; Haiku has none, so it is only sent for models that support it.
+    ...(settings.refusalFallback && supportsRefusalFallback(settings.model) ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
     system: [
       { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
       { type: 'text', text: modeInstructions(req) },

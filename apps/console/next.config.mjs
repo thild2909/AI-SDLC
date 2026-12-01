@@ -24,6 +24,7 @@ const securityHeaders = [
 const nextConfig = {
   ...(standalone ? { output: 'standalone' } : {}),
   outputFileTracingRoot: repoRoot,
+  distDir: process.env.NEXT_DIST_DIR || '.next', // separate dist dirs let parallel builds / dev servers coexist
   poweredByHeader: false,
   reactStrictMode: true,
   eslint: { ignoreDuringBuilds: true },

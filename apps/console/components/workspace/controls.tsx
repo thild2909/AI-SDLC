@@ -3,7 +3,7 @@ import { ArrowUp, Bot, ShieldCheck, Square } from 'lucide-react';
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import type { AgentMode } from '@/lib/nav';
 
-export function ModeToggle({ mode, onChange, compact = false }: { mode: AgentMode; onChange: (m: AgentMode) => void; compact?: boolean }) {
+export function ModeToggle({ mode, onChange, compact = false, autonomousDisabled = false }: { mode: AgentMode; onChange: (m: AgentMode) => void; compact?: boolean; autonomousDisabled?: boolean }) {
   const opts: { v: AgentMode; label: string; hint: string; Icon: typeof Bot }[] = [
     { v: 'supervised', label: 'Supervised', hint: 'AI proposes, you confirm every change', Icon: ShieldCheck },
     { v: 'autonomous', label: 'Autonomous', hint: 'AI acts within platform policy; checkpoints still need humans', Icon: Bot },
@@ -12,8 +12,8 @@ export function ModeToggle({ mode, onChange, compact = false }: { mode: AgentMod
     <div role="radiogroup" aria-label="Agent mode" className="inline-flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800">
       {opts.map(({ v, label, hint, Icon }) => (
         <button
-          key={v} type="button" role="radio" aria-checked={mode === v} title={hint} onClick={() => onChange(v)}
-          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${mode === v ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
+          key={v} type="button" role="radio" aria-checked={mode === v} title={v === 'autonomous' && autonomousDisabled ? 'Disabled by an administrator (Settings → Workspace assistant)' : hint} onClick={() => onChange(v)} disabled={v === 'autonomous' && autonomousDisabled}
+          className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40${mode === v ? 'bg-white text-zinc-900 shadow-xs dark:bg-zinc-950 dark:text-white' : 'text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200'}`}
         >
           <Icon className={`size-3.5 ${mode === v ? (v === 'autonomous' ? 'text-amber-600' : 'text-emerald-600') : ''}`} aria-hidden />
           {compact ? <span className="sr-only sm:not-sr-only">{label}</span> : label}

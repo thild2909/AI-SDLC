@@ -29,13 +29,16 @@ const SUGGESTIONS = [
   'Summarise delivery KPIs for the last 7 days: verified vs claimed completion.',
 ];
 
-export function Workspace() {
+export function Workspace({ defaultMode = 'supervised', allowAutonomous = true }: { defaultMode?: AgentMode; allowAutonomous?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const { threads, ready, upsert, create, remove } = useThreads();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
-  const [mode, setMode] = useState<AgentMode>(parseMode(params.get('mode')));
+  // Admin setting: Autonomous can be disabled for everyone (the server enforces it too).
+  const allowed = (m: AgentMode): AgentMode => (allowAutonomous ? m : 'supervised');
+  const [mode, setModeRaw] = useState<AgentMode>(allowed(params.get('mode') ? parseMode(params.get('mode')) : defaultMode));
+  const setMode = (m: AgentMode) => setModeRaw(allowed(m));
   const [projectId, setProjectId] = useState(params.get('project') ?? '');
   const [rightOpen, setRightOpen] = useState(true);
   const [rightTab, setRightTab] = useState<'activity' | 'approvals' | 'context'>('activity');
@@ -220,7 +223,7 @@ export function Workspace() {
           <Sparkles className="size-4 text-brand-600" aria-hidden />
           <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{active?.title ?? 'New conversation'}</h1>
           <ProjectSelect projects={projectList} value={projectId} onChange={setProjectId} loading={projects.isLoading} />
-          <ModeToggle mode={mode} onChange={setMode} compact />
+          <ModeToggle mode={mode} onChange={setMode} compact autonomousDisabled={!allowAutonomous} />
           <button type="button" className="btn-ghost hidden xl:inline-flex" onClick={() => setRightOpen((v) => !v)} aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}>
             {rightOpen ? <PanelRightClose className="size-4" aria-hidden /> : <PanelRightOpen className="size-4" aria-hidden />}
           </button>
