@@ -16,7 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-ProviderKind = Literal["anthropic", "openai", "bedrock", "azure", "ollama"]
+ProviderKind = Literal["anthropic", "openai", "bedrock", "azure", "ollama", "deepseek", "gemini", "mistral", "openrouter", "groq",
+                       "xai"]
 ModelMode = Literal["chat", "embedding"]
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
@@ -57,7 +58,7 @@ class ProviderConfig(_Strict):
 
     @property
     def requires_key(self) -> bool:
-        return self.kind in ("anthropic", "openai", "azure")
+        return self.kind not in ("bedrock", "ollama")
 
 
 class Deployment(_Strict):

@@ -75,3 +75,30 @@ async def test_override_store_versions_rls_and_conflicts():
         conn.execute("DELETE FROM llm.routing_overrides WHERE tenant_id IN (%s, %s)", (a, b))
         conn.close()
         await store.close()
+
+
+async def test_credential_store_envelope_only_and_rls():
+    from msn_model_gateway.credentials import CredentialService, PgCredentialStore
+    from msn_model_gateway.envelope import load_keyring
+
+    conn = _admin()
+    a, b = f"t_mc_{uuid.uuid4().hex[:8]}", f"t_mc_{uuid.uuid4().hex[:8]}"
+    store = PgCredentialStore(URL)
+    svc = CredentialService(store, load_keyring({}, "test"), ttl_s=0)
+    try:
+        await svc.set(a, "openai", kind="openai", api_base=None, region=None, enabled=True, secret="sk-pg-secret-0001",
+                      actor="user:x", pending=False)
+        await svc.set(a, "openai", kind="openai", api_base=None, region=None, enabled=True, secret="sk-pg-secret-0002",
+                      actor="user:x", pending=True)
+        recs = await svc.records(a)
+        assert len(recs) == 1 and recs[0].pending is not None and recs[0].pending.op == "set"
+        assert svc.secret(recs[0]) == "sk-pg-secret-0001"
+        raw = conn.execute("SELECT envelope::text, pending::text, key_kid FROM llm.provider_credentials WHERE tenant_id = %s", (a,)).fetchone()
+        assert "sk-pg-secret" not in raw[0] and "sk-pg-secret" not in raw[1] and raw[2] == "dev-kek"
+        await svc.activate(a, "openai", version=recs[0].pending.version, actor="user:y")
+        assert svc.secret((await svc.records(a))[0]) == "sk-pg-secret-0002"
+        assert await svc.records(b) == []
+    finally:
+        conn.execute("DELETE FROM llm.provider_credentials WHERE tenant_id IN (%s, %s)", (a, b))
+        conn.close()
+        await store.close()

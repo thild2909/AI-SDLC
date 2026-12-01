@@ -25,6 +25,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response, Streami
 from . import __version__
 from .auth import Authenticator, AuthError, Principal
 from .config import GatewayConfig, load_config
+from .credentials import CredentialService, InMemoryCredentialStore, PgCredentialStore
+from .envelope import load_keyring
 from .admin import build_admin_router
 from .gateway import Gateway, GatewayError, Result
 from .metering import (
@@ -92,7 +94,7 @@ def _persistence(s: Settings, metrics: GatewayMetrics) -> tuple[UsageLedger, Ove
 def create_app(settings: Settings | None = None, config: GatewayConfig | None = None, *, usage: UsageStore | None = None,
                events: EventSink | None = None, redactor: Redactor | None = None, clock: Callable[[], float] = time.time,
                environ: dict[str, str] | None = None, ledger: UsageLedger | None = None,
-               overrides: OverrideStore | None = None) -> FastAPI:
+               overrides: OverrideStore | None = None, credentials: CredentialService | None = None) -> FastAPI:
     s = settings or get_settings()
     if s.model_gateway_httpx_transport:
         litellm.disable_aiohttp_transport = True
@@ -112,8 +114,11 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
     if ledger is None or overrides is None:
         d_ledger, d_overrides = _persistence(s, metrics)
         ledger, overrides = ledger or d_ledger, overrides or d_overrides
+    if credentials is None:
+        store = InMemoryCredentialStore() if s.model_gateway_persistence == "memory" else PgCredentialStore(s.database_url)
+        credentials = CredentialService(store, load_keyring(environ, s.env), ttl_s=s.model_gateway_override_ttl_s)
     gw = Gateway(cfg, usage=usage or _usage_store(s), events=events or _event_sink(s), redactor=redactor or Redactor(guard),
-                 metrics=metrics, clock=clock, environ=environ, ledger=ledger, overrides=overrides)
+                 metrics=metrics, clock=clock, environ=environ, ledger=ledger, overrides=overrides, credentials=credentials)
     state = {"draining": False}
 
     @asynccontextmanager
@@ -122,7 +127,7 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
                  configured_providers=sorted(gw.catalog.configured or []), guard=bool(guard))
         yield
         state["draining"] = True
-        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard, gw.ledger, gw.overrides):
+        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard, gw.ledger, gw.overrides, getattr(credentials, "store", None)):
             closer = getattr(getattr(res, "primary", res), "close", None)
             if closer:
                 try:

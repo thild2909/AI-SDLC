@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import time
 import uuid
 from collections import Counter
@@ -20,6 +21,7 @@ import structlog
 from .auth import Principal
 from .breaker import BreakerBoard, classify_status
 from .config import GatewayConfig, TenantPolicy
+from .credentials import CredentialService, apply_credentials
 from .litellm_router import CURRENT_REQUEST, build_router, configured_providers
 from .metering import (
     CompositeEventSink,
@@ -98,10 +100,22 @@ class RequestCtx:
     override_version: int = 0
     est_tokens: int = 0
     recorded: bool = False
+    router: Any = None
 
     @property
     def allowed(self) -> dict[str, Candidate]:
         return {c.id: c for c in self.plan.candidates}
+
+
+@dataclass
+class Runtime:
+    """Per-tenant provider runtime: config with stored credentials applied, catalog and LiteLLM Router."""
+
+    cfg: GatewayConfig
+    catalog: ModelCatalog
+    router: Any
+    stamp: tuple[Any, ...] = ()
+    stored: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -121,7 +135,7 @@ class Gateway:
     def __init__(self, cfg: GatewayConfig, *, usage: UsageStore, events: EventSink, redactor: Redactor,
                  metrics: GatewayMetrics | None = None, clock: Callable[[], float] = time.time,
                  environ: dict[str, str] | None = None, ledger: UsageLedger | None = None,
-                 overrides: OverrideStore | None = None) -> None:
+                 overrides: OverrideStore | None = None, credentials: CredentialService | None = None) -> None:
         self.cfg = cfg
         self.usage = usage
         self.events = events if isinstance(events, CompositeEventSink) else CompositeEventSink([events])
@@ -134,10 +148,33 @@ class Gateway:
         self.ledger: UsageLedger = ledger or InMemoryUsageLedger()
         self.overrides: OverrideStore = overrides or InMemoryOverrideStore()
         self.ratelimiter = RateLimiter(clock)
-        self._tenant_catalogs: dict[tuple[str, int], ModelCatalog] = {}
+        self._tenant_catalogs: dict[tuple[Any, ...], ModelCatalog] = {}
+        self.credentials = credentials
+        #: test call used by the admin API (`POST /admin/providers/{id}/test`); tests inject a fake
+        self.provider_tester: Callable[[Any, str], Awaitable[Any]] = _default_tester
+        self._environ = dict(os.environ if environ is None else environ)
+        self.base_runtime = Runtime(cfg, self.catalog, self.router)
+        self._runtimes: dict[str, Runtime] = {}
         self.metrics.registry.gauge(
             "msn_mgw_breaker_state", "Circuit breaker state per provider (0 closed, 1 half-open, 2 open)",
             lambda: [({"provider": p.id}, self.breakers.get(p.id).state_value) for p in cfg.providers])
+
+    async def runtime(self, tenant: str) -> Runtime:
+        """Stored credentials (tenant, encrypted) win over env keys; tenants without stored credentials share the base."""
+        if self.credentials is None or not tenant:
+            return self.base_runtime
+        recs = await self.credentials.records(tenant)
+        if not recs:
+            return self.base_runtime
+        stamp = tuple((r.provider_id, r.version, r.enabled, r.kind, r.api_base, r.region) for r in recs)
+        hit = self._runtimes.get(tenant)
+        if hit is not None and hit.stamp == stamp:
+            return hit
+        cfg, env, stored = apply_credentials(self.cfg, recs, self.credentials, self._environ)
+        catalog = ModelCatalog(cfg, configured_providers(cfg, env))
+        rt = Runtime(cfg, catalog, build_router(cfg, catalog, self.access_check, env), stamp, frozenset(stored))
+        self._runtimes[tenant] = rt
+        return rt
 
     # ------------------------------------------------------------------ policy
     def tenant_policy(self, tenant_id: str) -> TenantPolicy | None:
@@ -147,16 +184,16 @@ class Gateway:
         self.metrics.denials.inc({"tenant": tenant, "reason": reason})
         return GatewayError(status, code, message, headers)
 
-    def tenant_catalog(self, tenant: str, active: ActiveOverride | None) -> ModelCatalog:
-        """Catalog with the tenant's tier ordering (routing override); the shared one when there is no override."""
+    def tenant_catalog(self, tenant: str, active: ActiveOverride | None, rt: Runtime | None = None) -> ModelCatalog:
+        """Catalog with the tenant's tier ordering (routing override) over its provider runtime."""
+        rt = rt or self.base_runtime
         if active is None or not active.override.tiers:
-            return self.catalog
-        key = (tenant, active.version)
+            return rt.catalog
+        key = (tenant, active.version, rt.stamp)
         cat = self._tenant_catalogs.get(key)
         if cat is None:
             self._tenant_catalogs = {k: v for k, v in self._tenant_catalogs.items() if k[0] != tenant}
-            cat = self._tenant_catalogs[key] = ModelCatalog(effective_config(self.cfg, active.override),
-                                                           self.catalog.configured)
+            cat = self._tenant_catalogs[key] = ModelCatalog(effective_config(rt.cfg, active.override), rt.catalog.configured)
         return cat
 
     async def _prepare(self, principal: Principal, endpoint: Endpoint, body: dict[str, Any],
@@ -171,6 +208,7 @@ class Gateway:
         if not isinstance(model, str) or not model:
             raise GatewayError(400, "invalid_request_error", "model (string) is required")
         active = await self.overrides.active(tenant)
+        rt = await self.runtime(tenant)
         policy = effective_policy(policy, active.override if active else None)
         est = estimate_input_tokens(body)
         rl = self.ratelimiter.check(tenant, active.override.rate_limit if active else None, est)
@@ -183,7 +221,7 @@ class Gateway:
             raise self._deny(tenant, "budget", 429, "budget_exceeded",
                              f"{denial.scope} {denial.dimension} budget exhausted ({denial.used:g}/{denial.limit:g})")
         try:
-            plan = plan_route(self.tenant_catalog(tenant, active), policy, model,
+            plan = plan_route(self.tenant_catalog(tenant, active, rt), policy, model,
                               mode="embedding" if endpoint == "embeddings" else "chat", estimated_input_tokens=est,
                               session_models=principal.models if principal.kind == "session" else None,
                               excluded=frozenset(active.override.disabled_deployments) if active else frozenset())
@@ -193,7 +231,7 @@ class Gateway:
             raise GatewayError(e.status, e.code, f"{e.message}: {'; '.join(e.reasons)}" if e.reasons else e.message) from None
         ctx = RequestCtx(self, uuid.uuid4().hex, endpoint, tenant, principal.task_id, policy, plan, self.clock(),
                          attribution={k: v for k, v in principal.extra.items() if isinstance(v, str) and v},
-                         override_version=active.version if active else 0, est_tokens=est)
+                         override_version=active.version if active else 0, est_tokens=est, router=rt.router)
         if holder is not None:
             holder.append(ctx)
         return ctx
@@ -468,7 +506,7 @@ class Gateway:
         if stream:
             params["stream"] = True
             params["stream_options"] = {"include_usage": True}
-        resp = await self._call(ctx, self.router.acompletion, messages=body["messages"], **params)
+        resp = await self._call(ctx, ctx.router.acompletion, messages=body["messages"], **params)
         if not stream:
             out = resp.model_dump(exclude_none=True)
             out = {k: v for k, v in out.items() if not k.startswith("_")}
@@ -501,7 +539,7 @@ class Gateway:
             params["metadata"] = {"user_id": md["user_id"]}
         if anthropic_beta:
             params["extra_headers"] = {"anthropic-beta": anthropic_beta}
-        resp = await self._call(ctx, self.router.aanthropic_messages, messages=body["messages"], stream=stream, **params)
+        resp = await self._call(ctx, ctx.router.aanthropic_messages, messages=body["messages"], stream=stream, **params)
         if not stream:
             out = dict(resp) if isinstance(resp, dict) else resp.model_dump(exclude_none=True)
             out = {k: v for k, v in out.items() if not k.startswith("_")}
@@ -530,7 +568,7 @@ class Gateway:
                 self.metrics.redactions.inc({"tenant": ctx.tenant_id, "phase": "LLM_REQUEST", "kind": kind}, n)
             inp = red[0] if isinstance(body["input"], str) else red
         params = {k: v for k, v in body.items() if k in EMBEDDING_PARAMS}
-        resp = await self._call(ctx, self.router.aembedding, input=inp, **params)
+        resp = await self._call(ctx, ctx.router.aembedding, input=inp, **params)
         if ctx.served is None and ctx.current is not None:
             self.on_attempt_success(ctx, ctx.current.id)
         out = resp.model_dump(exclude_none=True) if hasattr(resp, "model_dump") else dict(resp)
@@ -669,6 +707,12 @@ class Gateway:
 
 
 # ---------------------------------------------------------------- helpers
+async def _default_tester(router: Any, deployment_id: str) -> Any:
+    """One-token completion through LiteLLM on exactly this deployment (no fallbacks)."""
+    return await router.acompletion(model=deployment_id, messages=[{"role": "user", "content": "ping"}], max_tokens=1,
+                                    fallbacks=[])
+
+
 def _merge_usage(acc: Usage, u: Usage | None) -> Usage:
     if u is None:
         return acc
