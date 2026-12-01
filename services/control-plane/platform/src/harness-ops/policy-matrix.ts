@@ -145,7 +145,7 @@ export function approvalPoints(matrix: ToolPolicyMatrix): ApprovalPoints {
       tiers: Object.fromEntries(r.cells.map((c) => [c.tier, c.verdict === 'ask' ? 'human' : c.verdict === 'deny' ? 'n/a' : 'rule'])) as ApprovalPoint['tiers'] })),
     { key: 'budget', label: 'Budget raise above the tier default', source: 'harness-ops budgets → Inbox approval', tiers: perTier(() => 'human'),
       detail: RiskTier.options.map((t) => { const d = tierBudget(t); return `${t}: ${d.tokens.toLocaleString('en')} tok · $${d.usd} · ${d.wallClockSec}s · ${d.toolCalls} calls`; }).join(' | ') },
-    { key: 'budget_extension', label: 'In-session budget extension at ≥ 80 %', source: 'harness REQUEST budget.extend', tiers: perTier(() => 'human'), detail: 'The harness asks the PDP; an ask goes to the Inbox and the session pauses until decided.' },
+    { key: 'budget_extension', label: 'In-session budget extension at ≥ 80 % (when the PDP answers ask)', source: 'harness REQUEST budget.extend', tiers: perTier(() => 'human'), detail: 'The harness asks the PDP; an ask goes to the Inbox and the session pauses until decided.' },
   ];
   return { points, sideEffects };
 }
