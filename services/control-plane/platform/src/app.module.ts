@@ -10,6 +10,7 @@ import { ArchitectureModule } from './architecture/architecture.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { DeploymentsModule } from './deployments/deployments.module.js';
 import { HarnessOpsModule } from './harness-ops/harness-ops.module.js';
+import { ContextModelsModule } from './context-models/context-models.module.js';
 import { ApiFacade } from './api/facade.js';
 import { AuthGuard, DrainState, ProblemFilter, Public } from './api/http.js';
 import { Authenticator } from './auth/authenticator.js';
@@ -45,7 +46,7 @@ export class MetricsController {
 }
 
 @Module({
-  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule],
+  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule],
   controllers: [...REST_CONTROLLERS, HealthController, MetricsController],
   providers: [DrainState, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
   exports: [DrainState],

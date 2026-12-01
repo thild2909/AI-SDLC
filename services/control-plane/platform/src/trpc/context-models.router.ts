@@ -39,6 +39,13 @@ export function contextModelsRouter({ t, authed, withRoles }: ProcedureKit) {
       applyChange: admin.input(z.object({ changeId: Id })).mutation(({ ctx, input }) => svc(ctx).apply(ctx.caller, input.changeId)),
       cancelChange: admin.input(z.object({ changeId: Id })).mutation(({ ctx, input }) => svc(ctx).cancel(ctx.caller, input.changeId)),
     }),
+    /** Binding contract (Settings UI): write-only provider credentials; prod changes wait for an Inbox approval. */
+    providers: t.router({
+      list: member.query(({ ctx }) => svc(ctx).listProviders(ctx.caller)),
+      setCredential: admin.input(M.SetCredentialInput).mutation(({ ctx, input }) => svc(ctx).setCredential(ctx.caller, input)),
+      clearCredential: admin.input(M.ProviderRef).mutation(({ ctx, input }) => svc(ctx).clearCredential(ctx.caller, input)),
+      test: admin.input(M.ProviderRef).mutation(({ ctx, input }) => svc(ctx).testProvider(ctx.caller, input)),
+    }),
     tools: authed.query(({ ctx }) => svc(ctx).tools(ctx.caller)),
     usage: authed.input(M.UsageQuery).query(({ ctx, input }) => svc(ctx).usage(ctx.caller, input)),
   });

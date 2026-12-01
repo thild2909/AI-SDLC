@@ -14,6 +14,7 @@ import { architectureRouter } from './architecture.router.js';
 import { reviewsRouter } from './reviews.router.js';
 import { deploymentsRouter } from './deployments.router.js';
 import { harnessOpsRouter } from './harness-ops.router.js';
+import { contextModelsRouter } from './context-models.router.js';
 
 export interface TrpcContext { facade: ApiFacade; auth?: AuthContext; authError?: unknown; draining?: boolean }
 
@@ -114,6 +115,7 @@ export const appRouter = t.router({
   reviews: reviewsRouter({ t, authed, withRoles }),
   deployments: deploymentsRouter({ t, authed, withRoles }),
   harness: harnessOpsRouter({ t, authed, withRoles }),
+  contextModels: contextModelsRouter({ t, authed, withRoles }),
 });
 
 export type AppRouter = typeof appRouter;
