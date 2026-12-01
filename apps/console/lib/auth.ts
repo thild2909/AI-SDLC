@@ -3,8 +3,9 @@
  *
  * Modes (`MSN_CONSOLE_AUTH_MODE`):
  *  - `dev`: no login; the server uses `MSN_DEV_TOKEN` (a platform `MSN_AUTH_DEV_TOKENS` token) — refused when MSN_ENV=prod.
- *  - `oidc` (default, placeholder): the `msn_session` httpOnly cookie holds the OIDC access token; the platform verifies it
- *    on every call. The authorization-code + PKCE flow that sets the cookie is not implemented yet (README "Gaps").
+ *  - `oidc` (default): the `msn_session` httpOnly cookie holds a platform session token (`msnses.…`, set by the SSO
+ *    authorization-code + PKCE flow in app/api/auth/*), an OIDC access token (JWT) or, in local/dev only, a dev token.
+ *    The platform verifies it on every call (server-side session store: max age, idle timeout, revocation).
  * The bearer token never reaches the browser: client components call `/api/trpc`, which adds it server-side.
  */
 export type AuthMode = 'dev' | 'oidc';
@@ -12,7 +13,7 @@ export interface SessionInfo { mode: AuthMode; token?: string; subject: string; 
 export type Env = Record<string, string | undefined>;
 
 export const SESSION_COOKIE = 'msn_session';
-export const PUBLIC_PATHS = ['/api/healthz', '/api/readyz', '/login'];
+export const PUBLIC_PATHS = ['/api/healthz', '/api/readyz', '/login', '/api/auth'];
 export const isPublicPath = (p: string) => PUBLIC_PATHS.some((x) => p === x || p.startsWith(`${x}/`));
 
 export function authMode(env: Env): AuthMode {
@@ -57,6 +58,19 @@ export function sessionFrom(env: Env, cookieValue: string | undefined, nowMs = D
   const claims = decodeJwtClaims(cookieValue, env.MSN_OIDC_TENANT_CLAIM, env.MSN_OIDC_ROLES_CLAIM);
   if (claims?.exp !== undefined && claims.exp * 1000 < nowMs) return null;
   return { mode: 'oidc', token: cookieValue, subject: claims?.sub ?? 'unknown', tenant: claims?.tenant ?? null, roles: claims?.roles ?? [] };
+}
+
+/** Short-lived httpOnly cookie binding the OIDC `state` to this browser (checked on /api/auth/callback). */
+export const OIDC_STATE_COOKIE = 'msn_oidc_state';
+/** Opaque platform credentials (console sessions `msnses.…`, API tokens) — not JWTs, resolved via the platform. */
+export const isOpaqueCredential = (t: string | undefined) => !!t && /^msn(ses|pat)\.[A-Za-z0-9_-]+\.[a-z]{2,5}_[0-9a-z]{26}\.[A-Za-z0-9_-]{40,64}$/.test(t);
+/**
+ * Dev-token sign-in on the login page (paste an MSN_AUTH_DEV_TOKENS token): only when MSN_ENV is local/dev/test,
+ * or unset outside a production build. Never in staging/prod.
+ */
+export function devLoginAllowed(env: Env): boolean {
+  if (env.MSN_ENV) return ['local', 'dev', 'test'].includes(env.MSN_ENV);
+  return env.NODE_ENV !== 'production';
 }
 
 export const hasRole = (s: Pick<SessionInfo, 'roles'> | null | undefined, ...roles: string[]) => !!s && roles.some((r) => s.roles.includes(r));

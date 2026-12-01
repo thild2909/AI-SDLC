@@ -89,6 +89,11 @@ export function AppShell({ subject, mode, roles, children }: ShellProps) {
               </>
             ) : <p className="muted">Not signed in</p>}
           </div>
+          {subject && mode !== 'dev' ? (
+            <form method="post" action="/api/auth/logout" className={`ml-auto ${collapsed ? 'md:hidden' : ''}`}>
+              <button className="btn-ghost px-2 text-xs">Sign out</button>
+            </form>
+          ) : null}
         </div>
       </nav>
 

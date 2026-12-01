@@ -184,6 +184,27 @@ Uses tables of `0000`–`0009`; `db/postgres/migrations/0010_platform.sql` adds 
 - Env: `MSN_ARCH_AI_ADDR` (default `localhost:50051`), `MSN_ARCH_AI_DEADLINE_MS` (default 30000).
 - Tests: `test/architecture.test.ts`, `test/architecture.int.test.ts` (Postgres + fake agent over real gRPC).
 
+## Administration (`src/admin/`, docs/modules/admin.md)
+
+Users, teams, per-project role bindings (user | team), SSO (OIDC code + PKCE) with server-side sessions, API tokens /
+service accounts, and the tenant integration registry. Migration `0022_admin.sql` (schema `admin`, RLS forced).
+REST `/v1/admin/**` + public sign-in `/v1/auth/**`; tRPC `admin.*` (`src/trpc/admin.router.ts`).
+
+- `AdminModule` registers an `AuthExtension` on the `Authenticator`: opaque `msnses.…` sessions (max age, idle timeout,
+  revocation) and `msnpat.…` API tokens (scopes ∩ owner roles), and resolves dev-token / JWT identities against the
+  directory (claims ∪ bindings; deactivated users refused; `MSN_ADMIN_ROLE_CACHE_MS` cache). Dev tokens keep working.
+- Guardrails: last tenant admin cannot be removed (`409 LAST_ADMIN`), no self-elevation (`403 SELF_ELEVATION`); every
+  change = hash-chained `admin.*` event + `admin.audit_log` row.
+- Secrets (SSO client secret, integration credentials) are write-only and envelope-encrypted (AES-256-GCM DEK wrapped
+  by `MSN_ADMIN_KEK`); the API only reports `hasSecret`.
+- `permissions.ts` is the server permission table rendered by the console roles matrix.
+- Test connection → tool-gateway `msn.tools.v1.IntegrationAdmin` (`MSN_TOOL_GATEWAY_ADDR`, default `localhost:50081`).
+- Env: `MSN_ADMIN_KEK`, `MSN_ADMIN_KEK_ID`, `MSN_ADMIN_KEK_PREVIOUS`, `MSN_ADMIN_ROLE_CACHE_MS`, `MSN_ADMIN_INVITE_TTL_SEC`,
+  `MSN_TOOL_GATEWAY_ADDR`, `MSN_TOOL_GATEWAY_DEADLINE_MS`.
+- Tests: `test/admin.unit.test.ts` (crypto, PKCE, permission table, claims mapping, OIDC RP vs. in-process fake IdP),
+  `test/admin.int.test.ts` (Postgres: invite/activate/deactivate, last admin, self-elevation, role resolution, tokens,
+  SSO flow + rejections, secret leakage, audit, cross-tenant isolation).
+
 ## Deployments (`src/deployments/`, docs/modules/deployments.md)
 
 - `DeploymentsModule` (global, imported by `AppModule`): `DeploymentService` (environments with promotion order + protection

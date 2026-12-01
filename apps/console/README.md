@@ -117,6 +117,19 @@ edit → new immutable version, ADR list/detail with lifecycle actions, "Generat
 Agent via the platform). The work item page has an Architecture section (`components/architecture/work-item-architecture.tsx`).
 Tests: `test/architecture.test.ts`.
 
+## Administration & sign-in (`/admin`, `/login`, docs/modules/admin.md)
+
+- `/login`: tenant id → *Sign in with SSO* when the tenant has SSO enabled (OIDC code + PKCE run by the platform;
+  `app/api/auth/sso/start` → IdP → `app/api/auth/callback`, state bound to the browser by the httpOnly `msn_oidc_state`
+  cookie). *Developer sign-in* with a dev token only when `MSN_ENV` is local/dev/test. `/login/invite?token=` accepts
+  invitations. *Sign out* (nav) revokes the server-side session (`app/api/auth/logout`).
+- `msn_session` holds an opaque platform session token; `lib/server/session.ts` resolves subject/tenant/roles via
+  `GET /v1/auth/me` (once per request). JWT cookies are still decoded locally; `MSN_CONSOLE_AUTH_MODE=dev` is unchanged.
+- `/admin` (admin only, 403 panel otherwise): tabs Users · Teams · Roles & permissions (server-generated matrix) · SSO
+  (write-only secret, claims mapping JSON, session policy, *Test login*) · Integrations (health + *Test connection*) ·
+  API tokens (shown once) · Audit. Components in `components/admin/`, pure logic in `lib/admin.ts` (tested in `test/admin.test.ts`).
+- Env: `MSN_CONSOLE_URL` (public origin for the OIDC redirect URI; default request origin), `MSN_CONSOLE_TENANT` (login default).
+
 ## Deployments (`/deployments`, docs/modules/deployments.md)
 
 Environment board (version running per environment, health and when it was checked, run in flight, last run, protection,

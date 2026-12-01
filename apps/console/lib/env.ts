@@ -15,6 +15,10 @@ export const ConsoleEnv = z.object({
   MSN_OIDC_ISSUER: z.string().optional(),
   MSN_OIDC_TENANT_CLAIM: z.string().default('msn_tenant'),
   MSN_OIDC_ROLES_CLAIM: z.string().default('roles'),
+  /** Public origin of the console (OIDC redirect URI base); default: the request origin. */
+  MSN_CONSOLE_URL: Url.optional(),
+  /** Tenant pre-filled on the sign-in page. */
+  MSN_CONSOLE_TENANT: z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/).optional(),
   MSN_UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(10_000),
 }).superRefine((e, ctx) => {
   if (e.MSN_CONSOLE_AUTH_MODE === 'dev' && e.MSN_ENV === 'prod') ctx.addIssue({ code: 'custom', path: ['MSN_CONSOLE_AUTH_MODE'], message: 'dev auth mode is refused when MSN_ENV=prod' });

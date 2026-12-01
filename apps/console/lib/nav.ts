@@ -40,7 +40,7 @@ export const NAV: readonly NavGroup[] = [
       { href: '/evidence', label: 'Evidence', icon: 'evidence' },
       { href: '/policies', label: 'Policies', icon: 'policies' },
       { href: '/audit', label: 'Audit', icon: 'audit' },
-      { href: '/admin', label: 'Administration', icon: 'admin', status: 'preview' },
+      { href: '/admin', label: 'Administration', icon: 'admin' },
     ],
   },
 ];

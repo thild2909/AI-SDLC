@@ -111,3 +111,21 @@ Requires migration `db/postgres/migrations/0016_tools.sql` (idempotency/fencing 
 - Approved decision tokens: the harness PEP names tool-call resources `capability:<cap>`; the verifier strips that prefix before
   matching the tool id / capability. Table/columns of `policy.decisions` and `tools.policy_token_uses` were verified against
   migrations 0007/0016.
+
+## Tenant integration registry (`src/integrations/`, docs/modules/admin.md)
+
+The platform admin module keeps a per-tenant registry of integrations (`admin.integrations`, secrets envelope-encrypted
+in `admin.secrets`). With the Postgres store, `wireIntegrationRegistry()` wraps the `jira`, `github_app` and
+`github_actions` backends in `TenantRoutedBackend`s: per call, the caller tenant's ENABLED registry entry becomes the
+existing connector (decrypted with the shared KEK), the env-configured connector is the fallback, and with neither the
+call fails `PERMISSION_DENIED` (no fallback). gRPC `msn.tools.v1.IntegrationAdmin` (`api/proto/msn/tools/v1/integrations.proto`,
+same port) serves `TestConnection` (read-only probes: GitHub `/app`, Actions workflows, GitLab `/user`, Jira `/myself`,
+Slack empty-payload check, MCP `tools/list`; secrets scrubbed from details) and `InvalidateRegistry`.
+Tenant-configured hosts must be https and public outside local/dev/test (SSRF guard); registry MCP servers are HTTP only.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MSN_TOOL_INTEGRATION_REGISTRY` | `true` | enable the registry-backed provider (needs `MSN_TOOL_STORE=postgres`) |
+| `MSN_TOOL_INTEGRATION_CACHE_MS` | 30000 | per-tenant registry cache |
+| `MSN_ADMIN_KEK` / `MSN_ADMIN_KEK_ID` / `MSN_ADMIN_KEK_PREVIOUS` | dev key in local/dev/test | same values as the platform (required in staging/prod) |
+| `MSN_ENV` | `local` | private / loopback integration hosts allowed only in local/dev/test |
