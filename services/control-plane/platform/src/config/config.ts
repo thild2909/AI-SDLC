@@ -53,6 +53,9 @@ export const EnvSchema = z.object({
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),
   MSN_ARCH_AI_DEADLINE_MS: int(30_000),
+  /** harness-ops: harness-runner (HarnessAdminService + HarnessService control RPCs) address and per-call deadline. */
+  MSN_HARNESS_ADDR: z.string().default('localhost:50061'),
+  MSN_HARNESS_DEADLINE_MS: int(5000),
   /** When set, inbound gRPC calls must carry `authorization: Bearer <token>` (mTLS is the production plan). */
   MSN_GRPC_TOKEN: z.string().optional(),
 

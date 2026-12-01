@@ -12,6 +12,7 @@ import * as S from '../api/schemas.js';
 import { adminRouter } from './admin.router.js';
 import { architectureRouter } from './architecture.router.js';
 import { deploymentsRouter } from './deployments.router.js';
+import { harnessOpsRouter } from './harness-ops.router.js';
 
 export interface TrpcContext { facade: ApiFacade; auth?: AuthContext; authError?: unknown; draining?: boolean }
 
@@ -110,6 +111,7 @@ export const appRouter = t.router({
   }),
   architecture: architectureRouter({ t, authed, withRoles }),
   deployments: deploymentsRouter({ t, authed, withRoles }),
+  harness: harnessOpsRouter({ t, authed, withRoles }),
 });
 
 export type AppRouter = typeof appRouter;
