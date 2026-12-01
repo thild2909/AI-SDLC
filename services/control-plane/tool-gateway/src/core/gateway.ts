@@ -179,6 +179,23 @@ export class ToolGateway {
     return out;
   }
 
+  /**
+   * Health of one backend for the registry view (console): status from the Health Monitor (healthy | unhealthy | stale |
+   * unknown — evidence, not a boolean) + the latest evidence. `kind`: mcp (MCP server), connector or builtin.
+   */
+  async backendHealth(backendId: string): Promise<{ backend: string; status: string; checkedAt?: string; errorCode?: string; detail?: string; itemCount: number; kind: 'mcp' | 'connector' | 'builtin' }> {
+    const kind = backendId.startsWith('mcp_') ? 'mcp' : /^(github|jira|ci|playwright|web|http)/.test(backendId) ? 'connector' : 'builtin';
+    const b = this.backends.get(backendId);
+    if (!b) return { backend: backendId, status: 'missing', itemCount: 0, kind };
+    if (!this.health) return { backend: backendId, status: 'unknown', itemCount: 0, kind };
+    const status = await this.health.status(backendId, fingerprintOf(b));
+    const e = await this.health.store.latest(this.health.tenantId, backendId);
+    return {
+      backend: backendId, status, itemCount: e?.itemCount ?? 0, kind,
+      ...(e ? { checkedAt: e.at } : {}), ...(e?.errorCode ? { errorCode: e.errorCode } : {}), ...(e?.detail ? { detail: e.detail.slice(0, 300) } : {}),
+    };
+  }
+
   /** Catalog for an agent: core + enabled toolsets (incl. auto-enabled for the task), core first; hidden toolsets listed. */
   catalog(tenantId: string, taskId: string | undefined, enabledToolsets: readonly string[] = []) {
     const enabled = this.router.enabledFor(tenantId, taskId, enabledToolsets);

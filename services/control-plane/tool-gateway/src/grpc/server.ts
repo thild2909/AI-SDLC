@@ -11,7 +11,7 @@ import type { GatewayEnvelope, ToolCallContext } from '../core/types.js';
 import type { Metrics } from '../metrics.js';
 
 interface TenantScopeMsg { tenant_id: string; project_id: string; principal: string; role: string }
-interface CatalogReq { scope?: TenantScopeMsg; task_id: string; enabled_toolsets: string[] }
+interface CatalogReq { scope?: TenantScopeMsg; task_id: string; enabled_toolsets: string[]; include_health?: boolean }
 interface InvokeReq {
   scope?: TenantScopeMsg; task_id: string; session_id: string; agent_run_id: string; capability: string; args?: PStruct;
   idempotency_key: string; fencing_token: number; policy_decision_id: string;
@@ -88,11 +88,18 @@ export class ToolGatewayGrpcServer {
       Catalog: this.handler<CatalogReq, unknown>('Catalog', async (req) => {
         if (!req.scope?.tenant_id) throw invalid('scope.tenant_id is required');
         const c = this.gateway.catalog(req.scope.tenant_id, req.task_id || undefined, req.enabled_toolsets ?? []);
+        // include_health (registry view): health evidence per backend, looked up once per backend
+        const health = new Map<string, Awaited<ReturnType<ToolGateway['backendHealth']>>>();
+        if (req.include_health) for (const t of c.tools) for (const b of t.backends) if (!health.has(b.id)) health.set(b.id, await this.gateway.backendHealth(b.id));
         return {
           tools: c.tools.map((t) => ({
             tool_id: t.toolId, capability: t.capability, version: t.version, summary_for_agent: t.summaryForAgent,
             input_schema: toStruct(t.input.jsonSchema()), effects: t.effects, side_effect_class: sideEffectToProto(t.sideEffectClass),
             toolset: t.toolset, risk_level: t.riskLevel,
+            backend_health: req.include_health ? t.backends.map((b) => {
+              const h = health.get(b.id)!;
+              return { backend: h.backend, status: h.status, checked_at: h.checkedAt ?? '', error_code: h.errorCode ?? '', detail: h.detail ?? '', item_count: h.itemCount, kind: h.kind };
+            }) : [],
           })),
           hidden_toolsets: c.hiddenToolsets,
         };

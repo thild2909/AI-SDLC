@@ -103,6 +103,17 @@ describe('gRPC round trip: ToolGateway server ⇄ fake PolicyService + GuardServ
     expect(r['hidden_toolsets']).toEqual(expect.arrayContaining(['scm_write', 'tracker', 'ci', 'browser']));
   });
 
+  it('Catalog include_health: backend health evidence per tool (registry view); omitted by default', async () => {
+    const plain = await unary<Any, Any>(client, 'Catalog', { scope, task_id: 'task-1', enabled_toolsets: [] }, 5000);
+    expect(plain['tools'].every((t: Any) => (t['backend_health'] ?? []).length === 0)).toBe(true);
+    const r = await unary<Any, Any>(client, 'Catalog', { scope, task_id: 'task-1', enabled_toolsets: [], include_health: true }, 5000);
+    const web = r['tools'].find((t: Any) => t['capability'] === 'web.fetch');
+    expect(web['backend_health'].length).toBeGreaterThan(0);
+    const h = web['backend_health'][0];
+    expect(h).toMatchObject({ backend: 'web_fetch', kind: 'connector' });
+    expect(['healthy', 'unhealthy', 'stale', 'unknown']).toContain(h['status']);
+  });
+
   it('Invoke (allow): egress checked via guard, output secret-redacted via guard ScanSecrets, untrusted + wrapped', async () => {
     const env = await unary<Any, Any>(client, 'Invoke', { scope, task_id: 'task-1', session_id: 's1', capability: 'web.fetch', args: toStruct({ url: 'https://docs.test/guide' }) }, 10_000);
     expect(env).toMatchObject({ ok: true, capability: 'web.fetch', tool_id: 'web.fetch', backend: 'web_fetch', trust: 'TRUST_LEVEL_UNTRUSTED', policy_decision_id: expect.stringMatching(/^pd_/) });
