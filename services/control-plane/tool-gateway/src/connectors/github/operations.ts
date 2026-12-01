@@ -99,6 +99,40 @@ export const prComment: GitHubOp = async (t, args, signal) => {
   return [{ repo, number: n, comment_id: r.id, url: r.html_url }];
 };
 
+function prNumber(args: Record<string, unknown>): number {
+  const n = Number(args['number']);
+  if (!Number.isInteger(n) || n <= 0) throw new GatewayError('BAD_INPUT', 'number must be a positive integer');
+  return n;
+}
+
+/** pulls.get — PR metadata (reviews module: change-set title, author, head/base SHAs). */
+export const prGet: GitHubOp = async (t, args, signal) => {
+  const repo = repoOf(args);
+  const n = prNumber(args);
+  const r = await t.call<{ number: number; title: string; state: string; html_url: string; user?: { login?: string }; draft?: boolean; merged?: boolean; body?: string | null;
+    head: { sha: string; ref: string }; base: { sha: string; ref: string }; additions?: number; deletions?: number; changed_files?: number; created_at?: string; updated_at?: string }>(
+    repo, { method: 'GET', path: `/repos/${repo}/pulls/${n}` }, signal);
+  return [{
+    repo, number: r.number, title: r.title, state: r.state, url: r.html_url, author: r.user?.login ?? '', draft: r.draft === true, merged: r.merged === true, body: r.body ?? '',
+    head_sha: r.head?.sha, head_ref: r.head?.ref, base_sha: r.base?.sha, base_ref: r.base?.ref, additions: r.additions ?? 0, deletions: r.deletions ?? 0,
+    changed_files: r.changed_files ?? 0, created_at: r.created_at ?? '', updated_at: r.updated_at ?? '',
+  }];
+};
+
+/** pulls.listFiles — one page of changed files with their unified `patch` (absent for binary / very large files). */
+export const prFiles: GitHubOp = async (t, args, signal) => {
+  const repo = repoOf(args);
+  const n = prNumber(args);
+  const page = Math.max(1, Number(args['page'] ?? 1) || 1);
+  const perPage = Math.min(Math.max(1, Number(args['per_page'] ?? 30) || 30), 100);
+  const r = await t.call<{ filename: string; previous_filename?: string; status: string; additions: number; deletions: number; changes: number; patch?: string; sha?: string }[]>(
+    repo, { method: 'GET', path: `/repos/${repo}/pulls/${n}/files`, query: { page, per_page: perPage } }, signal);
+  return (r ?? []).map((f) => ({
+    repo, number: n, filename: f.filename, ...(f.previous_filename ? { previous_filename: f.previous_filename } : {}), status: f.status, additions: f.additions,
+    deletions: f.deletions, changes: f.changes, ...(typeof f.patch === 'string' ? { patch: f.patch } : {}), ...(f.sha ? { sha: f.sha } : {}),
+  }));
+};
+
 export const workflowDispatch: GitHubOp = async (t, args, signal) => {
   const repo = repoOf(args);
   const workflow = need(args, 'workflow');

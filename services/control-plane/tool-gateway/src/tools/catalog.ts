@@ -60,6 +60,22 @@ export const issueGet = defineTool({
   backends: [{ id: BACKEND_IDS.jira, trust: 'high', posture: 2 }], timeoutMs: 15_000, retry: READ_RETRY, toolset: 'core',
 });
 
+export const prGet = defineTool({
+  toolId: 'github.pr_get', capability: 'pr.get', version: '1.0.0',
+  summaryForAgent: 'Get a pull request (title, author, state, head/base SHAs) from a granted GitHub repository.',
+  input: z.object({ repo, number: z.number().int().positive() }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 20_000, retry: READ_RETRY, toolset: 'core',
+});
+
+export const prFiles = defineTool({
+  toolId: 'github.pr_files', capability: 'pr.files', version: '1.0.0',
+  summaryForAgent: 'List one page of the files changed by a pull request, with their unified diff patches.',
+  input: z.object({ repo, number: z.number().int().positive(), page: z.number().int().min(1).max(100).optional(), per_page: z.number().int().min(1).max(100).optional() }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 30_000, retry: READ_RETRY, toolset: 'core',
+});
+
 // ---------------------------------------------------------------- scm_write
 export const branchCreate = defineTool({
   toolId: 'github.branch_create', capability: 'git.branch.create', version: '1.0.0',
@@ -159,7 +175,7 @@ export const browserQa = defineTool({
 });
 
 export const BUILTIN_TOOLS: readonly ToolSpec[] = [
-  repoRead, codeSearch, webFetch, issueGet,
+  repoRead, codeSearch, webFetch, issueGet, prGet, prFiles,
   branchCreate, commit, prOpen, prComment,
   issueSearch, issueComment, issueTransition,
   ciDispatch, ciRunStatus,

@@ -4,7 +4,7 @@ import { fingerprintHash } from '../../core/health.js';
 import type { BackendInvocationContext, ToolBackend } from '../../core/types.js';
 import type { GitHubAppAuth } from './app-auth.js';
 import {
-  branchCreate, codeSearch, commitFiles, prComment, prOpen, readContent, runStatus, workflowDispatch, type GitHubOp,
+  branchCreate, codeSearch, commitFiles, prComment, prFiles, prGet, prOpen, readContent, runStatus, workflowDispatch, type GitHubOp,
 } from './operations.js';
 import type { GhCliTransport, GitHubTransport, ProcRunner } from './transport.js';
 
@@ -16,6 +16,8 @@ export const GITHUB_REPO_OPS: Readonly<Record<string, GitHubOp>> = {
   'github.commit': commitFiles,
   'github.pr_open': prOpen,
   'github.pr_comment': prComment,
+  'github.pr_get': prGet,
+  'github.pr_files': prFiles,
 };
 export const GITHUB_CI_OPS: Readonly<Record<string, GitHubOp>> = {
   'ci.gha_dispatch': workflowDispatch,
