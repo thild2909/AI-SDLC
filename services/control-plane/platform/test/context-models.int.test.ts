@@ -280,7 +280,10 @@ describe.skipIf(!up)('Context & Models (REST + tRPC, real Postgres)', () => {
       }
       expect(v).toMatchObject({ hasCredential: true, pendingApproval: null });
     } finally { svc.d.credentialApprovals = false; }
-    const ev = await sys(`SELECT event_type FROM events.event_log WHERE tenant_id = $1 AND event_type LIKE 'model.provider%' ORDER BY seq`, [A]);
+    // the activation event is written right after the gateway call: wait for it (the hook runs asynchronously)
+    const providerEvents = () => sys(`SELECT event_type FROM events.event_log WHERE tenant_id = $1 AND event_type LIKE 'model.provider%' ORDER BY seq`, [A]);
+    let ev = await providerEvents();
+    for (let i = 0; i < 200 && !ev.rows.some((r) => r.event_type === 'model.provider_credential_activated'); i++) { await new Promise((r) => setTimeout(r, 100)); ev = await providerEvents(); }
     expect(ev.rows.map((r) => r.event_type)).toEqual(['model.provider_credential_set', 'model.provider_tested', 'model.provider_credential_cleared', 'model.provider_credential_change_requested', 'model.provider_credential_activated']);
   });
 
