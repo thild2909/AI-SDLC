@@ -1,4 +1,4 @@
-// 0002 relationship indexes for the Knowledge Graph (owned by services/ai msn_ai/knowledge, Neo4jKgStore).
+// 0002 relationship indexes for the Knowledge Graph (owned by services/intelligence/ai msn_ai/knowledge, Neo4jKgStore).
 // Edges carry tenantId + validity windows; anchors are (:Exec)-[:ANCHORS {relation, tenantId, createdAt}]->(:Eng).
 // Relationship-property indexes speed up tenant-scoped anchor lookups and as-of (validity) filtering on hot relations.
 CREATE INDEX anchors_tenant IF NOT EXISTS FOR ()-[r:ANCHORS]-() ON (r.tenantId, r.relation);

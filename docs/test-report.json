@@ -93,7 +93,7 @@
     {
       "lang": "Python",
       "name": "ai (offline)",
-      "command": "python.exe -m pytest services/ai/tests -q -m not integration -p no:cacheprovider",
+      "command": "python.exe -m pytest services/intelligence/ai/tests -q -m not integration -p no:cacheprovider",
       "exit_code": 0,
       "passed": 401,
       "failed": 0,
@@ -105,7 +105,7 @@
     {
       "lang": "Python",
       "name": "ai integration",
-      "command": "python.exe -m pytest services/ai/tests -q -m integration -p no:cacheprovider",
+      "command": "python.exe -m pytest services/intelligence/ai/tests -q -m integration -p no:cacheprovider",
       "exit_code": 0,
       "passed": 94,
       "failed": 0,
@@ -117,7 +117,7 @@
     {
       "lang": "Python",
       "name": "model-gateway (offline)",
-      "command": "python.exe -m pytest services/model-gateway -q -m not integration -p no:cacheprovider",
+      "command": "python.exe -m pytest services/intelligence/model-gateway -q -m not integration -p no:cacheprovider",
       "exit_code": 0,
       "passed": 69,
       "failed": 0,
@@ -129,7 +129,7 @@
     {
       "lang": "Python",
       "name": "model-gateway integration",
-      "command": "python.exe -m pytest services/model-gateway -q -m integration -p no:cacheprovider",
+      "command": "python.exe -m pytest services/intelligence/model-gateway -q -m integration -p no:cacheprovider",
       "exit_code": 0,
       "passed": 1,
       "failed": 0,

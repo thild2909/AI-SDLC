@@ -1,0 +1,81 @@
+syntax = "proto3";
+package msn.platform.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1;platformv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+
+// TypeScript platform (services/control-plane/platform, NestJS) internal gRPC surface used by Go/Python services.
+
+// Policy Decision Point (docs/03 §8.1). Fail-closed phases: REQUEST, AGENT_START, TOOL_CALL, MEMORY_WRITE, EGRESS.
+service PolicyService {
+  rpc Evaluate(PolicyRequest) returns (PolicyDecision);
+  rpc ResolveAsk(ResolveAskRequest) returns (PolicyDecision);
+}
+message PolicyRequest {
+  string phase = 1; msn.common.v1.TenantScope scope = 2; string session_id = 3; string task_id = 4;
+  msn.common.v1.AutonomyLevel autonomy = 5; msn.common.v1.RiskTier risk_tier = 6;
+  string capability = 7; string action = 8; string resource = 9;
+  google.protobuf.Struct args = 10; repeated string effects = 11; msn.common.v1.SideEffectClass side_effect_class = 12;
+  repeated string allowed_capabilities = 13; string content = 14;
+}
+message PolicyDecision {
+  string decision_id = 1; string verdict = 2;   // allow | ask | deny | transform
+  msn.common.v1.DecidedBy decided_by = 3; repeated string deciding_policies = 4; string reason = 5;
+  repeated string labels = 6; double risk_score = 7; string transformed_content = 8; string bundle_version = 9;
+}
+message ResolveAskRequest { string tenant_id = 1; string decision_id = 2; bool approved = 3; string approver = 4; }
+
+// Evidence store + gates (docs/03 §9).
+service EvidenceService {
+  rpc Record(RecordEvidenceRequest) returns (EvidenceRef);
+  rpc Bind(BindRequest) returns (msn.common.v1.Error);
+  rpc EvaluateGates(GatesRequest) returns (GatesResult);
+  rpc Bundle(BundleRequest) returns (google.protobuf.Struct);
+  rpc PresignUpload(PresignRequest) returns (PresignResponse);
+}
+message RecordEvidenceRequest { msn.common.v1.TenantScope scope = 1; google.protobuf.Struct evidence = 2; }
+message EvidenceRef { string evidence_id = 1; int32 evidence_version = 2; }
+message BindRequest { msn.common.v1.TenantScope scope = 1; string evidence_id = 2; string target_kind = 3; string target_id = 4; string role = 5; }
+message GatesRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string work_item_id = 3; msn.common.v1.RiskTier tier = 4; repeated string gates = 5; }
+message GateResult { string gate = 1; string status = 2; msn.common.v1.ProofLevel proof_level = 3; repeated string reasons = 4; repeated string evidence_ids = 5; }
+message GatesResult { repeated GateResult gates = 1; bool all_passed = 2; string summary_hash = 3; }
+message BundleRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; }
+message PresignRequest { msn.common.v1.TenantScope scope = 1; string sha256 = 2; string content_type = 3; int64 size = 4; }
+message PresignResponse { string upload_url = 1; map<string, string> headers = 2; string artifact_ref = 3; }
+
+// Work items / tasks state owned by platform; orchestrator & harness report transitions here.
+service WorkService {
+  rpc GetWorkItem(WorkItemRef) returns (google.protobuf.Struct);
+  rpc TransitionWorkItem(WorkItemTransition) returns (msn.common.v1.Error);
+  rpc UpsertPlan(UpsertPlanRequest) returns (google.protobuf.Struct);
+  rpc TransitionTask(TaskTransition) returns (msn.common.v1.Error);       // `completed` only for actor=orchestrator + gate summary
+  rpc ClaimTask(ClaimTaskRequest) returns (ClaimTaskResponse);           // lease + fencing token
+  rpc ValidateFencing(ValidateFencingRequest) returns (ValidateFencingResponse);
+}
+message WorkItemRef { string tenant_id = 1; string work_item_id = 2; }
+message WorkItemTransition { WorkItemRef ref = 1; string to = 2; string actor_kind = 3; string reason = 4; }
+message UpsertPlanRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; google.protobuf.Struct descriptor = 3; }
+message TaskTransition { string tenant_id = 1; string task_id = 2; string to = 3; string actor_kind = 4; string reason = 5; int64 fencing_token = 6; string gate_summary_hash = 7; }
+message ClaimTaskRequest { string tenant_id = 1; string task_id = 2; string holder = 3; int32 ttl_sec = 4; }
+message ClaimTaskResponse { bool granted = 1; int64 fencing_token = 2; string expires_at = 3; }
+message ValidateFencingRequest { string tenant_id = 1; string task_id = 2; int64 fencing_token = 3; }
+message ValidateFencingResponse { bool valid = 1; }
+
+// Human Inbox (docs/06 §8).
+service InboxService {
+  rpc Ask(AskRequest) returns (InboxItemRef);
+  rpc RequestApproval(ApprovalRequest) returns (InboxItemRef);
+  rpc Escalate(EscalateRequest) returns (InboxItemRef);
+  rpc RecordIntervention(google.protobuf.Struct) returns (msn.common.v1.Error);
+}
+message AskRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string question = 3; repeated string options = 4; string recommended = 5; int32 sla_minutes = 6; }
+message ApprovalRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string work_item_id = 3; string action = 4; msn.common.v1.SideEffectClass side_effect_class = 5; google.protobuf.Struct package = 6; int32 sla_minutes = 7; }
+message EscalateRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string reason = 3; google.protobuf.Struct diagnosis = 4; }
+message InboxItemRef { string inbox_item_id = 1; }
+
+// Event log (hash-chained) + outbox → NATS.
+service EventService {
+  rpc Append(msn.common.v1.EventEnvelope) returns (msn.common.v1.EventEnvelope);
+}

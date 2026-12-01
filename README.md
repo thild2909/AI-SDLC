@@ -3,7 +3,7 @@
 An AI software-delivery platform: a work item goes from intake → clarification → spec → plan → multi-agent execution in
 attested sandboxes → independent verification gates → done, with humans in the loop through an Inbox and every step backed by
 evidence and a hash-chained event log. Design: `ARCHITECTURE.md` (languages, service boundaries, ownership) and
-`CONVENTIONS.md` (hard rules, ports, toolchains); business design in `../docs/00–09`.
+`CONVENTIONS.md` (hard rules, ports, toolchains); business design in `docs/architecture/00–10`. Repo layout: see `ARCHITECTURE.md` §2.
 
 ## Architecture at a glance
 
@@ -34,17 +34,17 @@ summary hash the platform recomputes.
 
 ## Run the whole stack locally
 
-Prerequisites: docker compose infra running (`deploy/local/docker-compose.yml`), Go, Rust (`stable-x86_64-pc-windows-gnu`),
+Prerequisites: docker compose infra running (`deploy/local/compose.yaml`), Go, Rust (`stable-x86_64-pc-windows-gnu`),
 Node 22 + pnpm, the uv venv (`.venv`), Docker images `alpine/git` (sandbox) — see `CONVENTIONS.md`.
 
 ```bash
-.venv/Scripts/python.exe scripts/devstack.py build        # go build (harness, orchestrator), cargo build --release (guard), pnpm build
-.venv/Scripts/python.exe scripts/devstack.py start        # migrations + all 7 services in dependency order, waits for health
-.venv/Scripts/python.exe scripts/devstack.py status       # pid + health of each service
-.venv/Scripts/python.exe scripts/devstack.py logs ai -n 100
-.venv/Scripts/python.exe scripts/devstack.py restart harness-runner      # or: kill <svc> (hard kill, crash simulation)
-.venv/Scripts/python.exe scripts/devstack.py env platform  # the exact environment a service runs with
-.venv/Scripts/python.exe scripts/devstack.py stop
+.venv/Scripts/python.exe tools/devstack.py build        # go build (harness, orchestrator), cargo build --release (guard), pnpm build
+.venv/Scripts/python.exe tools/devstack.py start        # migrations + all 7 services in dependency order, waits for health
+.venv/Scripts/python.exe tools/devstack.py status       # pid + health of each service
+.venv/Scripts/python.exe tools/devstack.py logs ai -n 100
+.venv/Scripts/python.exe tools/devstack.py restart harness-runner      # or: kill <svc> (hard kill, crash simulation)
+.venv/Scripts/python.exe tools/devstack.py env platform  # the exact environment a service runs with
+.venv/Scripts/python.exe tools/devstack.py stop
 ```
 
 State lives in `.devstack/` (`pids/`, `logs/<svc>.log`, `bin/`, `workspaces/<tenant>/<task>` sandbox worktrees,
@@ -68,7 +68,7 @@ questions in `GET /v1/inbox` with `POST /v1/inbox/{id}:decide` (`dev-acme-approv
 ## End-to-end tests (`tests/e2e`, pytest marker `e2e`)
 
 ```bash
-.venv/Scripts/python.exe scripts/devstack.py start
+.venv/Scripts/python.exe tools/devstack.py start
 .venv/Scripts/python.exe -m pytest tests/e2e -m e2e -v        # or MSN_E2E_START=1 to let the fixture start the stack
 ```
 
@@ -84,16 +84,16 @@ questions in `GET /v1/inbox` with `POST /v1/inbox/{id}:decide` (`dev-acme-approv
 ## Test matrix (per language)
 
 ```bash
-.venv/Scripts/python.exe scripts/test_matrix.py            # every suite → docs/test-report.md + docs/test-report.json
-.venv/Scripts/python.exe scripts/test_matrix.py --e2e --only E2E --append   # add the live E2E run to the report
+.venv/Scripts/python.exe tools/test_matrix.py            # every suite → docs/test-report.md + docs/test-report.json
+.venv/Scripts/python.exe tools/test_matrix.py --e2e --only E2E --append   # add the live E2E run to the report
 ```
 
 | Language | Suites | Commands |
 |---|---|---|
-| Go | orchestrator, harness-runner (unit + `-tags integration`: real Temporal / Postgres / Docker) | `cd services/<svc> && go test ./... && go test -tags integration ./...` |
-| Rust | guard (unit, ported, adversarial, proptest, gRPC integration) | `cd services/guard && cargo test` |
+| Go | orchestrator, harness-runner (unit + `-tags integration`: real Temporal / Postgres / Docker) | `cd services/<plane>/<svc> && go test ./... && go test -tags integration ./...` |
+| Rust | guard (unit, ported, adversarial, proptest, gRPC integration) | `cd services/execution-plane/guard && cargo test` |
 | TypeScript | platform, tool-gateway (vitest, `*.int.test.ts` against compose) | `pnpm --filter @msn/platform test`, `pnpm --filter @msn/tool-gateway test` |
-| Python | ai, model-gateway (offline + `-m integration`), E2E | `.venv/Scripts/python.exe -m pytest services/ai/tests [-m integration]`, `… services/model-gateway`, `… tests/e2e -m e2e` |
+| Python | ai, model-gateway (offline + `-m integration`), E2E | `.venv/Scripts/python.exe -m pytest services/intelligence/ai/tests [-m integration]`, `… services/intelligence/model-gateway`, `… tests/e2e -m e2e` |
 
 ## Status
 

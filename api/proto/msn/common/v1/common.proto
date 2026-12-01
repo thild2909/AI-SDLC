@@ -1,0 +1,78 @@
+syntax = "proto3";
+package msn.common.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1;commonv1";
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+// ---- Shared vocabulary (docs/03 §3) ----
+// Enum values are prefixed with the type name (protobuf style guide: values share package scope).
+// Language bindings map e.g. RISK_TIER_T2 → "T2" via helpers in each SDK.
+enum RiskTier { RISK_TIER_UNSPECIFIED = 0; RISK_TIER_T0 = 1; RISK_TIER_T1 = 2; RISK_TIER_T2 = 3; RISK_TIER_T3 = 4; RISK_TIER_T4 = 5; }
+enum AutonomyLevel { AUTONOMY_LEVEL_UNSPECIFIED = 0; AUTONOMY_LEVEL_L0 = 1; AUTONOMY_LEVEL_L1 = 2; AUTONOMY_LEVEL_L2 = 3; AUTONOMY_LEVEL_L3 = 4; AUTONOMY_LEVEL_L4 = 5; }
+enum SideEffectClass { SIDE_EFFECT_CLASS_UNSPECIFIED = 0; SIDE_EFFECT_CLASS_SE0 = 1; SIDE_EFFECT_CLASS_SE1 = 2; SIDE_EFFECT_CLASS_SE2 = 3; SIDE_EFFECT_CLASS_SE3 = 4; SIDE_EFFECT_CLASS_SE4 = 5; }
+enum ProofLevel { PROOF_LEVEL_UNSPECIFIED = 0; PROOF_LEVEL_P0 = 1; PROOF_LEVEL_P1 = 2; PROOF_LEVEL_P2 = 3; PROOF_LEVEL_P3 = 4; PROOF_LEVEL_P4 = 5; }
+enum TrustLevel { TRUST_LEVEL_UNSPECIFIED = 0; TRUST_LEVEL_SYSTEM = 1; TRUST_LEVEL_APPROVED = 2; TRUST_LEVEL_INTERNAL = 3; TRUST_LEVEL_UNTRUSTED = 4; }
+enum DecidedBy { DECIDED_BY_UNSPECIFIED = 0; DECIDED_BY_RULE = 1; DECIDED_BY_MODEL = 2; DECIDED_BY_HUMAN = 3; DECIDED_BY_SYSTEM = 4; }
+
+enum AgentRole {
+  AGENT_ROLE_UNSPECIFIED = 0; AGENT_ROLE_PRODUCT = 1; AGENT_ROLE_BA = 2; AGENT_ROLE_ARCHITECT = 3; AGENT_ROLE_PLANNER = 4;
+  AGENT_ROLE_DEVELOPER = 5; AGENT_ROLE_QA = 6; AGENT_ROLE_SECURITY = 7; AGENT_ROLE_DEVOPS = 8; AGENT_ROLE_REVIEWER = 9;
+  AGENT_ROLE_VERIFIER = 10; AGENT_ROLE_DOCS = 11; AGENT_ROLE_RELEASE = 12; AGENT_ROLE_ORCHESTRATOR = 13;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_TIMEOUT = 1; ERROR_CODE_UPSTREAM_TRANSIENT = 2; ERROR_CODE_UPSTREAM_BROKEN = 3;               // retryable
+  ERROR_CODE_PERMISSION_DENIED = 10; ERROR_CODE_POLICY_DENY = 11; ERROR_CODE_NEED_LOGIN = 12;             // final
+  ERROR_CODE_BAD_INPUT = 13; ERROR_CODE_NOT_FOUND = 14; ERROR_CODE_RATE_LIMITED = 15;
+  ERROR_CODE_PLATFORM_BLOCKED = 16; ERROR_CODE_BUSY = 17; ERROR_CODE_CONFLICT = 18;
+  ERROR_CODE_CONSENT_REQUIRED = 20; ERROR_CODE_APPROVAL_REQUIRED = 21;                                     // human
+  ERROR_CODE_BUDGET_EXHAUSTED = 30; ERROR_CODE_SANDBOX_NOT_ATTESTED = 31; ERROR_CODE_STALE_FENCING_TOKEN = 32;
+  ERROR_CODE_BLOCKED_SPEC = 33; ERROR_CODE_INTERNAL = 34;
+}
+
+message Error { ErrorCode code = 1; string message = 2; string hint = 3; bool retryable = 4; }
+
+message TenantScope { string tenant_id = 1; string project_id = 2; string principal = 3; AgentRole role = 4; }
+
+message Budget { int64 tokens = 1; double usd = 2; int32 wall_clock_sec = 3; int32 tool_calls = 4; int32 repair_loops = 5; }
+
+message AcceptanceCriterion {
+  string ac_id = 1; string statement = 2;
+  string given = 3; string when = 4; string then = 5;
+  repeated string verification_methods = 6;   // unit_test | integration_test | api_test | e2e | visual | a11y | static_analysis | ...
+  ProofLevel min_proof_level = 7;
+}
+
+// Task Contract — compiled by the Harness from "Execute T as role" (docs/06 §4).
+message TaskContract {
+  string task_id = 1; string work_item_id = 2; TenantScope scope = 3;
+  AgentRole role = 4; string goal = 5;
+  string spec_id = 6; int32 spec_version = 7;
+  repeated AcceptanceCriterion acceptance = 8;
+  repeated string non_goals = 9;
+  repeated string protected_paths = 10; repeated string ownership_paths = 11;
+  repeated string allowed_capabilities = 12; repeated string forbidden_actions = 13;
+  RiskTier risk_tier = 14; AutonomyLevel autonomy = 15;
+  Budget budget = 16;
+  string memory_profile = 17; string context_profile = 18;   // lean | standard | deep
+  repeated string required_checks = 19;
+  google.protobuf.Struct entropy_thresholds = 20;
+  string no_open_unknowns_above = 21;                        // low | medium
+  int32 escalation_sla_minutes = 22;
+  string contract_hash = 23;
+  string repo_ref = 24;                                       // repo url / worktree ref
+  string base_commit = 25;
+}
+
+// Generic event envelope (docs/08 §11); payload is JSON-like.
+message EventEnvelope {
+  string event_id = 1; string event_type = 2; int32 event_version = 3;
+  string tenant_id = 4; string project_id = 5; string work_item_id = 6; string task_id = 7; string execution_id = 8;
+  string actor = 9; google.protobuf.Timestamp occurred_at = 10;
+  string correlation_id = 11; string causation_id = 12; string idempotency_key = 13;
+  google.protobuf.Struct payload = 14; string schema_ref = 15;
+  string prev_hash = 16; string entry_hash = 17;
+}

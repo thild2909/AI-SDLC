@@ -1,4 +1,4 @@
-"""Clients + drivers for the E2E suite against the local dev stack (scripts/devstack.py).
+"""Clients + drivers for the E2E suite against the local dev stack (tools/devstack.py).
 
 Everything goes over the real surfaces: platform REST (:8080) for humans, gRPC for internal reads (orchestrator
 Describe, platform EvidenceService/EventService/PolicyService decisions via REST, AI KnowledgeService), HTTP for the
@@ -26,7 +26,7 @@ PLATFORM_GRPC = os.environ.get("MSN_E2E_PLATFORM_GRPC_ADDR", "localhost:50071")
 AI_GRPC = os.environ.get("MSN_E2E_AI_GRPC_ADDR", "localhost:50051")
 HARNESS_GRPC = os.environ.get("MSN_E2E_HARNESS_ADDR", "localhost:50061")
 
-# dev tokens configured by scripts/devstack.py (MSN_AUTH_DEV_TOKENS)
+# dev tokens configured by tools/devstack.py (MSN_AUTH_DEV_TOKENS)
 ACME_ADMIN, ACME_APPROVER, ACME_VIEWER, GLOBEX = "dev-acme", "dev-acme-approver", "dev-acme-viewer", "dev-globex"
 
 TERMINAL = {"done", "cancelled", "rejected", "failed", "expired", "changes_requested", "rolled_back"}

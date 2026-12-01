@@ -1,0 +1,70 @@
+// Command orchestrator runs the MSN orchestrator: `worker` (Temporal worker, task queue msn-orchestration),
+// `server` (gRPC OrchestratorService facade on MSN_ORCHESTRATOR_PORT) or `all` (both, default).
+// Health and Prometheus metrics are served on MSN_ORCHESTRATOR_METRICS_PORT (9464).
+package main
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/app"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/config"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/telemetry"
+	"go.temporal.io/sdk/client"
+	tlog "go.temporal.io/sdk/log"
+)
+
+func main() {
+	mode := "all"
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", "orchestrator", "mode", mode)
+	if err := run(mode, log); err != nil {
+		log.Error("orchestrator exited", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(mode string, log *slog.Logger) error {
+	if mode != "worker" && mode != "server" && mode != "all" {
+		return fmt.Errorf("usage: orchestrator [worker|server|all] (got %q)", mode)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	tc, err := client.Dial(client.Options{HostPort: cfg.TemporalAddress, Namespace: cfg.TemporalNamespace, Logger: tlog.NewStructuredLogger(log)})
+	if err != nil {
+		return fmt.Errorf("temporal dial %s: %w", cfg.TemporalAddress, err)
+	}
+	defer tc.Close()
+
+	m := telemetry.NewMetrics()
+	go func() {
+		if err := m.Serve(ctx, fmt.Sprintf(":%d", cfg.MetricsPort)); err != nil {
+			log.Error("metrics endpoint failed", "error", err)
+		}
+	}()
+
+	errc := make(chan error, 2)
+	if mode == "worker" || mode == "all" {
+		go func() { errc <- app.RunWorker(ctx, cfg, tc, m, log) }()
+	}
+	if mode == "server" || mode == "all" {
+		go func() { errc <- app.RunServer(ctx, cfg, tc, m, log) }()
+	}
+	select {
+	case <-ctx.Done():
+		return nil
+	case err := <-errc:
+		return err
+	}
+}

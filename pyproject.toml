@@ -5,7 +5,7 @@ requires-python = ">=3.12"
 dependencies = []
 
 [tool.uv.workspace]
-members = ["gen/python", "services/ai", "services/model-gateway"]
+members = ["libs/python/msn-contracts", "services/intelligence/ai", "services/intelligence/model-gateway"]
 
 [dependency-groups]
 dev = ["grpcio-tools>=1.66", "psycopg[binary]>=3.2", "neo4j>=5.26"]

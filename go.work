@@ -1,7 +1,7 @@
 go 1.27.4
 
 use (
-	./gen/go
-	./services/harness-runner
-	./services/orchestrator
+	./libs/go/contracts
+	./services/control-plane/orchestrator
+	./services/execution-plane/harness-runner
 )

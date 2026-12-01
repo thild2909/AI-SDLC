@@ -1,0 +1,57 @@
+syntax = "proto3";
+package msn.harness.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/harness/v1;harnessv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+
+// Agent Harness runtime (Go, services/execution-plane/harness-runner) — docs/06.
+// The orchestrator / LangGraph only says "Execute T as role"; the harness decides adapter, model,
+// context, tools, sandbox, hooks, pause/retry, and returns an outcome with evidence refs.
+service HarnessService {
+  rpc StartTask(StartTaskRequest) returns (TaskSession);        // idempotent by idempotency_key
+  rpc Steer(SteerRequest) returns (Ack);
+  rpc Pause(SessionRef) returns (CheckpointRef);
+  rpc Resume(ResumeRequest) returns (TaskSession);              // requires a strictly higher fencing token
+  rpc Cancel(CancelRequest) returns (Ack);
+  rpc GetStatus(SessionRef) returns (TaskSessionStatus);
+  rpc StreamEvents(SessionRef) returns (stream HarnessEvent);
+  rpc AwaitOutcome(SessionRef) returns (TaskOutcome);           // blocks until terminal or paused
+}
+
+message StartTaskRequest {
+  string idempotency_key = 1; int64 fencing_token = 2;
+  msn.common.v1.TaskContract contract = 3;
+  string adapter_hint = 4;        // claude-code | codex | mock ; empty = harness decides (model router)
+  string sandbox_profile = 5;     // readonly-analysis | dev-build | browser-qa | deploy-runner
+}
+message TaskSession { string session_id = 1; string task_id = 2; string state = 3; int64 fencing_token = 4; }
+message SessionRef { string tenant_id = 1; string session_id = 2; }
+message SteerRequest { SessionRef session = 1; string message = 2; string actor = 3; }
+message ResumeRequest { SessionRef session = 1; string checkpoint_id = 2; int64 fencing_token = 3; }
+message CancelRequest { SessionRef session = 1; string cause = 2; string actor = 3; }
+message CheckpointRef { string checkpoint_id = 1; string workspace_fingerprint = 2; }
+message Ack { bool ok = 1; msn.common.v1.Error error = 2; }
+
+message TaskSessionStatus {
+  string session_id = 1; string state = 2; int32 turn = 3; int32 repair_loops = 4;
+  msn.common.v1.Budget spent = 5; string last_checkpoint_id = 6;
+}
+
+message HarnessEvent {
+  int64 seq = 1; string session_id = 2; string type = 3;   // turn.started, tool.called, tool.denied, completion.claimed, attribution, checkpoint, ...
+  google.protobuf.Struct data = 4; string at = 5;
+}
+
+enum Outcome {
+  OUTCOME_UNSPECIFIED = 0;
+  OUTCOME_READY_FOR_VERIFICATION = 1;   // never "completed": only the orchestrator completes after gates
+  OUTCOME_ESCALATED = 2; OUTCOME_PAUSED = 3; OUTCOME_REFUSED = 4; OUTCOME_FAILED = 5; OUTCOME_CANCELLED = 6;
+}
+message TaskOutcome {
+  string session_id = 1; Outcome outcome = 2; string reason = 3;
+  repeated string evidence_ids = 4; string checkpoint_id = 5; string inbox_item_id = 6;
+  msn.common.v1.Error error = 7; msn.common.v1.Budget usage = 8; string attestation_digest = 9;
+  string head_commit = 10; string diff_ref = 11;
+}

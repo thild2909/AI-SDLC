@@ -1,10 +1,10 @@
 """End-to-end SDLC flows over the real stack (REST for humans, gRPC/HTTP for reads). Run:
 
-    .venv/Scripts/python.exe scripts/devstack.py start
+    .venv/Scripts/python.exe tools/devstack.py start
     .venv/Scripts/python.exe -m pytest tests/e2e -m e2e -v
 
 Scenarios (harness mock scenario selected by the project id suffix `mock-<scenario>`, see
-services/harness-runner/internal/adapters/mockscript.go):
+services/execution-plane/harness-runner/internal/adapters/mockscript.go):
   a  T1 happy path: clarify (answered via inbox REST) → spec approved (inbox) → plan auto-approved → LangGraph
      feature graph → harness executes tasks in a Docker sandbox with the contract-driven MockExecutor → gates →
      orchestrator completes tasks → work item done; evidence bundles verified; event chain valid; memory captured;

@@ -13,3 +13,4 @@ target/
 .env.*
 coverage/
 .devstack/
+*.tsbuildinfo

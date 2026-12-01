@@ -1,4 +1,4 @@
-"""E2E fixtures: require the dev stack (scripts/devstack.py). With MSN_E2E_START=1 the stack is started (and built
+"""E2E fixtures: require the dev stack (tools/devstack.py). With MSN_E2E_START=1 the stack is started (and built
 when MSN_E2E_BUILD=1); otherwise the suite is skipped when the stack is not up."""
 from __future__ import annotations
 
@@ -17,11 +17,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    config.addinivalue_line("markers", "e2e: end-to-end test against the local dev stack (scripts/devstack.py)")
+    config.addinivalue_line("markers", "e2e: end-to-end test against the local dev stack (tools/devstack.py)")
 
 
 def _devstack(*args: str) -> None:
-    subprocess.run([sys.executable, str(ROOT / "scripts/devstack.py"), *args], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, str(ROOT / "tools/devstack.py"), *args], cwd=ROOT, check=True)
 
 
 @pytest.fixture(scope="session")
@@ -31,7 +31,7 @@ def stack() -> None:
             _devstack("build")
         _devstack("start")
     if not (up(f"{PLATFORM}/readyz") and up(f"{AI_HTTP}/healthz")):
-        pytest.skip("dev stack is not running (start it with scripts/devstack.py start or MSN_E2E_START=1)")
+        pytest.skip("dev stack is not running (start it with tools/devstack.py start or MSN_E2E_START=1)")
 
 
 @pytest.fixture()
