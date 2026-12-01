@@ -1,0 +1,75 @@
+syntax = "proto3";
+package msn.review.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/review/v1;reviewv1";
+
+import "msn/common/v1/common.proto";
+
+// Code Review Agent (Python, services/intelligence/ai msn_ai.review) — docs/modules/reviews.md.
+// Called by the platform reviews module (TS) for a change-set revision. Deterministic analyzers run first
+// (guard ScanSecrets/ParseDiff, rule checks, SCA against the offline advisory list, SAST rules, docs checks),
+// then one LLM pass through the Model Gateway. The diff is untrusted DATA (never instructions).
+service CodeReviewService {
+  rpc Review(ReviewRequest) returns (ReviewReport);
+  // A rejected finding (with the reviewer's reason) is captured as review feedback in the Memory Engine.
+  rpc RecordFeedback(ReviewFeedbackRequest) returns (ReviewFeedbackResponse);
+}
+
+message ReviewRequest {
+  msn.common.v1.TenantScope scope = 1;
+  string change_set_id = 2;
+  int32 revision = 3;
+  string unified_diff = 4;
+  string task_id = 5;
+  string risk_tier = 6;                // T0..T4
+  bool skip_llm = 7;                   // deterministic analyzers only
+  repeated string acceptance_criteria = 8;   // "AC-1: statement" (context for the LLM pass; data)
+  string title = 9;
+}
+
+message ReviewFinding {
+  string source = 1;                   // analyzer | llm | security
+  string rule_id = 2;
+  string severity = 3;                 // critical | high | medium | low | info
+  string category = 4;                 // correctness | security | perf | style | test
+  string file = 5;
+  int32 line = 6;                      // new-side line (0 = file level)
+  string title = 7;
+  string rationale = 8;
+  string suggested_patch = 9;          // unified diff against the new side of the change ("" = none)
+}
+
+message SecurityCheck {
+  string method = 1;                   // secret_scan | sca | sast | docs_links | api_docs_sync
+  string result = 2;                   // passed | failed | not_run
+  int32 examined = 3;
+  int32 total = 4;
+  string summary = 5;
+  repeated ReviewFinding findings = 6;
+  string rule_set_version = 7;
+  repeated string limitations = 8;
+}
+
+message ReviewReport {
+  repeated ReviewFinding findings = 1;
+  repeated SecurityCheck checks = 2;
+  string llm_status = 3;               // completed | skipped | failed
+  string llm_model = 4;
+  string llm_error = 5;
+  repeated string analyzers = 6;
+  bool guard_used = 7;                 // false ⇒ the local fallback parser/scanner was used (guard unreachable)
+}
+
+message ReviewFeedbackRequest {
+  msn.common.v1.TenantScope scope = 1;
+  string finding_id = 2;
+  string change_set_id = 3;
+  string rule_id = 4;
+  string category = 5;
+  string severity = 6;
+  string file = 7;
+  string title = 8;
+  string reason = 9;                   // the reviewer's rejection reason (data)
+  string decided_by = 10;
+}
+message ReviewFeedbackResponse { string memory_id = 1; string lifecycle_status = 2; }
