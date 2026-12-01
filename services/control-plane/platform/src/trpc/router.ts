@@ -9,6 +9,7 @@ import { hasRole, type AuthContext, type Authenticator } from '../auth/authentic
 import { HTTP_STATUS, toPlatformError } from '../common/errors.js';
 import type { ApiFacade, Caller } from '../api/facade.js';
 import * as S from '../api/schemas.js';
+import { architectureRouter } from './architecture.router.js';
 
 export interface TrpcContext { facade: ApiFacade; auth?: AuthContext; authError?: unknown; draining?: boolean }
 
@@ -25,12 +26,12 @@ const toTrpc = (e: unknown) => {
   return new TRPCError({ code: TRPC_CODE[HTTP_STATUS[pe.code]] ?? 'INTERNAL_SERVER_ERROR', message: pe.code === 'INTERNAL' ? 'internal error' : pe.message, cause: pe });
 };
 
-const t = initTRPC.context<TrpcContext>().create({
+export const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
   errorFormatter: ({ shape, error }) => ({ ...shape, data: { ...shape.data, msnCode: toPlatformError(error.cause ?? error).code } }),
 });
 
-const authed = t.procedure.use(async ({ ctx, next, type }) => {
+export const authed = t.procedure.use(async ({ ctx, next, type }) => {
   if (!ctx.auth) throw toTrpc(ctx.authError ?? new TRPCError({ code: 'UNAUTHORIZED', message: 'missing bearer token' }));
   if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN', message: 'service credentials cannot use the console API' });
   if (ctx.draining && type === 'mutation') throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'server is draining' });
@@ -40,7 +41,7 @@ const authed = t.procedure.use(async ({ ctx, next, type }) => {
   if (!r.ok && r.error.code === 'INTERNAL_SERVER_ERROR' && r.error.cause && !(r.error.cause instanceof TRPCError)) throw toTrpc(r.error.cause);
   return r;
 });
-const withRoles = (...roles: string[]) => authed.use(({ ctx, next }) => {
+export const withRoles = (...roles: string[]) => authed.use(({ ctx, next }) => {
   if (!hasRole({ roles: ctx.caller.roles }, roles)) throw new TRPCError({ code: 'FORBIDDEN', message: `requires role ${roles.join('|')}` });
   return next();
 });
@@ -104,6 +105,7 @@ export const appRouter = t.router({
   audit: t.router({
     reconstruct: withRoles('lead', 'admin', 'auditor').input(z.object({ executionId: S.Id })).query(({ ctx, input }) => ctx.facade.reconstruct(ctx.caller, input.executionId)),
   }),
+  architecture: architectureRouter({ t, authed, withRoles }),
 });
 
 export type AppRouter = typeof appRouter;

@@ -5,6 +5,7 @@ import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fa
 import { randomUUID } from 'node:crypto';
 import { fastifyTRPCPlugin } from '@trpc/server/adapters/fastify';
 import { REST_CONTROLLERS } from './api/controllers.js';
+import { ArchitectureModule } from './architecture/architecture.module.js';
 import { ApiFacade } from './api/facade.js';
 import { AuthGuard, DrainState, ProblemFilter, Public } from './api/http.js';
 import { Authenticator } from './auth/authenticator.js';
@@ -40,7 +41,7 @@ export class MetricsController {
 }
 
 @Module({
-  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule],
+  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule],
   controllers: [...REST_CONTROLLERS, HealthController, MetricsController],
   providers: [DrainState, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
   exports: [DrainState],
