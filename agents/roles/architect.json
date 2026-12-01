@@ -31,6 +31,8 @@
   "skills": [
     "adr-writing",
     "c4-modeling",
-    "dependency-analysis"
+    "dependency-analysis",
+    "sequence-modeling",
+    "erd-modeling"
   ]
 }

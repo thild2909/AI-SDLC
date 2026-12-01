@@ -298,6 +298,40 @@ unreachable. tree-sitter grammars are fetched once by `tree_sitter_language_pack
   registry used by `SymbolExists` is per process — `IndexRepository` must run in the same process before symbol checks.
 - Neo4j traversal uses variable-length paths with validity predicates; very dense graphs may need APOC path expanders.
 
+## Architecture (Architect Agent) — `msn_ai.architecture`, gRPC `ArchitectureService`
+
+Contract: `api/proto/msn/ai/v1/architecture.proto` (registered in `server_main.registrars()`). The platform
+(`services/control-plane/platform/src/architecture`) owns persistence, versions, diffs, ADR lifecycle and approvals; this
+module only builds models. Design: `docs/modules/architecture.md`.
+
+| RPC | What it does |
+|---|---|
+| `GenerateFromRepo(scope, repo, kinds, use_knowledge_graph)` | deterministic extractors over a configured checkout: `erd` (one diagram, key `erd`), `api` (one per proto package, key `api-<package>`), `c4_container` (key `c4-container`) + component→code links; `generator = repo-extractors@1`, `source_digest` = sha256 over every file read |
+| `DraftFromSpec(scope, title, spec_text, work_item_id, kinds, context, include_adrs)` | LLM drafting (Model Gateway, tier `frontier`) of `c4_context`/`c4_container`/`c4_component`/`sequence`/`dataflow`/`deployment` diagrams and ADR drafts; `generator = architect-llm@1` or `architect-rules@1` |
+
+- **Diagram model** (`model.py`, wire JSON shared with platform + console): `{nodes:[{id,label,type,technology?,description?,group?,attributes,tags}], edges:[{id,from,to,label?,type?,order?,attributes}], attributes}`;
+  validated (unique ids, edges reference nodes, ≤2000 nodes / ≤5000 edges, label ≤300, description ≤4000). Ids: `table:<schema>.<table>`,
+  `fk:<schema>.<table>(<cols>)-><schema>.<ref>`, `svc:<pkg>.<Service>`, `msg:<pkg>.<Message>`, `enum:<pkg>.<Enum>`, `ctr:<name>`, `ds:postgres|neo4j|redis|nats|temporal|s3`.
+- **Mermaid** (`mermaid.py`): deterministic; generated ids (`n0…`), every model string entity-escaped (`"` `;` `%` `#` `<` `>` `` ` `` `|` `{` `}`), control chars
+  collapsed, keyword-looking identifiers prefixed — model text cannot form a directive (`click`, `%%{init}`).
+- **Extractors** (`extractors/`, pure over `RepoReader`: root-confined relative reads, size caps): `sql.py` (CREATE/ALTER/DROP TABLE, column types incl.
+  arrays/`vector(n)`, defaults with nested parens, inline + table-level PK/UNIQUE/FK/CHECK; comments and `$$` bodies ignored), `proto.py`
+  (services, streaming rpcs, messages incl. nested/map/oneof, enums; cross-package refs as `external` nodes), `layout.py` (containers under
+  `services/<plane>/<svc>` and `apps/<app>`; gRPC providers/consumers from Go/Python/TS/Rust source excluding tests and fakes; `@msn/platform`
+  → tRPC/HTTP; `model_gateway_url` → HTTP; datastores from dependencies).
+- **Code links** (`codelinks.py`): container dir, migration files of a table, `.proto` file of a service/message; owners from `CODEOWNERS`
+  (last match wins). With a KnowledgeService code index for `(tenant, repo)` links are enriched (`source=kg`: indexed files of a container,
+  implementers of a service); no index / KG failure → `kg_not_indexed` / `kg_unavailable` warning only.
+- **Drafting** (`drafting.py`): spec, title and context are neutralised (`context.trust.neutralize`) and wrapped in `<untrusted-data-NONCE>`
+  envelopes; the output is validated (`structured`, one re-ask). Ids are re-slugged, dangling edges dropped (`dropped_edge`), unrequested kinds
+  ignored, missing kinds reported. Invalid output after the re-ask (or no LLM) → rule twin: persons / named external systems from simple
+  patterns (tagged `inferred`), existing containers from `context`; it never drafts ADRs and reports `llm_output_invalid: …`.
+- **Env**: `MSN_ARCH_REPOS` (JSON `{"name": "path"}`; default `{"msn-aisdlc": <monorepo root>}` — callers name a repository, never a path),
+  `MSN_ARCH_MAX_SPEC_CHARS` (60000). The LLM is `default_llm(settings)` (FakeLLM when `MSN_LLM_MODE=fake`); tests inject
+  `deps.extra["architecture_llm"]` or `deps.extra["architecture_service"]`.
+- Tests: `tests/architecture/` (model/Mermaid escaping, extractors on the real repo + synthetic trees, CODEOWNERS + KG links with the in-memory KG,
+  FakeLLM drafting incl. prompt injection, gRPC round trip). `GenerateFromRepo` over this repo takes ~1.5 s.
+
 ## Process entrypoint & integration notes (system integration, 2026-12)
 
 - `python -m msn_ai` (`msn_ai/server_main.py`): ONE gRPC server (`MSN_GRPC_PORT`, 50051) with IntelligenceService,

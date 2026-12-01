@@ -2,7 +2,8 @@
 
 gRPC (MSN_GRPC_PORT, default 50051) mounts, with one shared `AiDeps`:
   IntelligenceService (product) · AgentGraphService (agents) · Decision Plane (in-process, no gRPC surface) ·
-  MemoryService · ContextService · KnowledgeService · AttributionService · EvaluationService
+  MemoryService · ContextService · KnowledgeService · AttributionService · EvaluationService ·
+  ArchitectureService (architecture: repo extractors + Architect drafting)
 HTTP (MSN_HTTP_PORT, default 8090): /healthz, /readyz and the memory/skills admin endpoints of docs/08 §9
 (`msn_ai.http_api`).
 
@@ -337,9 +338,11 @@ def registrars() -> list[Registrar]:
     from msn_ai.knowledge import grpc_service as knowledge_grpc
     from msn_ai.memory import grpc_service as memory_grpc
     from msn_ai.verification import grpc_service as verification_grpc
+    from msn_ai.architecture import grpc_service as architecture_grpc
 
     return [product.register, agents.register, decision.register, memory_grpc.register, context_grpc.register,
-            knowledge_grpc.register, verification_grpc.register, evaluation_grpc.register]
+            knowledge_grpc.register, verification_grpc.register, evaluation_grpc.register,
+            architecture_grpc.register]
 
 
 @dataclass
