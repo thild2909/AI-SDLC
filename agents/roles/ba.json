@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "ba",
+  "version": "1.0.0",
+  "model_tier_hint": "balanced",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "standard",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "ba.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install",
+    "web.fetch"
+  ],
+  "output_schema": "spec-body@1",
+  "skills": [
+    "ears-writing",
+    "gherkin",
+    "glossary-governance"
+  ]
+}

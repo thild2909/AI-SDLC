@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/agents/role.schema.json",
+  "$defs": {
+    "AgentRole": {
+      "enum": [
+        "product",
+        "ba",
+        "architect",
+        "planner",
+        "developer",
+        "qa",
+        "security",
+        "devops",
+        "reviewer",
+        "verifier",
+        "docs",
+        "release",
+        "orchestrator"
+      ],
+      "title": "AgentRole",
+      "type": "string"
+    },
+    "ModelTier": {
+      "description": "LLM tier resolved by the Model Gateway (`msn-<tier>` aliases; see core.llm.LLMRequest.model_tier).",
+      "enum": [
+        "fast",
+        "balanced",
+        "frontier"
+      ],
+      "title": "ModelTier",
+      "type": "string"
+    },
+    "SideEffect": {
+      "enum": [
+        "SE0",
+        "SE1",
+        "SE2",
+        "SE3",
+        "SE4"
+      ],
+      "title": "SideEffect",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Typed metadata of a role: `agents/roles/<role>.json` (schema `agents/schema/role.schema.json`, generated from\nthis model by `python -m msn_ai.schemas write`). The prose lives next to it in `agents/roles/<role>.md`.",
+  "properties": {
+    "$schema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "$Schema"
+    },
+    "role": {
+      "$ref": "#/$defs/AgentRole"
+    },
+    "version": {
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "title": "Version",
+      "type": "string"
+    },
+    "model_tier_hint": {
+      "$ref": "#/$defs/ModelTier"
+    },
+    "side_effect_ceiling": {
+      "$ref": "#/$defs/SideEffect"
+    },
+    "hooks_profile": {
+      "default": "standard",
+      "enum": [
+        "minimal",
+        "standard",
+        "strict"
+      ],
+      "title": "Hooks Profile",
+      "type": "string"
+    },
+    "sandbox_profile": {
+      "default": "dev-build",
+      "enum": [
+        "readonly-analysis",
+        "dev-build",
+        "browser-qa",
+        "deploy-runner"
+      ],
+      "title": "Sandbox Profile",
+      "type": "string"
+    },
+    "memory_profile": {
+      "default": "",
+      "pattern": "^$|^[a-z][a-z0-9_-]*\\.[a-z0-9_-]+@\\d+$",
+      "title": "Memory Profile",
+      "type": "string"
+    },
+    "shared_sections": {
+      "description": "agents/shared/<name>.md, prepended in order",
+      "items": {
+        "type": "string"
+      },
+      "title": "Shared Sections",
+      "type": "array"
+    },
+    "allowed_capabilities": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.([a-z0-9_]+|\\*))*$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Capabilities",
+      "type": "array"
+    },
+    "denied_capabilities": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.([a-z0-9_]+|\\*))*$",
+        "type": "string"
+      },
+      "title": "Denied Capabilities",
+      "type": "array"
+    },
+    "output_schema": {
+      "enum": [
+        "change-plan@1",
+        "check-result@1",
+        "completion-claim@1",
+        "design-note@1",
+        "docs-change@1",
+        "intake-brief@1",
+        "release-package@1",
+        "review-verdict@1",
+        "security-report@1",
+        "spec-body@1",
+        "test-report@1",
+        "work-plan@1"
+      ],
+      "title": "Output Schema",
+      "type": "string"
+    },
+    "skills": {
+      "description": "agents/skills/<skill>.md",
+      "items": {
+        "type": "string"
+      },
+      "title": "Skills",
+      "type": "array"
+    }
+  },
+  "required": [
+    "role",
+    "version",
+    "model_tier_hint",
+    "side_effect_ceiling",
+    "allowed_capabilities",
+    "output_schema"
+  ],
+  "title": "MSN agent role metadata",
+  "type": "object"
+}

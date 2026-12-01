@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "devops",
+  "version": "1.0.0",
+  "model_tier_hint": "balanced",
+  "side_effect_ceiling": "SE1",
+  "hooks_profile": "strict",
+  "sandbox_profile": "dev-build",
+  "memory_profile": "devops.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "fs.write",
+    "shell.exec",
+    "git.read",
+    "git.commit",
+    "lint.run",
+    "test.run",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "deploy.run",
+    "git.push",
+    "git.reset",
+    "git.branch_delete"
+  ],
+  "output_schema": "change-plan@1",
+  "skills": [
+    "terraform",
+    "ci-pipelines",
+    "container-hardening"
+  ]
+}

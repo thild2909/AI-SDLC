@@ -35,6 +35,10 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     embedding_dim: int = 256  # matches memory.memory_units.embedding vector(256)
 
+    # Repo-level sources loaded at runtime. Empty = discover by walking up to the repo root (see core.repo).
+    agents_dir: str = Field(default="", description="agents/ (role + skill Markdown, role JSON metadata)")
+    data_dir: str = Field(default="", description="data/ (bench tasks, SE-Memory scenarios, memory profiles; JSON)")
+
 
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:

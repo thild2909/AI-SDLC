@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "qa",
+  "version": "1.0.0",
+  "model_tier_hint": "balanced",
+  "side_effect_ceiling": "SE1",
+  "hooks_profile": "strict",
+  "sandbox_profile": "browser-qa",
+  "memory_profile": "qa.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "fs.write",
+    "shell.exec",
+    "git.read",
+    "test.run",
+    "lint.run",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "test-report@1",
+  "skills": [
+    "test-design",
+    "boundary-analysis",
+    "flaky-test-triage"
+  ]
+}

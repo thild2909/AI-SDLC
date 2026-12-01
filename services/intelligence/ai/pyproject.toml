@@ -11,7 +11,7 @@ dependencies = [
   "llama-index-core>=0.12", "dspy>=2.6", "litellm>=1.55",
   "psycopg[binary,pool]>=3.2", "pgvector>=0.3", "neo4j>=5.26", "redis>=5.2", "nats-py>=2.9",
   "tree-sitter>=0.23", "tree-sitter-language-pack>=0.6",
-  "numpy>=2.0", "structlog>=24.4", "opentelemetry-api>=1.28", "httpx>=0.28", "pyyaml>=6",
+  "numpy>=2.0", "structlog>=24.4", "opentelemetry-api>=1.28", "httpx>=0.28", "pyyaml>=6", "jsonschema>=4.23",
 ]
 
 [dependency-groups]

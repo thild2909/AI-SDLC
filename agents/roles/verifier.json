@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "verifier",
+  "version": "1.0.0",
+  "model_tier_hint": "frontier",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "strict",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "verifier.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "git.read",
+    "test.run",
+    "lint.run"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install",
+    "agent.spawn"
+  ],
+  "output_schema": "check-result@1",
+  "skills": [
+    "evidence-evaluation",
+    "test-reproduction"
+  ]
+}

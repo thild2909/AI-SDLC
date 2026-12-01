@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "planner",
+  "version": "1.0.0",
+  "model_tier_hint": "balanced",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "standard",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "planner.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "git.read",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "work-plan@1",
+  "skills": [
+    "task-decomposition",
+    "critical-path",
+    "risk-premortem"
+  ]
+}

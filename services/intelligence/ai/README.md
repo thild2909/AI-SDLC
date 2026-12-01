@@ -39,14 +39,23 @@ DSPy programs (`programs.py`): `ScoreAmbiguity`, `ClarifyRequirement`, `DraftSpe
 (`ProductIntelligence.fallbacks`). LM: `core.dspy_lm()` unless `MSN_LLM_MODE=fake`; tests use `dspy.utils.DummyLM`.
 
 ### Agents (`msn_ai.agents`, gRPC `AgentGraphService`)
-- `roles.py`: catalogue of 12 `RoleDefinition`s (all `AgentRole`s except `orchestrator`): goals, instruction sections
+- **Sources are Markdown + JSON in the repo `agents/` directory** (end models are Claude, OpenAI and DeepSeek):
+  `agents/roles/<role>.md` (description, `## Goals`, instruction sections with a
+  `<!-- msn:section id=… ownership=code|configurable -->` marker, `## Completion criteria`), `agents/roles/<role>.json`
+  (typed metadata: capabilities, tiers, profiles, skills, shared sections; JSON Schema `agents/schema/role.schema.json`
+  generated from `RoleMetadata`), `agents/skills/<skill>.md`, `agents/shared/*.md` (platform rules, completion and
+  untrusted-content notices, output contract). `sources.py` parses them; the directory is `MSN_AGENTS_DIR` or found by
+  walking up to the repo root. Schemas: `python -m msn_ai.schemas write|check`.
+- `roles.py`: loads (JSON Schema + Pydantic) the catalogue of 12 `RoleDefinition`s (all `AgentRole`s except `orchestrator`): goals, instruction sections
   (`code` vs `configurable`), allowed/denied capabilities (deny wins), output schema (`outputs.py`), completion
   criteria, model tier hint, side-effect ceiling, sandbox profile. Validation forbids any writing capability for
   verifier/reviewer/security/architect/planner/product/ba. `apply_overlay()`: tenants may edit configurable sections
   and tighten only.
 - `compilers.py`: Claude Code (`CLAUDE.md` fragment with code-owned rules, `.claude/agents/<role>.md`, settings
   permissions + hooks), Codex (`AGENTS.md`, `config.toml` sandbox/approval), generic system prompt with nonce
-  envelope; `compile_workspace()` returns path→content for the harness.
+  envelope; `compile_workspace()` returns path→content for the harness (incl. `.claude/skills/<skill>/SKILL.md`);
+  `compile_generic_prompts()` → `system-prompts/<role>.md` for OpenAI / DeepSeek. CLI:
+  `python -m msn_ai.agents.export --out <dir> [--role <role> ...]`.
 - `graph.py` FeatureGraph (LangGraph `StateGraph[FeatureState]`) speaks the **orchestrator interrupt protocol**
   (services/control-plane/orchestrator/README.md): the orchestrator claims leases (`WorkService.ClaimTask`) and evaluates gates;
   the graph never claims a lease and never marks a node completed without a `passed` verdict.
@@ -79,7 +88,8 @@ DSPy programs (`programs.py`): `ScoreAmbiguity`, `ClarifyRequirement`, `DraftSpe
 
 ### Env / dependencies
 `MSN_LLM_MODE`, `MSN_MODEL_GATEWAY_URL/TOKEN` (DSPy + judges), `MSN_HARNESS_ADDR` (50061), `MSN_DATABASE_URL`
-(checkpointer, judgments).
+(checkpointer, judgments), `MSN_AGENTS_DIR` / `MSN_DATA_DIR` (repo `agents/` and `data/`; default: discovered by walking
+up to the repo root — set them when the service runs outside a checkout).
 
 ### Deviations / notes
 - A lease revoked while its node is inside StartTask/AwaitOutcome cannot interrupt that call; it is applied at the

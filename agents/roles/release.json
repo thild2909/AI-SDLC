@@ -1,0 +1,31 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "release",
+  "version": "1.0.0",
+  "model_tier_hint": "balanced",
+  "side_effect_ceiling": "SE4",
+  "hooks_profile": "strict",
+  "sandbox_profile": "deploy-runner",
+  "memory_profile": "release.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "fs.write",
+    "git.read",
+    "test.run",
+    "deploy.run",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "git.reset",
+    "git.branch_delete",
+    "pkg.install"
+  ],
+  "output_schema": "release-package@1",
+  "skills": [
+    "release-management",
+    "rollback-planning"
+  ]
+}

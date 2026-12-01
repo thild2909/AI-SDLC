@@ -1,0 +1,63 @@
+"""Committed JSON Schemas, generated from the Pydantic models (single source of truth = the models).
+
+    .venv/Scripts/python.exe -m msn_ai.schemas write   # regenerate after changing a model
+    .venv/Scripts/python.exe -m msn_ai.schemas check   # exit 1 if a committed schema is stale (tests run this too)
+"""
+from __future__ import annotations
+
+import json
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+SchemaGen = Callable[[], dict[str, Any]]
+
+
+def registry() -> dict[Path, SchemaGen]:
+    """Absolute schema path → generator."""
+    from msn_ai.agents.roles import role_json_schema
+    from msn_ai.agents.sources import agents_dir
+
+    return {agents_dir() / "schema" / "role.schema.json": role_json_schema}
+
+
+def render(schema: dict[str, Any]) -> str:
+    return json.dumps(schema, indent=2, ensure_ascii=False) + "\n"
+
+
+def stale() -> list[Path]:
+    out: list[Path] = []
+    for path, gen in registry().items():
+        current = path.read_text(encoding="utf-8").replace("\r\n", "\n") if path.exists() else None
+        if current != render(gen()):
+            out.append(path)
+    return out
+
+
+def write() -> list[Path]:
+    paths: list[Path] = []
+    for path, gen in registry().items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(render(gen()), encoding="utf-8", newline="\n")
+        paths.append(path)
+    return paths
+
+
+def main(argv: list[str] | None = None) -> int:
+    cmd = (argv if argv is not None else sys.argv[1:] or ["check"])[0]
+    if cmd == "write":
+        for p in write():
+            print(f"wrote {p}")
+        return 0
+    if cmd == "check":
+        bad = stale()
+        for p in bad:
+            print(f"stale: {p} (run python -m msn_ai.schemas write)")
+        return 1 if bad else 0
+    print(__doc__)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

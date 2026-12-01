@@ -1,0 +1,31 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "docs",
+  "version": "1.0.0",
+  "model_tier_hint": "fast",
+  "side_effect_ceiling": "SE1",
+  "hooks_profile": "standard",
+  "sandbox_profile": "dev-build",
+  "memory_profile": "docs.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "fs.write",
+    "git.read",
+    "lint.run",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "git.push",
+    "git.reset",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "docs-change@1",
+  "skills": [
+    "technical-writing",
+    "docs-sync"
+  ]
+}
