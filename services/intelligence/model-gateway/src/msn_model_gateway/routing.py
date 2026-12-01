@@ -132,7 +132,7 @@ def estimate_input_tokens(body: dict[str, Any]) -> int:
 
 
 def plan_route(catalog: ModelCatalog, policy: TenantPolicy, requested: str, *, mode: ModelMode, estimated_input_tokens: int,
-               session_models: tuple[str, ...] | None = None) -> RoutePlan:
+               session_models: tuple[str, ...] | None = None, excluded: frozenset[str] = frozenset()) -> RoutePlan:
     if estimated_input_tokens > policy.max_context_tokens:
         raise RoutingError(400, "invalid_request_error",
                            f"request (~{estimated_input_tokens} tokens) exceeds tenant max context {policy.max_context_tokens}")
@@ -147,6 +147,8 @@ def plan_route(catalog: ModelCatalog, policy: TenantPolicy, requested: str, *, m
             reason = f"provider {c.provider.id} not configured (no credentials)"
         else:
             reason = policy_violation(policy, c, names)
+        if reason is None and c.id in excluded:
+            reason = f"{c.id} disabled by the tenant routing override"
         if reason is None and session_models is not None and not names.intersection(session_models):
             reason = "model not allowed by session token"
         window = catalog.cfg.models[c.logical].context_window if c.logical else None

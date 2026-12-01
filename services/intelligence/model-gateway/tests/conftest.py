@@ -80,7 +80,8 @@ class GW:
 
 def settings(**over: Any) -> Settings:
     base = {"env": "test", "model_gateway_service_tokens": f"tests:{SERVICE_TOKEN}", "model_gateway_token_keys": TOKEN_KEY,
-            "model_gateway_redis_enabled": False, "guard_addr": None, "model_gateway_httpx_transport": True}
+            "model_gateway_redis_enabled": False, "guard_addr": None, "model_gateway_httpx_transport": True,
+            "model_gateway_persistence": "memory"}
     base.update(over)
     return Settings(**base)
 

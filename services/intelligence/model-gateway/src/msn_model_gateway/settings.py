@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     #: Use httpx instead of aiohttp inside LiteLLM (needed for respx-based tests / corporate proxies).
     model_gateway_httpx_transport: bool = False
     log_level: str = "INFO"
+    #: usage ledger (llm.usage) + routing overrides (llm.routing_overrides): `postgres` or `memory` (tests / no DB)
+    model_gateway_persistence: str = Field(default="postgres", pattern="^(postgres|memory)$")
+    database_url: str = "postgresql://msn:msn_dev_password@localhost:15432/msn"
+    #: seconds an active routing override is cached per tenant (replicas converge within this window)
+    model_gateway_override_ttl_s: float = 30.0
 
     @field_validator("guard_addr", "nats_url", "redis_url", "model_gateway_events_url", mode="before")
     @classmethod

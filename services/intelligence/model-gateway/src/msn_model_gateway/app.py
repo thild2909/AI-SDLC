@@ -5,10 +5,12 @@
   POST /v1/embeddings            OpenAI-compatible                         service token
   GET  /v1/models                tiers, logical models, deployments        service token | session token
   POST /v1/relay/session-tokens  mint sandbox session token (TTL ≤ 1h)     service token only
+  GET  /admin/...                deployments + health, routing overrides, usage summary (admin.py)  service token only
   GET  /healthz /readyz /metrics
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from collections.abc import Callable
@@ -23,6 +25,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response, Streami
 from . import __version__
 from .auth import Authenticator, AuthError, Principal
 from .config import GatewayConfig, load_config
+from .admin import build_admin_router
 from .gateway import Gateway, GatewayError, Result
 from .metering import (
     EventSink,
@@ -35,12 +38,22 @@ from .metering import (
     UsageStore,
 )
 from .metrics import GatewayMetrics
+from .persistence import (
+    InMemoryOverrideStore,
+    InMemoryUsageLedger,
+    OverrideStore,
+    PgOverrideStore,
+    PgUsageLedger,
+    UsageLedger,
+)
 from .redaction import GrpcGuardScanner, Redactor
 from .settings import Settings, get_settings
 
 log = structlog.get_logger(__name__)
 INFERENCE_PATHS = {"/v1/chat/completions": "openai", "/v1/messages": "anthropic", "/v1/embeddings": "openai"}
 SESSION_ALLOWED = {"/v1/chat/completions", "/v1/messages", "/v1/models"}
+#: usage-ledger attribution headers (data for FinOps, never used for authorization)
+ATTRIBUTION_HEADERS = {"x-msn-agent-role": "agent_role", "x-msn-project-id": "project_id", "x-msn-run-id": "run_id"}
 
 
 def error_response(fmt: str, status: int, code: str, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
@@ -68,9 +81,18 @@ def _usage_store(s: Settings) -> UsageStore:
     return InMemoryUsageStore()
 
 
+def _persistence(s: Settings, metrics: GatewayMetrics) -> tuple[UsageLedger, OverrideStore]:
+    if s.model_gateway_persistence == "memory":
+        return InMemoryUsageLedger(), InMemoryOverrideStore()
+    ledger_errors = metrics.registry.counter("msn_mgw_ledger_errors_total", "Usage ledger writes that failed")
+    return (PgUsageLedger(s.database_url, on_error=lambda: ledger_errors.inc({})),
+            PgOverrideStore(s.database_url, ttl_s=s.model_gateway_override_ttl_s))
+
+
 def create_app(settings: Settings | None = None, config: GatewayConfig | None = None, *, usage: UsageStore | None = None,
                events: EventSink | None = None, redactor: Redactor | None = None, clock: Callable[[], float] = time.time,
-               environ: dict[str, str] | None = None) -> FastAPI:
+               environ: dict[str, str] | None = None, ledger: UsageLedger | None = None,
+               overrides: OverrideStore | None = None) -> FastAPI:
     s = settings or get_settings()
     if s.model_gateway_httpx_transport:
         litellm.disable_aiohttp_transport = True
@@ -87,8 +109,11 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
     auth = Authenticator(service_tokens, s.token_keys())
     metrics = GatewayMetrics()
     guard = GrpcGuardScanner(s.guard_addr, s.model_gateway_guard_timeout_s) if s.guard_addr else None
+    if ledger is None or overrides is None:
+        d_ledger, d_overrides = _persistence(s, metrics)
+        ledger, overrides = ledger or d_ledger, overrides or d_overrides
     gw = Gateway(cfg, usage=usage or _usage_store(s), events=events or _event_sink(s), redactor=redactor or Redactor(guard),
-                 metrics=metrics, clock=clock, environ=environ)
+                 metrics=metrics, clock=clock, environ=environ, ledger=ledger, overrides=overrides)
     state = {"draining": False}
 
     @asynccontextmanager
@@ -97,7 +122,7 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
                  configured_providers=sorted(gw.catalog.configured or []), guard=bool(guard))
         yield
         state["draining"] = True
-        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard):
+        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard, gw.ledger, gw.overrides):
             closer = getattr(getattr(res, "primary", res), "close", None)
             if closer:
                 try:
@@ -119,7 +144,8 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
             return error_response(fmt, e.status, e.code, e.message)
         if p.kind == "session" and request.url.path not in SESSION_ALLOWED:
             return error_response(fmt, 403, "permission_error", "session tokens may only call the inference endpoints")
-        return p
+        extra = {k: headers[h][:128] for h, k in ATTRIBUTION_HEADERS.items() if headers.get(h)}
+        return dataclasses.replace(p, extra={**p.extra, **extra}) if extra else p
 
     async def read_json(request: Request, fmt: str) -> dict[str, Any] | JSONResponse:
         raw = await request.body()
@@ -199,6 +225,8 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
         except GatewayError as e:
             return error_response("openai", e.status, e.code, e.message)
         return JSONResponse(out, status_code=201)
+
+    app.include_router(build_admin_router(gw, lambda request: principal_for(request, "openai")))
 
     @app.get("/healthz")
     async def healthz() -> Response:

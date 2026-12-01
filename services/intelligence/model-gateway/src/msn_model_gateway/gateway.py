@@ -35,6 +35,9 @@ from .metering import (
     tenant_period,
 )
 from .metrics import GatewayMetrics
+from .overrides import ActiveOverride, effective_config, effective_policy
+from .persistence import InMemoryOverrideStore, InMemoryUsageLedger, OverrideStore, UsageLedger, UsageRow, UsageStatus
+from .ratelimit import RateLimiter
 from .redaction import Redactor, RedactionReport, redact_text
 from .routing import Candidate, ModelCatalog, RoutePlan, RoutingError, estimate_input_tokens, plan_route
 
@@ -90,6 +93,11 @@ class RequestCtx:
     attempts: list[Attempt] = field(default_factory=list)
     acquired: set[str] = field(default_factory=set)  # provider ids holding a breaker slot without an outcome
     redaction: RedactionReport = field(default_factory=RedactionReport)
+    #: usage-ledger attribution (x-msn-agent-role / x-msn-project-id / x-msn-run-id) + override in force
+    attribution: dict[str, str] = field(default_factory=dict)
+    override_version: int = 0
+    est_tokens: int = 0
+    recorded: bool = False
 
     @property
     def allowed(self) -> dict[str, Candidate]:
@@ -112,7 +120,8 @@ def _now_utc(clock: Callable[[], float]) -> dt.datetime:
 class Gateway:
     def __init__(self, cfg: GatewayConfig, *, usage: UsageStore, events: EventSink, redactor: Redactor,
                  metrics: GatewayMetrics | None = None, clock: Callable[[], float] = time.time,
-                 environ: dict[str, str] | None = None) -> None:
+                 environ: dict[str, str] | None = None, ledger: UsageLedger | None = None,
+                 overrides: OverrideStore | None = None) -> None:
         self.cfg = cfg
         self.usage = usage
         self.events = events if isinstance(events, CompositeEventSink) else CompositeEventSink([events])
@@ -122,6 +131,10 @@ class Gateway:
         self.catalog = ModelCatalog(cfg, configured_providers(cfg, environ))
         self.breakers = BreakerBoard(cfg.breaker.transient_threshold, cfg.breaker.cooldown_ladder_s)
         self.router = build_router(cfg, self.catalog, self.access_check, environ)
+        self.ledger: UsageLedger = ledger or InMemoryUsageLedger()
+        self.overrides: OverrideStore = overrides or InMemoryOverrideStore()
+        self.ratelimiter = RateLimiter(clock)
+        self._tenant_catalogs: dict[tuple[str, int], ModelCatalog] = {}
         self.metrics.registry.gauge(
             "msn_mgw_breaker_state", "Circuit breaker state per provider (0 closed, 1 half-open, 2 open)",
             lambda: [({"provider": p.id}, self.breakers.get(p.id).state_value) for p in cfg.providers])
@@ -134,7 +147,20 @@ class Gateway:
         self.metrics.denials.inc({"tenant": tenant, "reason": reason})
         return GatewayError(status, code, message, headers)
 
-    async def _prepare(self, principal: Principal, endpoint: Endpoint, body: dict[str, Any]) -> RequestCtx:
+    def tenant_catalog(self, tenant: str, active: ActiveOverride | None) -> ModelCatalog:
+        """Catalog with the tenant's tier ordering (routing override); the shared one when there is no override."""
+        if active is None or not active.override.tiers:
+            return self.catalog
+        key = (tenant, active.version)
+        cat = self._tenant_catalogs.get(key)
+        if cat is None:
+            self._tenant_catalogs = {k: v for k, v in self._tenant_catalogs.items() if k[0] != tenant}
+            cat = self._tenant_catalogs[key] = ModelCatalog(effective_config(self.cfg, active.override),
+                                                           self.catalog.configured)
+        return cat
+
+    async def _prepare(self, principal: Principal, endpoint: Endpoint, body: dict[str, Any],
+                       holder: list[RequestCtx] | None = None) -> RequestCtx:
         tenant = principal.tenant_id
         if not tenant:
             raise GatewayError(400, "invalid_request_error", "x-msn-tenant-id is required for service callers")
@@ -144,19 +170,33 @@ class Gateway:
         model = body.get("model")
         if not isinstance(model, str) or not model:
             raise GatewayError(400, "invalid_request_error", "model (string) is required")
+        active = await self.overrides.active(tenant)
+        policy = effective_policy(policy, active.override if active else None)
+        est = estimate_input_tokens(body)
+        rl = self.ratelimiter.check(tenant, active.override.rate_limit if active else None, est)
+        if not rl.allowed:
+            self.metrics.denials.inc({"tenant": tenant, "reason": "rate_limit"})
+            raise GatewayError(429, "rate_limit_exceeded", f"tenant {rl.dimension} per minute limit reached ({rl.used}/{rl.limit})",
+                               {"retry-after": str(rl.retry_after_s)})
         denial = await check_budget(self.usage, tenant, principal.task_id, policy, _now_utc(self.clock))
         if denial:
             raise self._deny(tenant, "budget", 429, "budget_exceeded",
                              f"{denial.scope} {denial.dimension} budget exhausted ({denial.used:g}/{denial.limit:g})")
         try:
-            plan = plan_route(self.catalog, policy, model, mode="embedding" if endpoint == "embeddings" else "chat",
-                              estimated_input_tokens=estimate_input_tokens(body),
-                              session_models=principal.models if principal.kind == "session" else None)
+            plan = plan_route(self.tenant_catalog(tenant, active), policy, model,
+                              mode="embedding" if endpoint == "embeddings" else "chat", estimated_input_tokens=est,
+                              session_models=principal.models if principal.kind == "session" else None,
+                              excluded=frozenset(active.override.disabled_deployments) if active else frozenset())
         except RoutingError as e:
             if e.status == 403:
                 self.metrics.denials.inc({"tenant": tenant, "reason": "policy"})
             raise GatewayError(e.status, e.code, f"{e.message}: {'; '.join(e.reasons)}" if e.reasons else e.message) from None
-        return RequestCtx(self, uuid.uuid4().hex, endpoint, tenant, principal.task_id, policy, plan, self.clock())
+        ctx = RequestCtx(self, uuid.uuid4().hex, endpoint, tenant, principal.task_id, policy, plan, self.clock(),
+                         attribution={k: v for k, v in principal.extra.items() if isinstance(v, str) and v},
+                         override_version=active.version if active else 0, est_tokens=est)
+        if holder is not None:
+            holder.append(ctx)
+        return ctx
 
     async def _redact(self, ctx: RequestCtx, body: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
         out, report = await self.redactor.redact_request(body, secrets=ctx.policy.redact_secrets, pii=ctx.policy.redact_pii, fields=fields)
@@ -329,7 +369,77 @@ class Gateway:
         for t in thresholds:
             await self.events.emit(envelope("budget.threshold_reached", ctx.tenant_id, t, task_id=ctx.task_id,
                                             correlation_id=ctx.request_id, now=wall))
+        self.ratelimiter.settle(ctx.tenant_id, ctx.est_tokens, usage.total)
+        await self._ledger(ctx, "ok" if outcome == "ok" else "error", None if outcome == "ok" else outcome, usage=usage,
+                           usd=usd, stream=stream, served=served)
         return usd
+
+    # ------------------------------------------------------------------ usage ledger
+    def _tier_of(self, requested: str) -> str | None:
+        name = self.catalog.resolve_name(requested)
+        return name if name in self.cfg.tiers else None
+
+    async def _ledger(self, ctx: RequestCtx | None, status: UsageStatus, error_class: str | None, *,
+                      principal: Principal | None = None, endpoint: str | None = None, requested: str | None = None,
+                      usage: Usage | None = None, usd: float = 0.0, stream: bool = False,
+                      served: Candidate | None = None) -> None:
+        if ctx is not None:
+            if ctx.recorded:
+                return
+            ctx.recorded = True
+        tenant = ctx.tenant_id if ctx else (principal.tenant_id if principal else None)
+        if not tenant:
+            return
+        attrib = ctx.attribution if ctx else {k: v for k, v in (principal.extra if principal else {}).items() if isinstance(v, str) and v}
+        cand = served or (ctx.served or ctx.current if ctx else None)
+        req = ctx.plan.requested if ctx else (requested or "")
+        u = usage or Usage()
+        now = self.clock()
+        row = UsageRow(
+            usage_id=uuid.uuid4().hex, tenant_id=tenant, request_id=ctx.request_id if ctx else uuid.uuid4().hex,
+            endpoint=(ctx.endpoint if ctx else endpoint) or "chat", requested_model=req[:200], status=status,
+            created_at=_now_utc(self.clock).isoformat().replace("+00:00", "Z"),
+            project_id=attrib.get("project_id"), task_id=(ctx.task_id if ctx else principal.task_id if principal else None),
+            run_id=attrib.get("run_id"), agent_role=attrib.get("agent_role"), tier=self._tier_of(req) if req else None,
+            logical_model=cand.logical if cand else None, provider=cand.provider.id if cand else None,
+            deployment=cand.id if cand else None, tokens_in=u.input_tokens, tokens_out=u.output_tokens,
+            cache_read_tokens=u.cache_read_tokens, cache_write_tokens=u.cache_write_tokens, cost_usd=round(usd, 8),
+            latency_ms=int(max(0.0, now - ctx.started) * 1000) if ctx else 0, error_class=error_class,
+            cache_hit=u.cache_read_tokens > 0,
+            failover=bool(ctx and cand and ctx.plan.candidates and cand.id != ctx.plan.candidates[0].id), stream=stream)
+        try:
+            await self.ledger.record(row)
+        except Exception as e:  # noqa: BLE001 - never fail a call because of the ledger
+            log.error("usage ledger record failed", error=str(e)[:200])
+
+    async def _record_failure(self, endpoint: Endpoint, principal: Principal, body: dict[str, Any],
+                              ctx: RequestCtx | None, e: GatewayError) -> None:
+        if e.status == 429 and e.code == "rate_limit_exceeded":
+            status, cls = "rate_limited", "rate_limit"
+        elif e.status == 429:
+            status, cls = "budget_exceeded", "budget"
+        elif e.status == 403:
+            status, cls = "denied", "policy"
+        elif e.status == 401:
+            status, cls = "denied", "auth"
+        elif e.status == 503:
+            status, cls = "unavailable", (ctx.last_outcome if ctx and ctx.last_outcome not in (None, "ok") else "unavailable")
+        elif 400 <= e.status < 500:
+            status, cls = "error", "client_error"
+        else:
+            status, cls = "error", (ctx.last_outcome if ctx and ctx.last_outcome not in (None, "ok") else "internal")
+        model = body.get("model")
+        await self._ledger(ctx, status, cls, principal=principal, endpoint=endpoint,  # type: ignore[arg-type]
+                           requested=model if isinstance(model, str) else "")
+
+    async def _ledgered(self, endpoint: Endpoint, principal: Principal, body: dict[str, Any],
+                        fn: Callable[[list[RequestCtx]], Awaitable[Result]]) -> Result:
+        holder: list[RequestCtx] = []
+        try:
+            return await fn(holder)
+        except GatewayError as e:
+            await self._record_failure(endpoint, principal, body, holder[0] if holder else None, e)
+            raise
 
     def _response_scan(self, ctx: RequestCtx, texts: list[str]) -> list[str]:
         """LLM_RESPONSE: count (and if the tenant asks, redact) secrets/PII in model output."""
@@ -345,9 +455,12 @@ class Gateway:
 
     # ------------------------------------------------------------------ endpoints
     async def chat_completions(self, principal: Principal, body: dict[str, Any]) -> Result:
+        return await self._ledgered("chat", principal, body, lambda h: self._chat_completions(principal, body, h))
+
+    async def _chat_completions(self, principal: Principal, body: dict[str, Any], holder: list[RequestCtx]) -> Result:
         if not isinstance(body.get("messages"), list):
             raise GatewayError(400, "invalid_request_error", "messages (array) is required")
-        ctx = await self._prepare(principal, "chat", body)
+        ctx = await self._prepare(principal, "chat", body, holder)
         body = await self._redact(ctx, body, ("messages",))
         stream = body.get("stream") is True
         client_wants_usage = bool((body.get("stream_options") or {}).get("include_usage"))
@@ -370,11 +483,16 @@ class Gateway:
         return await self._stream_result(ctx, resp, self._chat_frames(ctx, client_wants_usage))
 
     async def messages(self, principal: Principal, body: dict[str, Any], anthropic_beta: str | None = None) -> Result:
+        return await self._ledgered("messages", principal, body,
+                                    lambda h: self._messages(principal, body, anthropic_beta, h))
+
+    async def _messages(self, principal: Principal, body: dict[str, Any], anthropic_beta: str | None,
+                        holder: list[RequestCtx]) -> Result:
         if not isinstance(body.get("messages"), list):
             raise GatewayError(400, "invalid_request_error", "messages (array) is required")
         if not isinstance(body.get("max_tokens"), int):
             raise GatewayError(400, "invalid_request_error", "max_tokens (integer) is required")
-        ctx = await self._prepare(principal, "messages", body)
+        ctx = await self._prepare(principal, "messages", body, holder)
         body = await self._redact(ctx, body, ("messages", "system"))
         stream = body.get("stream") is True
         params = {k: v for k, v in body.items() if k in MESSAGES_PARAMS}
@@ -397,10 +515,13 @@ class Gateway:
         return await self._stream_result(ctx, resp, self._anthropic_frames(ctx))
 
     async def embeddings(self, principal: Principal, body: dict[str, Any]) -> Result:
+        return await self._ledgered("embeddings", principal, body, lambda h: self._embeddings(principal, body, h))
+
+    async def _embeddings(self, principal: Principal, body: dict[str, Any], holder: list[RequestCtx]) -> Result:
         inp = body.get("input")
         if not (isinstance(inp, str) or (isinstance(inp, list) and inp)):
             raise GatewayError(400, "invalid_request_error", "input (string or array) is required")
-        ctx = await self._prepare(principal, "embeddings", body)
+        ctx = await self._prepare(principal, "embeddings", body, holder)
         if isinstance(inp, str) or all(isinstance(x, str) for x in inp):
             texts = [inp] if isinstance(inp, str) else list(inp)
             red, report = await self.redactor.redact_texts(texts, secrets=ctx.policy.redact_secrets, pii=ctx.policy.redact_pii)
