@@ -131,3 +131,20 @@ func TestValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestReadOnlyTaskGetsNoUnrunnableChecks(t *testing.T) {
+	in := base()
+	in.Role = commonv1.AgentRole_AGENT_ROLE_ARCHITECT
+	in.RequiredChecks = nil
+	in.AllowedCapabilities = []string{"fs.read", "git.read", "web.search"}
+	out, err := Compile(in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.GetRequiredChecks()) != 0 {
+		t.Fatalf("read-only task must not get checks it cannot run, got %v", out.GetRequiredChecks())
+	}
+	if !CanRunChecks([]string{"fs.read", "test.run"}) || !CanRunChecks(nil) || CanRunChecks([]string{"fs.read"}) {
+		t.Fatal("CanRunChecks")
+	}
+}

@@ -218,10 +218,17 @@ func Compile(in *commonv1.TaskContract, pp *ProjectPolicy) (*commonv1.TaskContra
 		}
 	}
 
-	// Required checks: requested ∪ tier base ∪ project extras ∪ AC verification methods.
+	// Required checks: requested ∪ tier base ∪ project extras ∪ AC verification methods — the last three only for tasks
+	// that can run checks. A read-only task (e.g. the architect's contract task: fs.read, git.read, web.*) cannot run
+	// test.run / lint.run, so a check it must pass would fail it forever; its output is verified by the verifier task
+	// and the gates instead.
 	checks := map[string]bool{}
 	for _, x := range c.RequiredChecks {
 		checks[x] = true
+	}
+	if !CanRunChecks(c.AllowedCapabilities) {
+		c.RequiredChecks = sortedKeys(checks)
+		goto checksDone
 	}
 	for _, x := range prof.BaseChecks {
 		checks[x] = true
@@ -243,6 +250,7 @@ func Compile(in *commonv1.TaskContract, pp *ProjectPolicy) (*commonv1.TaskContra
 		}
 	}
 	c.RequiredChecks = sortedKeys(checks)
+checksDone:
 
 	// Entropy thresholds: tighten-only (requested ∧ tier ∧ project).
 	e := prof.Entropy
@@ -401,4 +409,19 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// CanRunChecks reports whether a task with these capabilities can execute required checks (test.run / lint.run /
+// a shell, or a matching wildcard).
+func CanRunChecks(allowed []string) bool {
+	if len(allowed) == 0 {
+		return true // capabilities not declared: keep the full check set (previous behaviour)
+	}
+	for _, c := range allowed {
+		switch {
+		case c == "*", c == "shell.exec", c == "check.run", strings.HasPrefix(c, "test."), strings.HasPrefix(c, "lint."):
+			return true
+		}
+	}
+	return false
 }
