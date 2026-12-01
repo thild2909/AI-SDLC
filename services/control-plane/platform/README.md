@@ -257,3 +257,13 @@ REST `/v1/admin/**` + public sign-in `/v1/auth/**`; tRPC `admin.*` (`src/trpc/ad
 - Schema `review` (migration `0018_reviews.sql`, RLS forced). Env: `MSN_REVIEW_AI_ADDR` (50051), `MSN_REVIEW_TOOL_GATEWAY_ADDR`
   (50081), `MSN_REVIEW_DEADLINE_MS` (120000).
 - Tests: `test/reviews-diff.test.ts`, `test/reviews-rules.test.ts`, `test/reviews.int.test.ts`, `test/reviews.api.int.test.ts`.
+
+## Context & Models module (`src/context-models`, console `/context-models`)
+
+See `docs/modules/context-models.md`. REST `/v1/context-models/*` + tRPC `contextModels.*` (templates, manifests, preview,
+models registry + routing changes, providers, tools, usage). Clients (module-local config): AI
+`ContextInspectionService` (`MSN_CONTEXT_AI_ADDR`), Model Gateway admin HTTP (`MSN_MODEL_GATEWAY_URL`,
+`MSN_MODEL_GATEWAY_TOKEN`), Tool Gateway Catalog (`MSN_TOOL_GATEWAY_ADDR`); tokens `CM_AI`, `CM_GATEWAY`, `CM_TOOLS`,
+`CM_USAGE` are overridable in tests. Production routing changes and (when `MSN_ENV=prod`) provider credential changes go
+through an Inbox approval and are applied by the in-process `approval.decided` hook. Tests: `test/context-models.test.ts`,
+`test/context-models.int.test.ts`.

@@ -360,3 +360,14 @@ SAST pattern rules, docs checks (`docs_links`, `api_docs_sync`). Then one LLM pa
 `frontier`) with the diff in an `<untrusted-data-NONCE>` envelope; output filtered by code (no verdict field). Rejected
 findings → `MemoryManager.write` (domain `negative`, subject `review:rule:<id>`). deps: `review_agent` (optional),
 `memory_manager`. Tests: `tests/review/test_review_agent.py` (incl. prompt injection inside the diff).
+
+## Context & Models module (context templates, manifests, preview)
+
+See `docs/modules/context-models.md`. `msn_ai.context.templates` (versioned `ContextTemplate`; defaults in
+`data/context-templates/*.json`, tenant overrides from `ctx.templates` via `PgTemplateStore`, 30 s cache),
+`msn_ai.context.manifest` (manifest per build with redacted previews → `ctx.manifests`). `ContextService.Assemble` resolves
+the active template for (tenant, role, task type), packs under it and persists a manifest (`x-msn-run-id` metadata = run
+id). `ContextInspectionService` (`api/proto/msn/ai/v1/context_inspection.proto`): `Preview` (optionally a draft template,
+`persist`) and `ValidateTemplate`. `register()` uses Postgres stores when the deps carry `settings` (the real service),
+in-memory otherwise. `LLMRequest.agent_role/project_id` are sent as `x-msn-agent-role/x-msn-project-id` for the usage ledger.
+Tests: `tests/context/test_context_templates.py`, `tests/context/test_context_pg_int.py` (`-m integration`).

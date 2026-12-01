@@ -219,3 +219,24 @@ Each deployment belongs to exactly one logical model. A duplicate `provider/mode
    through and are not yet policy-checked.
 7. **No platform event-ingest contract exists in `api/proto/` yet.** Events are the JSON form of
    `msn.common.v1.EventEnvelope`, sent to the HTTP sink, NATS or logs.
+
+## Context & Models module: registry, routing overrides, usage ledger, provider credentials
+
+See `docs/modules/context-models.md` (includes the binding provider-credentials contract).
+- **Admin API** (service token + `x-msn-tenant-id`): `/admin/deployments`, `/admin/routing` (GET/PUT),
+  `/admin/routing/validate`, `/admin/usage/summary`, `/admin/providers` (GET/PUT `{id}`, POST `{id}/{clear|activate|
+  discard|approval|test}`).
+- **Routing overrides** (`overrides.py`, `llm.routing_overrides`): typed `RoutingOverride` (tier order, disabled
+  deployments, narrowing allow-lists, rate limits), validated (`validate_override`), versioned, cached 30 s.
+- **Usage ledger** (`persistence.py`, `llm.usage`): every call incl. denials, budget/rate-limit refusals and outages;
+  attribution headers `x-msn-agent-role`, `x-msn-project-id`, `x-msn-run-id`. Never fails a request.
+- **Rate limits** (`ratelimit.py`): per tenant rpm / tpm, 429 `rate_limit_exceeded` + `retry-after`.
+- **Provider credentials** (`credentials.py`, `envelope.py`, `llm.provider_credentials`): write-only, AES-256-GCM
+  envelope (scheme shared with platform `src/admin/crypto.ts`), pending changes for prod approvals, test calls through
+  LiteLLM, per-tenant runtime where a stored key wins over the env key (fallback), provider kinds
+  anthropic/openai/deepseek/gemini/mistral/azure/bedrock/ollama/openrouter/groq/xai.
+- Env: `MSN_MODEL_GATEWAY_PERSISTENCE=postgres|memory` (tests: memory), `MSN_DATABASE_URL`,
+  `MSN_MODEL_GATEWAY_OVERRIDE_TTL_S` (30), `MSN_MODEL_GATEWAY_KEK` / `_KEK_ID` / `_KEK_PREVIOUS` (fallback `MSN_ADMIN_KEK*`;
+  required outside local/dev/test).
+- Deviation: `cryptography` and `psycopg[binary,pool]` are not in this pyproject (lockfile frozen): psycopg comes from the
+  workspace venv; AES-GCM falls back to a verified pure-Python implementation (not constant-time). Add both deps.

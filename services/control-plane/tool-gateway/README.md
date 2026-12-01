@@ -130,3 +130,9 @@ Tenant-configured hosts must be https and public outside local/dev/test (SSRF gu
 | `MSN_TOOL_INTEGRATION_CACHE_MS` | 30000 | per-tenant registry cache |
 | `MSN_ADMIN_KEK` / `MSN_ADMIN_KEK_ID` / `MSN_ADMIN_KEK_PREVIOUS` | dev key in local/dev/test | same values as the platform (required in staging/prod) |
 | `MSN_ENV` | `local` | private / loopback integration hosts allowed only in local/dev/test |
+
+## Catalog health (Context & Models registry view)
+
+`CatalogRequest.include_health = true` fills `ToolDescriptor.backend_health[]` with the Health Monitor status per backend
+(`healthy|unhealthy|stale|unknown|missing`, last check, error code, item count, kind `mcp|connector|builtin`). Off by
+default so the agent hot path does not pay for the lookups. Used by the platform's `/v1/context-models/tools`.

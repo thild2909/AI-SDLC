@@ -151,3 +151,11 @@ operator controls (pause / resume / cancel / steer / resume request; lead|admin;
 attribution, entropy, live event feed (bridged StreamEvents, cursor-polled like the task event stream);
 `/harness/policies` tool policy matrix per tier + human approval points; `/harness/budgets` per-task / per-agent-run
 limits (above the tier default ⇒ Inbox approval). Logic in `lib/harness.ts`; tests `test/harness.test.ts`.
+
+## Context & Models (`/context-models`)
+
+Tabs: context templates (editor with per-source sliders and validation, versions, diff, activate / revert, draft preview),
+context inspection (manifests per task: injected items with score, tokens, reason, redacted preview; dropped items with
+reasons), models (tier plans, deployment health, routing change requests), usage & cost (charts from `components/charts.tsx`),
+tools & MCP servers. Logic in `lib/context-models.ts` (tested in `test/context-models.test.ts`). See
+`docs/modules/context-models.md`.
