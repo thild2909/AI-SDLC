@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@msn/platform": "workspace:*",
     "@tanstack/react-query": "5",
     "@trpc/client": "11",
     "@trpc/react-query": "11",

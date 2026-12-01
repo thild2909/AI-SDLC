@@ -1,0 +1,90 @@
+# @msn/console — web console (Next.js 15 + React 19 + Tailwind v4 + tRPC)
+
+Dashboard, work items, inbox, evidence explorer, policies, audit, projects and memory admin for MSN AI SDLC.
+Consumes the platform's tRPC router by **type only** (`import type { AppRouter } from '@msn/platform/trpc'`, superjson,
+mounted at `<MSN_PLATFORM_URL>/trpc`). Page structure and pure helpers were ported from the v2 console
+(`../aeip/apps/console`) and rebuilt on Tailwind + tRPC + React Query. No UI/chart libraries: charts and the plan DAG are inline SVG.
+
+## Run
+
+```bash
+pnpm --filter @msn/console dev          # http://localhost:3000
+pnpm --filter @msn/console typecheck
+pnpm --filter @msn/console test         # vitest, pure helpers only (no DOM)
+pnpm --filter @msn/console build && pnpm --filter @msn/console start
+
+# local end-to-end (platform from services/platform/README.md)
+MSN_AUTH_DEV_TOKENS="dev=acme:ann:admin|approver|lead|member|auditor" node services/platform/dist/main.js
+MSN_CONSOLE_AUTH_MODE=dev MSN_DEV_TOKEN=dev MSN_DEV_SUBJECT=ann MSN_DEV_ROLES=admin,approver,lead,member,auditor pnpm --filter @msn/console start
+```
+
+The build never contacts the platform: every route is dynamic (`force-dynamic`), data is fetched per request.
+
+## Data flow
+
+| Where | How |
+|---|---|
+| Server components | `lib/server/trpc.ts` → `createTRPCClient<AppRouter>` + `httpBatchLink` to `<MSN_PLATFORM_URL>/trpc`, `Authorization: Bearer <session token>`, `cache: 'no-store'`, timeout. Results wrapped with `settle()` → error panels (never a crashed page). |
+| Client components | `lib/trpc/react.tsx` → `createTRPCReact<AppRouter>` + React Query, `httpBatchLink('/api/trpc')`. |
+| `/api/trpc/[trpc]` | Same-origin proxy to the platform that adds the bearer token server-side (the token never reaches the browser; CSP keeps `connect-src 'self'`). Mutations require same-origin (`Sec-Fetch-Site`/`Origin`) — CSRF guard. Unreachable platform → tRPC-shaped `SERVICE_UNAVAILABLE`. |
+| Memory admin | `lib/server/ai.ts` — typed client stub for `<MSN_AI_URL>/v1/memory*`; shows an explicit *not configured / not connected* state. |
+
+### tRPC procedures used
+`projects.list/get/create/addRepository` · `workItems.list/get/create/cancel/start/questions/traceability` · `questions.answer` ·
+`specs.version/approve/amend` · `plans.get/approve` · `tasks.get/events(after)/steer/evidenceBundle/evaluateGates` ·
+`inbox.list/decide` · `evidence.get` · `policies.get/putSettings/decisions` · `metrics.kpi` · `audit.reconstruct`.
+Not used yet: `workItems.plan`, `workItems.draftSpec`, `specs.update` (spec authoring UI).
+
+## Pages
+
+| Route | Content |
+|---|---|
+| `/` | 8 KPIs (docs/09 §9); Task Completion Rate and Verified Success Rate side by side + false-completion gap (bar + daily band chart); intervention breakdown by reason (closed set, zero rows shown) and type; technical-debt trend (entropy warnings/task + blocking findings); cost per verified task; scope (tenant/project/work item) + window |
+| `/work`, `/work/new`, `/work/[id]` | list (filters, cursor paging) · create · detail: lifecycle timeline (rework flagged), tier/autonomy, clarification questions, spec versions + approve + AC amendments (OM3 ledger), plan DAG (SVG, node status, links to tasks) + approve (bound to `profileHash`), tasks auto-refreshed every 5 s with a live event stream and steer form |
+| `/tasks/[id]` | task, lease/fencing, budget meters, events polled via `tasks.events?after=seq`, steer, evidence bundle summary, re-evaluate gates |
+| `/inbox` | questions (options + recommended), approvals (package summary, diff ref, evidence links, SE class, tier, rollback plan, package hash, **2-person indicator** with approvals so far; requester cannot self-approve), escalations (diagnosis, options); decide actions; 10 s refresh |
+| `/evidence`, `/evidence/[taskId]`, `/evidence/record/[id]` | traceability per work item; per task: AC × proof-level matrix, gates G0–G6/GD vs tier requirements (`missing` shown), unknowns (blocking first), coverage ledger with explicit **unexamined** cells, limitations, approvals, runtime; single evidence record with integrity + bindings |
+| `/policies` | bundle, typed policies, settings (JSON editor for admins with `expectedVersion`; read-only otherwise), recent decisions |
+| `/audit` | execution chain reconstruction (hash-chain validity, agent runs, merged chronological chain; flags tool calls without a policy decision) |
+| `/projects`, `/projects/[id]` | list, create, add repository |
+| `/memory` | memory admin against the AI service (stub; not-connected state) |
+| `/api/healthz`, `/api/readyz` | liveness; readiness = valid config + platform `/healthz` (AI reported, not required) |
+
+Accessibility: skip link, landmarks, `aria-current`, live regions for polling/mutations, status glyphs in addition to colour,
+SVG charts with `aria-label` + screen-reader data tables, keyboard-scrollable tables. Dark/light follows `prefers-color-scheme`.
+
+## Security
+
+- `middleware.ts`: per-request nonce CSP (`script-src 'nonce-…' 'strict-dynamic'`, `frame-ancestors 'none'`, …;
+  `upgrade-insecure-requests` only on TLS/staging/prod) + static headers in `next.config.mjs` (HSTS, nosniff, DENY, COOP/CORP).
+- Auth: `MSN_CONSOLE_AUTH_MODE=dev` uses `MSN_DEV_TOKEN` server-side and is **refused when `MSN_ENV=prod`** (middleware 500, env
+  schema error, readyz 503). Default `oidc`: `msn_session` httpOnly cookie holding the access token; claims are decoded only to
+  hide controls — the platform verifies every call.
+- Untrusted content (event payloads, diagnosis, evidence summaries, diffs) is rendered as text only.
+
+## Environment
+
+| Var | Default | |
+|---|---|---|
+| `MSN_ENV` | `local` | local/dev/test/staging/prod |
+| `MSN_PLATFORM_URL` | `http://localhost:8080` | platform HTTP base (tRPC at `/trpc`) |
+| `MSN_AI_URL` | – | AI service HTTP base for memory admin (unset ⇒ not configured) |
+| `MSN_CONSOLE_AUTH_MODE` | `oidc` | `dev` \| `oidc` |
+| `MSN_DEV_TOKEN` / `MSN_DEV_SUBJECT` / `MSN_DEV_TENANT` / `MSN_DEV_ROLES` | – / `dev-user` / – / `viewer` | dev mode only; roles are UI hints and should match the platform's dev token |
+| `MSN_OIDC_ISSUER` / `MSN_OIDC_TENANT_CLAIM` / `MSN_OIDC_ROLES_CLAIM` | – / `msn_tenant` / `roles` | |
+| `MSN_UPSTREAM_TIMEOUT_MS` | `10000` | platform / AI call timeout |
+| `MSN_CONSOLE_STANDALONE` | `1` except on win32 | `output: 'standalone'` (needs symlink rights on Windows) |
+
+Port: 3000.
+
+## Gaps / deviations
+
+- OIDC authorization-code + PKCE login is a placeholder (no flow sets `msn_session` yet).
+- Memory admin: the AI service has no HTTP memory API and there is no platform proxy contract (`/v1/memory*` is not served by
+  the platform) — the page is a typed stub with a not-connected state; transition/forget forms will be added with the API.
+- No repository list procedure on the platform (added repos are confirmed inline only).
+- Live events use polling (`tasks.events?after=`), as the platform offers no SSE/subscription.
+- KPI baseline is `null` from the platform, so "vs baseline" deltas are not shown.
+- Spec authoring (`workItems.draftSpec`, `specs.update`) has no UI yet.
+- `notFound()` on streamed dynamic pages renders the not-found UI with HTTP 200 (Next streaming behaviour with `loading.tsx`).
+- Dark mode follows the OS setting (no manual toggle).

@@ -1,0 +1,35 @@
+// @ts-check
+import { fileURLToPath } from 'node:url';
+
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+
+/**
+ * `output: 'standalone'` (container image) is controlled by MSN_CONSOLE_STANDALONE=1|0. Default: on, except on win32,
+ * where copying traced files needs symlink rights most developer accounts lack.
+ */
+const standalone = process.env.MSN_CONSOLE_STANDALONE ? process.env.MSN_CONSOLE_STANDALONE === '1' : process.platform !== 'win32';
+
+/** Static security headers. The CSP (with a per-request nonce) is set by middleware.ts. */
+const securityHeaders = [
+  { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
+  { key: 'X-Content-Type-Options', value: 'nosniff' },
+  { key: 'X-Frame-Options', value: 'DENY' },
+  { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+  { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+  { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+];
+
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  ...(standalone ? { output: 'standalone' } : {}),
+  outputFileTracingRoot: repoRoot,
+  poweredByHeader: false,
+  reactStrictMode: true,
+  eslint: { ignoreDuringBuilds: true },
+  async headers() {
+    return [{ source: '/:path*', headers: securityHeaders }];
+  },
+};
+
+export default nextConfig;
