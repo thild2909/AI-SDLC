@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { WorkItemArchitecture } from '@/components/architecture/work-item-architecture';
 import { DagView } from '@/components/dag-view';
 import { StatusTimeline } from '@/components/status-timeline';
 import { Badge, Empty, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, TableWrap, Time } from '@/components/ui';
@@ -39,6 +40,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
     w.planId ? settle(client.plans.get.query({ id: w.planId })) : Promise.resolve(null),
   ]);
   const writer = canWrite(session); const approver = canApprove(session);
+  const arch = await settle(client.architecture.forWorkItem.query({ workItemId: id }));
 
   return (
     <>
@@ -142,6 +144,10 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
               <DagView nodes={plan.data.descriptor.nodes} edges={plan.data.descriptor.edges} nodeStatus={plan.data.nodeStatus} />
             </div>
           )}
+        </Section>
+
+        <Section id="h-arch" title="Architecture">
+          <WorkItemArchitecture data={arch} workItemId={w.workItemId} projectId={w.projectId} canWrite={writer} />
         </Section>
 
         <Section id="h-tasks" title={`Tasks (${w.tasks.length})`}>

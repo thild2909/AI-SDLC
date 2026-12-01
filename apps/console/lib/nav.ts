@@ -26,7 +26,7 @@ export const NAV: readonly NavGroup[] = [
   {
     id: 'eng', label: 'Engineering', links: [
       { href: '/work', label: 'Work Items', icon: 'work' },
-      { href: '/architecture', label: 'Architecture', icon: 'architecture', status: 'preview' },
+      { href: '/architecture', label: 'Architecture', icon: 'architecture' },
       { href: '/reviews', label: 'Code & Reviews', icon: 'reviews', status: 'preview' },
       { href: '/testing', label: 'Testing & QA', icon: 'testing' },
       { href: '/deployments', label: 'Deployments', icon: 'deployments', status: 'preview' },

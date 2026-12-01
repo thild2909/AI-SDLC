@@ -1,26 +1,33 @@
-import { Boxes, Database, GitCompare, Network, Share2, Workflow } from 'lucide-react';
-import { CapabilityGrid, ModuleHeader, NotConnected, RelatedLinks } from '@/components/module-page';
+import { Network } from 'lucide-react';
+import { ArchitectureWorkspace } from '@/components/architecture/workspace';
+import { ModuleHeader } from '@/components/module-page';
+import { ErrorPanel } from '@/components/ui';
+import { canApprove, canWrite } from '@/lib/auth';
+import { settle } from '@/lib/errors';
+import { first, firstOf, type SearchParams } from '@/lib/params';
+import { getSession } from '@/lib/server/session';
+import { api } from '@/lib/server/trpc';
 
+export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Architecture' };
 
-export default function Architecture() {
+export default async function Architecture({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const sp = await searchParams;
+  const [projects, session] = await Promise.all([api().then((c) => settle(c.projects.list.query())), getSession()]);
   return (
     <>
       <ModuleHeader layer="Engineering Workspace" title="Architecture & Diagrams" Icon={Network}
-        subtitle="Where the Architect Agent creates and edits system designs — versioned, diffable, and linked to the real source code." />
-      <NotConnected><strong>Coming soon.</strong> The platform has no architecture/diagram API yet. Today, plans (task DAGs) are visible on each work item.</NotConnected>
-      <CapabilityGrid title="Planned capabilities" items={[
-        { title: 'System & C4 diagrams', detail: 'Context, container and component views generated from specs and code.', Icon: Boxes },
-        { title: 'Sequence & data-flow diagrams', detail: 'UML sequence and DFD for critical flows (Mermaid / React Flow).', Icon: Workflow },
-        { title: 'ERD & API architecture', detail: 'Entities, relations and API contracts linked to proto/SQL schemas.', Icon: Database },
-        { title: 'Before / after comparison', detail: 'Diff architecture versions when a work item changes the design.', Icon: GitCompare },
-        { title: 'Code linkage', detail: 'Every component links to its repository paths and owners.', Icon: Share2 },
-        { title: 'Technical decisions (ADR)', detail: 'Decisions recorded with context, options and consequences.', Icon: Network },
-      ]} />
-      <RelatedLinks links={[
-        { href: '/work', label: 'Work item plans', detail: 'Plan DAG per work item, with node status' },
-        { href: '/memory', label: 'Decision memory', detail: 'Knowledge & memory admin' },
-      ]} />
+        subtitle="System designs per project — C4, sequence, data-flow, ERD and API diagrams with immutable versions, visual diffs, decisions (ADRs) and links to the real source code. Generated from the repository or drafted by the Architect Agent." />
+      {!projects.ok ? <ErrorPanel error={projects.error} context="projects.list" /> : (
+        <ArchitectureWorkspace
+          projects={projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name }))}
+          roles={{ canWrite: canWrite(session), canApprove: canApprove(session) }}
+          init={{
+            projectId: first(sp.project) ?? null, documentId: first(sp.doc) ?? null, adrId: first(sp.adr) ?? null,
+            tab: firstOf(sp.tab, ['documents', 'adrs'] as const) ?? (first(sp.adr) ? 'adrs' : 'documents'), workItemId: first(sp.wi) ?? null,
+          }}
+        />
+      )}
     </>
   );
 }
