@@ -5,6 +5,25 @@ Consumes the platform's tRPC router by **type only** (`import type { AppRouter }
 mounted at `<MSN_PLATFORM_URL>/trpc`). Page structure and pure helpers were ported from the v2 console
 (`../aeip/apps/console`) and rebuilt on Tailwind + tRPC + React Query. No UI/chart libraries: charts and the plan DAG are inline SVG.
 
+## AI-native workspace (UI/UX v2)
+
+The shell is organised in three experience layers (Management · Engineering · AI Operations & Control) with a collapsible
+sidebar (`lib/nav.ts`, `components/nav.tsx`). Key surfaces:
+
+| Route | Content |
+|---|---|
+| `/` | Overview: hero prompt (hands off to the workspace), 8 pulse widgets, "what the AI is doing" (running / waiting for a human / failed), "needs your attention" |
+| `/workspace` | AI Workspace, 3 panels: conversations + work in flight · chat with Claude (tool steps, proposals) · activity / approvals / context. **Supervised** mode: every write is a proposal the user confirms (executed via tRPC); **Autonomous**: writes execute within platform policy. Inbox approvals are never a tool. |
+| `/analytics` | The former KPI dashboard |
+| `/agents`, `/testing` | Agent catalog + model routing tiers; items in verification (live) |
+| `/architecture`, `/reviews`, `/deployments`, `/ai-ops`, `/admin` | Roadmap pages: planned capabilities + links to what exists. No fake data. |
+
+Chat: `POST /api/chat` (same-origin, session required) streams NDJSON `ChatEvent`s (`lib/chat.ts`). `lib/server/assistant.ts` uses the
+Anthropic TypeScript SDK beta tool runner (streaming, adaptive thinking, effort `medium`, server-side refusal fallback
+`fallbacks: "default"`) with tools over the platform tRPC API, called with the user's own token. Credentials:
+`ANTHROPIC_API_KEY` (or `ANTHROPIC_AUTH_TOKEN` / `ant auth login` profile); `ANTHROPIC_BASE_URL` may point at the model gateway;
+`MSN_ASSISTANT_MODEL` overrides the model (default `claude-opus-5-5`). Conversations are stored in the browser (localStorage).
+
 ## Run
 
 ```bash

@@ -1,31 +1,71 @@
 @import "tailwindcss";
 
+/*
+ * MSN AI SDLC design tokens. Neutral zinc surfaces, violet→indigo brand accent, rounded "workspace" geometry.
+ * Light/dark follow prefers-color-scheme. Status colours live in lib/status.ts (never colour alone: glyph + label).
+ */
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-brand-50: #f5f3ff;
+  --color-brand-100: #ede9fe;
+  --color-brand-200: #ddd6fe;
+  --color-brand-300: #c4b5fd;
+  --color-brand-400: #a78bfa;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #7c3aed;
+  --color-brand-700: #6d28d9;
+  --color-brand-800: #5b21b6;
+  --color-brand-900: #4c1d95;
+  --color-brand-950: #2e1065;
+  --animate-fade-in: fade-in 180ms ease-out;
+  @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 }
 
 @layer base {
   html { color-scheme: light dark; }
-  body { @apply bg-slate-50 text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100; }
-  a { @apply text-indigo-700 underline-offset-2 hover:underline dark:text-indigo-300; }
-  :focus-visible { @apply outline-2 outline-offset-2 outline-indigo-600 dark:outline-indigo-400; }
+  body { @apply bg-zinc-50 text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100; }
+  a { @apply text-brand-700 underline-offset-2 hover:underline dark:text-brand-300; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-brand-600 dark:outline-brand-400; }
   h1 { @apply text-2xl font-semibold tracking-tight; }
-  h2 { @apply text-lg font-semibold; }
-  h3 { @apply text-base font-semibold; }
-  input, select, textarea { @apply rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100; }
+  h2 { @apply text-base font-semibold; }
+  h3 { @apply text-sm font-semibold; }
+  input, select, textarea { @apply rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 shadow-xs dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100; }
   label { @apply text-sm; }
+  ::selection { @apply bg-brand-200 dark:bg-brand-800; }
   @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 }
 
 @layer components {
-  .btn { @apply inline-flex items-center gap-1 rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-500 dark:hover:bg-indigo-400; }
-  .btn-secondary { @apply inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700; }
-  .btn-danger { @apply inline-flex items-center gap-1 rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50; }
-  .card { @apply rounded-lg border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900; }
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white no-underline shadow-sm transition-colors hover:bg-zinc-700 hover:no-underline disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200; }
+  .btn-brand { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-600 to-indigo-600 px-3 py-1.5 text-sm font-medium text-white no-underline shadow-sm transition hover:brightness-110 hover:no-underline disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-secondary { @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 no-underline transition-colors hover:bg-zinc-100 hover:no-underline disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:hover:bg-zinc-800; }
+  .btn-ghost { @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-sm text-zinc-700 no-underline transition-colors hover:bg-zinc-200/60 hover:no-underline disabled:opacity-50 dark:text-zinc-300 dark:hover:bg-zinc-800; }
+  .btn-danger { @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50; }
+  .card { @apply rounded-xl border border-zinc-200 bg-white p-4 shadow-xs dark:border-zinc-800 dark:bg-zinc-900; }
+  .panel { @apply rounded-2xl border border-zinc-200 bg-white shadow-sm dark:border-zinc-800 dark:bg-zinc-900; }
+  .chip { @apply inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700 no-underline transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:no-underline dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400; }
   .mono { @apply font-mono text-xs; }
-  .muted { @apply text-slate-600 dark:text-slate-400; }
+  .muted { @apply text-zinc-600 dark:text-zinc-400; }
   .tbl { @apply w-full border-collapse text-sm; }
-  .tbl th { @apply border-b border-slate-200 px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-slate-600 dark:border-slate-700 dark:text-slate-400; }
-  .tbl td { @apply border-b border-slate-100 px-2 py-1.5 align-top dark:border-slate-800; }
+  .tbl th { @apply border-b border-zinc-200 px-2 py-1.5 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:border-zinc-800 dark:text-zinc-400; }
+  .tbl td { @apply border-b border-zinc-100 px-2 py-1.5 align-top dark:border-zinc-800; }
+  /* Soft brand glow behind the home prompt (Lovable/Manus-style hero). */
+  .hero-glow {
+    background:
+      radial-gradient(60% 50% at 20% 0%, color-mix(in oklab, var(--color-brand-400) 35%, transparent), transparent 70%),
+      radial-gradient(50% 45% at 85% 10%, color-mix(in oklab, #6366f1 30%, transparent), transparent 70%),
+      radial-gradient(45% 40% at 55% 100%, color-mix(in oklab, #ec4899 18%, transparent), transparent 70%);
+  }
+  .scroll-thin { scrollbar-width: thin; }
+  .prose-chat p { @apply my-1.5 leading-relaxed; }
+  .prose-chat ul { @apply my-1.5 list-disc pl-5; }
+  .prose-chat ol { @apply my-1.5 list-decimal pl-5; }
+  .prose-chat code { @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.85em] dark:bg-zinc-800; }
+  .prose-chat pre { @apply my-2 overflow-x-auto rounded-lg bg-zinc-100 p-3 font-mono text-xs dark:bg-zinc-800; }
+  .prose-chat pre code { @apply bg-transparent p-0; }
+  .prose-chat h1, .prose-chat h2, .prose-chat h3 { @apply mt-3 mb-1 text-sm font-semibold; }
+  .prose-chat table { @apply my-2 w-full text-xs; }
+  .prose-chat th, .prose-chat td { @apply border-b border-zinc-200 px-2 py-1 text-left dark:border-zinc-700; }
 }

@@ -19,7 +19,7 @@ function budgetRow(label: string, spent: number | undefined, budget: number, fmt
   return (
     <div key={label} className="text-sm">
       <div className="flex justify-between"><span>{label}</span><span className="tabular-nums">{spent === undefined ? '—' : fmt(spent)} / {fmt(budget)}</span></div>
-      <div className="h-1.5 rounded bg-slate-200 dark:bg-slate-800" role="meter" aria-label={`${label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
+      <div className="h-1.5 rounded bg-zinc-200 dark:bg-zinc-800" role="meter" aria-label={`${label} used`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
         <div className={`h-1.5 rounded ${pct !== null && pct >= 80 ? 'bg-amber-500' : 'bg-indigo-600 dark:bg-indigo-400'}`} style={{ width: `${pct ?? 0}%` }} />
       </div>
     </div>

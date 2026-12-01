@@ -17,12 +17,12 @@ export function DagView({ nodes, edges, nodeStatus, linkTasks = true }: {
         <svg width={g.width} height={g.height} viewBox={`0 0 ${g.width} ${g.height}`} role="img" aria-label={`Plan graph with ${g.nodes.length} nodes and ${g.edges.length} dependencies`}>
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" className="fill-slate-400 dark:fill-slate-500" />
+              <path d="M0,0 L10,5 L0,10 z" className="fill-zinc-400 dark:fill-zinc-500" />
             </marker>
           </defs>
           {g.edges.map((e) => (
             <path key={`${e.from}->${e.to}`} d={e.path} fill="none" markerEnd="url(#arrow)" strokeWidth={1.5}
-              strokeDasharray={e.kind === 'conditional' ? '5 3' : e.kind === 'fan_out' ? '2 2' : undefined} className="stroke-slate-400 dark:stroke-slate-500" />
+              strokeDasharray={e.kind === 'conditional' ? '5 3' : e.kind === 'fan_out' ? '2 2' : undefined} className="stroke-zinc-400 dark:stroke-zinc-500" />
           ))}
           {g.nodes.map((n) => {
             const tone = statusTone(n.status);

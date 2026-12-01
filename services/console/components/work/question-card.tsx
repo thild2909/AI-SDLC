@@ -21,7 +21,7 @@ export function QuestionCard({ q, canAnswer }: { q: QuestionLike; canAnswer: boo
     answer.mutate({ id: q.questionId, ...(option ? { optionId: option } : {}), ...(text ? { answer: text } : {}) });
   }
   return (
-    <article className="rounded-md border border-slate-200 p-3 dark:border-slate-700" aria-label={`Question ${q.questionId}`}>
+    <article className="rounded-md border border-zinc-200 p-3 dark:border-zinc-700" aria-label={`Question ${q.questionId}`}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <Badge value={q.status} />{q.blocking ? <Badge value="blocking" tone="bad" /> : null}
         <span className="mono muted">{q.questionId}</span>

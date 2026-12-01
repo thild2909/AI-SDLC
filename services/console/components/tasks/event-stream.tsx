@@ -9,7 +9,7 @@ import { describeError } from '@/lib/errors';
 import { trpc } from '@/lib/trpc/react';
 
 const TONE: Record<EventLine['tone'], string> = {
-  ok: 'text-emerald-700 dark:text-emerald-300', bad: 'text-red-700 dark:text-red-300', warn: 'text-amber-700 dark:text-amber-300', info: 'text-slate-700 dark:text-slate-300',
+  ok: 'text-emerald-700 dark:text-emerald-300', bad: 'text-red-700 dark:text-red-300', warn: 'text-amber-700 dark:text-amber-300', info: 'text-zinc-700 dark:text-zinc-300',
 };
 
 export function EventStream({ taskId, intervalMs = 3000, max = 500, compact = false }: { taskId: string; intervalMs?: number; max?: number; compact?: boolean }) {
@@ -36,7 +36,7 @@ export function EventStream({ taskId, intervalMs = 3000, max = 500, compact = fa
         <button type="button" className="btn-secondary !px-2 !py-0.5 text-xs" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>{paused ? 'Resume' : 'Pause'}</button>
       </div>
       {q.error ? <p role="alert" className="mb-2 text-sm text-red-700 dark:text-red-300">{describeError(q.error).title}: {describeError(q.error).message}</p> : null}
-      <div className={`${compact ? 'max-h-64' : 'max-h-[32rem]'} overflow-y-auto rounded-md bg-slate-100 p-2 font-mono text-xs dark:bg-slate-950`} role="log" aria-label={`Events of task ${taskId}`} tabIndex={0}>
+      <div className={`${compact ? 'max-h-64' : 'max-h-[32rem]'} overflow-y-auto rounded-md bg-zinc-100 p-2 font-mono text-xs dark:bg-zinc-950`} role="log" aria-label={`Events of task ${taskId}`} tabIndex={0}>
         {lines.length === 0 ? <p className="muted p-2">{q.isLoading ? 'Loading events…' : 'No events yet.'}</p> : (
           <ol className="space-y-0.5">
             {lines.map((l) => (

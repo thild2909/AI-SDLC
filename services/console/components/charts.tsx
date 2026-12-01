@@ -9,9 +9,9 @@ export function CompletionVsVerified({ completion, verified, gap }: { completion
   return (
     <svg viewBox={`0 0 ${w} ${h * 2 + 12}`} className="h-auto w-full max-w-sm" role="img"
       aria-label={`Task completion ${formatRate(completion)} versus verified success ${formatRate(verified)}; false-completion gap ${formatRate(gap)}`}>
-      <rect x="0" y="0" width={w} height={h} rx="4" className="fill-slate-200 dark:fill-slate-800" />
+      <rect x="0" y="0" width={w} height={h} rx="4" className="fill-zinc-200 dark:fill-zinc-800" />
       <rect x="0" y="0" width={bar(completion)} height={h} rx="4" className="fill-amber-500 dark:fill-amber-400" />
-      <rect x="0" y={h + 12} width={w} height={h} rx="4" className="fill-slate-200 dark:fill-slate-800" />
+      <rect x="0" y={h + 12} width={w} height={h} rx="4" className="fill-zinc-200 dark:fill-zinc-800" />
       <rect x="0" y={h + 12} width={bar(verified)} height={h} rx="4" className="fill-emerald-600 dark:fill-emerald-400" />
       {completion !== null && verified !== null && completion > verified ? (
         <rect x={bar(verified)} y={h + 12} width={bar(completion) - bar(verified)} height={h} className="fill-red-500/30 stroke-red-600 dark:stroke-red-400" strokeDasharray="3 2" />
@@ -40,8 +40,8 @@ export function LineChart({ labels, series, kind = 'auto', format, ariaLabel, ba
       <svg viewBox={`0 0 ${W} ${height}`} className="h-auto w-full" role="img" aria-label={ariaLabel}>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={pad} x2={W - pad / 2} y1={scaleY(t, height, pad, domain)} y2={scaleY(t, height, pad, domain)} className="stroke-slate-200 dark:stroke-slate-800" />
-            <text x={pad - 4} y={scaleY(t, height, pad, domain)} textAnchor="end" dominantBaseline="middle" className="fill-slate-500 text-[10px] dark:fill-slate-400">{format(t)}</text>
+            <line x1={pad} x2={W - pad / 2} y1={scaleY(t, height, pad, domain)} y2={scaleY(t, height, pad, domain)} className="stroke-zinc-200 dark:stroke-zinc-800" />
+            <text x={pad - 4} y={scaleY(t, height, pad, domain)} textAnchor="end" dominantBaseline="middle" className="fill-zinc-500 text-[10px] dark:fill-zinc-400">{format(t)}</text>
           </g>
         ))}
         {bars ? bars.values.map((v, i) => typeof v === 'number' && v > 0 ? (
@@ -52,8 +52,8 @@ export function LineChart({ labels, series, kind = 'auto', format, ariaLabel, ba
           <path key={s.name} d={shift(linePath(s.values, W, height, pad, domain), s.values.length)} fill="none" strokeWidth={2} strokeDasharray={s.dashed ? '5 3' : undefined} className={s.stroke} />
         ))}
         {series.map((s) => s.values.map((v, i) => typeof v === 'number' ? <circle key={`${s.name}-${i}`} cx={scaleX(i, n, W, pad)} cy={scaleY(v, height, pad, domain)} r={2.5} className={s.swatch} /> : null))}
-        <text x={pad} y={height - 6} className="fill-slate-500 text-[10px] dark:fill-slate-400">{labels[0]}</text>
-        {n > 1 ? <text x={W - pad / 2} y={height - 6} textAnchor="end" className="fill-slate-500 text-[10px] dark:fill-slate-400">{labels[n - 1]}</text> : null}
+        <text x={pad} y={height - 6} className="fill-zinc-500 text-[10px] dark:fill-zinc-400">{labels[0]}</text>
+        {n > 1 ? <text x={W - pad / 2} y={height - 6} textAnchor="end" className="fill-zinc-500 text-[10px] dark:fill-zinc-400">{labels[n - 1]}</text> : null}
       </svg>
       <figcaption className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
         {series.map((s) => <span key={s.name} className="inline-flex items-center gap-1"><i aria-hidden="true" className={`inline-block h-2 w-4 rounded ${s.swatch}`} />{s.name}</span>)}
@@ -81,7 +81,7 @@ export function BarList({ rows, format, label }: { rows: { label: string; value:
       {rows.map((r) => (
         <li key={r.label} className="grid grid-cols-[minmax(7rem,12rem)_1fr_3rem] items-center gap-2 text-sm">
           <span className="truncate" title={r.label}>{r.label}</span>
-          <span aria-hidden="true" className="h-2.5 rounded bg-slate-200 dark:bg-slate-800">
+          <span aria-hidden="true" className="h-2.5 rounded bg-zinc-200 dark:bg-zinc-800">
             <span className="block h-2.5 rounded bg-indigo-600 dark:bg-indigo-400" style={{ width: `${Math.round(r.share * 100)}%` }} />
           </span>
           <span className="text-right tabular-nums">{format ? format(r.value) : r.value}</span>

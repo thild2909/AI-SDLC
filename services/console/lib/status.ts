@@ -26,7 +26,7 @@ export const TONE_BADGE: Readonly<Record<Tone, string>> = {
   bad: 'bg-red-100 text-red-900 ring-red-600/30 dark:bg-red-950 dark:text-red-200 dark:ring-red-400/30',
   warn: 'bg-amber-100 text-amber-900 ring-amber-600/30 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-400/30',
   info: 'bg-sky-100 text-sky-900 ring-sky-600/30 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-400/30',
-  muted: 'bg-slate-100 text-slate-700 ring-slate-500/30 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-400/30',
+  muted: 'bg-zinc-100 text-zinc-700 ring-zinc-500/30 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-400/30',
 };
 /** SVG fill/stroke classes per tone (DAG nodes, matrix cells). */
 export const TONE_SVG: Readonly<Record<Tone, { fill: string; stroke: string; text: string }>> = {
@@ -34,7 +34,7 @@ export const TONE_SVG: Readonly<Record<Tone, { fill: string; stroke: string; tex
   bad: { fill: 'fill-red-100 dark:fill-red-950', stroke: 'stroke-red-600 dark:stroke-red-400', text: 'fill-red-900 dark:fill-red-100' },
   warn: { fill: 'fill-amber-100 dark:fill-amber-950', stroke: 'stroke-amber-600 dark:stroke-amber-400', text: 'fill-amber-900 dark:fill-amber-100' },
   info: { fill: 'fill-sky-100 dark:fill-sky-950', stroke: 'stroke-sky-600 dark:stroke-sky-400', text: 'fill-sky-900 dark:fill-sky-100' },
-  muted: { fill: 'fill-slate-100 dark:fill-slate-800', stroke: 'stroke-slate-400 dark:stroke-slate-500', text: 'fill-slate-700 dark:fill-slate-200' },
+  muted: { fill: 'fill-zinc-100 dark:fill-zinc-800', stroke: 'stroke-zinc-400 dark:stroke-zinc-500', text: 'fill-zinc-700 dark:fill-zinc-200' },
 };
 /** Text glyph per tone so status is never conveyed by colour alone (WCAG 1.4.1). */
 export const TONE_GLYPH: Readonly<Record<Tone, string>> = { ok: '✓', bad: '✕', warn: '!', info: '•', muted: '–' };

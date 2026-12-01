@@ -123,7 +123,7 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
         <span className="font-medium">{p.action}</span>
         <Level value={p.sideEffectClass} title="side-effect class" />
         {p.riskTier ? <Level value={p.riskTier} title="risk tier" /> : null}
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${item.requiresTwoPerson ? 'bg-purple-100 text-purple-900 ring-purple-600/30 dark:bg-purple-950 dark:text-purple-200' : 'bg-slate-100 text-slate-700 ring-slate-400/30 dark:bg-slate-800 dark:text-slate-300'}`}>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset ${item.requiresTwoPerson ? 'bg-purple-100 text-purple-900 ring-purple-600/30 dark:bg-purple-950 dark:text-purple-200' : 'bg-zinc-100 text-zinc-700 ring-zinc-400/30 dark:bg-zinc-800 dark:text-zinc-300'}`}>
           {item.requiresTwoPerson ? '2-person rule' : 'single approver'} · {item.approvalsSoFar.length}/{needed} approved
         </span>
         {item.approvalsSoFar.length ? <span className="muted text-xs">by {item.approvalsSoFar.join(', ')}</span> : null}

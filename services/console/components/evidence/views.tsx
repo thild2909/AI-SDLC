@@ -13,7 +13,7 @@ const evLink = (id: string) => <Link key={id} href={`/evidence/record/${encodeUR
 export function ProofMatrix({ acs }: { acs: readonly AcLike[] }) {
   const m = buildProofMatrix(acs);
   if (!m.rows.length) return <Empty>No acceptance criteria — a bundle without ACs can never be verified.</Empty>;
-  const cellCls = { met: TONE_BADGE.ok, gap: TONE_BADGE.bad, beyond: 'bg-transparent text-slate-400 dark:text-slate-600' } as const;
+  const cellCls = { met: TONE_BADGE.ok, gap: TONE_BADGE.bad, beyond: 'bg-transparent text-zinc-400 dark:text-zinc-600' } as const;
   return (
     <div className="space-y-2">
       <p className="text-sm"><strong>{m.passed}</strong> of {m.total} ACs proven at the required level.</p>

@@ -72,7 +72,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
               <nav aria-label="Spec versions" className="flex flex-wrap gap-2">
                 {w.spec.versions.map((v) => (
                   <Link key={v.version} href={`/work/${encodeURIComponent(id)}?v=${v.version}`} aria-current={v.version === version ? 'page' : undefined}
-                    className={`rounded-md border px-2 py-1 text-sm no-underline ${v.version === version ? 'border-indigo-600 font-semibold' : 'border-slate-300 dark:border-slate-700'}`}>
+                    className={`rounded-md border px-2 py-1 text-sm no-underline ${v.version === version ? 'border-indigo-600 font-semibold' : 'border-zinc-300 dark:border-zinc-700'}`}>
                     v{v.version} <Badge value={v.status} />
                   </Link>
                 ))}
@@ -112,7 +112,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
                       <h3 className="mb-2">Amendments</h3>
                       {spec.data.amendments.length === 0 ? <Empty>No amendments touch this version.</Empty> : (
                         <ol className="space-y-2 text-sm">{spec.data.amendments.map((a) => (
-                          <li key={a.amendmentId} className="rounded-md border border-slate-200 p-2 dark:border-slate-700">
+                          <li key={a.amendmentId} className="rounded-md border border-zinc-200 p-2 dark:border-zinc-700">
                             <p><span className="mono">{a.acId}</span> {a.kind} · v{a.fromVersion} → v{a.toVersion} · {a.approvedBy} · <Time iso={a.createdAt} /></p>
                             <p className="muted text-xs line-through">{a.beforeText}</p>
                             <p className="text-xs">{a.afterText || '(removed)'}</p>

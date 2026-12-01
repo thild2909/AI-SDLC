@@ -30,7 +30,7 @@ async function RecentWorkItems({ client }: { client: Awaited<ReturnType<typeof a
   if (!list.data.items.length) return <Empty>No work items yet.</Empty>;
   return (
     <Section id="h-recent" title="Pick a work item">
-      <ul className="divide-y divide-slate-100 text-sm dark:divide-slate-800">
+      <ul className="divide-y divide-zinc-100 text-sm dark:divide-zinc-800">
         {list.data.items.map((w) => (
           <li key={w.workItemId} className="flex flex-wrap items-center gap-2 py-2">
             <Link href={`/evidence?workItemId=${encodeURIComponent(w.workItemId)}`} className="font-medium">{w.title}</Link>

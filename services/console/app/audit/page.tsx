@@ -66,10 +66,10 @@ async function Reconstruction({ id }: { id: string }) {
       ) : null}
       <Section id="h-chain" title={`Execution chain (${chain.length})`}>
         {chain.length === 0 ? <Empty>Nothing recorded for this id.</Empty> : (
-          <ol className="relative space-y-2 border-l border-slate-300 pl-4 dark:border-slate-700">
+          <ol className="relative space-y-2 border-l border-zinc-300 pl-4 dark:border-zinc-700">
             {chain.map((c) => (
               <li key={c.key} className="text-sm">
-                <span aria-hidden="true" className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-indigo-500 dark:border-slate-900" />
+                <span aria-hidden="true" className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-indigo-500 dark:border-zinc-900" />
                 <div className="flex flex-wrap items-center gap-2">
                   <time className="mono muted" dateTime={c.at}>{c.at.replace('T', ' ').slice(0, 23)}</time>
                   <Badge value={c.kind} tone="muted" label={KIND_LABEL[c.kind]} />

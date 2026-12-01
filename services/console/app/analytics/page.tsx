@@ -10,7 +10,7 @@ import { api } from '@/lib/server/trpc';
 import type { KpiReport } from '@/lib/trpc/types';
 
 export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Dashboard' };
+export const metadata = { title: 'Analytics' };
 
 function KpiValue({ report, id }: { report: KpiReport; id: (typeof KPI_DEFS)[number]['id'] }) {
   const k = report.kpis;
@@ -19,7 +19,7 @@ function KpiValue({ report, id }: { report: KpiReport; id: (typeof KPI_DEFS)[num
   return <>{formatKpi(def.format, k[id])}</>;
 }
 
-export default async function Dashboard({ searchParams }: { searchParams: Promise<SearchParams> }) {
+export default async function Analytics({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
   const scope = first(sp.scope) ?? 'tenant';
   const win = windowFrom(first(sp.window), new Date());
@@ -31,7 +31,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Dashboard" subtitle="The 8 KPIs of docs/09 §9 — claimed completion is always shown next to independently verified success." />
+      <PageHeader title="Analytics" subtitle="Delivery KPIs (docs/09 §9) — claimed completion is always shown next to independently verified success." />
       <form className="mb-6 flex flex-wrap items-end gap-3" aria-label="KPI scope">
         <label className="flex flex-col gap-1">Scope
           <select name="scope" defaultValue={scope}>
@@ -138,7 +138,7 @@ function KpiBody({ report }: { report: KpiReport }) {
 
 function Stat({ label, value, sub, accent = '' }: { label: string; value: string; sub?: string; accent?: string }) {
   return (
-    <div className="rounded-md bg-slate-50 p-3 dark:bg-slate-800/60">
+    <div className="rounded-md bg-zinc-50 p-3 dark:bg-zinc-800/60">
       <p className="muted text-xs font-medium">{label}</p>
       <p className={`text-xl font-semibold tabular-nums ${accent}`}>{value}</p>
       {sub ? <p className="muted text-xs">{sub}</p> : null}

@@ -18,7 +18,7 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Se
   const session = await getSession();
   const tab = (label: string, patch: Record<string, string | undefined>, current: boolean) => (
     <Link key={label} href={`/inbox${withParams(sp, patch)}`} aria-current={current ? 'page' : undefined}
-      className={`rounded-md px-3 py-1.5 text-sm no-underline ${current ? 'bg-indigo-600 text-white dark:bg-indigo-500' : 'bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-700'}`}>{label}</Link>
+      className={`rounded-md px-3 py-1.5 text-sm no-underline ${current ? 'bg-indigo-600 text-white dark:bg-indigo-500' : 'bg-white ring-1 ring-zinc-300 dark:bg-zinc-900 dark:ring-zinc-700'}`}>{label}</Link>
   );
   return (
     <>

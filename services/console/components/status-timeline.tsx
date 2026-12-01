@@ -6,8 +6,8 @@ import { Badge } from './ui';
 const DOT: Record<string, string> = {
   done: 'bg-emerald-600 border-emerald-600 dark:bg-emerald-400 dark:border-emerald-400',
   current: 'bg-sky-600 border-sky-600 ring-4 ring-sky-200 dark:bg-sky-400 dark:border-sky-400 dark:ring-sky-900',
-  upcoming: 'bg-white border-slate-300 dark:bg-slate-900 dark:border-slate-600',
-  skipped: 'bg-slate-200 border-slate-300 dark:bg-slate-700 dark:border-slate-600',
+  upcoming: 'bg-white border-zinc-300 dark:bg-zinc-900 dark:border-zinc-600',
+  skipped: 'bg-zinc-200 border-zinc-300 dark:bg-zinc-700 dark:border-zinc-600',
 };
 
 export function StatusTimeline({ transitions, current }: { transitions: readonly TransitionLike[]; current: string }) {
@@ -23,7 +23,7 @@ export function StatusTimeline({ transitions, current }: { transitions: readonly
               <span className={`mt-1 text-xs ${s.state === 'current' ? 'font-semibold' : s.state === 'upcoming' || s.state === 'skipped' ? 'muted' : ''}`}>{humanize(s.status)}</span>
               <span className="sr-only">({s.state})</span>
             </div>
-            {i < t.steps.length - 1 ? <span aria-hidden="true" className="h-0.5 w-4 bg-slate-300 dark:bg-slate-700 sm:w-6" /> : null}
+            {i < t.steps.length - 1 ? <span aria-hidden="true" className="h-0.5 w-4 bg-zinc-300 dark:bg-zinc-700 sm:w-6" /> : null}
           </li>
         ))}
       </ol>

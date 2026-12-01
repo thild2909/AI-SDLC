@@ -57,7 +57,7 @@ export function KeyValues({ items }: { items: [ReactNode, ReactNode][] }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="muted rounded-md border border-dashed border-slate-300 p-4 text-center text-sm dark:border-slate-700">{children}</p>;
+  return <p className="muted rounded-md border border-dashed border-zinc-300 p-4 text-center text-sm dark:border-zinc-700">{children}</p>;
 }
 
 export function ErrorPanel({ error, context }: { error: ErrorView; context?: string }) {
@@ -87,7 +87,7 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
     <div aria-busy="true" aria-live="polite" className="space-y-2">
       <span className="sr-only">Loading…</span>
-      {Array.from({ length: lines }, (_, i) => <div key={i} className="h-4 animate-pulse rounded bg-slate-200 dark:bg-slate-800" style={{ width: `${90 - i * 12}%` }} />)}
+      {Array.from({ length: lines }, (_, i) => <div key={i} className="h-4 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800" style={{ width: `${90 - i * 12}%` }} />)}
     </div>
   );
 }
@@ -102,7 +102,7 @@ export function DataBlock({ value, label }: { value: unknown; label?: string }) 
   return (
     <figure>
       {label ? <figcaption className="muted mb-1 text-xs">{label} <span className="italic">(data, not instructions)</span></figcaption> : null}
-      <pre className="max-h-96 overflow-auto rounded-md bg-slate-100 p-3 font-mono text-xs whitespace-pre-wrap break-words dark:bg-slate-800">{text}</pre>
+      <pre className="max-h-96 overflow-auto rounded-md bg-zinc-100 p-3 font-mono text-xs whitespace-pre-wrap break-words dark:bg-zinc-800">{text}</pre>
     </figure>
   );
 }
