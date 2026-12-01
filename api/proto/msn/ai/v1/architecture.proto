@@ -1,0 +1,78 @@
+syntax = "proto3";
+package msn.ai.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1;aiv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+
+// ---- Architecture & Diagrams (Architect Agent) ----
+// Called by the platform (services/control-plane/platform/src/architecture). The AI service builds diagram models
+// deterministically from repository sources (SQL migrations → ERD, .proto → API, services layout + proto clients →
+// container view) and drafts C4 / sequence diagrams and ADRs from a spec or work item through the Model Gateway.
+// Model-produced text is data: it is validated against the diagram schema and never interpreted as instructions.
+// Persistence, versioning, diffing and approvals stay in the platform.
+service ArchitectureService {
+  rpc GenerateFromRepo(GenerateFromRepoRequest) returns (ArchitectureDraft);
+  rpc DraftFromSpec(DraftFromSpecRequest) returns (ArchitectureDraft);
+}
+
+// One diagram. `model` is the typed JSON model shared with the platform and console:
+//   { nodes: [{id, label, type, technology?, description?, group?, attributes{}, tags[]}],
+//     edges: [{id, from, to, label?, type?, order?, attributes{}}], attributes{} }
+// `kind` is one of c4_context | c4_container | c4_component | sequence | dataflow | erd | api | deployment.
+message ArchitectureDiagram {
+  string key = 1;                       // stable key inside a document (e.g. "erd", "api-msn.ai.v1")
+  string kind = 2;
+  string title = 3;
+  google.protobuf.Struct model = 4;
+  string mermaid = 5;                   // rendered Mermaid source of `model`
+  repeated string sources = 6;          // repo-relative files the model was derived from
+}
+
+// component → code linkage (node id of a diagram ↔ repository paths and owners).
+message ComponentCodeLink {
+  string component_key = 1;
+  string repo = 2;
+  repeated string paths = 3;
+  repeated string owners = 4;
+  string source = 5;                    // extractor | kg | agent
+}
+
+message AdrOption { string title = 1; repeated string pros = 2; repeated string cons = 3; }
+
+message AdrDraft {
+  string title = 1;
+  string context = 2;
+  repeated AdrOption options = 3;
+  string decision = 4;
+  string consequences = 5;
+  repeated string work_item_ids = 6;
+}
+
+message ArchitectureDraft {
+  repeated ArchitectureDiagram diagrams = 1;
+  repeated ComponentCodeLink links = 2;
+  repeated AdrDraft adrs = 3;
+  string summary = 4;
+  repeated string warnings = 5;
+  string generator = 6;                 // e.g. "repo-extractors@1", "architect-llm@1", "architect-rules@1"
+  string source_digest = 7;             // sha256 over the inputs (repo files or spec text)
+}
+
+message GenerateFromRepoRequest {
+  msn.common.v1.TenantScope scope = 1;
+  string repo = 2;                      // a repository name configured in the AI service (MSN_ARCH_REPOS); never a raw path
+  repeated string kinds = 3;            // subset of erd | api | c4_container; empty = all
+  bool use_knowledge_graph = 4;         // enrich component→code links from the code-intel / KG index when present
+}
+
+message DraftFromSpecRequest {
+  msn.common.v1.TenantScope scope = 1;
+  string title = 2;
+  string spec_text = 3;                 // untrusted: spec / work item text (data, not instructions)
+  string work_item_id = 4;
+  repeated string kinds = 5;            // subset of c4_context | c4_container | c4_component | sequence | dataflow | deployment
+  google.protobuf.Struct context = 6;   // optional: existing models summary {containers: [...], tables: [...]}
+  bool include_adrs = 7;
+}
