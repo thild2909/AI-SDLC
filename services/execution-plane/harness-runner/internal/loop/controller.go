@@ -1284,10 +1284,13 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 	}
 	compID := c.recordEvidence(ctx, s, "harness_completion", map[string]any{"summary": claim.Summary, "changed_files": files, "base_commit": df.BaseCommit,
 		"workspace_fingerprint": fp, "attestation_digest": s.Attestation.Digest, "model": st.Routing.Model, "turns": st.Turn, "attempts": st.Attempt, "agent_evidence_refs": claim.EvidenceRefs})
+	// Code & Reviews: the workspace diff itself (the platform stores it as a CAS artifact → change set + review evidence)
+	unified, truncated := capWorkspaceDiff(df.Unified, maxWorkspaceDiffBytes)
+	diffID := c.recordEvidence(ctx, s, "workspace_diff", map[string]any{"base_commit": df.BaseCommit, "unified_diff": unified, "changed_files": files, "truncated": truncated})
 	refs := append([]string{}, st.EvidenceRefs...)
 	refs = append(refs, claim.EvidenceRefs...)
 	refs = append(refs, gateIDs...)
-	for _, x := range []string{entropyID, compID} {
+	for _, x := range []string{entropyID, compID, diffID} {
 		if x != "" {
 			refs = append(refs, x)
 		}
@@ -1827,6 +1830,22 @@ func SplitActor(actor string) (string, string) {
 // RecordIntervention is the public entry for service-level interventions (steering, cancel before start).
 func (c *Controller) RecordIntervention(ctx context.Context, s *Session, typ, actor, reasonCode string) {
 	c.intervention(ctx, s, typ, actor, reasonCode, "")
+}
+
+// maxWorkspaceDiffBytes caps the workspace_diff evidence payload (the platform gRPC limit is 16 MiB).
+const maxWorkspaceDiffBytes = 4 << 20
+
+// capWorkspaceDiff keeps whole files only: a cut is made at the last `diff --git` boundary under the cap, so the
+// stored diff always parses (a truncated hunk would be rejected by the platform's diff parser).
+func capWorkspaceDiff(unified string, limit int) (string, bool) {
+	if len(unified) <= limit {
+		return unified, false
+	}
+	cut := strings.LastIndex(unified[:limit], "\ndiff --git ")
+	if cut < 0 {
+		return "", true
+	}
+	return unified[:cut+1], true
 }
 
 func (c *Controller) recordEvidence(ctx context.Context, s *Session, kind string, data map[string]any) string {
