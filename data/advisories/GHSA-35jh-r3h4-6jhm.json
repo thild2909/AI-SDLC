@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/advisory.schema.json",
+  "id": "GHSA-35jh-r3h4-6jhm",
+  "ecosystem": "npm",
+  "package": "lodash",
+  "ranges": [
+    {
+      "introduced": "0",
+      "fixed": "4.17.21"
+    }
+  ],
+  "severity": "high",
+  "summary": "Command injection in lodash template()",
+  "aliases": [
+    "CVE-2021-23337"
+  ],
+  "references": [
+    "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
+  ],
+  "published": "2021-02-15"
+}

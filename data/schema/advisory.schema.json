@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/data/advisory.schema.json",
+  "$defs": {
+    "AffectedRange": {
+      "additionalProperties": false,
+      "properties": {
+        "introduced": {
+          "default": "0",
+          "description": "first affected version (inclusive); 0 = all earlier",
+          "title": "Introduced",
+          "type": "string"
+        },
+        "fixed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "first fixed version (exclusive upper bound)",
+          "title": "Fixed"
+        },
+        "last_affected": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "last affected version (inclusive) when no fix exists",
+          "title": "Last Affected"
+        }
+      },
+      "title": "AffectedRange",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One security advisory of the offline list (OSV-like).",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "relative path of this JSON Schema (editor support)"
+    },
+    "id": {
+      "description": "advisory id (GHSA-…, CVE-…); equals the file name",
+      "pattern": "^[A-Z]+-[A-Za-z0-9-]+$",
+      "title": "Id",
+      "type": "string"
+    },
+    "ecosystem": {
+      "enum": [
+        "npm",
+        "pypi",
+        "go",
+        "cargo"
+      ],
+      "title": "Ecosystem",
+      "type": "string"
+    },
+    "package": {
+      "minLength": 1,
+      "title": "Package",
+      "type": "string"
+    },
+    "ranges": {
+      "items": {
+        "$ref": "#/$defs/AffectedRange"
+      },
+      "minItems": 1,
+      "title": "Ranges",
+      "type": "array"
+    },
+    "severity": {
+      "enum": [
+        "critical",
+        "high",
+        "medium",
+        "low"
+      ],
+      "title": "Severity",
+      "type": "string"
+    },
+    "summary": {
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "aliases": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+    },
+    "references": {
+      "items": {
+        "type": "string"
+      },
+      "title": "References",
+      "type": "array"
+    },
+    "published": {
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+      "title": "Published",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "ecosystem",
+    "package",
+    "ranges",
+    "severity",
+    "summary",
+    "published"
+  ],
+  "title": "Advisory",
+  "type": "object"
+}

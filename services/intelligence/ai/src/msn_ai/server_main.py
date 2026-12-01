@@ -339,10 +339,11 @@ def registrars() -> list[Registrar]:
     from msn_ai.memory import grpc_service as memory_grpc
     from msn_ai.verification import grpc_service as verification_grpc
     from msn_ai.architecture import grpc_service as architecture_grpc
+    from msn_ai.review import grpc_service as review_grpc
 
     return [product.register, agents.register, decision.register, memory_grpc.register, context_grpc.register,
             knowledge_grpc.register, verification_grpc.register, evaluation_grpc.register,
-            architecture_grpc.register]
+            architecture_grpc.register, review_grpc.register]
 
 
 @dataclass

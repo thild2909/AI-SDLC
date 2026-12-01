@@ -1,0 +1,25 @@
+{
+  "$schema": "../schema/advisory.schema.json",
+  "id": "GHSA-wf5p-g6vw-rhxx",
+  "ecosystem": "npm",
+  "package": "axios",
+  "ranges": [
+    {
+      "introduced": "0.8.1",
+      "fixed": "0.28.0"
+    },
+    {
+      "introduced": "1.0.0",
+      "fixed": "1.6.0"
+    }
+  ],
+  "severity": "medium",
+  "summary": "Axios Cross-Site Request Forgery: XSRF-TOKEN leaked to third-party hosts",
+  "aliases": [
+    "CVE-2023-45857"
+  ],
+  "references": [
+    "https://github.com/advisories/GHSA-wf5p-g6vw-rhxx"
+  ],
+  "published": "2023-11-08"
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/advisory.schema.json",
+  "id": "GHSA-27h2-hvpr-p74q",
+  "ecosystem": "npm",
+  "package": "jsonwebtoken",
+  "ranges": [
+    {
+      "introduced": "0",
+      "fixed": "9.0.0"
+    }
+  ],
+  "severity": "high",
+  "summary": "jsonwebtoken unrestricted key type could lead to legacy keys usage / insecure verification",
+  "aliases": [
+    "CVE-2022-23529"
+  ],
+  "references": [
+    "https://github.com/advisories/GHSA-27h2-hvpr-p74q"
+  ],
+  "published": "2022-12-21"
+}

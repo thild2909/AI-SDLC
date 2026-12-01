@@ -24,12 +24,14 @@ def registry() -> dict[Path, SchemaGen]:
     from msn_ai.evaluation.catalog import configs, se_memory, tasks
     from msn_ai.evaluation.models import BenchmarkTask, SeMemoryScenario
     from msn_ai.memory import profiles
+    from msn_ai.review import sca as review_sca
 
     schemas: dict[str, tuple[type[Any], str]] = {
         tasks.SCHEMA: (BenchmarkTask, tasks.SCHEMA),
         se_memory.SCHEMA: (SeMemoryScenario, se_memory.SCHEMA),
         configs.SCHEMA: (configs.BenchConfig, configs.SCHEMA),
         profiles.SCHEMA: (profiles.RequirementProfile, profiles.SCHEMA),
+        review_sca.SCHEMA: (review_sca.Advisory, review_sca.SCHEMA),
         context_templates.SCHEMA: (context_templates.ContextTemplate, context_templates.SCHEMA),
     }
     out: dict[Path, SchemaGen] = {agents_dir() / "schema" / "role.schema.json": role_json_schema}

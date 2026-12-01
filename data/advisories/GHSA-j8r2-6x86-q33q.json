@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/advisory.schema.json",
+  "id": "GHSA-j8r2-6x86-q33q",
+  "ecosystem": "pypi",
+  "package": "requests",
+  "ranges": [
+    {
+      "introduced": "2.3.0",
+      "fixed": "2.31.0"
+    }
+  ],
+  "severity": "medium",
+  "summary": "Requests leaks Proxy-Authorization headers on HTTPS redirects",
+  "aliases": [
+    "CVE-2023-32681"
+  ],
+  "references": [
+    "https://github.com/advisories/GHSA-j8r2-6x86-q33q"
+  ],
+  "published": "2023-05-22"
+}

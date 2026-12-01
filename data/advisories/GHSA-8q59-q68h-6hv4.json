@@ -1,0 +1,21 @@
+{
+  "$schema": "../schema/advisory.schema.json",
+  "id": "GHSA-8q59-q68h-6hv4",
+  "ecosystem": "pypi",
+  "package": "pyyaml",
+  "ranges": [
+    {
+      "introduced": "0",
+      "fixed": "5.4"
+    }
+  ],
+  "severity": "critical",
+  "summary": "Improper input validation in PyYAML full_load allows arbitrary code execution",
+  "aliases": [
+    "CVE-2020-14343"
+  ],
+  "references": [
+    "https://github.com/advisories/GHSA-8q59-q68h-6hv4"
+  ],
+  "published": "2021-03-25"
+}
