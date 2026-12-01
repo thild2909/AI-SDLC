@@ -1,4 +1,4 @@
--- 0012 agents: schema for the LangGraph Postgres checkpointer (services/intelligence/ai msn_ai.agents, FeatureGraph).
+-- 0012 agents: schema for the LangGraph Postgres checkpointer (services/ai msn_ai.agents, FeatureGraph).
 -- LangGraph creates and migrates its own tables (checkpoints, checkpoint_blobs, checkpoint_writes,
 -- checkpoint_migrations) via PostgresSaver.setup(); sessions use `search_path=langgraph` and role aeip_app, so the
 -- tables are created here and owned by aeip_app. Idempotent (safe to re-run).

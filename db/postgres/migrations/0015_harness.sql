@@ -1,7 +1,7 @@
 -- 0015 harness runtime: harness sessions (StartTask idempotency, resume across runner restarts) and the
--- side-effect ledger (reconcile by idempotency key after a crash). Owned by services/execution-plane/harness-runner (Go).
+-- side-effect ledger (reconcile by idempotency key after a crash). Owned by services/harness-runner (Go).
 -- Complements exec.agent_runs / tool_invocations / checkpoints / journal / task_fences from 0009.
--- Idempotent (IF NOT EXISTS / guarded policies) so it can be applied by tests before tools/migrate.py runs.
+-- Idempotent (IF NOT EXISTS / guarded policies) so it can be applied by tests before scripts/migrate.py runs.
 
 CREATE TABLE IF NOT EXISTS exec.harness_sessions (
   session_id text PRIMARY KEY,

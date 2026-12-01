@@ -1,4 +1,4 @@
--- 0016 tools: Universal Tool Gateway (services/control-plane/tool-gateway) — idempotent invocations + fencing (Reconcile RPC),
+-- 0016 tools: Universal Tool Gateway (services/tool-gateway) — idempotent invocations + fencing (Reconcile RPC),
 -- overflow blobs for the 80 KB response budget (evidence://tool-output/…), single-use policy decision tokens,
 -- health regression alerts. Extends the tools.* tables created in 0007. Written to be re-runnable (IF NOT EXISTS).
 

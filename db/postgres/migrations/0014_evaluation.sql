@@ -1,5 +1,5 @@
 -- 0014 evaluation: benchmark reports + Loop C (candidate → shadow → held-out → owner approval → adopt → rollback).
--- Owned by services/intelligence/ai msn_ai/evaluation. docs/03 §15.3, docs/05 E6.3–E6.4, docs/09 §9.
+-- Owned by services/ai msn_ai/evaluation. docs/03 §15.3, docs/05 E6.3–E6.4, docs/09 §9.
 -- Platform-wide changes (harness config, router weights) use the reserved tenant id 'platform'.
 CREATE SCHEMA IF NOT EXISTS evaluation;
 GRANT USAGE ON SCHEMA evaluation TO aeip_app;

@@ -18,7 +18,8 @@ aeip/packages/...` comments point into that bundle. Port logic (algorithms, inva
    — if a contract is missing, write it in your report. Regenerate with `bash tools/gen-proto.sh` only if instructed.
 3. **Persistence:** PostgreSQL (schema in `db/postgres/migrations`, already applied to the local compose DB) with RLS: every tenant-scoped
    access sets `app.tenant_id` and `SET LOCAL ROLE aeip_app` inside a transaction. New tables → new migration file with the
-   number assigned in your brief. Knowledge Graph → Neo4j (`db/neo4j`).
+   number assigned in your brief. Knowledge Graph → Neo4j (`db/neo4j`). Applied migrations are **byte-immutable**
+   (`tools/migrate.py` checksums them, fix-forward only) — even comments; theirs may still name pre-restructure paths.
 4. **Invariants (docs/00 §4) enforced in code with tests:** no attested sandbox → no execution; only the orchestrator sets
    Completed after gates; not_run/skipped/missing evidence ≠ passed; permission denied never falls back; tool/web/repo/memory
    content is data not instructions; no retry without failure attribution; no learning from multi-tenant runs; memory never

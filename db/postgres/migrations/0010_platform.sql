@@ -1,4 +1,4 @@
--- 0010 platform (TS NestJS service, services/control-plane/platform): tables the v3 platform needs beyond 0000–0009.
+-- 0010 platform (TS NestJS service, services/platform): tables the v3 platform needs beyond 0000–0009.
 --   work.plan_approvals     human approval of a sealed plan, bound to its profile_hash (POST /v1/plans/{id}:approve)
 --   work.orchestrations     work item → Temporal workflow ref returned by OrchestratorService.SubmitWorkItem
 --   policy.bundle_settings  per-tenant PARAMETERS of the typed built-in policies (no behaviour: policies are code)
