@@ -23,6 +23,8 @@ import type { PolicyService } from '../policy/policy.service.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
 import type { SpecService } from '../work/specs.service.js';
+import type { DeploymentService } from '../deployments/deployments.service.js';
+import { releaseServiceHandlers } from '../deployments/grpc.js';
 import {
   OK_ERROR, autonomyFromProto, decidedByToProto, errorToProto, jsonToStruct, proofToProto, riskTierFromProto, roleFromProto, sideEffectFromProto, structToJson,
   type ProtoStruct,
@@ -33,6 +35,8 @@ import { toServiceError } from './status.js';
 export interface GrpcDeps {
   policy: PolicyService; evidence: EvidenceService; workItems: WorkItemService; workflows: WorkflowService; specs: SpecService; inbox: InboxService;
   interventions: InterventionLogger; lifecycle: LifecycleService; events: PgEventStore; metrics?: Metrics; token?: string;
+  /** Deployments (release management): serves msn.platform.v1.ReleaseService when wired. */
+  deployments?: DeploymentService;
 }
 type Scope = { tenantId?: string; projectId?: string; principal?: string; role?: string };
 type Req = Record<string, unknown>;
@@ -389,6 +393,10 @@ export class PlatformGrpcServer {
     server.addService(serviceCtor(protos, 'msn.platform.v1.WorkService').service, h.work as unknown as grpc.UntypedServiceImplementation);
     server.addService(serviceCtor(protos, 'msn.platform.v1.InboxService').service, h.inbox as unknown as grpc.UntypedServiceImplementation);
     server.addService(serviceCtor(protos, 'msn.platform.v1.EventService').service, h.events as unknown as grpc.UntypedServiceImplementation);
+    if (this.d.deployments) {
+      const rel = releaseServiceHandlers(this.d.deployments, (m, fn) => this.wrap('ReleaseService', m, fn), (fn) => this.inband(fn));
+      server.addService(serviceCtor(protos, 'msn.platform.v1.ReleaseService').service, rel as unknown as grpc.UntypedServiceImplementation);
+    }
     this.port = await new Promise<number>((resolve, reject) => server.bindAsync(`${host}:${port}`, grpc.ServerCredentials.createInsecure(), (e, p) => (e ? reject(e) : resolve(p))));
     this.server = server;
     return this.port;

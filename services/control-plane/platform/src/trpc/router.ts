@@ -10,6 +10,7 @@ import { HTTP_STATUS, toPlatformError } from '../common/errors.js';
 import type { ApiFacade, Caller } from '../api/facade.js';
 import * as S from '../api/schemas.js';
 import { architectureRouter } from './architecture.router.js';
+import { deploymentsRouter } from './deployments.router.js';
 
 export interface TrpcContext { facade: ApiFacade; auth?: AuthContext; authError?: unknown; draining?: boolean }
 
@@ -106,6 +107,7 @@ export const appRouter = t.router({
     reconstruct: withRoles('lead', 'admin', 'auditor').input(z.object({ executionId: S.Id })).query(({ ctx, input }) => ctx.facade.reconstruct(ctx.caller, input.executionId)),
   }),
   architecture: architectureRouter({ t, authed, withRoles }),
+  deployments: deploymentsRouter({ t, authed, withRoles }),
 });
 
 export type AppRouter = typeof appRouter;

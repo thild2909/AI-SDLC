@@ -75,7 +75,8 @@ export function evaluateGate(input: GateEvaluationInput): GateEvaluation {
   }
   const approvals = input.approvals ?? [];
   for (const action of req.requiredApprovalActions) {
-    const ok = approvals.some((a) => a.action === action && approvalValid(a, now));
+    // `release` is satisfied by the work-item release approval the orchestrator requests (`release:<workItemId>`)
+    const ok = approvals.some((a) => (a.action === action || a.action.startsWith(`${action}:`)) && approvalValid(a, now));
     const viaEvidence = gate === 'G0' && eligible.some((e) => e.method === 'discovery_signoff' && e.authority === 'human_review' && countsAsPassed(e));
     if (!ok && !viaEvidence) blockers.push(`missing approved approval: ${action}`);
   }

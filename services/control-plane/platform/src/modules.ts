@@ -3,7 +3,7 @@
  * modules wire them with factory providers. Interfaces use symbol tokens (src/tokens.ts) so tests can override
  * GUARD_CLIENT / ORCHESTRATOR_CLIENT / BLOB_STORE / OUTBOX_SINK with fakes.
  */
-import { Global, Inject, Injectable, Module, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { Global, Inject, Injectable, Module, Optional, type OnApplicationBootstrap, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { resolve } from 'node:path';
 import pino from 'pino';
 import { loadConfig, type PlatformConfig } from './config/config.js';
@@ -37,6 +37,7 @@ import { KpiService } from './kpi/kpi.service.js';
 import { AuditService } from './kpi/audit.service.js';
 import { LifecycleService, OrchestrationStore } from './lifecycle/lifecycle.service.js';
 import { ApiFacade } from './api/facade.js';
+import { DeploymentService } from './deployments/deployments.service.js';
 import { PlatformGrpcServer } from './grpc/server.js';
 import { InboxSweeper, LeaseReaper, OutboxRelay } from './workers.js';
 import { BLOB_STORE, CLOCK, GUARD_CLIENT, JWKS_PROVIDER, LOGGER, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
@@ -233,8 +234,10 @@ export class GrpcHost implements OnModuleInit, OnApplicationBootstrap, OnApplica
     @Inject(PLATFORM_CONFIG) private readonly cfg: PlatformConfig, @Inject(PolicyService) policy: PolicyService, @Inject(EvidenceService) evidence: EvidenceService,
     @Inject(WorkItemService) workItems: WorkItemService, @Inject(WorkflowService) workflows: WorkflowService, @Inject(SpecService) specs: SpecService, @Inject(InboxService) inbox: InboxService,
     @Inject(InterventionLogger) interventions: InterventionLogger, @Inject(LifecycleService) lifecycle: LifecycleService, @Inject(PgEventStore) events: PgEventStore, @Inject(Metrics) metrics: Metrics,
+    // deployments (global DeploymentsModule): serves ReleaseService when the module is part of the app
+    @Optional() @Inject(DeploymentService) deployments?: DeploymentService,
   ) {
-    this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}) }, cfg.MSN_PROTO_DIR);
+    this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}) }, cfg.MSN_PROTO_DIR);
   }
   onModuleInit() { /* protos are loaded on start */ }
   async onApplicationBootstrap() { await this.server.start(this.cfg.MSN_PLATFORM_GRPC_HOST, this.cfg.MSN_PLATFORM_GRPC_PORT); }

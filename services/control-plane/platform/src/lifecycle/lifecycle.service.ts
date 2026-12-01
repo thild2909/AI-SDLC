@@ -17,7 +17,7 @@ import type { EventSink } from '../events/sink.js';
 import type { EvidenceService } from '../evidence/evidence.service.js';
 import { principalRef, type InboxService } from '../inbox/inbox.service.js';
 import type { InterventionLogger } from '../inbox/interventions.js';
-import type { ApprovalPackage } from '../inbox/types.js';
+import type { ApprovalPackage, ApprovalRow } from '../inbox/types.js';
 import type { PolicyService } from '../policy/policy.service.js';
 import { evaluateGateSummary, gateSummaryHash } from '../work/gate-summary.js';
 import type { ProjectService } from '../work/projects.service.js';
@@ -44,7 +44,13 @@ export class OrchestrationStore {
 
 export interface IntakeInput { projectId: string; kind: WorkItemKind; title: string; description?: string; riskTier?: RiskTier; autonomy?: AutonomyLevel; touchedPaths?: string[]; repoRef?: string; baseCommit?: string }
 
+export type ApprovalListener = (tenantId: string, approval: ApprovalRow, inboxItemId: string, actor: string, comment: string) => Promise<boolean>;
+
 export class LifecycleService {
+  private readonly approvalListeners: ApprovalListener[] = [];
+  /** A module that owns an approval action routes final decisions itself (returns true when it handled the approval). */
+  addApprovalListener(fn: ApprovalListener): void { this.approvalListeners.push(fn); }
+
   constructor(private readonly d: {
     workItems: WorkItemService; specs: SpecService; workflows: WorkflowService; projects: ProjectService; evidence: EvidenceService;
     inbox: InboxService; interventions: InterventionLogger; policy: PolicyService; orchestrator: OrchestratorClient; orchestrations: OrchestrationStore; events: EventSink;
@@ -236,8 +242,11 @@ export class LifecycleService {
         if (pkg.policyDecisionId) await this.d.policy.resolveAsk(tenantId, pkg.policyDecisionId, r.approval.decision === 'approved', principalRef(by)).catch((e) => this.d.logger?.warn('resolveAsk failed', { error: String(e) }));
         // the Go workflow waits on `spec_approved` for `spec:` approvals, `plan_approved` for `plan:` approvals and
         // `approval_decided` for release approvals / escalations; `inbox_item_id` keys the signal to the pending item
+        // modules owning an approval action (deployments: `deploy:`) route the decision to their own workflow
+        let routed = false;
+        for (const l of this.approvalListeners) if (await l(tenantId, r.approval, itemId, principalRef(by), body.rationale ?? '')) routed = true;
         const name: SignalName = a.action.startsWith('spec:') ? 'spec_approved' : a.action.startsWith('plan:') ? 'plan_approved' : 'approval_decided';
-        await this.signal(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)), name, {
+        if (!routed) await this.signal(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)), name, {
           inbox_item_id: itemId, approved: r.approval.decision === 'approved', decision: r.approval.decision, comment: body.rationale ?? '',
           approvalId: a.approvalId, action: a.action, packageHash: a.packageHash, recordHash: r.record?.recordHash ?? null, taskId: a.taskId ?? null,
         }, principalRef(by));
