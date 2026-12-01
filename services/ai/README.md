@@ -284,3 +284,21 @@ unreachable. tree-sitter grammars are fetched once by `tree_sitter_language_pack
 - RAG vectors are in-memory per process (pgvector table not added: migration number reserved for evaluation); the code-index
   registry used by `SymbolExists` is per process — `IndexRepository` must run in the same process before symbol checks.
 - Neo4j traversal uses variable-length paths with validity predicates; very dense graphs may need APOC path expanders.
+
+## Process entrypoint & integration notes (system integration, 2026-12)
+
+- `python -m msn_ai` (`msn_ai/server_main.py`): ONE gRPC server (`MSN_GRPC_PORT`, 50051) with IntelligenceService,
+  AgentGraphService, MemoryService, ContextService, KnowledgeService, AttributionService, EvaluationService (Decision Plane
+  in-process) and the FastAPI app (`msn_ai/http_api.py`, `MSN_HTTP_PORT`, 8090): `/healthz`, `/readyz`, `GET /v1/memory`,
+  `GET /v1/memory/{id}:explain`, `POST /v1/memory/{id}:transition`, `POST /v1/memory:forget`, `GET /v1/memory/metrics`,
+  `GET /v1/skills` (bearer = platform dev tokens `MSN_AUTH_DEV_TOKENS` or `MSN_SERVICE_TOKEN` + `x-msn-tenant`).
+  `core.server.build_server(..., return_port=True)` returns the bound port (port 0 = ephemeral).
+- Shared deps (`AiDeps`): KG (Neo4j; `MSN_KG_STORE=memory` for process-local) → memory graph signal (`KgMemoryGraph`) and
+  context graph/code providers (`KgContextGraph`, `KgCodeProvider`, tenant from the request via `TenantScopedContextEngine`);
+  memory store failure domain → attribution `FailureMemory`; `KnowledgeSymbolIndex` → attribution; `RecordingHarness`
+  (retries `UNAVAILABLE` from a restarting runner, records work_item→task→agent_run→evidence in the KG).
+  `MSN_EMBEDDING_MODE=hashing|gateway`, `MSN_AGENT_BUILDER_ADAPTER` / `MSN_AGENT_VERIFIER_ADAPTER`.
+- Fixes: `contract_hash` is computed exactly like the harness (`agents.harness.contract_hash`, canonical protojson; golden test);
+  `CaptureTaskEnd` maps harness outcomes (`ready_for_verification` → success, others → failure); a `PAUSED` outcome without an
+  inbox item re-requests a lease and resumes (no human question); DSPy uses chat completions (`model_type="chat"`) with a
+  service tenant header (`MSN_LLM_SERVICE_TENANT`).

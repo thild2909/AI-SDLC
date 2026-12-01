@@ -28,6 +28,21 @@ export interface EvidenceSubjectContext {
 export interface EvidenceContextResolver {
   forTask(tenantId: string, taskId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   forWorkItem(tenantId: string, workItemId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
+  /** Optional: tasks of the work item's plan (pre-production G6 for tiers that do not require production proof). */
+  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; status: string }[]>;
+}
+
+/** Check ids used by the harness (`lint`, `unit`, `unit:AC-1`, `unit_tests`, …) → evidence method (proof level table). */
+export function checkMethod(checkId: string): string {
+  const prefix = checkId.includes(':') ? checkId.slice(0, checkId.indexOf(':')) : checkId;
+  const m: Record<string, string> = {
+    lint: 'lint', typecheck: 'typecheck', static: 'static_analysis', static_analysis: 'static_analysis',
+    unit: 'unit_test', unit_test: 'unit_test', unit_tests: 'unit_test', integration: 'integration_test', integration_test: 'integration_test',
+    integration_tests: 'integration_test', api: 'api_test', api_test: 'api_test', e2e: 'e2e', visual: 'visual', a11y: 'a11y',
+    security: 'security_scan', security_scan: 'security_scan', secret_scan: 'secret_scan', secrets_scan: 'secret_scan', sast: 'sast', sca: 'sca',
+    evidence_review: 'review',
+  };
+  return m[prefix] ?? prefix;
 }
 
 export interface GatesEvaluation { gates: GateResult[]; summary: GateSummary; allPassed: boolean; summaryHash: string }
@@ -214,6 +229,13 @@ export class EvidenceService {
           ...(opts.requirements?.[gate] ? { requirements: opts.requirements[gate] } : external && gate === 'G1' ? { requirements: { requiredMethods: ['spec_replay'] } } : {}),
           ...(external && !subject.taskId ? { skipAcProof: true } : {}),
         });
+        if (gate === 'G6' && !subject.taskId && external && !TIER_PROFILES[tier].requiredGates.includes('G6') && ev.result.status !== 'passed' && ev.result.status !== 'waived') {
+          // Pre-production "Verified Done" (tiers whose profile does not require G6): no production telemetry exists for
+          // T0–T2, so G6 holds when EVERY task of the plan is completed and its latest task gates all passed (ACs were
+          // proven per task by G3). Production evidence, when bound, is still honoured above; T3+ always needs it.
+          const pre = await this.preProductionG6(ctx, tenantId, subject.workItemId, tier);
+          ev.result = { ...ev.result, status: pre.status, evidenceIds: pre.evidenceIds, evidenceVersions: {}, reasons: pre.reasons, ...(pre.status === 'passed' ? { proofLevel: TIER_PROFILES[tier].minProofLevel } : {}) };
+        }
         await this.repo.insertGateResult(ctx, ev.result);
         await this.events.emit({ eventType: 'verification.gate_evaluated', tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, actor: 'system:gates', payload: { gate, status: ev.result.status, proofLevel: ev.result.proofLevel ?? null, gateResultId: ev.result.gateResultId, waiverApprovalId: ev.result.waiverApprovalId ?? null } }, ctx);
         results.push(ev.result);
@@ -222,6 +244,52 @@ export class EvidenceService {
       return { gates: results, summary: full, allPassed: evaluateGateSummary(full).passed, summaryHash: gateSummaryHash(full) };
     });
   }
+
+  private async preProductionG6(ctx: TxContext, tenantId: string, workItemId: string, tier: RiskTier): Promise<{ status: GateResult['status']; evidenceIds: string[]; reasons: string[] }> {
+    const tasks = this.contexts.tasksOfWorkItem ? await this.contexts.tasksOfWorkItem(tenantId, workItemId, ctx) : [];
+    if (!tasks.length) return { status: 'blocked', evidenceIds: [], reasons: ['BLOCK no passing production telemetry/canary/smoke evidence and no planned tasks to verify'] };
+    const reasons: string[] = []; const evidenceIds = new Set<string>(); let failed = false; let blocked = false;
+    for (const t of tasks) {
+      if (t.status === 'cancelled') continue;
+      if (t.status !== 'completed') { blocked = true; reasons.push(`BLOCK task ${t.taskId} is ${t.status}`); continue; }
+      const latest = new Map<Gate, GateResult>();
+      for (const g of await this.repo.listGateResults(ctx, { taskId: t.taskId })) latest.set(g.gate, g);
+      for (const g of taskGates(tier)) {
+        const r = latest.get(g);
+        if (!r) { blocked = true; reasons.push(`BLOCK task ${t.taskId} gate ${g} not evaluated`); continue; }
+        if (r.status === 'failed') { failed = true; reasons.push(`FAIL task ${t.taskId} gate ${g} failed`); }
+        else if (r.status !== 'passed' && !(r.status === 'waived' && r.waiverApprovalId)) { blocked = true; reasons.push(`BLOCK task ${t.taskId} gate ${g} is ${r.status}`); }
+        for (const id of r.evidenceIds) evidenceIds.add(id);
+      }
+    }
+    const status = failed ? 'failed' : blocked ? 'blocked' : 'passed';
+    if (status === 'passed') reasons.push(`pre-production done: ${tasks.length} task(s) completed with passing ${taskGates(tier).join('/')} (tier ${tier} does not require production proof)`);
+    return { status, evidenceIds: [...evidenceIds].sort(), reasons };
+  }
+
+  /**
+   * Status of harness check ids (`lint`, `unit:AC-1`, …) for a task, from `check_result` evidence bound to it
+   * (params.check_id). Used by EvaluateGates when the harness asks for required checks not run in-session.
+   * Only a trustworthy current pass is `passed`; nothing recorded ⇒ `not_run` (never passed).
+   */
+  checkStatuses(tenantId: string, taskId: string, checkIds: string[]): Promise<{ gate: string; status: string; evidenceIds: string[]; reasons: string[] }[]> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const bindings = (await this.repo.listBindings(ctx, { targetKind: TargetKind.TASK, targetId: taskId, includeWithdrawn: true })).filter((b) => b.withdrawnAt === undefined);
+      const evidence = await this.repo.getEvidenceMany(ctx, [...new Set(bindings.map((b) => b.evidenceId))]);
+      const latest = await this.repo.latestVersions(ctx, evidence.map((e) => e.lineageKey));
+      return checkIds.map((id) => {
+        const cands = evidence.filter((e) => String(e.params.check_id ?? '') === id && e.evidenceVersion >= (latest[e.lineageKey] ?? e.evidenceVersion))
+          .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+        const e = cands.pop();
+        if (!e) return { gate: id, status: 'not_run', evidenceIds: [], reasons: [`no check_result evidence for ${id}`] };
+        const passed = e.result === 'passed' && e.confidence !== 'inferred' && e.authority !== 'model_reasoning';
+        return { gate: id, status: passed ? 'passed' : e.result === 'passed' ? 'not_run' : e.result, evidenceIds: [e.evidenceId], reasons: [`${e.method} ${e.result} (${e.evidenceId})`] };
+      });
+    });
+  }
+
+  /** Task subject (tier, spec id, ACs) — used to bind harness evidence to spec-qualified ACs. */
+  subjectForTask(tenantId: string, taskId: string) { return this.contexts.forTask(tenantId, taskId); }
 
   /** Latest stored result per tier-required gate (what the orchestrator's completion request must match). */
   private async summaryFrom(ctx: TxContext, subject: EvidenceSubjectContext, tier: RiskTier): Promise<GateSummary> {

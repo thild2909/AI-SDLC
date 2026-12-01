@@ -1,0 +1,408 @@
+"""MSN AI SDLC local dev stack: build, start, stop, status and logs for every service as a local process.
+
+Infrastructure (Postgres, Neo4j, Redis, NATS, Temporal, S3) comes from deploy/local/docker-compose.yml and must already be
+running. Usage (from the repo root, with the uv venv):
+
+    .venv/Scripts/python.exe scripts/devstack.py build            # go build, cargo build --release, pnpm build
+    .venv/Scripts/python.exe scripts/devstack.py start [svc ...]  # migrate + start (dependency order) + wait healthy
+    .venv/Scripts/python.exe scripts/devstack.py status
+    .venv/Scripts/python.exe scripts/devstack.py logs <svc> [-n 80]
+    .venv/Scripts/python.exe scripts/devstack.py restart <svc>
+    .venv/Scripts/python.exe scripts/devstack.py kill <svc>       # hard kill (crash simulation, no graceful drain)
+    .venv/Scripts/python.exe scripts/devstack.py stop [svc ...]
+    .venv/Scripts/python.exe scripts/devstack.py env <svc>        # print the environment a service runs with
+
+State lives in .devstack/: pids/<svc>.pid, logs/<svc>.log, bin/ (Go binaries), workspaces/ (harness sandboxes),
+model-gateway.mock.json (offline LiteLLM mock_response deployments).
+
+Local profile (documented deviations from production):
+* model-gateway runs the REAL gateway with `mock_response` deployments (no provider keys); the AI service uses it
+  (MSN_LLM_MODE=gateway) — DSPy / judge outputs are not parseable, so every model-backed step falls back to its rule twin.
+  Embeddings use the deterministic hashing embedder (MSN_EMBEDDING_MODE=hashing): the mock has no 256-d vectors.
+* harness-runner: Docker sandbox driver (alpine/git pinned by digest; git is needed for the workspace diff) with MSN_HARNESS_ALLOW_WEAKER_ISOLATION=true
+  (runc accepted for microvm profiles) and the contract-driven MockExecutor (MSN_HARNESS_ALLOW_MOCK=true,
+  adapter "mock"). Set MSN_DEVSTACK_SANDBOX=fake to use the FakeDriver when Docker images are unavailable.
+* Dev auth tokens (MSN_AUTH_DEV_TOKENS) for two tenants: `dev-acme` / `dev-acme-approver` (tenant acme) and
+  `dev-globex` (tenant globex).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+STATE = ROOT / ".devstack"
+PIDS, LOGS, BIN, WS = STATE / "pids", STATE / "logs", STATE / "bin", STATE / "workspaces"
+IS_WIN = os.name == "nt"
+PY = str(ROOT / ".venv" / ("Scripts/python.exe" if IS_WIN else "bin/python"))
+EXE = ".exe" if IS_WIN else ""
+
+DB_URL = "postgresql://msn:msn_dev_password@localhost:15432/msn"
+DEV_TOKENS = ("dev-acme=acme:ann:admin|lead|member,dev-acme-approver=acme:bob:approver|lead|member,"
+              "dev-acme-viewer=acme:vic:viewer,dev-globex=globex:gus:admin|lead|member|approver")
+SERVICE_TOKEN = "dev-service-token"
+GATEWAY_MOCK_CONFIG = {
+    "providers": [{"id": "mock", "kind": "ollama", "api_base": "http://127.0.0.1:9", "region": "local", "zdr": True,
+                   "posture": 100}],
+    "models": {
+        "mock-chat": {"deployments": [{"provider": "mock", "model": "mock-chat", "litellm_params": {
+            "mock_response": "{\"note\": \"offline mock deployment (devstack)\"}"}}]},
+        "mock-embed": {"mode": "embedding", "deployments": [{"provider": "mock", "model": "mock-embed",
+                                                              "litellm_params": {"mock_response": [0.0]}}]},
+    },
+    "tiers": {"msn-fast": ["mock-chat"], "msn-balanced": ["mock-chat"], "msn-frontier": ["mock-chat"],
+              "msn-local": ["mock-chat"], "msn-embed": ["mock-embed"]},
+    "model_aliases": {"claude-*": "msn-balanced", "gpt-*": "msn-balanced"},
+    "allow_unknown_tenants": True,
+}
+
+
+@dataclass
+class Svc:
+    name: str
+    cmd: list[str]
+    cwd: Path
+    env: dict[str, str]
+    health: list[str]                 # "http://…" (2xx) | "grpc://host:port[/service]" | "tcp://host:port"
+    deps: list[str] = field(default_factory=list)
+    timeout: float = 120.0
+
+
+def _sandbox_image() -> str:
+    """alpine/git pinned by digest: the harness needs `git` in the sandbox for the workspace diff."""
+    try:
+        out = subprocess.run(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", "alpine/git:latest"],
+                             capture_output=True, text=True, timeout=20)
+        if out.returncode == 0 and "@sha256:" in out.stdout:
+            return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def services() -> dict[str, Svc]:
+    common = {"MSN_ENV": "local", "MSN_DATABASE_URL": DB_URL, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
+    sandbox = os.environ.get("MSN_DEVSTACK_SANDBOX", "docker")
+    harness_env = {
+        **common, "MSN_HARNESS_PORT": "50061", "MSN_HARNESS_METRICS_PORT": "9465", "MSN_HARNESS_HOOK_PORT": "8461",
+        "MSN_PLATFORM_GRPC_ADDR": "localhost:50071", "MSN_TOOL_GATEWAY_GRPC_ADDR": "localhost:50081",
+        "MSN_GUARD_GRPC_ADDR": "localhost:50091", "MSN_AI_GRPC_ADDR": "localhost:50051",
+        "MSN_HARNESS_ALLOW_MOCK": "true", "MSN_HARNESS_MOCK_SCRIPT": "contract", "MSN_HARNESS_DEFAULT_ADAPTER": "mock",
+        "MSN_HARNESS_SANDBOX_DRIVER": sandbox, "MSN_HARNESS_ALLOW_WEAKER_ISOLATION": "true",
+        "MSN_HARNESS_WORKSPACE_ROOT": str(WS), "MSN_HARNESS_WORKSPACE_GIT_INIT": "true",
+        "MSN_HARNESS_ATTESTATION_KEY": "devstack-attestation-key-0001",
+        "MSN_HARNESS_MAX_SESSIONS": "8", "MSN_HARNESS_SHUTDOWN_GRACE": "20s", "MSN_HARNESS_INTERRUPT_GRACE": "5s",
+    }
+    img = _sandbox_image() if sandbox == "docker" else ""
+    if img:
+        for prof in ("READONLY_ANALYSIS", "DEV_BUILD", "BROWSER_QA", "DEPLOY_RUNNER"):
+            harness_env[f"MSN_HARNESS_IMAGE_{prof}"] = img
+    return {
+        "guard": Svc("guard", [str(ROOT / "services/guard/target/release" / f"msn-guard{EXE}")], ROOT / "services/guard",
+                     {**common, "MSN_GUARD_PORT": "50091", "MSN_GUARD_HOST": "127.0.0.1"},
+                     ["grpc://localhost:50091/msn.guard.v1.GuardService"]),
+        "model-gateway": Svc("model-gateway", [PY, "-m", "msn_model_gateway"], ROOT,
+                             {**common, "MSN_MODEL_GATEWAY_PORT": "4000", "MSN_MODEL_GATEWAY_HOST": "127.0.0.1",
+                              "MSN_MODEL_GATEWAY_CONFIG_FILE": str(STATE / "model-gateway.mock.json"),
+                              "MSN_MODEL_GATEWAY_SERVICE_TOKENS": "ai:dev-token,harness:dev-token-harness",
+                              "MSN_GUARD_ADDR": "localhost:50091"},
+                             ["http://localhost:4000/readyz"], ["guard"]),
+        "platform": Svc("platform", ["node", str(ROOT / "services/platform/dist/main.js")], ROOT / "services/platform",
+                        {**common, "MSN_PLATFORM_HTTP_PORT": "8080", "MSN_PLATFORM_GRPC_PORT": "50071",
+                         "MSN_AUTH_DEV_TOKENS": DEV_TOKENS, "MSN_SERVICE_TOKEN": SERVICE_TOKEN,
+                         "MSN_GUARD_ADDR": "localhost:50091", "MSN_ORCHESTRATOR_ADDR": "localhost:50101",
+                         "MSN_GRPC_CLIENT_DEADLINE_MS": "10000", "MSN_INBOX_SWEEP_INTERVAL_MS": "15000",
+                         "MSN_SHUTDOWN_DRAIN_MS": "1000", "MSN_PROTO_DIR": str(ROOT / "proto")},
+                        ["http://localhost:8080/readyz", "tcp://localhost:50071"], ["guard"]),
+        "tool-gateway": Svc("tool-gateway", ["node", str(ROOT / "services/tool-gateway/dist/main.js")],
+                            ROOT / "services/tool-gateway",
+                            {**common, "MSN_TOOL_GATEWAY_PORT": "50081", "MSN_TOOL_GATEWAY_HTTP_PORT": "8081",
+                             "MSN_POLICY_ADDR": "localhost:50071", "MSN_GUARD_ADDR": "localhost:50091",
+                             "MSN_GH_CLI_ENABLED": "false"},
+                            ["http://localhost:8081/readyz", "grpc://localhost:50081"], ["platform", "guard"]),
+        "ai": Svc("ai", [PY, "-m", "msn_ai"], ROOT,
+                  {**common, "MSN_GRPC_PORT": "50051", "MSN_HTTP_PORT": "8090", "MSN_LLM_MODE": "gateway",
+                   "MSN_MODEL_GATEWAY_URL": "http://localhost:4000", "MSN_MODEL_GATEWAY_TOKEN": "dev-token",
+                   "MSN_EMBEDDING_MODE": "hashing", "MSN_HARNESS_ADDR": "localhost:50061",
+                   "MSN_PLATFORM_ADDR": "localhost:50071", "MSN_GUARD_ADDR": "localhost:50091",
+                   "MSN_AGENT_BUILDER_ADAPTER": "mock", "MSN_AGENT_VERIFIER_ADAPTER": "mock",
+                   "MSN_AUTH_DEV_TOKENS": DEV_TOKENS, "MSN_SERVICE_TOKEN": SERVICE_TOKEN},
+                  ["http://localhost:8090/healthz", "grpc://localhost:50051/msn.ai.v1.AgentGraphService"],
+                  ["model-gateway"], timeout=180),
+        "harness-runner": Svc("harness-runner", [str(BIN / f"harness-runner{EXE}")], ROOT / "services/harness-runner",
+                              harness_env, ["http://localhost:9465/readyz", "grpc://localhost:50061"],
+                              ["platform", "tool-gateway", "guard", "ai"]),
+        "orchestrator": Svc("orchestrator", [str(BIN / f"orchestrator{EXE}"), "all"], ROOT / "services/orchestrator",
+                            {**common, "MSN_ORCHESTRATOR_PORT": "50101", "MSN_ORCHESTRATOR_METRICS_PORT": "9464",
+                             "MSN_TEMPORAL_ADDRESS": "localhost:7233", "MSN_AI_ADDR": "localhost:50051",
+                             "MSN_PLATFORM_ADDR": "localhost:50071", "MSN_WI_GRAPH_POLL_INTERVAL": "2s",
+                             "MSN_ORCHESTRATOR_CALL_TIMEOUT": "60s"},
+                            ["http://localhost:9464/readyz", "grpc://localhost:50101"], ["platform", "ai"]),
+    }
+
+
+ORDER = ["guard", "model-gateway", "platform", "tool-gateway", "ai", "harness-runner", "orchestrator"]
+
+
+# ---------------------------------------------------------------------------------------------- process helpers
+def _pidfile(name: str) -> Path:
+    return PIDS / f"{name}.pid"
+
+
+def pid_of(name: str) -> int | None:
+    f = _pidfile(name)
+    if not f.exists():
+        return None
+    try:
+        pid = int(f.read_text().strip())
+    except ValueError:
+        return None
+    return pid if alive(pid) else None
+
+
+def alive(pid: int) -> bool:
+    if IS_WIN:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True, text=True)
+        return f'"{pid}"' in out.stdout
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _kill(pid: int, hard: bool) -> None:
+    if IS_WIN:
+        # /T: whole tree; without /F Windows sends WM_CLOSE (console apps ignore it) — try CTRL_BREAK first
+        if not hard:
+            try:
+                os.kill(pid, signal.CTRL_BREAK_EVENT)  # type: ignore[attr-defined]
+                return
+            except OSError:
+                pass
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        try:
+            os.killpg(pid, signal.SIGKILL if hard else signal.SIGTERM)
+        except OSError:
+            pass
+
+
+def check(url: str, timeout: float = 2.0) -> bool:
+    try:
+        if url.startswith("http"):
+            with urllib.request.urlopen(url, timeout=timeout) as r:  # noqa: S310 - local health URLs only
+                return 200 <= r.status < 300
+        if url.startswith("tcp://"):
+            host, port = url[6:].split(":")
+            with socket.create_connection((host, int(port)), timeout=timeout):
+                return True
+        if url.startswith("grpc://"):
+            import grpc
+            from grpc_health.v1 import health_pb2, health_pb2_grpc
+
+            rest = url[7:]
+            addr, _, svc = rest.partition("/")
+            with grpc.insecure_channel(addr) as ch:
+                r = health_pb2_grpc.HealthStub(ch).Check(health_pb2.HealthCheckRequest(service=svc), timeout=timeout)
+                return r.status == health_pb2.HealthCheckResponse.SERVING
+    except Exception:  # noqa: BLE001 - not healthy yet
+        return False
+    return False
+
+
+def healthy(s: Svc) -> bool:
+    return all(check(u) for u in s.health)
+
+
+def wait_healthy(s: Svc, pid: int) -> bool:
+    deadline = time.time() + s.timeout
+    while time.time() < deadline:
+        if healthy(s):
+            return True
+        if not alive(pid):
+            return False
+        time.sleep(1.0)
+    return False
+
+
+def tail(name: str, n: int = 40) -> str:
+    f = LOGS / f"{name}.log"
+    if not f.exists():
+        return "(no log)"
+    lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
+    return "\n".join(lines[-n:])
+
+
+# ---------------------------------------------------------------------------------------------- commands
+def ensure_dirs() -> None:
+    for d in (PIDS, LOGS, BIN, WS):
+        d.mkdir(parents=True, exist_ok=True)
+    (STATE / "model-gateway.mock.json").write_text(json.dumps(GATEWAY_MOCK_CONFIG, indent=2), encoding="utf-8")
+
+
+def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
+    print(f"$ {' '.join(cmd)}   (in {cwd.relative_to(ROOT) if cwd != ROOT else '.'})", flush=True)
+    r = subprocess.run(cmd, cwd=cwd, env={**os.environ, **(env or {})})
+    if r.returncode != 0:
+        raise SystemExit(f"build step failed ({r.returncode}): {' '.join(cmd)}")
+
+
+def cmd_build(_: argparse.Namespace) -> None:
+    ensure_dirs()
+    go = shutil.which("go") or r"C:\Program Files\Go\bin\go.exe"
+    cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
+    pnpm = shutil.which("pnpm") or "pnpm"
+    run([go, "build", "-o", str(BIN / f"harness-runner{EXE}"), "./cmd/harness-runner"], ROOT / "services/harness-runner")
+    run([go, "build", "-o", str(BIN / f"orchestrator{EXE}"), "./cmd/orchestrator"], ROOT / "services/orchestrator")
+    run([cargo, "build", "--release"], ROOT / "services/guard")
+    run([pnpm, "--filter", "@msn/platform", "build"], ROOT, )
+    run([pnpm, "--filter", "@msn/tool-gateway", "build"], ROOT)
+    print("build ok")
+
+
+def migrate() -> None:
+    r = subprocess.run([PY, str(ROOT / "scripts/migrate.py"), "--neo4j"], cwd=ROOT, capture_output=True, text=True)
+    print(r.stdout.strip() or r.stderr.strip())
+    if r.returncode != 0:
+        raise SystemExit("migrations failed")
+
+
+def start_one(s: Svc) -> bool:
+    pid = pid_of(s.name)
+    if pid is not None and healthy(s):
+        print(f"  {s.name:15} already running (pid {pid})")
+        return True
+    if pid is not None:
+        _kill(pid, hard=True)
+    log = open(LOGS / f"{s.name}.log", "ab")  # noqa: SIM115 - handed to the child
+    log.write(f"\n===== devstack start {time.strftime('%Y-%m-%d %H:%M:%S')} =====\n".encode())
+    log.flush()
+    env = {**os.environ, **s.env}
+    kw: dict = {"cwd": s.cwd, "env": env, "stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
+    if IS_WIN:
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | 0x08000000  # CREATE_NO_WINDOW
+    else:
+        kw["start_new_session"] = True
+    p = subprocess.Popen(s.cmd, **kw)
+    _pidfile(s.name).write_text(str(p.pid))
+    t0 = time.time()
+    ok = wait_healthy(s, p.pid)
+    print(f"  {s.name:15} {'healthy' if ok else 'FAILED'} (pid {p.pid}, {time.time() - t0:.1f}s)", flush=True)
+    if not ok:
+        print(tail(s.name, 30))
+    return ok
+
+
+def _selected(names: list[str]) -> list[str]:
+    if not names:
+        return ORDER
+    bad = [n for n in names if n not in ORDER]
+    if bad:
+        raise SystemExit(f"unknown service(s): {', '.join(bad)} (known: {', '.join(ORDER)})")
+    return [n for n in ORDER if n in names]
+
+
+def cmd_start(a: argparse.Namespace) -> None:
+    ensure_dirs()
+    if not a.no_migrate:
+        migrate()
+    svcs = services()
+    for n in _selected(a.services):
+        if not start_one(svcs[n]):
+            raise SystemExit(f"{n} did not become healthy; see .devstack/logs/{n}.log")
+    print("stack up")
+
+
+def stop_one(name: str, hard: bool = False, grace: float = 10.0) -> None:
+    pid = pid_of(name)
+    if pid is None:
+        _pidfile(name).unlink(missing_ok=True)
+        return
+    _kill(pid, hard)
+    deadline = time.time() + (0 if hard else grace)
+    while time.time() < deadline and alive(pid):
+        time.sleep(0.5)
+    if alive(pid):
+        _kill(pid, hard=True)
+    _pidfile(name).unlink(missing_ok=True)
+    print(f"  {name:15} stopped{' (killed)' if hard else ''}")
+
+
+def cmd_stop(a: argparse.Namespace) -> None:
+    for n in reversed(_selected(a.services)):
+        stop_one(n, hard=a.hard)
+
+
+def cmd_kill(a: argparse.Namespace) -> None:
+    for n in _selected(a.services):
+        stop_one(n, hard=True)
+
+
+def cmd_restart(a: argparse.Namespace) -> None:
+    svcs = services()
+    for n in _selected(a.services):
+        stop_one(n, hard=a.hard)
+        if not start_one(svcs[n]):
+            raise SystemExit(f"{n} did not become healthy")
+
+
+def cmd_status(_: argparse.Namespace) -> None:
+    svcs = services()
+    for n in ORDER:
+        pid = pid_of(n)
+        h = healthy(svcs[n]) if pid else False
+        print(f"{n:15} {'up' if pid else 'down':5} pid={pid or '-':<7} healthy={h}  {' '.join(svcs[n].health)}")
+
+
+def cmd_logs(a: argparse.Namespace) -> None:
+    print(tail(a.service, a.n))
+
+
+def cmd_env(a: argparse.Namespace) -> None:
+    s = services()[a.service]
+    for k, v in sorted(s.env.items()):
+        print(f"{k}={v}")
+    print("# cmd:", " ".join(s.cmd))
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("build").set_defaults(fn=cmd_build)
+    p = sub.add_parser("start")
+    p.add_argument("services", nargs="*")
+    p.add_argument("--no-migrate", action="store_true")
+    p.set_defaults(fn=cmd_start)
+    for name, fn in (("stop", cmd_stop), ("restart", cmd_restart)):
+        p = sub.add_parser(name)
+        p.add_argument("services", nargs="*")
+        p.add_argument("--hard", action="store_true")
+        p.set_defaults(fn=fn)
+    p = sub.add_parser("kill")
+    p.add_argument("services", nargs="+")
+    p.set_defaults(fn=cmd_kill)
+    sub.add_parser("status").set_defaults(fn=cmd_status)
+    p = sub.add_parser("logs")
+    p.add_argument("service", choices=ORDER)
+    p.add_argument("-n", type=int, default=80)
+    p.set_defaults(fn=cmd_logs)
+    p = sub.add_parser("env")
+    p.add_argument("service", choices=ORDER)
+    p.set_defaults(fn=cmd_env)
+    a = ap.parse_args(argv)
+    a.fn(a)
+
+
+if __name__ == "__main__":
+    main()

@@ -13,6 +13,7 @@ import type { ActorKind } from '../common/tx.js';
 import type { PgEventStore } from '../events/event-store.js';
 import type { EvidenceService } from '../evidence/evidence.service.js';
 import { TargetKind } from '../evidence/core.js';
+import { checkMethod } from '../evidence/evidence.service.js';
 import type { InboxService } from '../inbox/inbox.service.js';
 import type { InterventionLogger } from '../inbox/interventions.js';
 import { EscalationSource } from '../inbox/types.js';
@@ -37,6 +38,8 @@ type Scope = { tenantId?: string; projectId?: string; principal?: string; role?:
 type Req = Record<string, unknown>;
 const ACTOR_KINDS: readonly ActorKind[] = ['orchestrator', 'harness', 'agent', 'human', 'system'];
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const HARNESS_EVIDENCE_KINDS = new Set(['sandbox_attestation', 'check_result', 'entropy_report', 'harness_completion']);
+const isHarnessEvidence = (raw: Record<string, unknown>) => raw.produced_by === 'harness' && HARNESS_EVIDENCE_KINDS.has(str(raw.kind));
 const camel = (s: string) => s.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
 
 function tenantOf(t: unknown): string {
@@ -118,7 +121,7 @@ export class PlatformGrpcServer {
         const scope = (r.scope ?? {}) as Scope;
         const tenantId = tenantOf(scope.tenantId);
         const raw = structToJson(r.evidence as ProtoStruct);
-        const { input, bind } = this.toEvidenceInput(raw, scope);
+        const { input, bind } = isHarnessEvidence(raw) ? await this.harnessEvidence(tenantId, raw, scope) : this.toEvidenceInput(raw, scope);
         const ev = await d.evidence.record(tenantId, input);
         for (const b of bind) await d.evidence.bind(tenantId, ev.evidenceId, { kind: b.kind, id: b.id }, b.role);
         return { evidenceId: ev.evidenceId, evidenceVersion: ev.evidenceVersion };
@@ -129,9 +132,25 @@ export class PlatformGrpcServer {
       })),
       EvaluateGates: this.wrap('EvidenceService', 'EvaluateGates', async (r) => {
         const scope = (r.scope ?? {}) as Scope;
-        const gates = ((r.gates as string[]) ?? []).map((g) => { const p = Gate.safeParse(g); if (!p.success) throw new PlatformError('BAD_INPUT', `unknown gate ${g}`); return p.data; });
+        const requested = ((r.gates as string[]) ?? []).filter(Boolean);
+        // Gate ids G0–G6/GD are evaluated by the gate engine; anything else (`lint`, `unit:AC-1`, or `check:<id>`) is a
+        // harness required-check id answered from check_result evidence bound to the task (not_run ≠ passed).
+        const checks = requested.filter((g) => !Gate.safeParse(g).success).map((g) => (g.startsWith('check:') ? g.slice(6) : g));
+        const gates = requested.filter((g) => Gate.safeParse(g).success).map((g) => Gate.parse(g));
+        if (checks.length && !str(r.taskId)) throw new PlatformError('BAD_INPUT', `unknown gate ${checks[0]} (check ids need task_id)`);
         const tier = riskTierFromProto(r.tier);
+        const checkResults = checks.length ? await d.evidence.checkStatuses(tenantOf(scope.tenantId), str(r.taskId), checks) : [];
+        if (!gates.length && checks.length) {
+          return { gates: checkResults.map((c) => ({ gate: c.gate, status: c.status, proofLevel: 0, evidenceIds: c.evidenceIds, reasons: c.reasons })), allPassed: checkResults.every((c) => c.status === 'passed'), summaryHash: '' };
+        }
         const res = await d.evidence.evaluateGates(tenantOf(scope.tenantId), { ...(str(r.taskId) ? { taskId: str(r.taskId) } : {}), ...(str(r.workItemId) ? { workItemId: str(r.workItemId) } : {}) }, { ...(gates.length ? { gates } : {}), ...(tier ? { tier } : {}) });
+        if (checkResults.length) {
+          return {
+            gates: [...res.gates.map((g) => ({ gate: g.gate, status: g.status, proofLevel: proofToProto(g.proofLevel), evidenceIds: g.evidenceIds, reasons: [...g.reasons, ...(g.waiverApprovalId ? [`waiver_approval:${g.waiverApprovalId}`] : [])] })),
+              ...checkResults.map((c) => ({ gate: c.gate, status: c.status, proofLevel: 0, evidenceIds: c.evidenceIds, reasons: c.reasons }))],
+            allPassed: res.gates.every((g) => g.status === 'passed' || (g.status === 'waived' && !!g.waiverApprovalId)) && checkResults.every((c) => c.status === 'passed'), summaryHash: res.summaryHash,
+          };
+        }
         for (const g of res.gates) d.metrics?.gateEvaluations.inc({ gate: g.gate, status: g.status });
         // when specific gates were requested, all_passed refers to them; otherwise to every tier-required gate
         const allPassed = gates.length ? res.gates.every((g) => g.status === 'passed' || (g.status === 'waived' && !!g.waiverApprovalId)) : res.allPassed;
@@ -293,6 +312,38 @@ export class PlatformGrpcServer {
    * Struct → EvidenceInput. Accepts the camelCase/snake_case EvidenceInput shape, or `{kind: 'spec_replay', …}` from the Go
    * orchestrator (spec draft + replay result, bound to the work item as G1 input). Optional `bindings: [{target_kind, target_id, role}]`.
    */
+  /**
+   * Harness envelope `{kind, task_id, work_item_id, contract_hash, produced_by:"harness", session_id, agent_run_id, data, at}`
+   * → typed evidence (subject = task). check_result: method from the check id (lint/typecheck/unit_test/…), result as
+   * observed in the attested sandbox, bound to the task as proof and — for `<check>:<acId>` ids — to the spec-qualified
+   * AC `<specId>:<acId>` (so G3 can prove ACs). Attestation / entropy / completion claims are supporting evidence only.
+   */
+  private async harnessEvidence(tenantId: string, raw: Record<string, unknown>, scope: Scope): Promise<{ input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'proof' | 'verification' | 'supporting' | 'baseline' | 'counterevidence' }> }> {
+    const kind = str(raw.kind); const taskId = str(raw.task_id);
+    if (!taskId) throw new PlatformError('BAD_INPUT', `${kind} evidence requires task_id`);
+    const data = (raw.data && typeof raw.data === 'object' ? raw.data : {}) as Record<string, unknown>;
+    const producer = { principal: 'system:harness', ...(str(raw.agent_run_id) ? { agentRunId: str(raw.agent_run_id) } : {}), ...(str(data.tool_call_id) ? { toolCallId: str(data.tool_call_id) } : {}) };
+    const environment = { ...(str(data.attestation_digest) ? { sandboxAttestation: str(data.attestation_digest) } : {}), ...(str(data.base_commit) ? { commit: str(data.base_commit) } : {}), runner: `harness:${str(raw.session_id)}` };
+    const results = new Set(['passed', 'failed', 'skipped', 'not_run', 'blocked', 'waived']);
+    const links = [`contract:${str(raw.contract_hash)}`, `session:${str(raw.session_id)}`, `at:${str(raw.at)}`];
+    const base = { tenantId: str(scope.tenantId), projectId: str(scope.projectId) || 'unknown', subject: { kind: 'task', id: taskId }, producer, environment, links, confidence: 'observed' as const, authority: 'our_run' as const };
+    const bind: Array<{ kind: string; id: string; role: 'proof' | 'supporting' }> = [];
+    if (kind === 'check_result') {
+      const checkId = str(data.check_id); const res = str(data.result).toLowerCase();
+      const result = (res === 'pass' || res === 'ok' ? 'passed' : results.has(res) ? res : 'failed') as 'passed';
+      bind.push({ kind: TargetKind.TASK, id: taskId, role: 'proof' });
+      const ac = checkId.includes(':') ? checkId.slice(checkId.indexOf(':') + 1) : '';
+      if (ac) {
+        const subject = await this.d.evidence.subjectForTask(tenantId, taskId).catch(() => undefined);
+        if (subject?.specId && subject.acceptanceCriteria.some((a) => a.acId === ac)) bind.push({ kind: TargetKind.AC, id: `${subject.specId}:${ac}`, role: 'proof' });
+      }
+      return { input: { ...base, operation: `check:${checkId}`, method: checkMethod(checkId), params: { check_id: checkId, capability: str(data.capability) }, result, summary: JSON.stringify({ kind, ...data }).slice(0, 2000) }, bind };
+    }
+    const result = kind === 'entropy_report' ? (data.within_thresholds === false ? 'failed' : 'passed') : 'passed';
+    bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
+    return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}), summary: JSON.stringify(data).slice(0, 2000) }, bind };
+  }
+
   private toEvidenceInput(raw: Record<string, unknown>, scope: Scope): { input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'proof' | 'verification' | 'supporting' | 'baseline' | 'counterevidence' }> } {
     const principal = str(scope.principal) || 'unknown';
     if (raw.kind === 'spec_replay') {

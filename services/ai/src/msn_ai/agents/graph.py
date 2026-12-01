@@ -288,7 +288,11 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
             evidence_ids=list(outcome.evidence_ids), session_id=session.session_id,
             checkpoint_id=outcome.checkpoint_id, inbox_item_id=outcome.inbox_item_id, head_commit=outcome.head_commit,
             diff_ref=outcome.diff_ref, resume_session=outcome.outcome == hpb.OUTCOME_PAUSED, guidance="")
-        if status == NEEDS_INPUT:
+        if outcome.outcome == hpb.OUTCOME_PAUSED and not outcome.inbox_item_id:
+            # paused without a human wait (runner lost / drained): no question for a human — re-request a lease;
+            # the orchestrator retires the old token and the session resumes from its checkpoint under the new one
+            upd["status"] = LEASE_REQUESTED
+        elif status == NEEDS_INPUT:
             upd.update(input_kind="escalation", question=reason or f"{tid} needs human input")
         return _set(tid, rec, **upd)
 

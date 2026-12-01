@@ -147,3 +147,25 @@ Uses tables of `0000`–`0009`; `db/migrations/0010_platform.sql` adds `work.pla
   evidence only (ACs are proven per task by G3).
 - Unknown agent roles in orchestrator plans map to `developer` (original role kept in the title).
 - Inbound gRPC auth is a shared bearer token until mTLS; tenancy on gRPC comes from the request scope (internal callers).
+
+## Integration notes (system integration, 2026-12)
+
+- **Approval re-evaluation (harness convention):** `PolicyService.Evaluate` with `args.__msn_approval = {inbox_item_id, approval_key}`
+  evaluates the call normally (a fresh `deny` always wins); an `ask` is then resolved from the Inbox: approved approval bound to the
+  same action/capability and the same `args.args` hash ⇒ `allow`, logged as a NEW decision (`decided_by=human`,
+  `deciding_policies=[ask:<original>, inbox:<item>]`, label `approval:inbox`) that the Tool Gateway accepts as a single-use token;
+  pending ⇒ `ask`; rejected/expired/cancelled/mismatched/unknown ⇒ `deny` (`PgApprovalLookup`, `src/policy/policy.service.ts`).
+- **Harness evidence envelopes** (`{kind, task_id, …, produced_by:"harness", data}`) are mapped to typed evidence
+  (`grpc/server.ts harnessEvidence`): `check_result` → method from the check id (`lint`, `typecheck`, `unit|unit_tests → unit_test`,
+  `integration… → integration_test`, `evidence_review → review`, …), `result` as observed, `authority=our_run`, bound to the task
+  (proof) and, for `<check>:<acId>`, to the spec-qualified AC `<specId>:<acId>`. Attestation / entropy / completion are
+  supporting evidence (completion is `derived`, never a proof).
+- **EvaluateGates with check ids:** gate names that are not G0–G6/GD (`lint`, `unit:AC-1`, or `check:<id>`) are answered from
+  `check_result` evidence bound to the task (`not_run` when absent; only a current trustworthy pass is `passed`).
+- **Pre-production G6:** for tiers whose profile does not require G6 (T0–T2) and an AI-held spec, work-item G6 passes when every
+  task of the plan is completed with passing latest task gates; production evidence is still honoured and T3+ still need it.
+- **Staleness:** a passed gate is no longer made stale by additional *passing* proof bound later (e.g. the verifier task
+  re-proving the same AC); counterevidence, non-passing evidence or any new evidence for a non-passed gate still stale it.
+- **Inbox → workflow signals:** `spec:` approvals signal `spec_approved`, `plan:` approvals `plan_approved`, other approvals
+  `approval_decided`; question answers signal `answer` and escalation resolutions `approval_decided` — all keyed with
+  `inbox_item_id` and carrying `decision`/`approved`/`comment`/`answer` as the Go workflow expects.

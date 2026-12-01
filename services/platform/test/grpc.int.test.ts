@@ -107,6 +107,31 @@ describe.skipIf(!up)('gRPC platform services', () => {
     expect(bundle).toMatchObject({ taskId: tasks.T1, tier: 'T1' });
   });
 
+  it('harness evidence envelopes: check_result → typed evidence bound to the task + spec-qualified AC; check ids as EvaluateGates gates', async () => {
+    const harness = (kind: string, data: Record<string, unknown>) => h.call(evidence, 'Record', { scope: scope(), evidence: jsonToStruct({
+      kind, task_id: tasks.T2, work_item_id: wi, contract_hash: 'ch1', produced_by: 'harness', session_id: 'hs_1', agent_run_id: 'ar_1', data, at: '2026-12-01T00:00:00Z' }) });
+    // nothing recorded yet: not_run ≠ passed
+    const none = await h.call(evidence, 'EvaluateGates', { scope: scope(), taskId: tasks.T2, gates: ['lint', 'unit:AC-1'] });
+    expect(none.allPassed).toBe(false);
+    expect(none.gates.map((g: { status: string }) => g.status)).toEqual(['not_run', 'not_run']);
+    expect((await harness('sandbox_attestation', { attestation_digest: 'd1', driver: 'docker' })).evidenceId).toMatch(/^ev_/);
+    await harness('check_result', { check_id: 'lint', result: 'passed', tool_call_id: 'c1', capability: 'test.run', output_digest: 'o1' });
+    await harness('check_result', { check_id: 'typecheck', result: 'passed', tool_call_id: 'c2', capability: 'test.run', output_digest: 'o2' });
+    const unit = await harness('check_result', { check_id: 'unit:AC-1', result: 'failed', tool_call_id: 'c3', capability: 'test.run', output_digest: 'o3' });
+    const ev = (await h.inject('GET', `/v1/evidence/${unit.evidenceId}`, { token: 'tokA' })).json;
+    expect(ev).toMatchObject({ method: 'unit_test', result: 'failed', authority: 'our_run', subject: { kind: 'task', id: tasks.T2 } });
+    expect(JSON.stringify(ev.bindings)).toContain('spec_ext:AC-1');
+    const mixed = await h.call(evidence, 'EvaluateGates', { scope: scope(), taskId: tasks.T2, gates: ['lint', 'unit:AC-1', 'check:typecheck'] });
+    expect(mixed.gates.map((g: { gate: string; status: string }) => `${g.gate}=${g.status}`)).toEqual(['lint=passed', 'unit:AC-1=failed', 'typecheck=passed']);
+    expect(mixed.allPassed).toBe(false);
+    await harness('check_result', { check_id: 'unit:AC-1', result: 'passed', tool_call_id: 'c4', capability: 'test.run', output_digest: 'o4' });
+    const g = await h.call(evidence, 'EvaluateGates', { scope: scope(), taskId: tasks.T2, gates: ['G2', 'G3', 'unit:AC-1'] });
+    expect(g.gates.map((x: { gate: string; status: string }) => `${x.gate}=${x.status}`)).toEqual(['G2=passed', 'G3=passed', 'unit:AC-1=passed']);
+    expect(g.allPassed).toBe(true);
+    // check ids need a task
+    await expect(h.call(evidence, 'EvaluateGates', { scope: scope(), workItemId: wi, gates: ['lint'] })).rejects.toBeDefined();
+  });
+
   it('InboxService: wi: questions, escalation by work item id, SE4 + two-person approval decided by two humans', async () => {
     const q = await h.call(inbox, 'Ask', { scope: scope(), taskId: `wi:${wi}`, question: 'Email or SMS?', options: ['email', 'sms'], recommended: 'email', slaMinutes: 30 });
     const list = (await h.inject('GET', '/v1/inbox?kind=question', { token: 'tokA' })).json.items;

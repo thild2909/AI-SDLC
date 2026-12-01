@@ -353,6 +353,19 @@ func TestLeaseExpiredSignalRecoversWithNewToken(t *testing.T) {
 	require.Greater(t, t1[1].Token, t1[0].Token, "recovery must issue a NEW fencing token")
 }
 
+func TestPausedHarnessSessionResumesUnderNewToken(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
+	h.world.PauseOnce["T-1"] = true // the runner executing T-1 is lost mid-task: the graph re-requests the lease
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	res := h.run(input(model.Options{}))
+
+	require.Equal(t, model.StatusDone, res.Status, res.Reason)
+	_, tasks, _, _ := h.world.Snapshot()
+	t1 := transitionsOf(tasks, "task-T-1")
+	require.Equal(t, []string{"recovering", "completed"}, tos(t1))
+	require.Greater(t, t1[1].Token, t1[0].Token, "a resumed session must run under a NEW, larger fencing token")
+}
+
 func (h *harness) queryLeases() []model.LeaseView {
 	v, err := h.env.QueryWorkflow(model.QueryLeases)
 	require.NoError(h.t, err)

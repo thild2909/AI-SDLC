@@ -88,6 +88,17 @@ describe('content addressing, lineage, staleness, coverage, bundle', () => {
     const g = evaluateGate({ ...base, gate: 'G2', evidence: [lint, ev('typecheck', 'passed')], bindings: [bind(lint)] }).result;
     expect(stalenessReasons({ ...g, evidenceVersions: { [lint.evidenceId]: 1 } }, { evidence: [lint], latestVersions: { [lint.lineageKey]: 2 }, bindings: [] })[0]).toMatch(/superseded/);
   });
+  it('later evidence on a shared AC target: extra passing proof keeps a passed gate current; failures/counterevidence stale it', () => {
+    const g = { gateResultId: 'gr1', tenantId: 't1', gate: 'G3' as const, status: 'passed' as const, evidenceIds: [], evidenceVersions: {}, reasons: [], evaluatedAt: NOW.toISOString() };
+    const later = (e: ReturnType<typeof ev>, role: 'proof' | 'counterevidence' = 'proof') => ({ ...bind(e, 'acceptance_criterion', 's:AC-1', role), boundAt: new Date(NOW.getTime() + 1000).toISOString() });
+    const keys = new Set(['acceptance_criterion:s:AC-1']);
+    const pass = ev('unit_test', 'passed', { operation: 'verifier-rerun' });
+    const fail = ev('unit_test', 'failed', { operation: 'verifier-rerun-2' });
+    expect(stalenessReasons(g, { evidence: [pass], latestVersions: {}, bindings: [later(pass)], targetKeys: keys })).toEqual([]);
+    expect(stalenessReasons(g, { evidence: [fail], latestVersions: {}, bindings: [later(fail)], targetKeys: keys })[0]).toMatch(/after evaluation/);
+    expect(stalenessReasons(g, { evidence: [pass], latestVersions: {}, bindings: [later(pass, 'counterevidence')], targetKeys: keys })[0]).toMatch(/after evaluation/);
+    expect(stalenessReasons({ ...g, status: 'blocked' }, { evidence: [pass], latestVersions: {}, bindings: [later(pass)], targetKeys: keys })[0]).toMatch(/after evaluation/);
+  });
   it('coverage: a cell without a ledger row is unexamined, never clean', () => {
     const unit = ev('unit_test', 'passed');
     const rows = deriveCoverage({ tenantId: 't1', specId: 's', specVersion: 1, acIds: ['AC-1'], evidence: [unit], bindings: [bind(unit, 'acceptance_criterion', 'AC-1')], now: NOW });

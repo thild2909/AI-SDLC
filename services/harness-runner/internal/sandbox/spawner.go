@@ -142,9 +142,13 @@ type Workspace struct {
 	DataResetCommands [][]string
 }
 
+// gitTrust: the worktree is a bind mount owned by another uid (host / init container); git refuses such repositories
+// ("dubious ownership") unless trusted. Scoped to this shell and to the sandbox workdir only.
+const gitTrust = "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=" + Workdir + "; "
+
 // Fingerprint hashes HEAD + porcelain status + full diff.
 func (w *Workspace) Fingerprint(ctx context.Context) (string, error) {
-	r, err := w.M.Exec(ctx, w.SandboxID(), []string{"sh", "-c", "git rev-parse HEAD 2>/dev/null; git status --porcelain=v1 -uall 2>/dev/null; git diff HEAD --no-color --binary 2>/dev/null"},
+	r, err := w.M.Exec(ctx, w.SandboxID(), []string{"sh", "-c", gitTrust + "git rev-parse HEAD 2>/dev/null; git status --porcelain=v1 -uall 2>/dev/null; git diff HEAD --no-color --binary 2>/dev/null"},
 		ExecOptions{Cwd: Workdir, Timeout: time.Minute})
 	if err != nil {
 		return "", err
@@ -154,7 +158,7 @@ func (w *Workspace) Fingerprint(ctx context.Context) (string, error) {
 
 // Diff returns the task diff against HEAD (untracked files included via intent-to-add).
 func (w *Workspace) Diff(ctx context.Context) (diff.Diff, error) {
-	r, err := w.M.Exec(ctx, w.SandboxID(), []string{"sh", "-c", `git add -A -N >/dev/null 2>&1; echo "BASE $(git rev-parse HEAD 2>/dev/null)"; git diff HEAD --no-color -U0 --no-renames 2>/dev/null`},
+	r, err := w.M.Exec(ctx, w.SandboxID(), []string{"sh", "-c", gitTrust + `git add -A -N >/dev/null 2>&1; echo "BASE $(git rev-parse HEAD 2>/dev/null)"; git diff HEAD --no-color -U0 --no-renames 2>/dev/null`},
 		ExecOptions{Cwd: Workdir, Timeout: 2 * time.Minute})
 	if err != nil {
 		return diff.Diff{}, err

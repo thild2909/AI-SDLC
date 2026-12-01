@@ -9,9 +9,12 @@ AwaitOutcome. The harness owns adapter, sandbox, tools, hooks, retries and evide
 from __future__ import annotations
 
 import hashlib
+import math
+from decimal import Decimal
 from typing import Protocol
 
 import grpc
+from google.protobuf import json_format
 from msn.common.v1 import common_pb2 as cpb
 from msn.harness.v1 import harness_pb2 as hpb
 from msn.harness.v1 import harness_pb2_grpc as hgrpc
@@ -53,6 +56,66 @@ class GrpcHarness:
     def resume(self, req: hpb.ResumeRequest) -> hpb.TaskSession:
         resp: hpb.TaskSession = self._stub.Resume(req, timeout=self._start_timeout)
         return resp
+
+
+# ------------------------------------------------------------------ contract hash (harness convention)
+def _canon_number(v: float) -> str:
+    if isinstance(v, bool):
+        raise TypeError("bool is not a number")
+    if isinstance(v, int):
+        return str(v)
+    if math.isinf(v) or math.isnan(v):
+        raise ValueError(f"invalid number {v!r}")
+    if v == math.trunc(v) and abs(v) < 1e15:
+        return str(int(v))
+    return format(Decimal(repr(v)), "f")
+
+
+_SHORT_ESCAPES = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+
+def _canon_string(s: str) -> str:
+    out = ['"']
+    for ch in s.replace("\x00", "�"):
+        o = ord(ch)
+        if ch in _SHORT_ESCAPES:
+            out.append(_SHORT_ESCAPES[ch])
+        elif o < 0x20 or o in (0x2028, 0x2029):
+            out.append(f"\\u{o:04x}")
+        else:
+            out.append(ch)
+    out.append('"')
+    return "".join(out)
+
+
+def canonical_json(v: object) -> str:
+    """Byte-compatible with the harness `canon` package (Go): sorted keys, no whitespace, integral numbers as
+    integers, other numbers in plain shortest form, Go encoding/json string escaping (HTML escaping off)."""
+    if v is None:
+        return "null"
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    if isinstance(v, (int, float)):
+        return _canon_number(v)
+    if isinstance(v, str):
+        return _canon_string(v)
+    if isinstance(v, (list, tuple)):
+        return "[" + ",".join(canonical_json(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ",".join(f"{_canon_string(str(k))}:{canonical_json(v[k])}" for k in sorted(v, key=str)) + "}"
+    raise TypeError(f"canonical_json: unexpected type {type(v).__name__}")
+
+
+def contract_hash(c: cpb.TaskContract) -> str:
+    """`contract_hash` exactly as the harness verifies it (internal/contract.HashOf): sha256 of the canonical
+    protojson (proto field names, defaults omitted) of the contract with an empty contract_hash."""
+    cp = cpb.TaskContract()
+    cp.CopyFrom(c)
+    cp.contract_hash = ""
+    d = json_format.MessageToDict(cp, preserving_proto_field_name=True)
+    return hashlib.sha256(canonical_json(d).encode("utf-8")).hexdigest()
 
 
 # ------------------------------------------------------------------ contract compiler
@@ -107,5 +170,5 @@ def build_contract(*, tenant_id: str, project_id: str, work_item_id: str, task: 
         else "medium", escalation_sla_minutes=60 if profile.requires_threat_model else 240,
         repo_ref=repo_ref, base_commit=base_commit,
     )
-    c.contract_hash = hashlib.sha256(c.SerializeToString(deterministic=True)).hexdigest()
+    c.contract_hash = contract_hash(c)
     return c

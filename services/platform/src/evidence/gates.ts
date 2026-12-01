@@ -169,7 +169,12 @@ export function stalenessReasons(g: GateResult, ctx: { evidence: StoredEvidence[
   const used = new Set(Object.keys(g.evidenceVersions));
   for (const b of ctx.bindings) {
     if (b.withdrawnAt && used.has(b.evidenceId) && new Date(b.withdrawnAt).getTime() > at) reasons.push(`binding ${b.evidenceId}→${b.targetKind}:${b.targetId} withdrawn after evaluation`);
-    if (ctx.targetKeys?.has(`${b.targetKind}:${b.targetId}`) && (PROVING_ROLES.has(b.role) || b.role === 'counterevidence') && !used.has(b.evidenceId) && new Date(b.boundAt).getTime() > at && isActiveBinding(b)) {
+    // New evidence makes a result stale only when it could change the verdict: anything for a gate that did not pass,
+    // counterevidence, or a non-passing observation. Additional PASSING proof bound later (e.g. a verifier task
+    // re-proving the same spec-qualified AC) cannot invalidate a passed gate.
+    const nev = byId.get(b.evidenceId);
+    const couldChange = g.status !== 'passed' || b.role === 'counterevidence' || !nev || nev.result !== 'passed';
+    if (couldChange && ctx.targetKeys?.has(`${b.targetKind}:${b.targetId}`) && (PROVING_ROLES.has(b.role) || b.role === 'counterevidence') && !used.has(b.evidenceId) && new Date(b.boundAt).getTime() > at && isActiveBinding(b)) {
       reasons.push(`new evidence ${b.evidenceId} bound to ${b.targetKind}:${b.targetId} after evaluation`);
     }
   }

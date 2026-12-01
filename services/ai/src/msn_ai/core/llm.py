@@ -137,6 +137,9 @@ def dspy_lm(settings: Settings | None = None, tier: str = "balanced") -> Any:
 
     s = settings or get_settings()
     return dspy.LM(
-        f"openai/msn-{tier}", api_base=s.model_gateway_url.rstrip("/") + "/v1",
-        api_key=s.model_gateway_token.get_secret_value(), cache=False,
+        # the Model Gateway serves OpenAI chat completions (not the Responses API dspy picks by default for openai/*)
+        f"openai/msn-{tier}", model_type="chat", api_base=s.model_gateway_url.rstrip("/") + "/v1",
+        api_key=s.model_gateway_token.get_secret_value(), cache=False, num_retries=0,
+        # DSPy programs run outside a tenant request context: attribute their usage to the service tenant
+        extra_headers={"x-msn-tenant-id": s.llm_service_tenant},
     )

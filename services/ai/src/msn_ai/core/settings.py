@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     model_gateway_url: str = "http://localhost:4000"
     model_gateway_token: SecretStr = SecretStr("dev-token")
     llm_mode: str = Field(default="gateway", description="gateway | fake (tests, offline dev)")
+    llm_service_tenant: str = "msn-platform"  # tenant header for calls made outside a tenant request (DSPy)
 
     # gRPC endpoints of sibling services
     harness_addr: str = "localhost:50061"

@@ -45,6 +45,8 @@ type Config struct {
 	DefaultAdapter  string
 	DefaultProfile  sandbox.ProfileID
 	AllowMock       bool
+	MockScript      string // "contract" (default): contract-driven mock agent; "default": the factory mock
+	WorkspaceGit    bool   // MSN_HARNESS_WORKSPACE_GIT_INIT: git-init host workspace dirs (no SCM checkout yet)
 	ClaudeBin       string
 	CodexBin        string
 	AllowedModels   []string
@@ -124,6 +126,8 @@ func Load() (*Config, error) {
 		DefaultAdapter:       env("MSN_HARNESS_DEFAULT_ADAPTER", "claude-code"),
 		DefaultProfile:       sandbox.ProfileID(env("MSN_HARNESS_DEFAULT_PROFILE", string(sandbox.DevBuild))),
 		AllowMock:            envBool("MSN_HARNESS_ALLOW_MOCK", false),
+		MockScript:           env("MSN_HARNESS_MOCK_SCRIPT", "contract"),
+		WorkspaceGit:         envBool("MSN_HARNESS_WORKSPACE_GIT_INIT", false),
 		ClaudeBin:            env("MSN_HARNESS_CLAUDE_BIN", "claude"),
 		CodexBin:             env("MSN_HARNESS_CODEX_BIN", "codex"),
 		ValidateLease:        envBool("MSN_HARNESS_VALIDATE_LEASE", true),

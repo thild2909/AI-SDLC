@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Db } from '../db/db.js';
 import { Effect, PolicyPhase, type AgentRole, type AutonomyLevel, type PolicyDecision, type RiskTier, type SideEffectClass } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
-import { hashObject, iso, systemClock, type Clock } from '../common/util.js';
+import { hashObject, iso, newId, systemClock, type Clock } from '../common/util.js';
 import type { GuardClient } from '../clients/guard.client.js';
 import { buildBundle, DEFAULT_BUNDLE, PolicySettings, defaultSettings, type BuiltBundle, type PolicySettingsInput } from './bundle.js';
 import type { DecisionLog, DecisionQuery } from './decision-log.js';
@@ -57,13 +57,35 @@ export class PgPolicySettingsStore implements PolicySettingsStore {
   }
 }
 
+/**
+ * Approval re-evaluation convention (services/harness-runner/README.md): after an `ask`, the caller routes the call to the
+ * Human Inbox and later re-evaluates the SAME call with `args.__msn_approval = {inbox_item_id, approval_key}`.
+ * The PDP answers `allow` once that approval is approved (and bound to this action + args), `deny` if it was rejected /
+ * expired / cancelled / bound to something else, and `ask` while it is pending. A fresh `deny` always wins.
+ */
+export interface ApprovalStatus { itemStatus: string; kind: string; decision?: string; action?: string; packageArgsHash?: string }
+export type ApprovalLookup = (tenantId: string, inboxItemId: string) => Promise<ApprovalStatus | null>;
+
+export class PgApprovalLookup {
+  constructor(private readonly db: Db) {}
+  lookup: ApprovalLookup = async (tenantId, itemId) => {
+    const r = await this.db.withTenant(tenantId, (tx) => tx.query<Record<string, unknown>>(
+      `SELECT i.status, i.kind, a.decision, a.action, a.package FROM exec.inbox_items i LEFT JOIN evidence.approvals a ON a.approval_id = i.approval_id WHERE i.item_id = $1`, [itemId]));
+    const x = r.rows[0];
+    if (!x) return null;
+    const pkg = (x.package ?? {}) as { details?: { args?: unknown } };
+    return { itemStatus: String(x.status), kind: String(x.kind), ...(x.decision ? { decision: String(x.decision) } : {}), ...(x.action ? { action: String(x.action) } : {}),
+      ...(pkg.details && pkg.details.args !== undefined ? { packageArgsHash: hashObject(pkg.details.args) } : {}) };
+  };
+}
+
 export type BudgetResolver = (tenantId: string, taskId: string) => Promise<PolicyBudgetSnapshot | undefined>;
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT']);
 const strArr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : undefined);
 
 export interface PolicyServiceDeps {
   guard: GuardClient; stateStore: PolicyStateStore; decisionLog: DecisionLog; settingsStore: PolicySettingsStore;
-  budgetResolver?: BudgetResolver; clock?: Clock; policyTimeoutMs?: number; guardTimeoutMs?: number;
+  budgetResolver?: BudgetResolver; approvalLookup?: ApprovalLookup; clock?: Clock; policyTimeoutMs?: number; guardTimeoutMs?: number;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
 }
 
@@ -141,7 +163,31 @@ export class PolicyService {
     if (!phase.success) throw new PlatformError('BAD_INPUT', `unknown policy phase '${req.phase}'`, 'INVALID_INPUT');
     if (!req.tenantId) throw new PlatformError('BAD_INPUT', 'tenant required', 'INVALID_INPUT');
     const { engine } = await this.engineFor(req.tenantId);
-    return engine.evaluate(phase.data, await this.toContext(req));
+    const approval = req.args?.__msn_approval as { inbox_item_id?: unknown; approval_key?: unknown } | undefined;
+    if (!approval || typeof approval !== 'object') return engine.evaluate(phase.data, await this.toContext(req));
+    const { __msn_approval: _a, ...args } = req.args ?? {};
+    const ev = await engine.evaluate(phase.data, await this.toContext({ ...req, args }));
+    if (ev.verdict !== 'ask') return ev; // allow stays allow; a fresh deny always wins
+    const itemId = typeof approval.inbox_item_id === 'string' ? approval.inbox_item_id : '';
+    let verdict: 'allow' | 'deny' | 'ask' = 'deny'; let why = 'no approval lookup configured (fail-closed)';
+    if (this.d.approvalLookup && itemId) {
+      const st = await this.d.approvalLookup(req.tenantId, itemId).catch(() => null);
+      const callArgs = (args as { args?: unknown }).args;
+      if (!st) why = `approval ${itemId} not found for this tenant`;
+      else if (st.kind !== 'approval') why = `inbox item ${itemId} is a ${st.kind}, not an approval`;
+      else if (st.action && st.action !== req.action && st.action !== req.capability) why = `approval ${itemId} was granted for '${st.action}', not '${req.capability ?? req.action}'`;
+      else if (st.packageArgsHash && callArgs !== undefined && st.packageArgsHash !== hashObject(callArgs)) why = `approval ${itemId} was granted for different arguments`;
+      else if (st.itemStatus === 'open') { verdict = 'ask'; why = `approval ${itemId} pending`; }
+      else if (st.decision === 'approved') { verdict = 'allow'; why = `approved via inbox ${itemId}`; }
+      else why = `approval ${itemId} ${st.decision ?? st.itemStatus}`;
+    } else if (!itemId) why = '__msn_approval without inbox_item_id';
+    if (verdict === 'ask') return ev;
+    const dec = ev.decision;
+    const rec = { ...dec, decisionId: newId('pd'), verdict, decidedBy: 'human' as const, decidingPolicies: [`ask:${dec.decisionId}`, `inbox:${itemId}`],
+      reason: `${why} (re-evaluation of ${dec.decisionId})`, labels: [...dec.labels.filter((l) => l !== 'ask:resolution'), 'ask:resolution', 'approval:inbox'], createdAt: this.clock.now().toISOString() };
+    delete (rec as { transformed?: unknown }).transformed;
+    await this.d.decisionLog.record(rec);
+    return { ...ev, verdict, decision: rec, held: false };
   }
 
   async resolveAsk(tenantId: string, decisionId: string, approved: boolean, approver: string) {

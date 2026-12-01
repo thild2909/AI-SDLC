@@ -14,6 +14,8 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/orchestrator/internal/domain"
 	"github.com/mindsupernova/msn-aisdlc/services/orchestrator/internal/model"
 	"go.temporal.io/sdk/activity"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -41,7 +43,9 @@ func (a *Activities) done(name string, err error) error {
 
 // AssessRisk → IntelligenceService.AssessRisk; the tier comes from the Decision Plane, the autonomy cap from code.
 func (a *Activities) AssessRisk(ctx context.Context, in model.AssessRiskIn) (model.RiskOut, error) {
-	r, err := a.C.Intelligence.AssessRisk(ctx, &aiv1.AssessRiskRequest{Scope: scopePB(in.Scope), Title: in.Title, Description: in.Description, TouchedPaths: in.TouchedPaths})
+	req := &aiv1.AssessRiskRequest{Scope: scopePB(in.Scope), Title: in.Title, Description: in.Description, TouchedPaths: in.TouchedPaths}
+	req.HumanOverride = a.humanTier(ctx, in)
+	r, err := a.C.Intelligence.AssessRisk(ctx, req)
 	if err != nil {
 		return model.RiskOut{}, a.done("AssessRisk", Classify("AssessRisk", err))
 	}
@@ -54,6 +58,31 @@ func (a *Activities) AssessRisk(ctx context.Context, in model.AssessRiskIn) (mod
 		out.Autonomy = domain.Profile(tier).MaxAutonomy
 	}
 	return out, a.done("AssessRisk", nil)
+}
+
+// humanTier: a risk tier a HUMAN set on the platform work item (riskDecidedBy=human) is passed to the Decision Plane
+// as `human_override`, so the platform record and the workflow agree on the tier (SubmitWorkItemRequest carries no tier).
+// Best effort: platform unreachable / no human decision ⇒ "" (the Decision Plane decides).
+func (a *Activities) humanTier(ctx context.Context, in model.AssessRiskIn) string {
+	g, ok := a.C.Work.(interface {
+		GetWorkItem(ctx context.Context, in *platformv1.WorkItemRef, opts ...grpc.CallOption) (*structpb.Struct, error)
+	})
+	if !ok || in.WorkItemID == "" {
+		return ""
+	}
+	wi, err := g.GetWorkItem(ctx, &platformv1.WorkItemRef{TenantId: in.Scope.TenantID, WorkItemId: in.WorkItemID})
+	if err != nil {
+		return ""
+	}
+	m := wi.AsMap()
+	if by, _ := m["riskDecidedBy"].(string); by != "human" {
+		return ""
+	}
+	t, _ := m["riskTier"].(string)
+	if len(t) == 2 && t[0] == 'T' && t[1] >= '0' && t[1] <= '4' {
+		return t
+	}
+	return ""
 }
 
 // Clarify → IntelligenceService.Clarify (questions + ambiguity score).

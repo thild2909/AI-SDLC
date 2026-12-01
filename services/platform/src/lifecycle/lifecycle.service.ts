@@ -234,11 +234,22 @@ export class LifecycleService {
       if (r.final) {
         const pkg = a.package as ApprovalPackage;
         if (pkg.policyDecisionId) await this.d.policy.resolveAsk(tenantId, pkg.policyDecisionId, r.approval.decision === 'approved', principalRef(by)).catch((e) => this.d.logger?.warn('resolveAsk failed', { error: String(e) }));
-        await this.signal(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)), 'approval_decided', { approvalId: a.approvalId, decision: r.approval.decision, action: a.action, packageHash: a.packageHash, recordHash: r.record?.recordHash ?? null, taskId: a.taskId ?? null }, principalRef(by));
+        // the Go workflow waits on `spec_approved` for `spec:` approvals, `plan_approved` for `plan:` approvals and
+        // `approval_decided` for release approvals / escalations; `inbox_item_id` keys the signal to the pending item
+        const name: SignalName = a.action.startsWith('spec:') ? 'spec_approved' : a.action.startsWith('plan:') ? 'plan_approved' : 'approval_decided';
+        await this.signal(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)), name, {
+          inbox_item_id: itemId, approved: r.approval.decision === 'approved', decision: r.approval.decision, comment: body.rationale ?? '',
+          approvalId: a.approvalId, action: a.action, packageHash: a.packageHash, recordHash: r.record?.recordHash ?? null, taskId: a.taskId ?? null,
+        }, principalRef(by));
       }
     } else {
       await this.d.inbox.answerQuestion(tenantId, itemId, { by, ...(body.optionId ? { optionId: body.optionId } : {}), ...(body.answer ? { text: body.answer } : {}), ...(body.reasonCode ? { reasonCode: body.reasonCode } : {}) });
-      await this.signal(tenantId, item.workItemId ?? (await this.workItemOfTask(tenantId, item.taskId)), 'answer', { itemId, kind: item.kind, optionId: body.optionId ?? null, text: body.answer ?? null, taskId: item.taskId ?? null }, principalRef(by));
+      // escalations are resumed by `approval_decided` (decision retry|cancel|approved…); questions by `answer`
+      const esc = item.kind === 'escalation';
+      await this.signal(tenantId, item.workItemId ?? (await this.workItemOfTask(tenantId, item.taskId)), esc ? 'approval_decided' : 'answer', {
+        inbox_item_id: itemId, answer: body.answer ?? body.optionId ?? '', itemId, kind: item.kind, optionId: body.optionId ?? null, text: body.answer ?? null, taskId: item.taskId ?? null,
+        ...(esc ? { decision: body.optionId ?? body.answer ?? 'retry', comment: body.rationale ?? body.answer ?? '' } : {}),
+      }, principalRef(by));
     }
     const after = await this.d.inbox.getItem(tenantId, itemId);
     return { inboxItemId: itemId, status: after.status === 'open' ? ('open' as const) : after.status === 'expired' ? ('expired' as const) : ('decided' as const), awaitingSecondApprover };

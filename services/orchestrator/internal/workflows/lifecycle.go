@@ -101,7 +101,7 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 
 	// ---- Intake: risk tier (Decision Plane) + autonomy cap (code).
 	var risk model.RiskOut
-	if err := workflow.ExecuteActivity(aiCtx(ctx), a.AssessRisk, model.AssessRiskIn{Scope: in.Scope, Title: in.Title, Description: in.Description, TouchedPaths: in.TouchedPaths}).Get(ctx, &risk); err != nil {
+	if err := workflow.ExecuteActivity(aiCtx(ctx), a.AssessRisk, model.AssessRiskIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Title: in.Title, Description: in.Description, TouchedPaths: in.TouchedPaths}).Get(ctx, &risk); err != nil {
 		return err
 	}
 	s.tier, s.autonomy = risk.Tier, risk.Autonomy

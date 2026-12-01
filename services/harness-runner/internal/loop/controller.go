@@ -35,6 +35,7 @@ type Config struct {
 	PolicyBundleHash         string
 	Breakers                 BreakerConfig
 	CheckpointEveryTurns     int
+	CheckpointAtStart        bool // checkpoint right after session start (runner-loss resume before the first periodic one)
 	BudgetAskPct             float64
 	MinAttributionConfidence float64
 	ModelHint                router.Tier
@@ -290,6 +291,13 @@ func (c *Controller) RunTask(ctx context.Context, req TaskRequest) (Result, erro
 		return Result{}, err
 	}
 	c.emit(ctx, s, "harness.session_started", map[string]any{"adapter": d.Executor.ID(), "model": routing.Model, "attestation": s.Attestation.Digest, "context_digest": pkg.Digest})
+	if c.Cfg.CheckpointAtStart {
+		// a runner lost before the first periodic checkpoint must still be resumable: resume restores this checkpoint
+		// and replays the journaled tool results after it (executed calls are never re-run)
+		if _, err := c.checkpoint(ctx, s, state.CPPeriodic); err != nil {
+			return Result{}, err
+		}
+	}
 	return c.loop(ctx, s)
 }
 

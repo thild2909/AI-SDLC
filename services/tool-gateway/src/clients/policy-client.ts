@@ -71,7 +71,9 @@ export class PgPolicyTokenVerifier implements PolicyTokenVerifier {
         [input.decisionId, `ask:${input.decisionId}`]);
       const d = r.rows[0];
       if (!d) return { ok: false, reason: 'no allow/approved TOOL_CALL decision with this id' };
-      if (d.resource !== input.toolId && d.resource !== input.capability) return { ok: false, reason: `decision was issued for '${d.resource}', not this tool` };
+      // the harness PEP names tool-call resources `capability:<cap>` (docs/06 §7); the gateway names them by tool id / capability
+      const res = d.resource.startsWith('capability:') ? d.resource.slice('capability:'.length) : d.resource;
+      if (res !== input.toolId && res !== input.capability) return { ok: false, reason: `decision was issued for '${d.resource}', not this tool` };
       if (Date.now() - new Date(d.created_at).getTime() > this.maxAgeMs) return { ok: false, reason: 'decision expired' };
       try {
         await tx.query('SAVEPOINT tok');
@@ -95,7 +97,8 @@ export class InMemoryPolicyTokenVerifier implements PolicyTokenVerifier {
   async consume(input: { tenantId: string; decisionId: string; toolId: string; capability: string }) {
     const d = this.approved.get(input.decisionId);
     if (!d || d.tenantId !== input.tenantId) return { ok: false, reason: 'unknown decision' };
-    if (d.resource !== input.toolId && d.resource !== input.capability) return { ok: false, reason: 'decision issued for another tool' };
+    const res = d.resource.startsWith('capability:') ? d.resource.slice('capability:'.length) : d.resource;
+    if (res !== input.toolId && res !== input.capability) return { ok: false, reason: 'decision issued for another tool' };
     if (this.used.has(input.decisionId)) return { ok: false, reason: 'decision id already used (single-use)' };
     this.used.add(input.decisionId);
     return { ok: true, reason: 'ok' };

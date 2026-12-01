@@ -65,6 +65,17 @@ def from_struct(s: Any) -> dict[str, Any]:
     return out
 
 
+#: Harness run outcomes (services/harness-runner loop.Outcome) that count as a successful episode. The harness never
+#: reports "completed" (only the orchestrator completes after gates); "ready_for_verification" is its best outcome.
+_SUCCESS_OUTCOMES = frozenset({"success", "ready_for_verification", "completed", "verified", "passed"})
+
+
+def harness_outcome(raw: str) -> str:
+    """Map a harness / orchestrator outcome string to the episode outcome (success | failure)."""
+    v = (raw or "").strip().lower().removeprefix("outcome_")
+    return "success" if v in _SUCCESS_OUTCOMES else "failure"
+
+
 def actor_from(scope: Any, context: Any = None) -> MemoryActor:
     role = ROLE_FROM_PB.get(scope.role)
     if role is None:
@@ -195,7 +206,10 @@ class MemoryServicer(ai_pb2_grpc.MemoryServiceServicer):  # type: ignore[misc]
     def CaptureTaskEnd(self, request: Any, context: Any) -> Any:
         def run() -> Any:
             ep = from_struct(request.episode) if request.HasField("episode") else {}
-            episode = TaskEpisode.model_validate({**ep, "task_id": request.task_id, "outcome": request.outcome,
+            outcome = harness_outcome(request.outcome)
+            if outcome == "failure" and not ep.get("error") and ep.get("summary"):
+                ep = {**ep, "error": ep["summary"]}
+            episode = TaskEpisode.model_validate({**ep, "task_id": request.task_id, "outcome": outcome,
                                                   "evidence_ids": [*ep.get("evidence_ids", []), *request.evidence_ids]})
             res = capture_task_end(self.m, actor_from(request.scope, context), episode)
             return ai_pb2.CaptureResponse(candidate_ids=res.candidate_ids)

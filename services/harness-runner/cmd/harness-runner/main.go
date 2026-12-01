@@ -131,7 +131,7 @@ func run(log *slog.Logger) error {
 	_, manifest := reg.Manifest()
 	engine := hooks.NewEngine(reg, hooks.Profile(cfg.HookProfile))
 	rt := router.New(router.Config{AllowedModels: cfg.AllowedModels})
-	svc := service.New(service.Options{RunnerID: cfg.RunnerID, HarnessVersion: cfg.Version, MaxSessions: cfg.MaxSessions, AllowMock: cfg.AllowMock,
+	svc := service.New(service.Options{RunnerID: cfg.RunnerID, HarnessVersion: cfg.Version, MaxSessions: cfg.MaxSessions, AllowMock: cfg.AllowMock, ContractMock: cfg.MockScript == "contract", InitWorkspaceGit: cfg.WorkspaceGit,
 		DefaultAdapter: cfg.DefaultAdapter, DefaultProfile: cfg.DefaultProfile, PolicyBundleHash: cfg.PolicyBundleHash, Images: cfg.Images,
 		WorkspaceRoot: cfg.WorkspaceRoot, EgressProxyURL: cfg.EgressProxyURL, EgressDefaults: cfg.EgressDefaults, HookPublicURL: cfg.HookPublicURL,
 		CheckpointEveryTurns: cfg.CheckpointEvery, InterruptGrace: cfg.InterruptGrace},

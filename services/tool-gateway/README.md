@@ -105,3 +105,9 @@ Requires migration `db/migrations/0016_tools.sql` (idempotency/fencing columns o
 - Health regressions are logged, counted and stored; not yet published to NATS / the inbox.
 - MCP servers are allowlisted, not signature-verified; tools are discovered at startup.
 - The Playwright runner contract is HTTP; it should move into `harness.proto`.
+
+## Integration notes (system integration, 2026-12)
+
+- Approved decision tokens: the harness PEP names tool-call resources `capability:<cap>`; the verifier strips that prefix before
+  matching the tool id / capability. Table/columns of `policy.decisions` and `tools.policy_token_uses` were verified against
+  migrations 0007/0016.

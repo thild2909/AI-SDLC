@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeGuardClient, type ShellAnalysis } from '../src/clients/guard.client.js';
 import { NO_FALLBACK_CODES, PlatformError } from '../src/common/errors.js';
+import { hashObject } from '../src/common/util.js';
 import { buildBundle, defaultSettings } from '../src/policy/bundle.js';
 import { classifyGit } from '../src/policy/builtins.js';
 import { InMemoryDecisionLog } from '../src/policy/decision-log.js';
@@ -151,5 +152,45 @@ describe('PolicyService (request mapping + typed settings)', () => {
     const call = () => svc.evaluate({ phase: 'TOOL_CALL', tenantId: 't1', principal: 'a', sessionId: 'mx', action: 'call', resource: 'r', capability: 'code.read', sideEffectClass: 'SE0', autonomy: 'L2' });
     expect((await call()).verdict).toBe('allow');
     expect((await call()).decision.reason).toMatch(/tool call limit reached/);
+  });
+});
+
+describe('approval re-evaluation convention (args.__msn_approval, harness contract)', () => {
+  const mk = (st: Record<string, { itemStatus: string; kind: string; decision?: string; action?: string; packageArgsHash?: string }>) => {
+    const log = new InMemoryDecisionLog();
+    const svc = new PolicyService({ guard: new FakeGuardClient(), stateStore: new InMemoryPolicyStateStore(), decisionLog: log, settingsStore: new InMemoryPolicySettingsStore(),
+      approvalLookup: async (_t, id) => st[id] ?? null });
+    return { svc, log };
+  };
+  const req = (approval?: Record<string, unknown>) => ({ phase: 'TOOL_CALL', tenantId: 't1', principal: 'agent:developer', sessionId: 's-appr', action: 'pr.open', resource: 'capability:pr.open',
+    capability: 'pr.open', sideEffectClass: 'SE3' as const, autonomy: 'L2' as const, args: { call: 'k1', args: { title: 'x' }, ...(approval ? { __msn_approval: approval } : {}) } });
+
+  it('ask while pending, allow once approved (human decision logged), deny when rejected or bound elsewhere', async () => {
+    const argsHash = hashObject({ title: 'x' });
+    const { svc, log } = mk({
+      open: { itemStatus: 'open', kind: 'approval', action: 'pr.open' },
+      ok: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'pr.open', packageArgsHash: argsHash },
+      no: { itemStatus: 'decided', kind: 'approval', decision: 'rejected', action: 'pr.open' },
+      other: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'deploy.prod' },
+      otherArgs: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'pr.open', packageArgsHash: hashObject({ title: 'y' }) },
+    });
+    const first = await svc.evaluate(req());
+    expect(first.verdict).toBe('ask');
+    expect((await svc.evaluate(req({ inbox_item_id: 'open', approval_key: 'k1' }))).verdict).toBe('ask');
+    const ok = await svc.evaluate(req({ inbox_item_id: 'ok', approval_key: 'k1' }));
+    expect(ok.verdict).toBe('allow');
+    expect(ok.decision.decidedBy).toBe('human');
+    expect(ok.decision.decidingPolicies).toContain('inbox:ok');
+    expect(log.rows.some((r) => r.decisionId === ok.decision.decisionId && r.verdict === 'allow')).toBe(true);
+    expect((await svc.evaluate(req({ inbox_item_id: 'no', approval_key: 'k1' }))).verdict).toBe('deny');
+    expect((await svc.evaluate(req({ inbox_item_id: 'other', approval_key: 'k1' }))).verdict).toBe('deny');
+    expect((await svc.evaluate(req({ inbox_item_id: 'otherArgs', approval_key: 'k1' }))).verdict).toBe('deny');
+    expect((await svc.evaluate(req({ inbox_item_id: 'missing', approval_key: 'k1' }))).verdict).toBe('deny');
+  });
+
+  it('a fresh deny always wins over an approval', async () => {
+    const { svc } = mk({ ok: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'code.edit' } });
+    const r = await svc.evaluate({ phase: 'TOOL_CALL', tenantId: 't1', principal: 'a', sessionId: 's', action: 'call', resource: 'x', capability: 'code.edit', autonomy: 'L2', args: { __msn_approval: { inbox_item_id: 'ok' } } });
+    expect(r.verdict).toBe('deny');
   });
 });

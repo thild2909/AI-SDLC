@@ -32,7 +32,7 @@ import { FilesystemBlobStore, S3BlobStore, type BlobStore } from './evidence/blo
 import { EvidenceService } from './evidence/evidence.service.js';
 import { PgDecisionLog } from './policy/decision-log.js';
 import { PgPolicyStateStore } from './policy/state.js';
-import { PgPolicySettingsStore, PolicyService } from './policy/policy.service.js';
+import { PgApprovalLookup, PgPolicySettingsStore, PolicyService } from './policy/policy.service.js';
 import { KpiService } from './kpi/kpi.service.js';
 import { AuditService } from './kpi/audit.service.js';
 import { LifecycleService, OrchestrationStore } from './lifecycle/lifecycle.service.js';
@@ -172,7 +172,7 @@ export class EvidenceModule {}
   providers: [{
     provide: PolicyService, inject: [Db, GUARD_CLIENT, PgEventSink, BudgetManager, CLOCK, PLATFORM_CONFIG, LOGGER],
     useFactory: (db: Db, guard: GuardClient, events: PgEventSink, budgets: BudgetManager, clock: Clock, cfg: PlatformConfig, log: pino.Logger) => new PolicyService({
-      guard, stateStore: new PgPolicyStateStore(db), decisionLog: new PgDecisionLog(db, events), settingsStore: new PgPolicySettingsStore(db), clock,
+      guard, stateStore: new PgPolicyStateStore(db), decisionLog: new PgDecisionLog(db, events), settingsStore: new PgPolicySettingsStore(db), clock, approvalLookup: new PgApprovalLookup(db).lookup,
       policyTimeoutMs: cfg.MSN_POLICY_TIMEOUT_MS, guardTimeoutMs: cfg.MSN_POLICY_GUARD_TIMEOUT_MS, logger: { warn: (m, d) => log.warn(d ?? {}, m) },
       budgetResolver: async (tenantId, taskId) => {
         const b = await budgets.get(tenantId, { kind: 'task', id: taskId });

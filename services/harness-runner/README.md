@@ -155,3 +155,18 @@ Metrics: `msn_harness_dispatch_backlog` (KEDA signal), `msn_harness_sessions{sta
 * Native Claude Code sessions need the sandbox image to contain `claude`, `/opt/msn/bin/hook-shim` and managed settings
   from `hook-shim --print-settings`, and a proxy route to `MSN_HARNESS_HOOK_PUBLIC_URL`.
 * Harness maturity self-check (H0–H3) from the TS reference is not ported.
+
+## Integration notes (system integration, 2026-12)
+
+- **Contract-driven mock agent** (`internal/adapters/mockscript.go`, `MSN_HARNESS_MOCK_SCRIPT=contract`, default; requires
+  `MSN_HARNESS_ALLOW_MOCK`): writes one file inside the ownership paths, runs every required check with `test.run`
+  (`check_id`), then claims completion. Scenario from the project id suffix `mock-<scenario>`: `deny` (download-and-execute
+  attempt), `ask` (destructive command → approval), `slow` (side effect + long step, for crash tests). Call ids are
+  deterministic per task so a resumed session replays journaled results on a restarted runner.
+- **Workspace baseline** (`MSN_HARNESS_WORKSPACE_GIT_INIT=true`, dev only): host workspace dirs are `git init` + empty baseline
+  commit (there is no SCM checkout yet; read-only profiles cannot init from inside). The harness' own git commands trust the
+  bind-mounted `/workspace` (`safe.directory` via `GIT_CONFIG_*`, scoped to that shell).
+- **Runner loss:** a session adopted from a dead runner answers `AwaitOutcome` with `OUTCOME_PAUSED`, reason `runner_lost`,
+  no inbox item (resume uses the latest checkpoint). The runner takes a checkpoint right after session start
+  (`Config.CheckpointAtStart`) so a crash before the first periodic checkpoint is still resumable without re-executing tools.
+- Sandbox image for local runs must contain `git` (devstack pins `alpine/git` by digest).

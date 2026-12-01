@@ -209,3 +209,12 @@ the 2-person rule for SE4 is enforced by the platform before it reports `approva
   orchestrator only bounds attempts/steps.
 - No `ContinueAsNew` yet (bounded by `MaxGraphSteps`).
 - Tenant isolation on Signal/Describe uses the workflow memo (`tenant_id`) in addition to the id prefix.
+
+## Integration notes (system integration, 2026-12)
+
+- **Human tier:** `AssessRisk` reads the platform work item (`WorkService.GetWorkItem`, best effort); a tier set by a human
+  (`riskDecidedBy=human`) is passed as `human_override`, so the platform record and the workflow agree on the tier.
+- **Fresh token for re-runs:** a `lease_requested` node whose outcome is a harness outcome (`OUTCOME_*`: paused by runner
+  loss / drain / approval, or escalated then answered) while the task is still leased is first moved to `recovering`
+  (reason `revoked`) so the next grant is a NEW, larger token (graph and harness refuse non-increasing tokens).
+  Test: `TestPausedHarnessSessionResumesUnderNewToken`.

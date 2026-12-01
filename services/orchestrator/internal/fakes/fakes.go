@@ -70,6 +70,7 @@ type World struct {
 	Plan          *aiv1.WorkPlan
 	NeedsInput    map[string]string // task → question asked once by the graph before leasing
 	HoldUntil     map[string]int    // task → stays pending until the graph advanced this many times
+	PauseOnce     map[string]bool   // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
 	RunningPolls  int               // GetGraphRun reports "running" this many times after each run/resume
 	GraphFailOnce bool              // first RunFeatureGraph returns status "failed"
 
@@ -105,7 +106,7 @@ type World struct {
 func NewWorld(tier commonv1.RiskTier) *World {
 	w := &World{
 		Tier: tier, MaxAutonomy: commonv1.AutonomyLevel_AUTONOMY_LEVEL_L2, G1Pass: true, ReleasePass: true,
-		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
+		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
 		GateEvals: map[string]int{}, lastGates: map[string]*platformv1.GatesResult{}, leases: map[string]*lease{}, graphs: map[string]*graphSim{},
 	}
 	w.Spec = &aiv1.SpecDraft{
@@ -324,7 +325,13 @@ func (s Graph) ResumeGraph(_ context.Context, r *aiv1.ResumeGraphRequest) (*aiv1
 			g.violations = append(g.violations, fmt.Sprintf("%s: harness started with stale token %d", task, tok))
 		}
 		g.tokens[task] = tok
+		if s.W.PauseOnce[task] {
+			delete(s.W.PauseOnce, task)
+			g.nodes[task], g.outcome[task] = "lease_requested", "OUTCOME_PAUSED"
+			continue
+		}
 		g.nodes[task] = "awaiting_verification"
+		g.outcome[task] = "OUTCOME_READY_FOR_VERIFICATION"
 	}
 	for task := range asMap(in["denied"]) {
 		if g.nodes[task] == "lease_requested" {

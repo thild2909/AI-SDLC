@@ -3,6 +3,7 @@ package workflows
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/mindsupernova/msn-aisdlc/services/orchestrator/internal/domain"
 	"github.com/mindsupernova/msn-aisdlc/services/orchestrator/internal/model"
@@ -161,6 +162,14 @@ func (s *lifecycle) handleInterrupt(ctx workflow.Context, snap model.GraphSnapsh
 	}
 	for _, n := range nodes {
 		if t := s.tasks[n.TaskID]; t != nil && n.Status == model.NodeLeaseRequested {
+			if t.Status == domain.TaskLeased && strings.HasPrefix(n.Outcome, model.HarnessOutcomePrefix) {
+				// the node already ran a harness session under the current token (paused: runner lost / drained /
+				// approval; escalated then answered): retire that token (task → recovering) so the re-run or resume
+				// gets a NEW, larger token — the harness and the graph both refuse a non-increasing token
+				if err := s.recoverTask(ctx, t, "revoked"); err != nil {
+					return nil, err
+				}
+			}
 			l, why, err := s.grantLease(ctx, t)
 			if err != nil {
 				return nil, err

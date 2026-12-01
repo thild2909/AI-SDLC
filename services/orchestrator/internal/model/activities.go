@@ -10,6 +10,7 @@ import (
 
 type AssessRiskIn struct {
 	Scope        Scope    `json:"scope"`
+	WorkItemID   string   `json:"work_item_id,omitempty"`
 	Title        string   `json:"title"`
 	Description  string   `json:"description"`
 	TouchedPaths []string `json:"touched_paths,omitempty"`
@@ -221,8 +222,10 @@ const (
 	GraphFailed      = "failed"
 	GraphCancelled   = "cancelled"
 
-	NodePending              = "pending"
-	NodeLeaseRequested       = "lease_requested"
+	NodePending        = "pending"
+	NodeLeaseRequested = "lease_requested"
+	// HarnessOutcomePrefix: a graph node outcome is the harness Outcome name (OUTCOME_*) once it ran a session
+	HarnessOutcomePrefix     = "OUTCOME_"
 	NodeRunning              = "running"
 	NodeAwaitingVerification = "awaiting_verification"
 	NodeNeedsInput           = "needs_input"

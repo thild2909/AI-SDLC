@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -76,6 +77,11 @@ type Options struct {
 	Breakers             loop.BreakerConfig
 	ProjectPolicy        func(c *commonv1.TaskContract) *contract.ProjectPolicy
 	Gates                func(commonv1.RiskTier) []string
+	// ContractMock: the "mock" adapter runs the contract-driven script (adapters.ContractScript) instead of the
+	// factory's mock (dev stack / E2E; still requires AllowMock).
+	ContractMock bool
+	// InitWorkspaceGit: initialise each host workspace dir as a git repo with an empty baseline commit.
+	InitWorkspaceGit bool
 }
 
 // Service implements HarnessService.
@@ -301,15 +307,24 @@ func (s *Service) adopt(sr *state.SessionRecord) (*rec, error) {
 	r := &rec{id: sr.SessionID, tenant: sr.TenantID, task: sr.TaskID, workItem: sr.WorkItemID, idem: sr.IdempotencyKey, token: sr.FencingToken, state: sr.State,
 		contract: &c, adapter: sr.Adapter, profile: sandbox.ProfileID(sr.SandboxProfile), hookToken: randHex(32), ctl: loop.NewControl(), done: make(chan struct{}),
 		bus: newBus(), createdAt: sr.CreatedAt, lastCP: sr.LastCheckpointID}
+	lost := false
 	if !terminal[r.state] && !resumable[r.state] {
 		// the runner that owned it died mid-run: its last checkpoint is resumable with a new token
-		r.state = StPaused
+		r.state, lost = StPaused, true
 	}
-	if len(sr.Outcome) > 0 {
+	if len(sr.Outcome) > 0 && !lost {
 		var o harnessv1.TaskOutcome
 		if protojson.Unmarshal(sr.Outcome, &o) == nil {
 			r.outcome = &o
 		}
+	}
+	if lost {
+		// AwaitOutcome must not hang or fail for a session orphaned by a crashed runner: report it PAUSED with no
+		// inbox item (= no human needed). The caller re-leases the task and calls Resume with a higher fencing token;
+		// resume replays journaled tool results and reconciles pending side effects (no duplicate execution).
+		r.outcome = &harnessv1.TaskOutcome{SessionId: r.id, Outcome: harnessv1.Outcome_OUTCOME_PAUSED, // no checkpoint id: Resume uses the latest
+
+			Reason: "runner_lost: the runner executing this session stopped mid-run; resume from the last checkpoint with a new fencing token"}
 	}
 	close(r.done)
 	s.mu.Lock()
@@ -469,6 +484,11 @@ func (s *Service) ensureSandbox(ctx context.Context, r *rec) error {
 		if err := os.MkdirAll(p, 0o750); err != nil {
 			return herr.Wrap(herr.Internal, err, "workspace dir")
 		}
+		if s.O.InitWorkspaceGit {
+			if err := initGitWorkspace(p); err != nil {
+				return herr.Wrap(herr.UpstreamBroken, err, "workspace git baseline")
+			}
+		}
 		spec.WorkspacePath = p
 	}
 	box, err := s.Sandbox.Create(ctx, spec)
@@ -495,7 +515,13 @@ func (s *Service) controller(ctx context.Context, r *rec) (*loop.Controller, err
 	sp := &sandbox.ProcessSpawner{M: s.Sandbox, SandboxID: func() string { return sid }, ExtraEnv: func() map[string]string {
 		return map[string]string{"MSN_HOOK_ENDPOINT": strings.TrimRight(s.O.HookPublicURL, "/") + "/v1/hooks/claude-code", "MSN_HOOK_TOKEN": r.hookToken, "MSN_HARNESS_SESSION_ID": r.id}
 	}}
-	ex, err := s.Exec(r.adapter, sp)
+	var ex adapters.Executor
+	var err error
+	if r.adapter == "mock" && s.O.AllowMock && s.O.ContractMock {
+		ex = adapters.NewContractMock(r.contract)
+	} else {
+		ex, err = s.Exec(r.adapter, sp)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -505,7 +531,7 @@ func (s *Service) controller(ctx context.Context, r *rec) (*loop.Controller, err
 	}
 	ledger := loop.EvidenceLedger{Evidence: s.Svc.Evidence}
 	cfg := loop.Config{HarnessVersion: s.O.HarnessVersion, AdapterID: r.adapter, PolicyBundleHash: s.O.PolicyBundleHash, Breakers: s.O.Breakers,
-		CheckpointEveryTurns: s.O.CheckpointEveryTurns, AllowedIsolation: s.Sandbox.AllowedIsolation(), Signer: s.Sandbox.Signer(), Gates: s.O.Gates}
+		CheckpointEveryTurns: s.O.CheckpointEveryTurns, CheckpointAtStart: true, AllowedIsolation: s.Sandbox.AllowedIsolation(), Signer: s.Sandbox.Signer(), Gates: s.O.Gates}
 	return loop.New(loop.Deps{Executor: ex, Tools: tools, Workspace: &sandbox.Workspace{M: s.Sandbox, SandboxID: func() string { return sid }},
 		State: s.State, Hooks: s.Hooks, Router: s.Router, Guard: &loop.CompletionGuard{Guard: s.Svc.Guard, Ledger: ledger}, Svc: s.Svc,
 		SandboxLive: func() error { return s.Sandbox.Verify(sid) }, Now: s.Now, IDs: func(p string) string { return p + "_" + randHex(8) }, Log: s.Log,
@@ -913,6 +939,22 @@ func (s *Service) Wait(timeout time.Duration) bool {
 	case <-time.After(timeout):
 		return false
 	}
+}
+
+// initGitWorkspace makes a host workspace directory a git worktree with an empty baseline commit (no SCM checkout
+// exists yet: dev stack / E2E only, MSN_HARNESS_WORKSPACE_GIT_INIT). The completion guard needs `git diff HEAD`, and
+// read-only profiles cannot initialise the repository from inside the sandbox. Idempotent.
+func initGitWorkspace(dir string) error {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		return nil
+	}
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.email=harness@msn.local", "-c", "user.name=msn-harness", "commit", "-q", "--allow-empty", "-m", "msn: baseline workspace"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %v: %s", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
 }
 
 // DefaultExecutorFactory builds executors for real adapters.
