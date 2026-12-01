@@ -1,12 +1,22 @@
-"""gRPC ContextService (api/proto/msn/ai/v1/ai.proto `Assemble`) over ContextEngine. `register(server, deps)` mounts it."""
+"""gRPC ContextService (api/proto/msn/ai/v1/ai.proto `Assemble`) and ContextInspectionService
+(api/proto/msn/ai/v1/context_inspection.proto `Preview`, `ValidateTemplate`) over ContextEngine.
+
+Every Assemble resolves the ACTIVE context template for (tenant, role, task type) — tenant override from
+`ctx.templates`, else the default from `data/context-templates` — builds the package under it and persists a context
+manifest (`ctx.manifests`). `register(server, deps)` mounts both services.
+"""
 from __future__ import annotations
 
 from collections.abc import Iterable
 from typing import Any, cast
 
+import logging
+
 import grpc  # type: ignore[import-untyped,unused-ignore]
 from google.protobuf import json_format, struct_pb2  # type: ignore[import-untyped,unused-ignore]
 from msn.ai.v1 import ai_pb2, ai_pb2_grpc  # type: ignore[import-untyped,unused-ignore]
+from msn.ai.v1 import context_inspection_pb2 as ci_pb2  # type: ignore[import-untyped,unused-ignore]
+from msn.ai.v1 import context_inspection_pb2_grpc as ci_pb2_grpc  # type: ignore[import-untyped,unused-ignore]
 
 from msn_ai.core.vocabulary import RISK_FROM_PB, ROLE_FROM_PB, AgentRole
 from msn_ai.memory.errors import MemoryError
@@ -14,9 +24,21 @@ from msn_ai.memory.types import MemoryActor
 
 from .budget import ContextBudgetError, ContextError
 from .engine import ContextEngine
+from .manifest import ContextManifest, InMemoryManifestStore, ManifestKind, ManifestStore, build_manifest
 from .profiles import ProfileName
 from .sources import BuiltinContextSources, ContextSources
+from .templates import (
+    InMemoryTemplateStore,
+    ResolvedTemplate,
+    TemplateRegistry,
+    load_default_templates,
+    task_type_from,
+    validate_template,
+)
 from .types import AcceptanceItem, AssembleInput, ContextPackage, InstructionDelivery, TaskConstraints, TaskSpec
+
+log = logging.getLogger(__name__)
+INSPECTION_SERVICE_NAME = "msn.ai.v1.ContextInspectionService"
 
 SERVICE_NAME = "msn.ai.v1.ContextService"
 _GRPC = {"BAD_INPUT": "INVALID_ARGUMENT", "POLICY_DENY": "PERMISSION_DENIED", "BUDGET_EXHAUSTED": "RESOURCE_EXHAUSTED",
@@ -50,54 +72,158 @@ def package_to_pb(pkg: ContextPackage, system: str, prefix: str) -> Any:
                                  tokens=pkg.tokens, system=system, prefix=prefix)
 
 
-class ContextServicer(ai_pb2_grpc.ContextServiceServicer):  # type: ignore[misc]
-    def __init__(self, engine: ContextEngine, sources: ContextSources | None = None) -> None:
+class ContextBuilder:
+    """Shared by Assemble and Preview: contract → (template, package, manifest)."""
+
+    def __init__(self, engine: ContextEngine, sources: ContextSources | None = None,
+                 registry: TemplateRegistry | None = None, manifests: ManifestStore | None = None) -> None:
         self.engine = engine
         self.sources: ContextSources = sources or BuiltinContextSources()
+        self.registry = registry
+        self.manifests = manifests
 
-    def Assemble(self, request: Any, context: Any) -> Any:
-        try:
-            c = request.contract
-            scope = c.scope
-            role = ROLE_FROM_PB.get(c.role) or ROLE_FROM_PB.get(scope.role)
-            if role is None or not scope.tenant_id:
-                raise ContextError("BAD_INPUT", "contract.role and contract.scope.tenant_id are required")
-            agent_role = AgentRole(role)
-            actor = MemoryActor(tenant_id=scope.tenant_id, project_id=scope.project_id or None,
-                                principal=scope.principal or f"agent:{agent_role.value}", role=agent_role)
-            contract = json_format.MessageToDict(c, preserving_proto_field_name=True)
-            bundle = self.sources.collect(actor=actor, role=agent_role, contract=contract)
-            profile = request.profile or c.context_profile or "standard"
-            if profile not in ("lean", "standard", "deep"):
-                raise ContextError("BAD_INPUT", f"unknown context profile '{profile}'")
-            pkg = self.engine.assemble(AssembleInput(
-                actor=actor, task_contract_ref=f"{c.task_id}@{c.contract_hash}" if c.contract_hash else c.task_id,
-                agent_role=agent_role, context_profile=cast(ProfileName, profile),
-                token_budget=request.token_budget or int(c.budget.tokens) or 16_000,
-                adapter_instruction_delivery=InstructionDelivery(request.instruction_delivery or "per_turn"),
-                task=task_from_contract(c), policy=bundle.policy, role=bundle.role, project=bundle.project,
-                skills=bundle.skills, rules=bundle.rules, touched_paths=list(request.touched_paths),
-                symbols=bundle.symbols, graph_seeds=bundle.graph_seeds, tool_results=bundle.tool_results,
-                current_turn=bundle.current_turn, memory_profile_id=c.memory_profile or None, extra=bundle.extra))
-            rendered = self.engine.render(pkg)
-            return package_to_pb(pkg, rendered.system, rendered.prefix)
-        except ContextBudgetError as e:
-            context.set_trailing_metadata((("x-msn-error-code", e.code), ("x-msn-needed", str(e.needed)),
-                                           ("x-msn-available", str(e.available))))
-            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(e))
-        except ContextError as e:
-            context.set_trailing_metadata((("x-msn-error-code", e.code),))
-            context.abort(getattr(grpc.StatusCode, _GRPC.get(e.code, "INVALID_ARGUMENT")), str(e))
-        except MemoryError as e:
-            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e))
-        except ValueError as e:
-            context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e))
+    def build(self, c: Any, *, profile: str, token_budget: int, delivery: str, touched_paths: list[str],
+              task_type: str | None, draft: ResolvedTemplate | None, kind: ManifestKind, run_id: str | None,
+              requested_by: str | None, persist: bool) -> tuple[ContextPackage, ContextManifest]:
+        scope = c.scope
+        role = ROLE_FROM_PB.get(c.role) or ROLE_FROM_PB.get(scope.role)
+        if role is None or not scope.tenant_id:
+            raise ContextError("BAD_INPUT", "contract.role and contract.scope.tenant_id are required")
+        agent_role = AgentRole(role)
+        actor = MemoryActor(tenant_id=scope.tenant_id, project_id=scope.project_id or None,
+                            principal=scope.principal or f"agent:{agent_role.value}", role=agent_role)
+        tt = task_type_from(c.memory_profile or None, task_type)
+        resolved = draft or (self.registry.resolve(scope.tenant_id, agent_role, tt) if self.registry else None)
+        tpl = resolved.template if resolved else None
+        profile = profile or c.context_profile or (tpl.profile if tpl else "standard")
+        if profile not in ("lean", "standard", "deep"):
+            raise ContextError("BAD_INPUT", f"unknown context profile '{profile}'")
+        contract = json_format.MessageToDict(c, preserving_proto_field_name=True)
+        bundle = self.sources.collect(actor=actor, role=agent_role, contract=contract)
+        budget = token_budget or int(c.budget.tokens) or (tpl.token_budget if tpl else 16_000)
+        pkg = self.engine.assemble(AssembleInput(
+            actor=actor, task_contract_ref=f"{c.task_id}@{c.contract_hash}" if c.contract_hash else c.task_id,
+            agent_role=agent_role, context_profile=cast(ProfileName, profile), token_budget=budget,
+            adapter_instruction_delivery=InstructionDelivery(delivery or "per_turn"),
+            task=task_from_contract(c), policy=bundle.policy, role=bundle.role, project=bundle.project,
+            skills=bundle.skills, rules=bundle.rules, touched_paths=touched_paths,
+            symbols=bundle.symbols, graph_seeds=bundle.graph_seeds, tool_results=bundle.tool_results,
+            current_turn=bundle.current_turn, memory_profile_id=c.memory_profile or None, extra=bundle.extra,
+            template=tpl))
+        manifest = build_manifest(
+            pkg, manifest_id=self.engine.ids.next("cm"), tenant_id=scope.tenant_id, project_id=scope.project_id or None,
+            task_id=c.task_id or "unknown", run_id=run_id or None, kind=kind, task_type=tt, resolved=resolved,
+            created_by=requested_by or actor.principal)
+        if persist and self.manifests is not None:
+            try:
+                self.manifests.save(manifest)
+            except Exception as e:  # noqa: BLE001 - inspection must not block execution; the failure is logged loudly
+                log.error("context manifest %s for task %s not persisted: %s", manifest.manifest_id, manifest.task_id, e)
+        return pkg, manifest
+
+
+def _abort(context: Any, e: Exception) -> None:
+    if isinstance(e, ContextBudgetError):
+        context.set_trailing_metadata((("x-msn-error-code", e.code), ("x-msn-needed", str(e.needed)),
+                                       ("x-msn-available", str(e.available))))
+        context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, str(e))
+    if isinstance(e, ContextError):
+        context.set_trailing_metadata((("x-msn-error-code", e.code),))
+        context.abort(getattr(grpc.StatusCode, _GRPC.get(e.code, "INVALID_ARGUMENT")), str(e))
+    context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(e))
+
+
+def _metadata(context: Any, key: str) -> str | None:
+    try:
+        return next((v for k, v in (context.invocation_metadata() or ()) if k == key), None)
+    except Exception:  # noqa: BLE001
         return None
 
 
+class ContextServicer(ai_pb2_grpc.ContextServiceServicer):  # type: ignore[misc]
+    def __init__(self, engine: ContextEngine, sources: ContextSources | None = None,
+                 registry: TemplateRegistry | None = None, manifests: ManifestStore | None = None) -> None:
+        self.builder = ContextBuilder(engine, sources, registry, manifests)
+        self.engine = engine
+
+    def Assemble(self, request: Any, context: Any) -> Any:
+        try:
+            pkg, _ = self.builder.build(
+                request.contract, profile=request.profile, token_budget=request.token_budget,
+                delivery=request.instruction_delivery, touched_paths=list(request.touched_paths), task_type=None,
+                draft=None, kind="build", run_id=_metadata(context, "x-msn-run-id"), requested_by=None, persist=True)
+            rendered = self.engine.render(pkg)
+            return package_to_pb(pkg, rendered.system, rendered.prefix)
+        except (ContextError, MemoryError, ValueError) as e:
+            _abort(context, e)
+        return None
+
+
+class ContextInspectionServicer(ci_pb2_grpc.ContextInspectionServiceServicer):  # type: ignore[misc]
+    def __init__(self, builder: ContextBuilder) -> None:
+        self.builder = builder
+
+    def Preview(self, request: Any, context: Any) -> Any:
+        try:
+            draft: ResolvedTemplate | None = None
+            if request.HasField("draft_template") and len(request.draft_template.fields):
+                doc = json_format.MessageToDict(request.draft_template)
+                tpl, errors = validate_template(_ints(doc))
+                if tpl is None:
+                    raise ContextError("BAD_INPUT", "draft template is invalid: " + "; ".join(errors[:10]))
+                draft = ResolvedTemplate(template=tpl, source="draft")
+            pkg, manifest = self.builder.build(
+                request.contract, profile="", token_budget=request.token_budget, delivery=request.instruction_delivery,
+                touched_paths=list(request.touched_paths), task_type=request.task_type or None, draft=draft,
+                kind="preview", run_id=request.run_id or None, requested_by=request.requested_by or None,
+                persist=request.persist)
+            rendered = self.builder.engine.render(pkg)
+            st = struct_pb2.Struct()
+            json_format.ParseDict(manifest.model_dump(mode="json"), st)
+            return ci_pb2.ContextPreview(manifest=st, package=package_to_pb(pkg, rendered.system, rendered.prefix))
+        except (ContextError, MemoryError, ValueError) as e:
+            _abort(context, e)
+        return None
+
+    def ValidateTemplate(self, request: Any, context: Any) -> Any:  # noqa: ARG002
+        doc = json_format.MessageToDict(request.template)
+        tpl, errors = validate_template(_ints(doc))
+        out = ci_pb2.ValidateTemplateResponse(ok=tpl is not None, errors=errors)
+        if tpl is not None:
+            json_format.ParseDict(tpl.model_dump(mode="json"), out.template)
+        return out
+
+
+_INT_KEYS = frozenset({"version", "priority", "token_budget", "max_tokens", "max_items", "max_age_days", "max_turn_age"})
+
+
+def _ints(v: Any, key: str | None = None) -> Any:
+    """google.protobuf.Struct carries every number as a double: restore the integer fields of a template."""
+    if isinstance(v, dict):
+        return {k: _ints(x, k) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_ints(x, key) for x in v]
+    if key in _INT_KEYS and isinstance(v, float) and v.is_integer():
+        return int(v)
+    return v
+
+
+def default_registry(deps: Any) -> TemplateRegistry:
+    """Defaults from data/context-templates + tenant overrides from Postgres when the process has settings (the real
+    service), else an in-memory override store (tests)."""
+    defaults = load_default_templates()
+    if getattr(deps, "settings", None) is not None:
+        from .templates import PgTemplateStore
+
+        return TemplateRegistry(defaults, PgTemplateStore())
+    return TemplateRegistry(defaults, InMemoryTemplateStore())
+
+
 def register(server: Any, deps: Any) -> Iterable[str]:
-    """Mount ContextService. Uses `deps.context_engine` / `deps.context_sources` when present; otherwise builds an engine
-    wired to `deps.memory_manager` (if any) through ManagerMemoryRetriever."""
+    """Mount ContextService + ContextInspectionService. Uses `deps.context_engine` / `deps.context_sources` /
+    `deps.context_registry` / `deps.context_manifests` when present; otherwise builds an engine wired to
+    `deps.memory_manager` (if any) through ManagerMemoryRetriever, the default template registry and a manifest store
+    (Postgres when the process has settings, else in-memory)."""
     engine = getattr(deps, "context_engine", None)
     if engine is None:
         from .memory_adapter import ManagerMemoryRetriever
@@ -105,5 +231,18 @@ def register(server: Any, deps: Any) -> Iterable[str]:
         manager = getattr(deps, "memory_manager", None)
         engine = ContextEngine(memory=ManagerMemoryRetriever(manager) if manager is not None else None,
                                code=getattr(deps, "code_provider", None), graph=getattr(deps, "graph_provider", None))
-    ai_pb2_grpc.add_ContextServiceServicer_to_server(ContextServicer(engine, getattr(deps, "context_sources", None)), server)
-    return [SERVICE_NAME]
+    registry = getattr(deps, "context_registry", None) or default_registry(deps)
+    manifests = getattr(deps, "context_manifests", None)
+    if manifests is None:
+        if getattr(deps, "settings", None) is not None:
+            from .manifest import PgManifestStore
+
+            manifests = PgManifestStore()
+        else:
+            manifests = InMemoryManifestStore()
+    builder = ContextBuilder(engine, getattr(deps, "context_sources", None), registry, manifests)
+    servicer = ContextServicer(engine, getattr(deps, "context_sources", None), registry, manifests)
+    servicer.builder = builder
+    ai_pb2_grpc.add_ContextServiceServicer_to_server(servicer, server)
+    ci_pb2_grpc.add_ContextInspectionServiceServicer_to_server(ContextInspectionServicer(builder), server)
+    return [SERVICE_NAME, INSPECTION_SERVICE_NAME]

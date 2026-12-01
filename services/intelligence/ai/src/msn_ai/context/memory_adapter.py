@@ -35,6 +35,7 @@ class ManagerMemoryRetriever:
                 agent_run_id=i.provenance.agent_run_id if i.provenance else None,
                 task_id=i.provenance.task_id if i.provenance else None,
                 method=i.provenance.method if i.provenance else None, evidence_ids=i.evidence_ids,
-                source=f"{i.authoritative_source.kind}:{i.authoritative_source.ref}" if i.authoritative_source else None))
+                source=f"{i.authoritative_source.kind}:{i.authoritative_source.ref}" if i.authoritative_source else None),
+            valid_from=i.valid_from, lifecycle_status=i.lifecycle_status.value)
             for i in r.items]
         return MemoryRecall(items=items, abstained=r.abstained, retrieval_id=r.retrieval_id)

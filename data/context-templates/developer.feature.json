@@ -1,0 +1,112 @@
+{
+  "$schema": "../schema/context-template.schema.json",
+  "template_id": "developer.feature",
+  "version": 1,
+  "agent_role": "developer",
+  "task_type": "feature",
+  "title": "Developer \u2014 feature",
+  "description": "New behaviour: requirement and acceptance criteria, symbol-level code, architecture decisions and conventions dominate.",
+  "profile": "standard",
+  "token_budget": 48000,
+  "reserve_share": 0.2,
+  "system_share": 0.1,
+  "sources": [
+    {
+      "source": "requirement",
+      "enabled": true,
+      "required": true,
+      "priority": 100,
+      "budget_share": 0.12,
+      "compression": "none",
+      "ranking": "position"
+    },
+    {
+      "source": "code",
+      "enabled": true,
+      "required": false,
+      "priority": 90,
+      "budget_share": 0.28,
+      "ranking": "score",
+      "compression": "truncate",
+      "max_items": 40
+    },
+    {
+      "source": "architecture",
+      "enabled": true,
+      "required": false,
+      "priority": 85,
+      "budget_share": 0.08,
+      "ranking": "score",
+      "compression": "truncate"
+    },
+    {
+      "source": "conventions",
+      "enabled": true,
+      "required": false,
+      "priority": 80,
+      "budget_share": 0.08,
+      "ranking": "position",
+      "compression": "truncate"
+    },
+    {
+      "source": "memory",
+      "enabled": true,
+      "required": false,
+      "priority": 70,
+      "budget_share": 0.1,
+      "min_score": 0.3,
+      "ranking": "score",
+      "compression": "summarize",
+      "max_items": 12,
+      "freshness": {
+        "max_age_days": 365,
+        "exclude_statuses": [
+          "candidate",
+          "superseded"
+        ]
+      }
+    },
+    {
+      "source": "failures",
+      "enabled": true,
+      "required": false,
+      "priority": 65,
+      "budget_share": 0.04,
+      "memory_types": [
+        "failure",
+        "negative"
+      ],
+      "min_score": 0.4,
+      "ranking": "recency",
+      "compression": "summarize",
+      "max_items": 4,
+      "freshness": {
+        "max_age_days": 180,
+        "exclude_statuses": [
+          "candidate"
+        ]
+      }
+    },
+    {
+      "source": "tool_results",
+      "enabled": true,
+      "required": false,
+      "priority": 60,
+      "budget_share": 0.08,
+      "ranking": "recency",
+      "compression": "digest",
+      "freshness": {
+        "max_turn_age": 8
+      }
+    },
+    {
+      "source": "docs",
+      "enabled": true,
+      "required": false,
+      "priority": 40,
+      "budget_share": 0.06,
+      "ranking": "position",
+      "compression": "truncate"
+    }
+  ]
+}

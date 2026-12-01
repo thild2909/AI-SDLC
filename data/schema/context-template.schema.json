@@ -1,0 +1,312 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://msn.dev/schemas/data/context-template.schema.json",
+  "$defs": {
+    "AgentRole": {
+      "enum": [
+        "product",
+        "ba",
+        "architect",
+        "planner",
+        "developer",
+        "qa",
+        "security",
+        "devops",
+        "reviewer",
+        "verifier",
+        "docs",
+        "release",
+        "orchestrator"
+      ],
+      "title": "AgentRole",
+      "type": "string"
+    },
+    "Freshness": {
+      "additionalProperties": false,
+      "description": "Freshness rules: an item failing one is dropped (reason `stale`) unless it is required.",
+      "properties": {
+        "max_age_days": {
+          "anyOf": [
+            {
+              "maximum": 3650,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Age Days"
+        },
+        "max_turn_age": {
+          "anyOf": [
+            {
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Turn Age"
+        },
+        "exclude_statuses": {
+          "default": [],
+          "items": {
+            "enum": [
+              "candidate",
+              "observed",
+              "validated",
+              "approved",
+              "superseded"
+            ],
+            "type": "string"
+          },
+          "title": "Exclude Statuses",
+          "type": "array"
+        },
+        "require_version": {
+          "default": false,
+          "title": "Require Version",
+          "type": "boolean"
+        }
+      },
+      "title": "Freshness",
+      "type": "object"
+    },
+    "MemoryDomain": {
+      "enum": [
+        "project",
+        "repository",
+        "architecture",
+        "decision",
+        "environment",
+        "task",
+        "failure",
+        "verification",
+        "organization",
+        "shared",
+        "learning",
+        "preference",
+        "strategic",
+        "security",
+        "negative",
+        "glossary"
+      ],
+      "title": "MemoryDomain",
+      "type": "string"
+    },
+    "SourceRule": {
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "enum": [
+            "requirement",
+            "architecture",
+            "code",
+            "conventions",
+            "memory",
+            "failures",
+            "docs",
+            "tool_results"
+          ],
+          "title": "Source",
+          "type": "string"
+        },
+        "enabled": {
+          "default": true,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "required": {
+          "default": false,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "priority": {
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "budget_share": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Budget Share",
+          "type": "number"
+        },
+        "max_tokens": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Tokens"
+        },
+        "max_items": {
+          "anyOf": [
+            {
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max Items"
+        },
+        "min_score": {
+          "default": 0.0,
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Min Score",
+          "type": "number"
+        },
+        "ranking": {
+          "default": "score",
+          "enum": [
+            "score",
+            "recency",
+            "authority",
+            "position"
+          ],
+          "title": "Ranking",
+          "type": "string"
+        },
+        "compression": {
+          "default": "truncate",
+          "enum": [
+            "none",
+            "truncate",
+            "summarize",
+            "digest"
+          ],
+          "title": "Compression",
+          "type": "string"
+        },
+        "freshness": {
+          "$ref": "#/$defs/Freshness",
+          "default": {
+            "max_age_days": null,
+            "max_turn_age": null,
+            "exclude_statuses": [],
+            "require_version": false
+          }
+        },
+        "memory_types": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MemoryDomain"
+          },
+          "title": "Memory Types",
+          "type": "array"
+        }
+      },
+      "required": [
+        "source",
+        "priority",
+        "budget_share"
+      ],
+      "title": "SourceRule",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "relative path of this JSON Schema (editor support)"
+    },
+    "template_id": {
+      "description": "<agent_role>.<task_type>",
+      "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_-]*$",
+      "title": "Template Id",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "agent_role": {
+      "$ref": "#/$defs/AgentRole"
+    },
+    "task_type": {
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "title": "Task Type",
+      "type": "string"
+    },
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "description": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Description",
+      "type": "string"
+    },
+    "profile": {
+      "default": "standard",
+      "enum": [
+        "lean",
+        "standard",
+        "deep"
+      ],
+      "title": "Profile",
+      "type": "string"
+    },
+    "token_budget": {
+      "maximum": 2000000,
+      "minimum": 1024,
+      "title": "Token Budget",
+      "type": "integer"
+    },
+    "reserve_share": {
+      "maximum": 0.5,
+      "minimum": 0.05,
+      "title": "Reserve Share",
+      "type": "number"
+    },
+    "system_share": {
+      "maximum": 0.4,
+      "minimum": 0.02,
+      "title": "System Share",
+      "type": "number"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/SourceRule"
+      },
+      "minItems": 1,
+      "title": "Sources",
+      "type": "array"
+    }
+  },
+  "required": [
+    "template_id",
+    "version",
+    "agent_role",
+    "task_type",
+    "title",
+    "token_budget",
+    "reserve_share",
+    "system_share",
+    "sources"
+  ],
+  "title": "ContextTemplate",
+  "type": "object"
+}

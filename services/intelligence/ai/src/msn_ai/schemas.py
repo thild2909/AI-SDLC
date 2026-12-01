@@ -18,6 +18,7 @@ SchemaGen = Callable[[], dict[str, Any]]
 def registry() -> dict[Path, SchemaGen]:
     """Absolute schema path → generator."""
     from msn_ai.agents.roles import role_json_schema
+    from msn_ai.context import templates as context_templates
     from msn_ai.agents.sources import agents_dir
     from msn_ai.core.data import data_dir, data_schema
     from msn_ai.evaluation.catalog import configs, se_memory, tasks
@@ -29,6 +30,7 @@ def registry() -> dict[Path, SchemaGen]:
         se_memory.SCHEMA: (SeMemoryScenario, se_memory.SCHEMA),
         configs.SCHEMA: (configs.BenchConfig, configs.SCHEMA),
         profiles.SCHEMA: (profiles.RequirementProfile, profiles.SCHEMA),
+        context_templates.SCHEMA: (context_templates.ContextTemplate, context_templates.SCHEMA),
     }
     out: dict[Path, SchemaGen] = {agents_dir() / "schema" / "role.schema.json": role_json_schema}
     for name, (model, schema_name) in schemas.items():

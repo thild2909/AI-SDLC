@@ -36,6 +36,9 @@ class LLMRequest:
     temperature: float = 0.0
     max_tokens: int = 2048
     response_format: dict[str, Any] | None = None
+    #: usage-ledger attribution (Model Gateway `x-msn-agent-role` / `x-msn-project-id`); optional
+    agent_role: str = ""
+    project_id: str = ""
 
 
 @dataclass
@@ -68,7 +71,9 @@ class GatewayLLM:
             temperature=req.temperature,
             max_tokens=req.max_tokens,
             response_format=req.response_format,
-            extra_headers={"x-msn-tenant-id": req.tenant_id, "x-msn-task-id": req.task_id},
+            extra_headers={"x-msn-tenant-id": req.tenant_id, "x-msn-task-id": req.task_id,
+                           **({"x-msn-agent-role": req.agent_role} if req.agent_role else {}),
+                           **({"x-msn-project-id": req.project_id} if req.project_id else {})},
         )
         usage = getattr(resp, "usage", None)
         return LLMResponse(

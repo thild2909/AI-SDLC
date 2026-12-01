@@ -10,6 +10,7 @@ from msn_ai.core.vocabulary import AgentRole, RiskTier, Trust
 from msn_ai.memory.types import MemoryActor
 
 from .profiles import ProfileName, SlotName
+from .templates import ContextTemplate
 
 
 class InstructionDelivery(StrEnum):
@@ -52,6 +53,9 @@ class RetrievedMemoryItem(_M):
     required: bool = False
     domain: str | None = None
     provenance: MemoryItemProvenance | None = None
+    #: freshness inputs for context templates (ISO timestamp / lifecycle status)
+    valid_from: str | None = None
+    lifecycle_status: str | None = None
 
 
 class MemoryRecall(_M):
@@ -211,6 +215,8 @@ class AssembleInput(_M):
     memory_query: str | None = None
     as_of: str | None = None
     extra: list[ContextItem] = Field(default_factory=list)
+    #: context template (sources, priorities, budgets, ranking/compression, freshness); None = profile only
+    template: ContextTemplate | None = None
 
 
 # ---------------------------------------------------------------- outputs
@@ -236,6 +242,13 @@ class PackagedItem(_M):
     required: bool
     #: final framed text as it appears in the prompt
     text: str
+    #: context-inspection metadata (not part of the digest): template source, original score, reason, item id
+    source: str | None = None
+    score: float | None = None
+    why: str | None = None
+    item_id: str | None = None
+    #: unframed body (manifest previews are computed from it); never serialised with the package
+    body: str | None = Field(default=None, exclude=True)
 
 
 class ContextSlot(_M):
@@ -274,6 +287,20 @@ class ContextTelemetry(_M):
     estimator: str
 
 
+class DroppedCandidate(_M):
+    """A candidate that did not make it into the package (context inspection)."""
+
+    source: str
+    slot: str
+    ref: str
+    #: over_budget | source_budget | abstention | stale | duplicate | source_disabled | memory_type_excluded |
+    #: max_items | provider_error
+    reason: str
+    tokens: int = 0
+    score: float | None = None
+    detail: str | None = None
+
+
 class ContextPackage(_M):
     package_ref: str
     digest: str
@@ -290,6 +317,9 @@ class ContextPackage(_M):
     telemetry: ContextTelemetry
     memory_ids: list[str]
     created_at: str
+    #: context inspection: dropped candidates with reasons, token budget per template source
+    dropped: list[DroppedCandidate] = Field(default_factory=list)
+    source_budgets: dict[str, int] = Field(default_factory=dict)
 
 
 class RenderedPrompt(_M):

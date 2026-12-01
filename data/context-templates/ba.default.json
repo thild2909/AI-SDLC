@@ -1,0 +1,88 @@
+{
+  "$schema": "../schema/context-template.schema.json",
+  "template_id": "ba.default",
+  "version": 1,
+  "agent_role": "ba",
+  "task_type": "default",
+  "title": "BA \u2014 default",
+  "description": "Acceptance criteria: requirement, glossary/decision memory and docs.",
+  "profile": "lean",
+  "token_budget": 24000,
+  "reserve_share": 0.2,
+  "system_share": 0.1,
+  "sources": [
+    {
+      "source": "requirement",
+      "enabled": true,
+      "required": true,
+      "priority": 100,
+      "budget_share": 0.12,
+      "compression": "none",
+      "ranking": "position"
+    },
+    {
+      "source": "memory",
+      "enabled": true,
+      "required": false,
+      "priority": 90,
+      "budget_share": 0.22,
+      "min_score": 0.25,
+      "ranking": "score",
+      "compression": "summarize",
+      "max_items": 16,
+      "freshness": {
+        "max_age_days": 365,
+        "exclude_statuses": [
+          "candidate",
+          "superseded"
+        ]
+      }
+    },
+    {
+      "source": "docs",
+      "enabled": true,
+      "required": false,
+      "priority": 80,
+      "budget_share": 0.16,
+      "ranking": "position",
+      "compression": "truncate"
+    },
+    {
+      "source": "architecture",
+      "enabled": true,
+      "required": false,
+      "priority": 70,
+      "budget_share": 0.08,
+      "ranking": "score",
+      "compression": "truncate"
+    },
+    {
+      "source": "conventions",
+      "enabled": true,
+      "required": false,
+      "priority": 60,
+      "budget_share": 0.04,
+      "ranking": "position",
+      "compression": "truncate"
+    },
+    {
+      "source": "tool_results",
+      "enabled": true,
+      "required": false,
+      "priority": 50,
+      "budget_share": 0.04,
+      "ranking": "recency",
+      "compression": "digest",
+      "freshness": {
+        "max_turn_age": 8
+      }
+    },
+    {
+      "source": "code",
+      "enabled": false,
+      "required": false,
+      "priority": 40,
+      "budget_share": 0.0
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+{
+  "$schema": "../schema/context-template.schema.json",
+  "template_id": "developer.refactor",
+  "version": 1,
+  "agent_role": "developer",
+  "task_type": "refactor",
+  "title": "Developer \u2014 refactor",
+  "description": "Behaviour-preserving change: wide code view and architecture boundaries, conventions; little memory.",
+  "profile": "deep",
+  "token_budget": 64000,
+  "reserve_share": 0.2,
+  "system_share": 0.1,
+  "sources": [
+    {
+      "source": "requirement",
+      "enabled": true,
+      "required": true,
+      "priority": 100,
+      "budget_share": 0.12,
+      "compression": "none",
+      "ranking": "position"
+    },
+    {
+      "source": "code",
+      "enabled": true,
+      "required": false,
+      "priority": 90,
+      "budget_share": 0.36,
+      "ranking": "score",
+      "compression": "truncate",
+      "max_items": 60
+    },
+    {
+      "source": "architecture",
+      "enabled": true,
+      "required": false,
+      "priority": 85,
+      "budget_share": 0.1,
+      "ranking": "score",
+      "compression": "truncate"
+    },
+    {
+      "source": "conventions",
+      "enabled": true,
+      "required": false,
+      "priority": 80,
+      "budget_share": 0.1,
+      "ranking": "position",
+      "compression": "truncate"
+    },
+    {
+      "source": "tool_results",
+      "enabled": true,
+      "required": false,
+      "priority": 60,
+      "budget_share": 0.07,
+      "ranking": "recency",
+      "compression": "digest",
+      "freshness": {
+        "max_turn_age": 6
+      }
+    },
+    {
+      "source": "memory",
+      "enabled": true,
+      "required": false,
+      "priority": 50,
+      "budget_share": 0.05,
+      "min_score": 0.4,
+      "ranking": "score",
+      "compression": "summarize",
+      "max_items": 6,
+      "freshness": {
+        "max_age_days": 365,
+        "exclude_statuses": [
+          "candidate",
+          "superseded"
+        ]
+      }
+    },
+    {
+      "source": "failures",
+      "enabled": true,
+      "required": false,
+      "priority": 40,
+      "budget_share": 0.03,
+      "memory_types": [
+        "failure",
+        "negative"
+      ],
+      "min_score": 0.45,
+      "ranking": "recency",
+      "compression": "summarize",
+      "max_items": 3
+    },
+    {
+      "source": "docs",
+      "enabled": true,
+      "required": false,
+      "priority": 30,
+      "budget_share": 0.02,
+      "ranking": "position",
+      "compression": "truncate"
+    }
+  ]
+}

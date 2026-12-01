@@ -50,6 +50,14 @@ class Candidate:
     note: str | None = None
     transform: Transform | None = None
     memory_id: str | None = None
+    #: context-inspection metadata: template source, original score, reason, freshness inputs
+    source: str = "other"
+    why: str = ""
+    base_score: float | None = None
+    domain: str | None = None
+    valid_from: str | None = None
+    status: str | None = None
+    turn: int | None = None
 
 
 @dataclass
@@ -87,7 +95,7 @@ class Coster:
 
 
 def allocate(available: int, shares: dict[SlotName, float], demand: dict[SlotName, int],
-             required: dict[SlotName, int]) -> dict[SlotName, int]:
+             required: dict[SlotName, int], priority: tuple[SlotName, ...] = SLOT_PRIORITY) -> dict[SlotName, int]:
     """Allocate `available` tokens across slots:
     1. base = share × available, never below the slot's required tokens and never above its demand;
     2. if over-committed, shrink lowest-priority slots (down to their required floor);
@@ -103,14 +111,14 @@ def allocate(available: int, shares: dict[SlotName, float], demand: dict[SlotNam
         base = int((max(0.0, shares.get(s, 0.0)) / share_sum) * available)
         alloc[s] = max(required[s], min(base, demand[s]))
     over = sum(alloc.values()) - available
-    for s in reversed(SLOT_PRIORITY):
+    for s in reversed(priority):
         if over <= 0:
             break
         cut = min(over, alloc[s] - required[s])
         alloc[s] -= cut
         over -= cut
     surplus = available - sum(alloc.values())
-    for s in SLOT_PRIORITY:
+    for s in priority:
         if surplus <= 0:
             break
         give = min(max(0, demand[s] - alloc[s]), surplus)
