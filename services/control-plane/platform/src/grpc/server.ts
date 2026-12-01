@@ -38,7 +38,7 @@ type Scope = { tenantId?: string; projectId?: string; principal?: string; role?:
 type Req = Record<string, unknown>;
 const ACTOR_KINDS: readonly ActorKind[] = ['orchestrator', 'harness', 'agent', 'human', 'system'];
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
-const HARNESS_EVIDENCE_KINDS = new Set(['sandbox_attestation', 'check_result', 'entropy_report', 'harness_completion']);
+const HARNESS_EVIDENCE_KINDS = new Set(['sandbox_attestation', 'check_result', 'entropy_report', 'harness_completion', 'workspace_diff']);
 const isHarnessEvidence = (raw: Record<string, unknown>) => raw.produced_by === 'harness' && HARNESS_EVIDENCE_KINDS.has(str(raw.kind));
 const camel = (s: string) => s.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
 
@@ -343,6 +343,15 @@ export class PlatformGrpcServer {
     bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
     return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}), summary: JSON.stringify(data).slice(0, 2000) }, bind };
   }
+    if (kind === 'workspace_diff') {
+      // reviews: the task workspace `git diff` is stored as a CAS artifact (the change set source for Code & Reviews)
+      const text = typeof data.unified_diff === 'string' ? data.unified_diff : '';
+      const ref = await this.d.evidence.storeArtifact(tenantId, Buffer.from(text, 'utf8'), { contentType: 'text/x-diff' });
+      bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
+      const files = Array.isArray(data.changed_files) ? data.changed_files.map(String) : [];
+      return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash), diff_sha256: ref.sha256, truncated: data.truncated === true, files: files.length },
+        result: 'passed', confidence: 'observed', artifacts: [{ role: 'supporting', sha256: ref.sha256, contentType: 'text/x-diff' }], summary: `workspace diff: ${files.length} file(s)${data.truncated === true ? ' (truncated)' : ''}` }, bind };
+    }
 
   private toEvidenceInput(raw: Record<string, unknown>, scope: Scope): { input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'proof' | 'verification' | 'supporting' | 'baseline' | 'counterevidence' }> } {
     const principal = str(scope.principal) || 'unknown';

@@ -46,6 +46,10 @@ export const EnvSchema = z.object({
   MSN_GUARD_ADDR: z.string().default('localhost:50091'),
   MSN_ORCHESTRATOR_ADDR: z.string().default('localhost:50101'),
   MSN_GRPC_CLIENT_DEADLINE_MS: int(2000),
+  /** reviews: Code Review Agent (AI service, msn.review.v1) + Tool Gateway (GitHub PR read) addresses and deadline. */
+  MSN_REVIEW_AI_ADDR: z.string().default('localhost:50051'),
+  MSN_REVIEW_TOOL_GATEWAY_ADDR: z.string().default('localhost:50081'),
+  MSN_REVIEW_DEADLINE_MS: int(120_000),
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),
   MSN_ARCH_AI_DEADLINE_MS: int(30_000),
