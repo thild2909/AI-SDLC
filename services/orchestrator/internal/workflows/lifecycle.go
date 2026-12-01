@@ -1,0 +1,591 @@
+// Package workflows contains the Temporal workflows of the orchestrator. Workflow code is deterministic and does
+// no reasoning: every judgement comes from an activity (IntelligenceService, EvidenceService gates, humans via
+// signals) and every side effect goes through an activity. Pure rules come from internal/domain.
+package workflows
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/mindsupernova/msn-aisdlc/services/orchestrator/internal/domain"
+	"github.com/mindsupernova/msn-aisdlc/services/orchestrator/internal/model"
+	"go.temporal.io/sdk/temporal"
+	"go.temporal.io/sdk/workflow"
+)
+
+// Version markers (workflow.GetVersion). Add a new change id + branch for every behavioural change to a running
+// workflow; never edit the code path of an existing version. See README "Versioning".
+const (
+	changeBaseline  = "wil-baseline"
+	versionBaseline = workflow.Version(1)
+)
+
+// WorkItemLifecycle is the durable work-item lifecycle (docs/03 §6.1, §16; docs/00 §5):
+//
+//	intake(AssessRisk) → discovery → clarifying(Clarify ⟲ inbox answers) → DraftSpec + ReplaySpec + G1
+//	→ spec approval → PlanWork (contract-first, consensus T3+) + critic → UpsertPlan → plan approval
+//	→ in_progress: RunFeatureGraph ⟲ (leases, gate verdicts, interrupts) → verifying → release approval
+//	→ releasing (G5/G6) → done → memory consolidation → events.
+//
+// A `cancel` signal (or Temporal cancellation) at any point runs compensation.
+func WorkItemLifecycle(ctx workflow.Context, in model.WorkItemInput) (model.WorkItemResult, error) {
+	s := &lifecycle{in: in, opt: in.Options.WithDefaults(), phase: model.PhaseIntake, status: model.StatusRunning, tasks: map[string]*domain.TaskState{}}
+	s.version = workflow.GetVersion(ctx, changeBaseline, workflow.DefaultVersion, versionBaseline)
+	logger := workflow.GetLogger(ctx)
+
+	if err := workflow.SetQueryHandler(ctx, model.QueryDescribe, func() (model.DescribeState, error) { return s.describe(), nil }); err != nil {
+		return s.result(), err
+	}
+	if err := workflow.SetQueryHandler(ctx, model.QueryLeases, func() ([]model.LeaseView, error) { return s.leaseViews(), nil }); err != nil {
+		return s.result(), err
+	}
+
+	root := ctx
+	runCtx, cancel := workflow.WithCancel(ctx)
+	s.cancelFn = cancel
+	s.listen(root)
+
+	if in.Scope.TenantID == "" || in.WorkItemID == "" || in.Title == "" {
+		s.status, s.reason = model.StatusFailed, "tenant_id, work_item_id and title are required"
+		return s.result(), temporal.NewNonRetryableApplicationError(s.reason, "ERROR_CODE_BAD_INPUT", nil)
+	}
+
+	err := s.run(runCtx)
+	switch {
+	case err == nil:
+	case s.cancelRequested || temporal.IsCanceledError(err) || runCtx.Err() != nil:
+		reason := s.cancelReason
+		if reason == "" {
+			reason = "workflow cancellation requested"
+		}
+		s.compensate(root, model.StatusCancelled, reason)
+	default:
+		if t, ok := asTerminal(err); ok {
+			s.finish(root, t)
+		} else {
+			logger.Error("work item lifecycle failed", "error", err)
+			s.finish(root, &terminal{status: model.StatusFailed, reason: err.Error()})
+		}
+	}
+	return s.result(), nil
+}
+
+// listen routes every signal into workflow state from a goroutine bound to the non-cancellable root context.
+func (s *lifecycle) listen(root workflow.Context) {
+	workflow.Go(root, func(gctx workflow.Context) {
+		sel := workflow.NewSelector(gctx)
+		for _, name := range model.PublicSignals {
+			n := name
+			sel.AddReceive(workflow.GetSignalChannel(gctx, n), func(c workflow.ReceiveChannel, _ bool) {
+				var p model.SignalPayload
+				c.Receive(gctx, &p)
+				s.onSignal(n, p)
+			})
+		}
+		sel.AddReceive(workflow.GetSignalChannel(gctx, model.SignalLeaseExpired), func(c workflow.ReceiveChannel, _ bool) {
+			var e model.LeaseExpiredSignal
+			c.Receive(gctx, &e)
+			s.expired = append(s.expired, e)
+		})
+		for {
+			sel.Select(gctx)
+		}
+	})
+}
+
+func (s *lifecycle) run(ctx workflow.Context) error {
+	in := s.in
+	if s.version >= versionBaseline {
+		s.emit(ctx, "work_item.orchestration_started", map[string]any{"workflow_version": int(s.version)})
+	}
+
+	// ---- Intake: risk tier (Decision Plane) + autonomy cap (code).
+	var risk model.RiskOut
+	if err := workflow.ExecuteActivity(aiCtx(ctx), a.AssessRisk, model.AssessRiskIn{Scope: in.Scope, Title: in.Title, Description: in.Description, TouchedPaths: in.TouchedPaths}).Get(ctx, &risk); err != nil {
+		return err
+	}
+	s.tier, s.autonomy = risk.Tier, risk.Autonomy
+	s.emit(ctx, "risk.assessed", map[string]any{"tier": string(risk.Tier), "autonomy": string(risk.Autonomy), "decided_by": risk.DecidedBy, "reasons": risk.Reasons})
+	if err := s.transitionWI(ctx, "discovery", "triaged"); err != nil {
+		return err
+	}
+	s.phase = model.PhaseDiscovery
+	if err := s.transitionWI(ctx, "clarifying", "discovery_complete"); err != nil {
+		return err
+	}
+
+	// ---- Discovery & clarification → spec (G1) → human spec approval.
+	if err := s.specify(ctx); err != nil {
+		return err
+	}
+	if err := s.transitionWI(ctx, "specified", "g1_passed"); err != nil {
+		return err
+	}
+
+	// ---- Plan (contract-first, consensus T3+) → seal in platform → plan approval.
+	if err := s.planWork(ctx); err != nil {
+		return err
+	}
+	if err := s.transitionWI(ctx, "planned", "plan_approved"); err != nil {
+		return err
+	}
+
+	// ---- Execution: LangGraph feature graph; orchestrator owns leases + completion.
+	if err := s.transitionWI(ctx, "in_progress", "execution_started"); err != nil {
+		return err
+	}
+	s.phase = model.PhaseInProgress
+	if err := s.execute(ctx); err != nil {
+		return err
+	}
+
+	// ---- Verification → release approval.
+	s.phase = model.PhaseVerifying
+	if err := s.transitionWI(ctx, "verifying", "tasks_completed"); err != nil {
+		return err
+	}
+	if err := s.transitionWI(ctx, "awaiting_approval", "verification_passed"); err != nil {
+		return err
+	}
+	if err := s.releaseApproval(ctx); err != nil {
+		return err
+	}
+
+	// ---- Releasing: G5/G6 release verification → done.
+	s.phase = model.PhaseReleasing
+	if err := s.transitionWI(ctx, "releasing", "approved"); err != nil {
+		return err
+	}
+	var rel domain.GateSummary
+	if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: s.tier, Gates: domain.ReleaseGates(s.tier)}).Get(ctx, &rel); err != nil {
+		return err
+	}
+	if ev := domain.EvaluateGates(rel); !ev.Passed {
+		_ = s.transitionWI(ctx, "rolled_back", "rollback")
+		s.emit(ctx, "work_item.rolled_back", map[string]any{"gates": rel.Results, "summary": ev.FailureSummary()})
+		return stop(model.StatusRolledBack, "release verification failed (%s)", ev.FailureSummary())
+	}
+	s.relHash = rel.SummaryHash
+	if err := s.transitionWI(ctx, "done", "g6_passed"); err != nil {
+		return err
+	}
+	s.phase, s.status = model.PhaseDone, model.StatusDone
+
+	// ---- Memory consolidation (best effort) + events.
+	var cons model.ConsolidateOut
+	if err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.Consolidate, model.ConsolidateIn{Scope: in.Scope, Mode: "incremental"}).Get(ctx, &cons); err != nil {
+		workflow.GetLogger(ctx).Warn("memory consolidation failed (best effort)", "error", err)
+	}
+	s.emit(ctx, "work_item.done", map[string]any{"tier": string(s.tier), "release_gate_summary_hash": rel.SummaryHash, "plan_hash": s.plan.PlanHash, "consolidation_job": cons.JobID})
+	return nil
+}
+
+// ======================================================================== specification
+
+func (s *lifecycle) specify(ctx workflow.Context) error {
+	in := s.in
+	prof := domain.Profile(s.tier)
+	for attempt := 1; ; attempt++ {
+		if err := s.clarify(ctx); err != nil {
+			return err
+		}
+		s.phase = model.PhaseSpecifying
+		var spec model.Spec
+		specID := "SPEC-" + in.WorkItemID
+		if err := workflow.ExecuteActivity(aiCtx(ctx), a.DraftSpec, model.DraftSpecIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Request: s.request(), Answered: s.answered, Tier: s.tier, SpecID: specID, Version: int32(attempt)}).Get(ctx, &spec); err != nil {
+			return err
+		}
+		var replay model.ReplayOut
+		if err := workflow.ExecuteActivity(aiCtx(ctx), a.ReplaySpec, model.ReplayIn{Scope: in.Scope, Spec: spec}).Get(ctx, &replay); err != nil {
+			return err
+		}
+		var g1 domain.GateSummary
+		if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateSpecGate, model.SpecGateIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: s.tier, Spec: spec, Replay: replay, Ambiguity: s.ambiguity}).Get(ctx, &g1); err != nil {
+			return err
+		}
+		s.spec = spec
+		blocking := spec.BlockingOpenQuestions()
+		ev := domain.EvaluateGates(g1)
+		if !(replay.Score >= domain.SpecReplayThreshold && len(blocking) == 0 && ev.Passed) {
+			s.emit(ctx, "spec.g1_failed", map[string]any{"replay_score": replay.Score, "gaps": replay.Gaps, "blocking_open_questions": len(blocking), "gates": ev})
+			if attempt >= s.opt.MaxSpecAttempts {
+				s.escalate(ctx, in.WorkItemID, fmt.Sprintf("G1 Spec Ready failed %d time(s)", attempt), map[string]any{"gaps": replay.Gaps, "gates": ev})
+				_ = s.transitionWI(ctx, "rejected", "rejected")
+				return stop(model.StatusRejected, "G1 Spec Ready not reached after %d attempt(s): replay %.2f, %s", attempt, replay.Score, ev.FailureSummary())
+			}
+			// Gaps and blocking open questions become blocking clarification questions for humans.
+			for i, g := range replay.Gaps {
+				s.gapQs = append(s.gapQs, model.Question{QuestionID: fmt.Sprintf("g1-%d-gap-%d", attempt, i+1), Text: g, Blocking: true, Dimension: "replay_gap"})
+			}
+			s.gapQs = append(s.gapQs, blocking...)
+			continue
+		}
+		if !prof.HumanSpecApproval {
+			s.emit(ctx, "approval.decided", map[string]any{"action": "spec", "decision": "approved", "decided_by": "rule", "reason": fmt.Sprintf("%s does not require human spec approval", s.tier)})
+			return nil
+		}
+		s.phase = model.PhaseAwaitSpecApproval
+		inbox, err := s.requestApproval(ctx, "spec:"+in.WorkItemID, "SE0", "", map[string]any{
+			"spec_id": spec.SpecID, "spec_version": spec.Version, "goal": spec.Goal, "acceptance": spec.Acceptance, "non_goals": spec.NonGoals,
+			"replay_score": replay.Score, "g1_summary_hash": g1.SummaryHash, "tier": string(s.tier),
+		})
+		if err != nil {
+			return err
+		}
+		p, err := s.awaitDecision(ctx, model.SignalSpecApproved, inbox, "spec approval")
+		if err != nil {
+			return err
+		}
+		if d := p.Decision(); d == "" || d == "approved" {
+			s.emit(ctx, "spec.approved", map[string]any{"spec_id": spec.SpecID, "spec_version": spec.Version, "by": p.Actor})
+			return nil
+		}
+		s.emit(ctx, "spec.changes_requested", map[string]any{"spec_id": spec.SpecID, "spec_version": spec.Version, "by": p.Actor, "comment": p.Str("comment")})
+		if attempt >= s.opt.MaxSpecAttempts {
+			_ = s.transitionWI(ctx, "rejected", "rejected")
+			return stop(model.StatusRejected, "spec rejected by %s: %s", p.Actor, p.Str("comment"))
+		}
+		s.answered = append(s.answered, model.QA{QuestionID: fmt.Sprintf("spec-review-%d", attempt), Question: "Spec review feedback", Answer: p.Str("comment")})
+		s.phase = model.PhaseClarifying
+	}
+}
+
+func (s *lifecycle) request() string {
+	if s.in.Description == "" {
+		return s.in.Title
+	}
+	return s.in.Title + "\n\n" + s.in.Description
+}
+
+// clarify loops Clarify → inbox questions → answers until ambiguity ≤ the tier threshold and nothing blocks.
+func (s *lifecycle) clarify(ctx workflow.Context) error {
+	in := s.in
+	s.phase = model.PhaseClarifying
+	for {
+		if s.rounds >= s.opt.MaxClarifyRounds {
+			s.escalate(ctx, in.WorkItemID, fmt.Sprintf("clarification did not converge after %d rounds (ambiguity %.2f > %.2f)", s.rounds, s.ambiguity, s.threshold), nil)
+			_ = s.transitionWI(ctx, "rejected", "rejected")
+			return stop(model.StatusRejected, "clarification did not converge after %d rounds", s.rounds)
+		}
+		s.rounds++
+		var out model.ClarifyOut
+		if err := workflow.ExecuteActivity(aiCtx(ctx), a.Clarify, model.ClarifyIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Request: s.request(), Answered: s.answered, Tier: s.tier}).Get(ctx, &out); err != nil {
+			return err
+		}
+		s.ambiguity = out.Ambiguity
+		s.threshold = domain.AmbiguityThreshold(s.tier, out.Threshold)
+		qs := append(append([]model.Question{}, s.gapQs...), out.Questions...)
+		s.gapQs = nil
+		blocking := 0
+		for _, q := range qs {
+			if q.Blocking {
+				blocking++
+			}
+		}
+		s.emit(ctx, "clarification.round", map[string]any{"round": s.rounds, "ambiguity": out.Ambiguity, "threshold": s.threshold, "questions": len(qs), "blocking": blocking})
+		if s.ambiguity <= s.threshold && blocking == 0 {
+			return nil
+		}
+		if len(qs) == 0 {
+			qs = []model.Question{{QuestionID: fmt.Sprintf("clarify-%d", s.rounds), Blocking: true, Dimension: "ambiguity",
+				Text: fmt.Sprintf("The request is still ambiguous (score %.2f > %.2f for %s). Please add the missing detail.", s.ambiguity, s.threshold, s.tier)}}
+		}
+		qs = capQuestions(qs, domain.MaxQuestionsPerRound)
+		var asked []model.AskedQuestion
+		if err := workflow.ExecuteActivity(platformCtx(ctx), a.AskQuestions, model.AskIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Questions: qs, SLAMinutes: domain.Profile(s.tier).InboxSLAMinutes}).Get(ctx, &asked); err != nil {
+			return err
+		}
+		open := s.registerQuestions(asked, "")
+		if err := s.waitAnswers(ctx, open, in.WorkItemID, "clarification"); err != nil {
+			return err
+		}
+		for _, q := range open {
+			if q.Answered {
+				s.answered = append(s.answered, model.QA{QuestionID: q.QuestionID, Question: q.Text, Answer: q.Answer})
+			}
+		}
+	}
+}
+
+// capQuestions keeps at most n questions, blocking ones first, stable otherwise.
+func capQuestions(qs []model.Question, n int) []model.Question {
+	var out []model.Question
+	for _, pass := range []bool{true, false} {
+		for _, q := range qs {
+			if q.Blocking == pass && len(out) < n {
+				out = append(out, q)
+			}
+		}
+	}
+	return out
+}
+
+// waitAnswers waits for every question to be answered. On timeout with partial answers it proceeds (the AI rescores);
+// with no answer it escalates and waits once more; then fails closed (expired).
+func (s *lifecycle) waitAnswers(ctx workflow.Context, qs []*openQuestion, escalateTarget, label string) error {
+	all := func() bool {
+		for _, q := range qs {
+			if !q.Answered {
+				return false
+			}
+		}
+		return true
+	}
+	anyAnswered := func() bool {
+		for _, q := range qs {
+			if q.Answered {
+				return true
+			}
+		}
+		return false
+	}
+	ok, err := s.await(ctx, []string{model.SignalAnswer}, s.opt.AnswerTimeout, all)
+	if err != nil || ok || anyAnswered() {
+		return err
+	}
+	ids := make([]string, 0, len(qs))
+	for _, q := range qs {
+		ids = append(ids, q.InboxItemID)
+	}
+	s.escalate(ctx, escalateTarget, fmt.Sprintf("%s questions unanswered after %s", label, s.opt.AnswerTimeout), map[string]any{"inbox_items": ids})
+	ok, err = s.await(ctx, []string{model.SignalAnswer}, s.opt.EscalationTimeout, anyAnswered)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return stop(model.StatusExpired, "%s questions unanswered after escalation", label)
+	}
+	return nil
+}
+
+// ======================================================================== planning
+
+func (s *lifecycle) planWork(ctx workflow.Context) error {
+	in := s.in
+	prof := domain.Profile(s.tier)
+	for attempt := 1; ; attempt++ {
+		s.phase = model.PhasePlanning
+		var plan domain.Plan
+		if err := workflow.ExecuteActivity(aiCtx(ctx), a.PlanWork, model.PlanWorkIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Spec: s.spec, Tier: s.tier}).Get(ctx, &plan); err != nil {
+			return err
+		}
+		findings := domain.ValidatePlan(plan, s.tier, s.spec.ACIDs())
+		if len(findings) > 0 {
+			s.emit(ctx, "plan.rejected_by_critic", map[string]any{"attempt": attempt, "findings": findings, "plan_hash": plan.PlanHash})
+			if attempt >= s.opt.MaxPlanAttempts {
+				s.escalate(ctx, in.WorkItemID, "plan failed the deterministic critic", map[string]any{"findings": findings})
+				return stop(model.StatusFailed, "plan rejected by critic after %d attempt(s): %v", attempt, findings)
+			}
+			continue
+		}
+		var up model.UpsertPlanOut
+		if err := workflow.ExecuteActivity(platformCtx(ctx), a.UpsertPlan, model.UpsertPlanIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: s.tier, SpecID: s.spec.SpecID, SpecVer: s.spec.Version, Plan: plan}).Get(ctx, &up); err != nil {
+			return err
+		}
+		s.plan, s.planID = plan, up.PlanID
+		repair := prof.RepairLoops
+		if s.opt.RepairLoops > 0 {
+			repair = s.opt.RepairLoops
+		}
+		s.tasks = map[string]*domain.TaskState{}
+		for _, t := range plan.Tasks {
+			pid := up.TaskIDs[t.ID]
+			if pid == "" {
+				pid = t.ID
+			}
+			s.tasks[t.ID] = &domain.TaskState{ID: t.ID, PlatformID: pid, Status: domain.TaskPending, MaxAttempts: repair}
+		}
+		if !prof.HumanPlanApproval {
+			s.emit(ctx, "approval.decided", map[string]any{"action": "plan", "decision": "approved", "decided_by": "rule", "plan_hash": plan.PlanHash, "reason": fmt.Sprintf("%s plans are auto-approved by policy", s.tier)})
+			return nil
+		}
+		s.phase = model.PhaseAwaitPlanApproval
+		inbox, err := s.requestApproval(ctx, "plan:"+in.WorkItemID, plan.MaxSideEffect(), "", map[string]any{
+			"plan_id": up.PlanID, "plan_hash": plan.PlanHash, "tasks": plan.Tasks, "consensus_required": plan.ConsensusRequired, "consensus_notes": plan.ConsensusNotes, "tier": string(s.tier),
+		})
+		if err != nil {
+			return err
+		}
+		p, err := s.awaitDecision(ctx, model.SignalPlanApproved, inbox, "plan approval")
+		if err != nil {
+			return err
+		}
+		if d := p.Decision(); d == "" || d == "approved" {
+			s.emit(ctx, "plan.approved", map[string]any{"plan_hash": plan.PlanHash, "by": p.Actor})
+			return nil
+		}
+		s.emit(ctx, "plan.changes_requested", map[string]any{"plan_hash": plan.PlanHash, "by": p.Actor, "comment": p.Str("comment")})
+		if attempt >= s.opt.MaxPlanAttempts {
+			return stop(model.StatusRejected, "plan rejected by %s: %s", p.Actor, p.Str("comment"))
+		}
+	}
+}
+
+// ======================================================================== release
+
+func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
+	maxSE := s.plan.MaxSideEffect()
+	if !domain.ReleaseNeedsHumanApproval(s.tier, maxSE) {
+		s.emit(ctx, "approval.decided", map[string]any{"action": "release", "decision": "approved", "decided_by": "rule", "reason": fmt.Sprintf("%s at %s for %s does not require human approval", maxSE, s.autonomy, s.tier)})
+		return nil
+	}
+	s.phase = model.PhaseAwaitReleaseApproval
+	var tasks []map[string]any
+	for _, id := range s.plan.TaskIDs() {
+		t := s.tasks[id]
+		tasks = append(tasks, map[string]any{"task_id": t.PlatformID, "status": string(t.Status), "gate_summary_hash": t.GateSummary})
+	}
+	inbox, err := s.requestApproval(ctx, "release:"+s.in.WorkItemID, maxSE, "", map[string]any{
+		"tier": string(s.tier), "side_effect_class": string(maxSE), "plan_hash": s.plan.PlanHash, "tasks": tasks,
+		"two_person_rule": domain.SideEffectRank(maxSE) >= 4,
+	})
+	if err != nil {
+		return err
+	}
+	p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "release approval")
+	if err != nil {
+		return err
+	}
+	if p.Decision() != "approved" {
+		_ = s.transitionWI(ctx, "in_progress", "changes_requested")
+		s.emit(ctx, "release.changes_requested", map[string]any{"by": p.Actor, "comment": p.Str("comment")})
+		return stop(model.StatusChangesRequested, "release not approved by %s: %s", p.Actor, p.Str("comment"))
+	}
+	s.emit(ctx, "approval.decided", map[string]any{"action": "release", "decision": "approved", "decided_by": "human", "by": p.Actor, "inbox_item_id": inbox})
+	return nil
+}
+
+// ======================================================================== shared helpers
+
+// await blocks until cond holds, the timeout fires (ok=false) or the context is cancelled (err).
+func (s *lifecycle) await(ctx workflow.Context, signals []string, timeout time.Duration, cond func() bool) (bool, error) {
+	s.pending = signals
+	defer func() { s.pending = nil }()
+	return workflow.AwaitWithTimeout(ctx, timeout, cond)
+}
+
+// awaitDecision waits for an approval-like signal for the inbox item. Timeout → escalation inbox item → wait again →
+// expired (fail closed: an approval is never assumed).
+func (s *lifecycle) awaitDecision(ctx workflow.Context, signal, inboxID, label string) (model.SignalPayload, error) {
+	ids := []string{inboxID}
+	match := func() bool { return s.findSignal(signal, ids...) != nil }
+	ok, err := s.await(ctx, []string{signal}, s.opt.ApprovalTimeout, match)
+	if err != nil {
+		return model.SignalPayload{}, err
+	}
+	if !ok {
+		esc := s.escalate(ctx, s.in.WorkItemID, fmt.Sprintf("%s timed out after %s (inbox %s)", label, s.opt.ApprovalTimeout, inboxID), map[string]any{"inbox_item_id": inboxID, "signal": signal})
+		ids = append(ids, esc)
+		ok, err = s.await(ctx, []string{signal}, s.opt.EscalationTimeout, match)
+		if err != nil {
+			return model.SignalPayload{}, err
+		}
+		if !ok {
+			return model.SignalPayload{}, stop(model.StatusExpired, "%s expired after escalation", label)
+		}
+	}
+	b := s.findSignal(signal, ids...)
+	b.Consumed = true
+	for _, id := range ids {
+		s.closeInbox(id)
+	}
+	return b.P, nil
+}
+
+func (s *lifecycle) requestApproval(ctx workflow.Context, action string, se domain.SideEffect, taskID string, pkg map[string]any) (string, error) {
+	var inbox string
+	err := workflow.ExecuteActivity(platformCtx(ctx), a.RequestApproval, model.ApprovalIn{
+		Scope: s.in.Scope, WorkItemID: s.in.WorkItemID, TaskID: taskID, Action: action, SideEffect: se, Package: pkg, SLAMinutes: domain.Profile(s.tier).InboxSLAMinutes,
+	}).Get(ctx, &inbox)
+	if err == nil {
+		s.openInbox = append(s.openInbox, inbox)
+	}
+	return inbox, err
+}
+
+// escalate creates an escalation inbox item (best effort: the lifecycle keeps its own timeouts either way).
+func (s *lifecycle) escalate(ctx workflow.Context, target, reason string, diagnosis map[string]any) string {
+	var id string
+	if err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.Escalate, model.EscalateIn{Scope: s.in.Scope, TaskID: target, Reason: reason, Diagnosis: diagnosis}).Get(ctx, &id); err != nil {
+		workflow.GetLogger(ctx).Warn("escalation failed", "error", err)
+		return ""
+	}
+	s.openInbox = append(s.openInbox, id)
+	s.emit(ctx, "work_item.escalated", map[string]any{"target": target, "reason": reason, "inbox_item_id": id})
+	return id
+}
+
+func (s *lifecycle) transitionWI(ctx workflow.Context, to, reason string) error {
+	return workflow.ExecuteActivity(platformCtx(ctx), a.TransitionWorkItem, model.WorkItemTransitionIn{TenantID: s.in.Scope.TenantID, WorkItemID: s.in.WorkItemID, To: to, Reason: reason}).Get(ctx, nil)
+}
+
+func (s *lifecycle) transitionTask(ctx workflow.Context, t *domain.TaskState, to domain.TaskStatus, reason string, gateHash string) error {
+	return workflow.ExecuteActivity(platformCtx(ctx), a.TransitionTask, model.TaskTransitionIn{
+		TenantID: s.in.Scope.TenantID, TaskID: t.PlatformID, To: string(to), Reason: reason, FencingToken: t.FencingToken, GateSummaryHash: gateHash,
+	}).Get(ctx, nil)
+}
+
+// emit appends a domain event (best effort; idempotency key derived from workflow id + event type + sequence).
+func (s *lifecycle) emit(ctx workflow.Context, typ string, payload map[string]any) {
+	info := workflow.GetInfo(ctx)
+	s.seq++
+	key := fmt.Sprintf("%s:%s:%d", info.WorkflowExecution.ID, typ, s.seq)
+	err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.EmitEvent, model.EventIn{
+		TenantID: s.in.Scope.TenantID, ProjectID: s.in.Scope.ProjectID, WorkItemID: s.in.WorkItemID, Type: typ, Payload: payload,
+		IdempotencyKey: key, CorrelationID: info.WorkflowExecution.ID,
+	}).Get(ctx, nil)
+	if err != nil {
+		workflow.GetLogger(ctx).Warn("event emission failed (best effort)", "type", typ, "error", err)
+	}
+}
+
+// finish records a terminal outcome; expired/failed runs release their held tasks like a cancellation.
+func (s *lifecycle) finish(root workflow.Context, t *terminal) {
+	switch t.status {
+	case model.StatusExpired, model.StatusCancelled:
+		s.compensate(root, t.status, t.reason)
+		return
+	case model.StatusFailed:
+		dctx, _ := workflow.NewDisconnectedContext(root)
+		s.escalate(dctx, s.in.WorkItemID, "work item lifecycle failed: "+t.reason, map[string]any{"phase": s.phase})
+	}
+	s.status, s.reason = t.status, t.reason
+	dctx, _ := workflow.NewDisconnectedContext(root)
+	s.emit(dctx, "work_item."+t.status, map[string]any{"phase": s.phase, "reason": t.reason})
+}
+
+// compensate runs on a disconnected context: stop the graph, cancel non-terminal tasks (releasing their leases),
+// cancel the work item, emit the event. Every step is best effort and recorded.
+func (s *lifecycle) compensate(root workflow.Context, status, reason string) {
+	dctx, _ := workflow.NewDisconnectedContext(root)
+	prevPhase := s.phase
+	s.phase = model.PhaseCompensating
+	if s.threadID != "" {
+		_ = workflow.ExecuteActivity(bestEffortCtx(dctx), a.ResumeGraph, model.ResumeGraphIn{TenantID: s.in.Scope.TenantID, ThreadID: s.threadID, Input: map[string]any{"command": "cancel", "reason": reason}}).Get(dctx, nil)
+	}
+	for _, id := range s.plan.TaskIDs() {
+		t := s.tasks[id]
+		if t == nil || t.Status.Terminal() || t.Status == domain.TaskPending {
+			if t != nil && t.Status == domain.TaskPending {
+				t.Status = domain.TaskCancelled
+			}
+			continue
+		}
+		if err := workflow.ExecuteActivity(bestEffortCtx(dctx), a.TransitionTask, model.TaskTransitionIn{TenantID: s.in.Scope.TenantID, TaskID: t.PlatformID, To: string(domain.TaskCancelled), Reason: "cancelled", FencingToken: t.FencingToken}).Get(dctx, nil); err != nil {
+			workflow.GetLogger(dctx).Warn("task cancellation failed", "task", t.ID, "error", err)
+		}
+		t.Status, t.FencingToken = domain.TaskCancelled, 0
+	}
+	to, why := "cancelled", "cancelled"
+	if prevPhase == model.PhaseClarifying || prevPhase == model.PhaseSpecifying || prevPhase == model.PhaseAwaitSpecApproval {
+		if status == model.StatusExpired {
+			to, why = "rejected", "rejected"
+		}
+	}
+	if err := workflow.ExecuteActivity(bestEffortCtx(dctx), a.TransitionWorkItem, model.WorkItemTransitionIn{TenantID: s.in.Scope.TenantID, WorkItemID: s.in.WorkItemID, To: to, Reason: why}).Get(dctx, nil); err != nil {
+		workflow.GetLogger(dctx).Warn("work item cancellation transition failed", "error", err)
+	}
+	s.status, s.reason = status, reason
+	s.emit(dctx, "work_item."+status, map[string]any{"phase": prevPhase, "reason": reason})
+	s.phase = prevPhase
+}

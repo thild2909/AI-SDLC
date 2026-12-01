@@ -1,0 +1,321 @@
+/**
+ * EvidenceService (S13): record (content-addressed, append-only), CAS artifacts + presigned upload, bindings,
+ * unknowns, gates (incl. waivers only through approvals), staleness, coverage ledger, traceability, bundle.
+ */
+import { TIER_PROFILES, Unknown, type AcceptanceCriterion, type Gate, type GateResult, type RiskTier } from '../common/contracts.js';
+import { PlatformError } from '../common/errors.js';
+import type { TxContext } from '../common/tx.js';
+import { newId, systemClock, type Clock } from '../common/util.js';
+import { nullEventSink, type EventSink } from '../events/sink.js';
+import { evaluateGateSummary, gateSummaryHash, type GateSummary } from '../work/gate-summary.js';
+import { objectLockRequired, type BlobStore } from './blob.js';
+import {
+  BINDING_ROLES, TargetKind, canTransitionUnknown, computeEvidenceId, computeLineageKey, coverageMatrix, deriveCoverage, normalizeEvidenceInput, qualifyAc,
+  traceabilityMatrix, verifyEvidence, type BindingRecord, type BindingRole, type CoverageMatrix, type StoredEvidence, type TraceabilityRow,
+} from './core.js';
+import { buildEvidenceBundle, evaluateGate, approvalValid, stalenessReasons, taskGates, waiverAction, workItemGates, type EvidenceBundle, type GateRequirements, type SecurityFinding } from './gates.js';
+import type { PgEvidenceRepository } from './pg-repo.js';
+import type { EvidenceInputLike } from '../common/contracts.js';
+
+/** What the evidence module needs to know about a task / work item (provided by the work module). */
+export interface EvidenceSubjectContext {
+  taskId?: string; workItemId: string; projectId: string; tier: RiskTier;
+  specId?: string; specVersion?: number; acceptanceCriteria: AcceptanceCriterion[];
+  ambiguityScore?: number; blockingOpenQuestions: number;
+  /** Spec held by the AI service (Go orchestrator flow); ACs come from the task's acceptance refs. */
+  externalSpec?: boolean;
+}
+export interface EvidenceContextResolver {
+  forTask(tenantId: string, taskId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
+  forWorkItem(tenantId: string, workItemId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
+}
+
+export interface GatesEvaluation { gates: GateResult[]; summary: GateSummary; allPassed: boolean; summaryHash: string }
+
+export class EvidenceService {
+  constructor(
+    private readonly repo: PgEvidenceRepository, private readonly contexts: EvidenceContextResolver,
+    private readonly blobs?: BlobStore, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock, private readonly presignTtlSec = 900,
+  ) {}
+  private now() { return this.clock.now().toISOString(); }
+
+  // ------------------------------------------------------------ evidence
+  /** Idempotent: identical content ⇒ same id ⇒ the existing record. Tenant comes from the caller, never from the payload. */
+  record(tenantId: string, input: EvidenceInputLike, outer?: TxContext): Promise<StoredEvidence> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const n = normalizeEvidenceInput({ ...input, tenantId });
+      const seen = new Set<string>();
+      for (const a of n.artifacts) { const k = `${a.sha256}|${a.role}`; if (seen.has(k)) throw new PlatformError('BAD_INPUT', `duplicate artifact reference ${k}`); seen.add(k); }
+      const evidenceId = computeEvidenceId(n);
+      const { evidence, inserted } = await this.repo.appendEvidence(ctx, { ...n, evidenceId, lineageKey: computeLineageKey(n), createdAt: this.now() });
+      if (inserted) {
+        await this.events.emit({
+          eventType: evidence.evidenceVersion > 1 ? 'evidence.version_bumped' : 'evidence.created', tenantId, projectId: evidence.projectId,
+          ...(evidence.subject.kind === 'task' ? { taskId: evidence.subject.id } : {}), actor: evidence.producer.principal,
+          payload: { evidenceId, evidenceVersion: evidence.evidenceVersion, method: evidence.method, result: evidence.result, subject: evidence.subject, lineageKey: evidence.lineageKey },
+          idempotencyKey: `evidence.recorded:${evidenceId}`,
+        }, ctx);
+      }
+      return evidence;
+    }, outer);
+  }
+
+  get(tenantId: string, evidenceId: string) { return this.repo.runInTx(tenantId, (ctx) => this.repo.getEvidence(ctx, evidenceId)); }
+
+  /** Tamper check: content hash + every artifact's bytes (when a blob store is configured). */
+  async verify(tenantId: string, evidenceId: string): Promise<{ ok: boolean; reasons: string[] }> {
+    const ev = await this.get(tenantId, evidenceId);
+    if (!ev) return { ok: false, reasons: [`evidence ${evidenceId} not found`] };
+    const reasons = [...verifyEvidence(ev).reasons];
+    if (this.blobs) for (const a of ev.artifacts) { try { await this.blobs.get(tenantId, a.sha256); } catch (e) { reasons.push(`artifact ${a.sha256}: ${(e as Error).message}`); } }
+    return { ok: reasons.length === 0, reasons };
+  }
+
+  async storeArtifact(tenantId: string, bytes: Uint8Array, opts: { contentType?: string; tier?: RiskTier; objectLock?: boolean } = {}) {
+    if (!this.blobs) throw new PlatformError('INTERNAL', 'no blob store configured');
+    const lock = !!opts.objectLock || (opts.tier ? objectLockRequired(opts.tier) : false);
+    const ref = await this.blobs.put(tenantId, bytes, { ...(opts.contentType ? { contentType: opts.contentType } : {}), objectLock: lock });
+    await this.repo.runInTx(tenantId, (ctx) => this.repo.putArtifact(ctx, { tenantId, sha256: ref.sha256, s3Key: ref.key, sizeBytes: ref.sizeBytes, objectLock: ref.objectLock, createdAt: this.now(), ...(opts.contentType ? { contentType: opts.contentType } : {}) }));
+    return ref;
+  }
+
+  /** Presigned PUT bound to the sha256; the artifact row is registered now (CAS address), the bytes are verified on read. */
+  async presignUpload(tenantId: string, sha256: string, contentType: string, size: number) {
+    if (!this.blobs?.presignPut) throw new PlatformError('INTERNAL', 'blob driver does not support presigned uploads (use MSN_BLOB_DRIVER=s3)');
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new PlatformError('BAD_INPUT', 'sha256 must be 64 lower-case hex chars');
+    if (!(size >= 0)) throw new PlatformError('BAD_INPUT', 'size must be ≥ 0');
+    const p = await this.blobs.presignPut(tenantId, sha256, contentType, this.presignTtlSec);
+    await this.repo.runInTx(tenantId, (ctx) => this.repo.putArtifact(ctx, { tenantId, sha256, s3Key: p.key, sizeBytes: size, objectLock: false, createdAt: this.now(), ...(contentType ? { contentType } : {}) }));
+    return { uploadUrl: p.uploadUrl, headers: p.headers, artifactRef: `cas://${p.key}` };
+  }
+
+  // ------------------------------------------------------------ bindings
+  bind(tenantId: string, evidenceId: string, target: { kind: string; id: string }, role: BindingRole, outer?: TxContext): Promise<BindingRecord> {
+    if (!BINDING_ROLES.includes(role)) throw new PlatformError('BAD_INPUT', `invalid binding role ${role}`);
+    if (!target.kind || !target.id) throw new PlatformError('BAD_INPUT', 'binding target kind and id are required');
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const { binding, inserted } = await this.repo.insertBinding(ctx, { tenantId, evidenceId, targetKind: target.kind, targetId: target.id, role, boundAt: this.now() });
+      if (inserted) await this.events.emit({ eventType: 'evidence.bound', tenantId, ...(target.kind === TargetKind.TASK ? { taskId: target.id } : {}), actor: 'system:evidence', payload: { evidenceId, targetKind: target.kind, targetId: target.id, role } }, ctx);
+      return binding;
+    }, outer);
+  }
+  withdraw(tenantId: string, evidenceId: string, target: { kind: string; id: string }, reason: string) {
+    if (!reason.trim()) throw new PlatformError('BAD_INPUT', 'withdrawal requires a reason');
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const b = await this.repo.withdrawBinding(ctx, evidenceId, target.kind, target.id, this.now(), reason);
+      await this.events.emit({ eventType: 'evidence.withdrawn', tenantId, actor: 'system:evidence', payload: { evidenceId, targetKind: target.kind, targetId: target.id, reason } }, ctx);
+      return b;
+    });
+  }
+  bindings(tenantId: string, q: Parameters<PgEvidenceRepository['listBindings']>[1]) { return this.repo.runInTx(tenantId, (ctx) => this.repo.listBindings(ctx, q)); }
+
+  // ------------------------------------------------------------ unknowns
+  openUnknown(tenantId: string, p: { question: string; severity: Unknown['severity']; taskId?: string; workItemId?: string; probes?: string[] }) {
+    if (!p.question.trim()) throw new PlatformError('BAD_INPUT', 'unknown question must not be empty');
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const u = Unknown.parse({ unknownId: newId('unk'), tenantId, taskId: p.taskId, workItemId: p.workItemId, question: p.question, severity: p.severity, status: 'open', probes: p.probes ?? [], revision: 1 });
+      await this.repo.insertUnknown(ctx, u);
+      await this.events.emit({ eventType: 'unknown.opened', tenantId, ...(u.taskId ? { taskId: u.taskId } : {}), ...(u.workItemId ? { workItemId: u.workItemId } : {}), actor: 'system:evidence', payload: { unknownId: u.unknownId, severity: u.severity } }, ctx);
+      return u;
+    });
+  }
+  /** Resolution requires ≥1 existing evidence id; contradiction requires counter-evidence (optimistic revision). */
+  changeUnknown(tenantId: string, unknownId: string, change: { to: Unknown['status']; expectedRevision: number; resolution?: { text: string; evidenceIds: string[] }; counterEvidenceIds?: string[] }) {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const u = await this.repo.getUnknown(ctx, unknownId);
+      if (!u) throw new PlatformError('NOT_FOUND', `unknown ${unknownId} not found`);
+      if (u.revision !== change.expectedRevision) throw new PlatformError('BUSY', `unknown ${unknownId} revision ${u.revision} ≠ expected ${change.expectedRevision}`, 'CONFLICT');
+      if (!canTransitionUnknown(u.status, change.to)) throw new PlatformError('BAD_INPUT', `unknown ${unknownId}: ${u.status} → ${change.to} not allowed`, 'INVALID_TRANSITION');
+      const assertEvidence = async (ids: string[]) => {
+        const found = new Set((await this.repo.getEvidenceMany(ctx, ids)).map((e) => e.evidenceId));
+        const missing = ids.filter((i) => !found.has(i));
+        if (missing.length) throw new PlatformError('BAD_INPUT', `evidence not found: ${missing.join(', ')}`);
+      };
+      let next: Unknown;
+      if (change.to === 'resolved') {
+        const r = change.resolution;
+        if (!r?.text.trim() || !r.evidenceIds.length) throw new PlatformError('BAD_INPUT', 'resolution requires text and at least one evidence id', 'RESOLUTION_REQUIRES_EVIDENCE');
+        await assertEvidence(r.evidenceIds);
+        next = { ...u, status: 'resolved', resolution: { text: r.text, evidenceIds: [...new Set(r.evidenceIds)] }, evidenceFor: [...new Set([...u.evidenceFor, ...r.evidenceIds])] };
+      } else if (change.to === 'contradicted') {
+        const ids = change.counterEvidenceIds ?? [];
+        if (!ids.length) throw new PlatformError('BAD_INPUT', 'contradiction requires counter-evidence');
+        await assertEvidence(ids);
+        const { resolution: _r, ...rest } = u;
+        next = { ...rest, status: 'contradicted', evidenceAgainst: [...new Set([...u.evidenceAgainst, ...ids])] };
+      } else {
+        const { resolution: _r, ...rest } = u;
+        next = { ...rest, status: change.to };
+      }
+      const saved = await this.repo.updateUnknown(ctx, next, change.expectedRevision);
+      if (saved.status === 'resolved') await this.events.emit({ eventType: 'unknown.resolved', tenantId, ...(u.taskId ? { taskId: u.taskId } : {}), actor: 'system:evidence', payload: { unknownId, severity: u.severity } }, ctx);
+      return saved;
+    });
+  }
+  unknowns(tenantId: string, q: { taskId?: string; workItemId?: string }) { return this.repo.runInTx(tenantId, (ctx) => this.repo.listUnknowns(ctx, q)); }
+
+  // ------------------------------------------------------------ gates
+  private async loadSubject(ctx: TxContext, s: EvidenceSubjectContext) {
+    const acTargets = s.specId ? s.acceptanceCriteria.map((a) => qualifyAc(s.specId!, a.acId)) : [];
+    const subjectB = s.taskId
+      ? await this.repo.listBindings(ctx, { targetKind: TargetKind.TASK, targetId: s.taskId, includeWithdrawn: true })
+      : await this.repo.listBindings(ctx, { targetKind: TargetKind.WORK_ITEM, targetId: s.workItemId, includeWithdrawn: true });
+    const acB = acTargets.length ? await this.repo.listBindings(ctx, { targetKind: TargetKind.AC, targetIds: acTargets, includeWithdrawn: true }) : [];
+    // spec facts held outside the platform: the work item's spec_replay evidence also feeds a task's G1
+    const wiB = s.taskId && s.externalSpec ? await this.repo.listBindings(ctx, { targetKind: TargetKind.WORK_ITEM, targetId: s.workItemId, includeWithdrawn: true }) : [];
+    const evIds = [...new Set([...subjectB, ...acB, ...wiB].map((b) => b.evidenceId))];
+    const evidence = await this.repo.getEvidenceMany(ctx, evIds);
+    const all = evIds.length ? await this.repo.listBindings(ctx, { evidenceIds: evIds, includeWithdrawn: true }) : [];
+    const latestVersions = await this.repo.latestVersions(ctx, evidence.map((e) => e.lineageKey));
+    const specMethod = new Set(evidence.filter((e) => e.method.startsWith('spec_') || e.method === 'ambiguity_check').map((e) => e.evidenceId));
+    const scoped = all.filter((b) => (s.taskId ? b.targetKind === TargetKind.TASK && b.targetId === s.taskId : b.targetKind === TargetKind.WORK_ITEM && b.targetId === s.workItemId)
+      || (b.targetKind === TargetKind.AC && acTargets.includes(b.targetId))
+      || (!!s.taskId && !!s.externalSpec && b.targetKind === TargetKind.WORK_ITEM && b.targetId === s.workItemId && specMethod.has(b.evidenceId)));
+    return { evidence, bindings: all, scoped, latestVersions, acTargets };
+  }
+
+  /**
+   * Evaluates gates (default: all gates required by the tier) for a task — or for a work item when taskId is omitted —
+   * stores the results, emits `verification.gate_evaluated` and returns the gate summary + its hash (the completion token).
+   * Waivers apply only with an approved, unexpired approval whose action is `waive:<gate>`.
+   */
+  evaluateGates(tenantId: string, scope: { taskId?: string; workItemId?: string }, opts: { gates?: Gate[]; tier?: RiskTier; securityFindings?: SecurityFinding[]; requirements?: Partial<Record<Gate, Partial<GateRequirements>>>; waivers?: Partial<Record<Gate, string>> } = {}): Promise<GatesEvaluation> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const subject = scope.taskId ? await this.contexts.forTask(tenantId, scope.taskId, ctx) : scope.workItemId ? await this.contexts.forWorkItem(tenantId, scope.workItemId, ctx) : undefined;
+      if (!subject) throw new PlatformError('BAD_INPUT', 'task_id or work_item_id required');
+      const tier = opts.tier ?? subject.tier;
+      const gates = opts.gates?.length ? [...new Set(opts.gates)] : subject.taskId ? taskGates(tier) : workItemGates(tier);
+      const loaded = await this.loadSubject(ctx, subject);
+      const unknowns = await this.repo.listUnknowns(ctx, subject.taskId ? { taskId: subject.taskId } : { workItemId: subject.workItemId });
+      const approvals = await this.repo.listApprovals(ctx, { ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId });
+      const now = this.clock.now();
+      // ambiguity measured by the AI service arrives as `ambiguity_check` evidence (params.score) when not set at intake
+      const measured = loaded.evidence.filter((e) => e.method === 'ambiguity_check' && e.result === 'passed' && typeof e.params.score === 'number' && e.evidenceVersion >= (loaded.latestVersions[e.lineageKey] ?? 0)).pop();
+      // spec kept by the AI service (Go orchestrator flow): `spec_replay` evidence bound to the work item carries the spec facts
+      const replay = !subject.specId || subject.externalSpec ? loaded.evidence.filter((e) => e.method === 'spec_replay' && e.evidenceVersion >= (loaded.latestVersions[e.lineageKey] ?? 0)).pop() : undefined;
+      const external = !subject.specId || !!subject.externalSpec;
+      if (replay && !subject.taskId) {
+        const accs = Array.isArray(replay.params.acceptance) ? replay.params.acceptance.map(String) : [];
+        subject.acceptanceCriteria = accs.map((acId) => ({ acId, statement: acId, verificationMethods: ['manual_review'], minProofLevel: 'P0' }));
+        subject.blockingOpenQuestions = Number(replay.params.blocking_open_questions ?? 0);
+      }
+      const ambiguityScore = subject.ambiguityScore ?? (measured ? Number(measured.params.score) : replay && typeof replay.params.ambiguity_score === 'number' ? replay.params.ambiguity_score : undefined);
+      const results: GateResult[] = [];
+      for (const gate of gates) {
+        const explicit = opts.waivers?.[gate];
+        const auto = approvals.filter((a) => a.action === waiverAction(gate) && approvalValid(a, now)).pop()?.approvalId;
+        const waiverId = explicit ?? auto;
+        const ev = evaluateGate({
+          gateResultId: newId('gr'), tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, gate, tier,
+          acceptanceCriteria: subject.acceptanceCriteria, ...(subject.specId ? { acTarget: (a: string) => qualifyAc(subject.specId!, a) } : {}),
+          evidence: loaded.evidence, bindings: loaded.scoped, latestVersions: loaded.latestVersions, unknowns, approvals, now,
+          ...(opts.securityFindings ? { securityFindings: opts.securityFindings } : {}), ...(waiverId ? { waiver: { approvalId: waiverId } } : {}),
+          spec: { ...(ambiguityScore !== undefined ? { ambiguityScore } : {}), blockingOpenQuestions: subject.blockingOpenQuestions },
+          ...(opts.requirements?.[gate] ? { requirements: opts.requirements[gate] } : external && gate === 'G1' ? { requirements: { requiredMethods: ['spec_replay'] } } : {}),
+          ...(external && !subject.taskId ? { skipAcProof: true } : {}),
+        });
+        await this.repo.insertGateResult(ctx, ev.result);
+        await this.events.emit({ eventType: 'verification.gate_evaluated', tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, actor: 'system:gates', payload: { gate, status: ev.result.status, proofLevel: ev.result.proofLevel ?? null, gateResultId: ev.result.gateResultId, waiverApprovalId: ev.result.waiverApprovalId ?? null } }, ctx);
+        results.push(ev.result);
+      }
+      const full = await this.summaryFrom(ctx, subject, tier);
+      return { gates: results, summary: full, allPassed: evaluateGateSummary(full).passed, summaryHash: gateSummaryHash(full) };
+    });
+  }
+
+  /** Latest stored result per tier-required gate (what the orchestrator's completion request must match). */
+  private async summaryFrom(ctx: TxContext, subject: EvidenceSubjectContext, tier: RiskTier): Promise<GateSummary> {
+    const stored = subject.taskId ? await this.repo.listGateResults(ctx, { taskId: subject.taskId }) : await this.repo.listGateResults(ctx, { workItemId: subject.workItemId, taskless: true });
+    const latest = new Map<Gate, GateResult>();
+    for (const g of stored) latest.set(g.gate, g);
+    return { requiredGates: subject.taskId ? taskGates(tier) : workItemGates(tier), results: [...latest.values()].map((r) => ({ gate: r.gate, status: r.status, gateResultId: r.gateResultId, ...(r.waiverApprovalId ? { waiverApprovalId: r.waiverApprovalId } : {}) })) };
+  }
+
+  /** Current gate summary for a task (after staleness refresh) — used to justify `completed`. */
+  async taskGateSummary(tenantId: string, taskId: string, outer?: TxContext): Promise<{ summary: GateSummary; hash: string }> {
+    await this.refreshStaleness(tenantId, { taskId }, outer);
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const subject = await this.contexts.forTask(tenantId, taskId, ctx);
+      const summary = await this.summaryFrom(ctx, subject, subject.tier);
+      return { summary, hash: gateSummaryHash(summary) };
+    }, outer);
+  }
+  /** Work-item scoped gates (G1 before `specified`, G6 before `done`). */
+  workItemGateSummary(tenantId: string, workItemId: string, outer?: TxContext): Promise<{ summary: GateSummary; evidenceIds: string[] }> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const subject = await this.contexts.forWorkItem(tenantId, workItemId, ctx);
+      const stored = await this.repo.listGateResults(ctx, { workItemId, taskless: true });
+      const latest = new Map<Gate, GateResult>();
+      for (const g of stored) latest.set(g.gate, g);
+      return { summary: { requiredGates: workItemGates(subject.tier), results: [...latest.values()].map((r) => ({ gate: r.gate, status: r.status, gateResultId: r.gateResultId, ...(r.waiverApprovalId ? { waiverApprovalId: r.waiverApprovalId } : {}) })) }, evidenceIds: latest.get('G6')?.evidenceIds ?? [] };
+    }, outer);
+  }
+
+  /** Stale propagation: evidence version moved, binding withdrawn, or new evidence bound after evaluation. */
+  refreshStaleness(tenantId: string, scope: { taskId?: string; workItemId?: string }, outer?: TxContext): Promise<GateResult[]> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const gates = (await this.repo.listGateResults(ctx, scope.taskId ? { taskId: scope.taskId } : { workItemId: scope.workItemId!, taskless: true })).filter((g) => g.status !== 'stale');
+      if (!gates.length) return [];
+      const subject = scope.taskId ? await this.contexts.forTask(tenantId, scope.taskId, ctx) : await this.contexts.forWorkItem(tenantId, scope.workItemId!, ctx);
+      const loaded = await this.loadSubject(ctx, subject);
+      const usedIds = [...new Set(gates.flatMap((g) => Object.keys(g.evidenceVersions)))];
+      const extra = await this.repo.getEvidenceMany(ctx, usedIds.filter((id) => !loaded.evidence.some((e) => e.evidenceId === id)));
+      const evidence = [...loaded.evidence, ...extra];
+      const latestVersions = await this.repo.latestVersions(ctx, evidence.map((e) => e.lineageKey));
+      const usedBindings = usedIds.length ? await this.repo.listBindings(ctx, { evidenceIds: usedIds, includeWithdrawn: true }) : [];
+      const m = new Map<string, BindingRecord>();
+      for (const b of [...loaded.bindings, ...usedBindings]) m.set(`${b.evidenceId}|${b.targetKind}|${b.targetId}`, b);
+      const targetKeys = new Set([subject.taskId ? `${TargetKind.TASK}:${subject.taskId}` : `${TargetKind.WORK_ITEM}:${subject.workItemId}`, ...loaded.acTargets.map((a) => `${TargetKind.AC}:${a}`)]);
+      const staled: GateResult[] = [];
+      for (const g of gates) {
+        const reasons = stalenessReasons(g, { evidence, latestVersions, bindings: [...m.values()], targetKeys });
+        if (reasons.length) staled.push(await this.repo.markGateStale(ctx, g.gateResultId, reasons));
+      }
+      return staled;
+    }, outer);
+  }
+
+  gateResults(tenantId: string, q: { taskId?: string; workItemId?: string }) { return this.repo.runInTx(tenantId, (ctx) => this.repo.listGateResults(ctx, q)); }
+
+  // ------------------------------------------------------------ coverage, traceability, bundle
+  async updateCoverage(tenantId: string, taskId: string): Promise<CoverageMatrix | null> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const s = await this.contexts.forTask(tenantId, taskId, ctx);
+      if (!s.specId || s.specVersion === undefined) return null;
+      const loaded = await this.loadSubject(ctx, s);
+      for (const r of deriveCoverage({ tenantId, specId: s.specId, specVersion: s.specVersion, acIds: loaded.acTargets, evidence: loaded.evidence, bindings: loaded.bindings, latestVersions: loaded.latestVersions, now: this.clock.now() })) await this.repo.upsertCoverage(ctx, r);
+      return coverageMatrix(s.specId, s.specVersion, s.acceptanceCriteria, await this.repo.listCoverage(ctx, s.specId, s.specVersion));
+    });
+  }
+
+  async traceability(tenantId: string, workItemId: string): Promise<{ workItemId: string; specId: string | null; specVersion: number | null; rows: TraceabilityRow[] }> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const s = await this.contexts.forWorkItem(tenantId, workItemId, ctx);
+      if (!s.specId) return { workItemId, specId: null, specVersion: null, rows: [] };
+      const targets = s.acceptanceCriteria.map((a) => qualifyAc(s.specId!, a.acId));
+      const acB = targets.length ? await this.repo.listBindings(ctx, { targetKind: TargetKind.AC, targetIds: targets }) : [];
+      const evIds = [...new Set(acB.map((b) => b.evidenceId))];
+      const evidence = await this.repo.getEvidenceMany(ctx, evIds);
+      const bindings = evIds.length ? await this.repo.listBindings(ctx, { evidenceIds: evIds }) : [];
+      const approvals = await this.repo.listApprovals(ctx, { workItemId });
+      return { workItemId, specId: s.specId, specVersion: s.specVersion ?? null, rows: traceabilityMatrix({ acTargets: targets, evidence, bindings, approvals }) };
+    });
+  }
+
+  async bundle(tenantId: string, taskId: string, opts: { commitSha?: string; residualRisks?: string[] } = {}): Promise<EvidenceBundle & { unknowns: Unknown[]; gateResults: GateResult[] }> {
+    await this.refreshStaleness(tenantId, { taskId });
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const s = await this.contexts.forTask(tenantId, taskId, ctx);
+      const loaded = await this.loadSubject(ctx, s);
+      const [unknowns, gateResults, approvals] = await Promise.all([this.repo.listUnknowns(ctx, { taskId }), this.repo.listGateResults(ctx, { taskId }), this.repo.listApprovals(ctx, { taskId, workItemId: s.workItemId })]);
+      const coverageLedger = s.specId && s.specVersion !== undefined ? coverageMatrix(s.specId, s.specVersion, s.acceptanceCriteria, await this.repo.listCoverage(ctx, s.specId, s.specVersion)) : undefined;
+      const commit = opts.commitSha ?? loaded.evidence.map((e) => e.environment.commit).filter((c): c is string => !!c).pop() ?? 'unknown';
+      const b = buildEvidenceBundle({
+        taskId, ...(s.specId ? { specId: s.specId, acTarget: (a: string) => qualifyAc(s.specId!, a) } : {}), specVersion: s.specVersion ?? 0, commitSha: commit, tier: s.tier,
+        acceptanceCriteria: s.acceptanceCriteria, evidence: loaded.evidence, bindings: loaded.bindings, latestVersions: loaded.latestVersions, unknowns, gateResults, approvals,
+        ...(coverageLedger ? { coverageLedger } : {}), residualRisks: opts.residualRisks ?? [], now: this.clock.now(),
+      });
+      return { ...b, unknowns, gateResults };
+    });
+  }
+}

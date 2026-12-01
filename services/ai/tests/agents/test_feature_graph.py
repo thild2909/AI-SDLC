@@ -1,0 +1,300 @@
+"""FeatureGraph ⇄ orchestrator interrupt protocol, over a fake HarnessService (real gRPC) with InMemorySaver."""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import grpc
+import pytest
+from google.protobuf import struct_pb2
+from msn.ai.v1 import ai_pb2
+from msn.common.v1 import common_pb2 as cpb
+from msn.harness.v1 import harness_pb2 as hpb
+from msn_ai.agents import GraphRunError, RunRequest, RunView
+from msn_ai.core.vocabulary import AgentRole, RiskTier, SideEffect
+from msn_ai.product.convert import ac_to_pb, plan_to_pb
+from msn_ai.product.models import AcceptanceCriterion, WorkPlan
+
+from .conftest import Env, Orchestrator
+from .plans import T1_REQUEST, T2_REQUEST, manual_plan, plan_for, task
+
+TENANT = "tenant-a"
+PROTOCOL_RUN = {"running", "interrupted", "completed", "failed", "cancelled"}
+PROTOCOL_NODE = {"pending", "lease_requested", "running", "awaiting_verification", "needs_input", "completed", "failed"}
+
+
+def _req(plan: WorkPlan, acs: list[AcceptanceCriterion], wi: str = "WI-1") -> RunRequest:
+    return RunRequest(tenant_id=TENANT, work_item_id=wi, plan=plan, acceptance=tuple(acs), spec_id="SPEC-1",
+                      spec_version=2, repo_ref="git@example/repo", base_commit="abc123", project_id="p1")
+
+
+def _st(view: RunView) -> dict[str, str]:
+    assert view.status in PROTOCOL_RUN and {n.status for n in view.nodes} <= PROTOCOL_NODE, view
+    return {n.task_id: n.status for n in view.nodes}
+
+
+def _lease(task_id: str, token: int) -> dict[str, Any]:
+    return {"leases": {task_id: {"task_id": f"p-{task_id}", "fencing_token": token, "expires_at": "2099"}}}
+
+
+def test_lease_requested_then_verification_then_completed(env: Env) -> None:
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.start(_req(plan, acs))
+    assert view.status == "interrupted" and _st(view) == {"T-01-dev": "lease_requested", "T-verify": "pending"}
+    assert not env.harness.starts  # never starts without a lease granted by the orchestrator
+    view = runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 7))
+    assert _st(view)["T-01-dev"] == "awaiting_verification" and view.node("T-01-dev").evidence_ids == ("ev-T-01-dev-1",)
+    dev = env.harness.started("T-01-dev")[0]
+    assert dev.fencing_token == 7 and dev.contract.task_id == "p-T-01-dev"  # granted token + platform task id
+    assert dev.idempotency_key == f"{view.thread_id}:T-01-dev:1" and dev.adapter_hint == "claude-code"
+    c = dev.contract
+    assert c.role == cpb.AGENT_ROLE_DEVELOPER and c.spec_id == "SPEC-1" and "git.push" in c.forbidden_actions
+    assert c.ownership_paths and c.contract_hash and c.acceptance[0].ac_id == "AC-1"
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-01-dev": {"verdict": "passed",
+                                                                            "gate_summary_hash": "gs1"}}})
+    assert _st(view) == {"T-01-dev": "completed", "T-verify": "lease_requested"}
+    view = runner.resume(TENANT, view.thread_id, _lease("T-verify", 8))
+    ver = env.harness.started("T-verify")[0]
+    assert ver.adapter_hint == "" and ver.sandbox_profile == "readonly-analysis"  # T1: harness picks the vendor
+    assert "fs.write" in ver.contract.forbidden_actions
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-verify": {"verdict": "passed"}}})
+    assert view.status == "completed" and set(_st(view).values()) == {"completed"}
+
+
+def test_parallel_fan_out_join_contract_first_and_cross_vendor_verifier(env: Env) -> None:
+    env.harness.delay = 0.15
+    plan, acs = plan_for(T2_REQUEST, RiskTier.T2)
+    runner = env.runner()
+    orch = Orchestrator(runner, TENANT)
+    view = runner.start(_req(plan, acs))
+    assert [t for t, s in _st(view).items() if s == "lease_requested"] == ["T-contract"]  # contract first
+    done = orch.drive(view)
+    assert done.status == "completed", done
+    first_fanout = next(i for i in orch.inputs if len(i.get("leases", {})) > 1)
+    assert set(first_fanout["leases"]) == {"T-01-dev", "T-01-qa", "T-02-dev", "T-02-qa"}  # requested together
+    assert env.harness.max_inflight >= 2  # executed concurrently
+    order = [s.idempotency_key.rsplit(":", 2)[1] for s in env.harness.starts]
+    assert order[0] == "T-contract" and order[-1] == "T-verify"
+    assert order.index("T-review") > max(order.index(t) for t in ("T-01-dev", "T-01-qa", "T-02-dev", "T-02-qa"))
+    assert env.harness.started("T-verify")[0].adapter_hint == "codex"  # different vendor than builders (T2+)
+    assert "contract://WI-1/interface" in env.harness.started("T-01-dev")[0].contract.goal
+    for t, toks in orch.granted.items():  # StartTask always carried exactly the granted token
+        assert [s.fencing_token for s in env.harness.started(t)] == toks
+
+
+def test_needs_fix_reruns_with_guidance_under_new_token(env: Env) -> None:
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    orch = Orchestrator(runner, TENANT, verdicts={"T-01-dev": [
+        {"verdict": "needs_fix", "guidance": "round half-even", "failures": ["AC-1 failed: got 2.34"]}]})
+    done = orch.drive(runner.start(_req(plan, acs)))
+    assert done.status == "completed"
+    runs = env.harness.started("T-01-dev")
+    assert [r.idempotency_key.rsplit(":", 1)[1] for r in runs] == ["1", "2"]
+    assert runs[1].fencing_token > runs[0].fencing_token
+    assert "round half-even" in runs[1].contract.goal and "AC-1 failed" in runs[1].contract.goal
+
+
+def test_verification_pending_is_never_completed_and_rejected_relaunches(env: Env) -> None:
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 1))
+    with pytest.raises(GraphRunError):  # an input for other states does not address awaiting_verification
+        runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 2))
+    assert _st(view)["T-01-dev"] == "awaiting_verification"
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-01-dev": {"verdict": "rejected"}}})
+    assert _st(view)["T-01-dev"] == "lease_requested"
+    view = runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 1))  # non-increasing token is ignored
+    assert _st(view)["T-01-dev"] == "lease_requested" and len(env.harness.started("T-01-dev")) == 1
+
+
+def test_needs_fix_with_new_lease_in_same_input(env: Env) -> None:
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 5))
+    view = runner.resume(TENANT, view.thread_id, {"verdicts": {"T-01-dev": {"verdict": "needs_fix", "guidance": "x"}},
+                                                  **_lease("T-01-dev", 6)})
+    assert _st(view)["T-01-dev"] == "awaiting_verification"
+    assert [s.fencing_token for s in env.harness.started("T-01-dev")] == [5, 6]
+
+
+def test_denied_and_revoked_rerequest_lease(env: Env) -> None:
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.start(_req(plan, acs))
+    view = runner.resume(TENANT, view.thread_id, {"denied": {"T-01-dev": "ownership overlap"}})
+    assert view.status == "interrupted" and _st(view)["T-01-dev"] == "lease_requested" and not env.harness.starts
+    view = runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 3))
+    view = runner.resume(TENANT, view.thread_id, {"revoked": {"T-01-dev": "lease expired"}})
+    assert _st(view)["T-01-dev"] == "lease_requested"
+    view = runner.resume(TENANT, view.thread_id, _lease("T-01-dev", 4))
+    assert _st(view)["T-01-dev"] == "awaiting_verification" and len(env.harness.started("T-01-dev")) == 2
+
+
+def test_escalation_becomes_needs_input_and_answer_reruns(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_ESCALATED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 1))
+    assert _st(view)["T-01-dev"] == "needs_input" and view.node("T-01-dev").outcome == "scripted T-01-dev"
+    assert "needs_input" in view.interrupt_reason
+    assert runner.start(_req(plan, acs)).status == "interrupted"  # idempotent RunFeatureGraph, no new work
+    view = runner.resume(TENANT, view.thread_id, {"answers": {"T-01-dev": {"answer": "use decimal module",
+                                                                           "by": "user:lead"}}})
+    assert _st(view)["T-01-dev"] == "lease_requested"
+    done = Orchestrator(runner, TENANT, next_token=10).drive(view)
+    assert done.status == "completed" and "use decimal module" in env.harness.started("T-01-dev")[1].contract.goal
+
+
+def test_paused_outcome_resumes_harness_session_under_new_token(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_PAUSED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    done = Orchestrator(runner, TENANT).drive(runner.start(_req(plan, acs)))
+    assert done.status == "completed"
+    r = env.harness.resumes[0]
+    assert r.checkpoint_id == "cp-T-01-dev" and r.fencing_token == 102  # second grant, strictly higher
+    assert len(env.harness.started("T-01-dev")) == 1  # resumed, not restarted
+
+
+def test_failed_outcome_is_terminal_without_retry(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_FAILED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = Orchestrator(runner, TENANT).drive(runner.start(_req(plan, acs)))
+    assert view.status == "failed" and _st(view) == {"T-01-dev": "failed", "T-verify": "pending"}
+    assert "T-01-dev: failed" in view.interrupt_reason
+    assert len(env.harness.started("T-01-dev")) == 1  # no retry without failure attribution
+
+
+def test_se3_task_needs_human_approval_before_lease(env: Env) -> None:
+    plan = manual_plan([task("REL", role=AgentRole.RELEASE, se=SideEffect.SE3, paths=["deploy/**"])])
+    runner = env.runner()
+    view = runner.start(_req(plan, []))
+    assert _st(view)["REL"] == "needs_input" and "SE3 requires human approval" in view.node("REL").outcome
+    done = Orchestrator(runner, TENANT, answers={"REL": ["approved"]}).drive(view)
+    assert done.status == "completed" and len(env.harness.started("REL")) == 1
+    plan2 = manual_plan([task("REL2", role=AgentRole.RELEASE, se=SideEffect.SE3, paths=["deploy/**"])])
+    refused = Orchestrator(runner, TENANT, answers={"REL2": ["reject"]}).drive(runner.start(_req(plan2, [], "WI-2")))
+    assert refused.status == "failed" and not env.harness.started("REL2")
+
+
+def test_cancel_command(env: Env) -> None:
+    plan, acs = plan_for(T2_REQUEST, RiskTier.T2)
+    runner = env.runner()
+    view = runner.start(_req(plan, acs))
+    view = runner.resume(TENANT, view.thread_id, {"command": "cancel"})
+    assert view.status == "cancelled" and not env.harness.starts
+    assert runner.start(_req(plan, acs)).status == "cancelled"  # stays cancelled
+
+
+def test_crash_and_resume_from_checkpoint_without_rerunning_completed_nodes(env: Env) -> None:
+    env.harness.crash_once.add("T-02-dev")
+    plan, acs = plan_for(T2_REQUEST, RiskTier.T2)
+    first = env.runner()
+    orch = Orchestrator(first, TENANT)
+    view = orch.drive(first.start(_req(plan, acs)))
+    assert view.status == "failed" and "UNAVAILABLE" in view.interrupt_reason
+    st = _st(view)
+    assert st["T-contract"] == "completed" and st["T-02-dev"] == "running"  # last checkpointed state
+    # new process: fresh runner, same checkpointer; the orchestrator re-sends RunFeatureGraph
+    second = env.runner()
+    again = second.start(_req(plan, acs))
+    orch.runner = second
+    done = orch.drive(again)
+    assert done.status == "completed", done
+    assert len(env.harness.started("T-contract")) == 1  # completed node not re-run
+    assert len(env.harness.distinct_attempts("T-02-dev")) == 1  # same idempotency key ⇒ same harness session
+    for t in ("T-01-dev", "T-01-qa", "T-02-qa"):
+        assert len(env.harness.distinct_attempts(t)) == 1
+
+
+def test_tenant_isolation_and_bad_input(env: Env) -> None:
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.start(_req(plan, acs))
+    with pytest.raises(GraphRunError) as e:
+        runner.get("tenant-b", view.thread_id)
+    assert e.value.code == "not_found"
+    with pytest.raises(GraphRunError):
+        runner.start(RunRequest(tenant_id="tenant-b", work_item_id="WI-1", plan=plan))
+    with pytest.raises(GraphRunError) as e2:
+        runner.resume(TENANT, view.thread_id, {"verdicts": {"T-01-dev": {"verdict": "passed"}}})
+    assert e2.value.code == "bad_input"
+
+
+# ------------------------------------------------------------------ gRPC service
+def _rpc_req(plan: WorkPlan, acs: list[AcceptanceCriterion], wi: str = "WI-9") -> ai_pb2.RunGraphRequest:
+    return ai_pb2.RunGraphRequest(scope=cpb.TenantScope(tenant_id=TENANT, project_id="p1", principal="svc:orch"),
+                                  work_item_id=wi, plan=plan_to_pb(plan), spec_id="SPEC-9", spec_version=1,
+                                  acceptance=[ac_to_pb(a) for a in acs], repo_ref="r", base_commit="c")
+
+
+def _struct(d: dict[str, Any]) -> struct_pb2.Struct:
+    s = struct_pb2.Struct()
+    s.update(d)
+    return s
+
+
+def test_grpc_protocol_round_trip(env: Env) -> None:
+    stub, server, ch = env.ai_stub(wait=True)
+    try:
+        plan, acs = plan_for(T1_REQUEST, RiskTier.T1, "WI-9")
+        run = stub.RunFeatureGraph(_rpc_req(plan, acs))
+        assert run.status == "interrupted" and {n.task_id: n.status for n in run.nodes}["T-01-dev"] == "lease_requested"
+        assert stub.RunFeatureGraph(_rpc_req(plan, acs)).thread_id == run.thread_id  # idempotent
+        ref = ai_pb2.GraphRunRef(tenant_id=TENANT, thread_id=run.thread_id)
+        assert stub.GetGraphRun(ref).status == "interrupted"
+        with pytest.raises(grpc.RpcError) as e:
+            stub.GetGraphRun(ai_pb2.GraphRunRef(tenant_id="other", thread_id=run.thread_id))
+        assert e.value.code() is grpc.StatusCode.NOT_FOUND
+        with pytest.raises(grpc.RpcError) as e2:
+            stub.ResumeGraph(ai_pb2.ResumeGraphRequest(ref=ref, input=_struct({"answers": {"T-01-dev": {}}})))
+        assert e2.value.code() is grpc.StatusCode.FAILED_PRECONDITION
+        r = stub.ResumeGraph(ai_pb2.ResumeGraphRequest(ref=ref, input=_struct(
+            {"leases": {"T-01-dev": {"task_id": "p-1", "fencing_token": 41, "expires_at": "2099"}}})))
+        dev = next(n for n in r.nodes if n.task_id == "T-01-dev")
+        assert dev.status == "awaiting_verification" and list(dev.evidence_ids) == ["ev-T-01-dev-1"]
+        assert env.harness.started("T-01-dev")[0].fencing_token == 41  # Struct numbers are doubles: coerced
+        r = stub.ResumeGraph(ai_pb2.ResumeGraphRequest(ref=ref, input=_struct(
+            {"verdicts": {"T-01-dev": {"verdict": "passed", "gate_summary_hash": "h"}}})))
+        assert {n.task_id: n.status for n in r.nodes} == {"T-01-dev": "completed", "T-verify": "lease_requested"}
+        r = stub.ResumeGraph(ai_pb2.ResumeGraphRequest(ref=ref, input=_struct({"command": "cancel"})))
+        assert r.status == "cancelled"
+        with pytest.raises(grpc.RpcError) as e3:
+            stub.RunFeatureGraph(ai_pb2.RunGraphRequest(scope=cpb.TenantScope(tenant_id=TENANT), work_item_id="x"))
+        assert e3.value.code() is grpc.StatusCode.INVALID_ARGUMENT
+    finally:
+        ch.close()
+        server.stop(None)
+
+
+def test_grpc_background_mode_poll(env: Env) -> None:
+    env.harness.delay = 0.05
+    stub, server, ch = env.ai_stub(wait=False)
+    try:
+        plan, acs = plan_for(T2_REQUEST, RiskTier.T2, "WI-10")
+        run = stub.RunFeatureGraph(_rpc_req(plan, acs, "WI-10"))
+        ref = ai_pb2.GraphRunRef(tenant_id=TENANT, thread_id=run.thread_id)
+        token = 0
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            r = stub.GetGraphRun(ref)
+            if r.status == "running":
+                time.sleep(0.03)
+                continue
+            if r.status != "interrupted":
+                break
+            inp: dict[str, Any] = {}
+            for n in r.nodes:
+                if n.status == "lease_requested":
+                    token += 1
+                    inp.setdefault("leases", {})[n.task_id] = {"task_id": n.task_id, "fencing_token": token}
+                elif n.status == "awaiting_verification":
+                    inp.setdefault("verdicts", {})[n.task_id] = {"verdict": "passed"}
+            stub.ResumeGraph(ai_pb2.ResumeGraphRequest(ref=ref, input=_struct(inp)))
+        assert r.status == "completed"
+    finally:
+        ch.close()
+        server.stop(None)

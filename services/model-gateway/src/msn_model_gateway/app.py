@@ -1,0 +1,240 @@
+"""FastAPI surface of the MSN Model Gateway (port MSN_MODEL_GATEWAY_PORT, default 4000).
+
+  POST /v1/chat/completions      OpenAI-compatible (stream: SSE)           service token | session token
+  POST /v1/messages              Anthropic Messages passthrough/translation  service token | session token
+  POST /v1/embeddings            OpenAI-compatible                         service token
+  GET  /v1/models                tiers, logical models, deployments        service token | session token
+  POST /v1/relay/session-tokens  mint sandbox session token (TTL ≤ 1h)     service token only
+  GET  /healthz /readyz /metrics
+"""
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from typing import Any
+
+import litellm
+import structlog
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
+
+from . import __version__
+from .auth import Authenticator, AuthError, Principal
+from .config import GatewayConfig, load_config
+from .gateway import Gateway, GatewayError, Result
+from .metering import (
+    EventSink,
+    FallbackUsageStore,
+    HttpEventSink,
+    InMemoryUsageStore,
+    LogEventSink,
+    NatsEventSink,
+    RedisUsageStore,
+    UsageStore,
+)
+from .metrics import GatewayMetrics
+from .redaction import GrpcGuardScanner, Redactor
+from .settings import Settings, get_settings
+
+log = structlog.get_logger(__name__)
+INFERENCE_PATHS = {"/v1/chat/completions": "openai", "/v1/messages": "anthropic", "/v1/embeddings": "openai"}
+SESSION_ALLOWED = {"/v1/chat/completions", "/v1/messages", "/v1/models"}
+
+
+def error_response(fmt: str, status: int, code: str, message: str, headers: dict[str, str] | None = None) -> JSONResponse:
+    if fmt == "anthropic":
+        body: dict[str, Any] = {"type": "error", "error": {"type": code, "message": message}}
+    else:
+        body = {"error": {"message": message, "type": code, "code": status}}
+    return JSONResponse(body, status_code=status, headers=headers)
+
+
+def _event_sink(s: Settings) -> EventSink:
+    sinks: list[EventSink] = [LogEventSink()]
+    if s.model_gateway_events_url:
+        sinks.append(HttpEventSink(s.model_gateway_events_url))
+    if s.model_gateway_events_nats and s.nats_url:
+        sinks.append(NatsEventSink(s.nats_url))
+    from .metering import CompositeEventSink
+
+    return CompositeEventSink(sinks)
+
+
+def _usage_store(s: Settings) -> UsageStore:
+    if s.model_gateway_redis_enabled and s.redis_url:
+        return FallbackUsageStore(RedisUsageStore(s.redis_url))
+    return InMemoryUsageStore()
+
+
+def create_app(settings: Settings | None = None, config: GatewayConfig | None = None, *, usage: UsageStore | None = None,
+               events: EventSink | None = None, redactor: Redactor | None = None, clock: Callable[[], float] = time.time,
+               environ: dict[str, str] | None = None) -> FastAPI:
+    s = settings or get_settings()
+    if s.model_gateway_httpx_transport:
+        litellm.disable_aiohttp_transport = True
+    cfg = config or load_config(s.model_gateway_config_json, s.model_gateway_config_file, s.model_gateway_tenants_json)
+    # Unknown tenants get `default_tenant` only when explicitly allowed; local dev (no config override) allows them.
+    allow_unknown = s.model_gateway_allow_unknown_tenants
+    if allow_unknown is None and config is None and s.env == "local" and not (s.model_gateway_config_json or s.model_gateway_config_file):
+        allow_unknown = True
+    if allow_unknown is not None:
+        cfg = cfg.model_copy(update={"allow_unknown_tenants": allow_unknown})
+    service_tokens = s.service_tokens()
+    if not service_tokens:
+        log.warning("no service tokens configured (MSN_MODEL_GATEWAY_SERVICE_TOKENS); only session tokens can call")
+    auth = Authenticator(service_tokens, s.token_keys())
+    metrics = GatewayMetrics()
+    guard = GrpcGuardScanner(s.guard_addr, s.model_gateway_guard_timeout_s) if s.guard_addr else None
+    gw = Gateway(cfg, usage=usage or _usage_store(s), events=events or _event_sink(s), redactor=redactor or Redactor(guard),
+                 metrics=metrics, clock=clock, environ=environ)
+    state = {"draining": False}
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
+        log.info("model gateway started", version=__version__, deployments=len(gw.catalog.all_candidates()),
+                 configured_providers=sorted(gw.catalog.configured or []), guard=bool(guard))
+        yield
+        state["draining"] = True
+        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard):
+            closer = getattr(getattr(res, "primary", res), "close", None)
+            if closer:
+                try:
+                    await closer()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    app = FastAPI(title="MSN Model Gateway", version=__version__, lifespan=lifespan)
+    app.state.gateway = gw
+    app.state.auth = auth
+    app.state.settings = s
+
+    def principal_for(request: Request, fmt: str) -> Principal | JSONResponse:
+        headers = {k.lower(): v for k, v in request.headers.items()}
+        try:
+            p = auth.authenticate(headers, int(clock()))
+        except AuthError as e:
+            metrics.denials.inc({"tenant": headers.get("x-msn-tenant-id", ""), "reason": "auth"})
+            return error_response(fmt, e.status, e.code, e.message)
+        if p.kind == "session" and request.url.path not in SESSION_ALLOWED:
+            return error_response(fmt, 403, "permission_error", "session tokens may only call the inference endpoints")
+        return p
+
+    async def read_json(request: Request, fmt: str) -> dict[str, Any] | JSONResponse:
+        raw = await request.body()
+        if len(raw) > cfg.max_body_bytes:
+            return error_response(fmt, 413, "request_too_large", "request body too large")
+        try:
+            body = json.loads(raw or b"{}")
+        except ValueError:
+            return error_response(fmt, 400, "invalid_request_error", "body must be JSON")
+        if not isinstance(body, dict):
+            return error_response(fmt, 400, "invalid_request_error", "body must be a JSON object")
+        return body
+
+    def respond(result: Result) -> Response:
+        if result.stream is not None:
+            return StreamingResponse(result.stream, media_type="text/event-stream",
+                                     headers={"cache-control": "no-cache", "x-accel-buffering": "no", **result.headers})
+        return JSONResponse(result.body, headers=result.headers)
+
+    async def inference(request: Request, op: str) -> Response:
+        fmt = INFERENCE_PATHS[request.url.path]
+        p = principal_for(request, fmt)
+        if isinstance(p, JSONResponse):
+            return p
+        body = await read_json(request, fmt)
+        if isinstance(body, JSONResponse):
+            return body
+        try:
+            if op == "chat":
+                result = await gw.chat_completions(p, body)
+            elif op == "messages":
+                result = await gw.messages(p, body, request.headers.get("anthropic-beta"))
+            else:
+                if p.kind != "service":
+                    return error_response(fmt, 403, "permission_error", "embeddings require a service token")
+                result = await gw.embeddings(p, body)
+        except GatewayError as e:
+            return error_response(fmt, e.status, e.code, e.message, e.headers)
+        except Exception as e:  # noqa: BLE001
+            log.exception("gateway error", error=str(e)[:300])
+            return error_response(fmt, 500, "api_error", "internal error")
+        return respond(result)
+
+    @app.post("/v1/chat/completions")
+    async def chat_completions(request: Request) -> Response:
+        return await inference(request, "chat")
+
+    @app.post("/v1/messages")
+    async def messages(request: Request) -> Response:
+        return await inference(request, "messages")
+
+    @app.post("/v1/embeddings")
+    async def embeddings(request: Request) -> Response:
+        return await inference(request, "embeddings")
+
+    @app.get("/v1/models")
+    async def models(request: Request) -> Response:
+        p = principal_for(request, "openai")
+        if isinstance(p, JSONResponse):
+            return p
+        return JSONResponse(gw.list_models(p))
+
+    @app.post("/v1/relay/session-tokens")
+    async def session_tokens(request: Request) -> Response:
+        p = principal_for(request, "openai")
+        if isinstance(p, JSONResponse):
+            return p
+        body = await read_json(request, "openai")
+        if isinstance(body, JSONResponse):
+            return body
+        # accept camelCase from TS/Go callers too
+        for camel, snake in (("tenantId", "tenant_id"), ("taskId", "task_id"), ("sessionId", "session_id"), ("ttlSec", "ttl_s")):
+            if camel in body and snake not in body:
+                body[snake] = body.pop(camel)
+        try:
+            out = await gw.mint_session_token(p, body, auth.token_keys[0])
+        except GatewayError as e:
+            return error_response("openai", e.status, e.code, e.message)
+        return JSONResponse(out, status_code=201)
+
+    @app.get("/healthz")
+    async def healthz() -> Response:
+        return JSONResponse({"status": "ok", "version": __version__})
+
+    @app.get("/readyz")
+    async def readyz() -> Response:
+        if state["draining"]:
+            return JSONResponse({"status": "draining"}, status_code=503)
+        store_ok = await gw.usage.ping()
+        degraded = isinstance(gw.usage, FallbackUsageStore) and not store_ok
+        return JSONResponse({"status": "ready", "usage_store": "redis" if isinstance(gw.usage, FallbackUsageStore) and store_ok
+                             else ("memory-fallback" if degraded else "memory"),
+                             "deployments": len(gw.router.model_list) if hasattr(gw.router, "model_list") else None,
+                             "configured_providers": sorted(gw.catalog.configured or [])})
+
+    @app.get("/metrics")
+    async def metrics_endpoint() -> Response:
+        return PlainTextResponse(metrics.registry.render(), media_type="text/plain; version=0.0.4")
+
+    return app
+
+
+def _lazy_app() -> FastAPI:
+    return create_app()
+
+
+app = _lazy_app()
+
+
+def main() -> None:
+    import uvicorn
+
+    s = get_settings()
+    uvicorn.run("msn_model_gateway.app:app", host=s.model_gateway_host, port=s.model_gateway_port, log_level=s.log_level.lower())
+
+
+if __name__ == "__main__":
+    main()

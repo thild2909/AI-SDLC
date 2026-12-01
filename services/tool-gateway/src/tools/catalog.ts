@@ -1,0 +1,167 @@
+/**
+ * Built-in tool registrations — TYPED CODE, not YAML (CONVENTIONS rule 1). Progressive toolsets: `core` is listed
+ * first; `scm_write`, `tracker`, `ci`, `browser` (and `mcp.<server>`) are hidden until enabled or first called.
+ * Repo / issue / web content is target content ⇒ untrusted, wrapped in a nonce envelope.
+ */
+import { z } from 'zod/v4';
+import { defineTool } from '../core/registry.js';
+import type { ToolSpec } from '../core/types.js';
+
+export const BACKEND_IDS = {
+  githubApp: 'github_app',
+  ghCli: 'gh_cli',
+  githubActions: 'github_actions',
+  jira: 'jira',
+  webFetch: 'web_fetch',
+  playwright: 'playwright_runner',
+} as const;
+
+const repo = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, 'owner/name');
+const branchName = z.string().min(1).max(200).regex(/^(?!\/)(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9._/-]+(?<!\.lock)(?<!\/)$/, 'valid git branch name');
+const issueKey = z.string().regex(/^[A-Z][A-Z0-9_]+-\d+$/, 'issue key like PROJ-123');
+const READ_RETRY = { max: 2, on: ['TIMEOUT', 'UPSTREAM_TRANSIENT'] as ('TIMEOUT' | 'UPSTREAM_TRANSIENT')[] };
+const NO_RETRY = { max: 0, on: [] };
+const DAY = 24 * 60 * 60_000;
+
+const githubBackends = [
+  { id: BACKEND_IDS.githubApp, trust: 'high' as const, posture: 2 },
+  { id: BACKEND_IDS.ghCli, trust: 'high' as const, posture: 2 },
+];
+
+export const repoRead = defineTool({
+  toolId: 'github.repo_read', capability: 'repo.read', version: '1.0.0',
+  summaryForAgent: 'Read a file (or list a directory) from a granted GitHub repository at an optional ref.',
+  input: z.object({ repo, path: z.string().max(1000).default(''), ref: z.string().max(250).optional() }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 20_000, retry: READ_RETRY, toolset: 'core',
+});
+
+export const codeSearch = defineTool({
+  toolId: 'github.code_search', capability: 'code.search', version: '1.0.0',
+  summaryForAgent: 'Search code text/symbols in a granted GitHub repository.',
+  input: z.object({ repo, query: z.string().min(1).max(256), limit: z.number().int().min(1).max(100).optional() }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 20_000, retry: READ_RETRY, toolset: 'core',
+});
+
+export const webFetch = defineTool({
+  toolId: 'web.fetch', capability: 'web.fetch', version: '1.0.0',
+  summaryForAgent: 'Fetch a public web page through the egress allowlist; returns extracted text (untrusted data).',
+  input: z.object({ url: z.string().url().max(2000) }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low', dataClassification: 'public',
+  backends: [{ id: BACKEND_IDS.webFetch, trust: 'medium', posture: 1 }], timeoutMs: 15_000, retry: READ_RETRY, toolset: 'core',
+});
+
+export const issueGet = defineTool({
+  toolId: 'jira.issue_get', capability: 'issue.get', version: '1.0.0',
+  summaryForAgent: 'Get a Jira issue (summary, status, description) by key.',
+  input: z.object({ key: issueKey }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: [{ id: BACKEND_IDS.jira, trust: 'high', posture: 2 }], timeoutMs: 15_000, retry: READ_RETRY, toolset: 'core',
+});
+
+// ---------------------------------------------------------------- scm_write
+export const branchCreate = defineTool({
+  toolId: 'github.branch_create', capability: 'git.branch.create', version: '1.0.0',
+  summaryForAgent: 'Create a branch from a ref (default branch if omitted). The branch is owned by your task.',
+  input: z.object({ repo, branch: branchName, from_ref: z.string().max(250).optional() }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'medium',
+  backends: githubBackends, timeoutMs: 20_000, retry: NO_RETRY, toolset: 'scm_write',
+  ownership: { creates: { kind: 'branch', ref: (a) => `${String(a['repo'])}:${String(a['branch'])}`, ttlMs: 7 * DAY } },
+});
+
+export const commit = defineTool({
+  toolId: 'github.commit', capability: 'git.commit', version: '1.0.0',
+  summaryForAgent: 'Commit file changes to a branch your task created (git data API, fast-forward only). content=null deletes a file.',
+  input: z.object({
+    repo, branch: branchName, message: z.string().min(1).max(5000),
+    files: z.array(z.object({ path: z.string().min(1).max(1000), content: z.string().max(5_000_000).nullable(), mode: z.enum(['100644', '100755']).optional() }).strict()).min(1).max(200),
+    expected_head_sha: z.string().regex(/^[0-9a-f]{40}$/).optional(),
+  }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'medium',
+  backends: githubBackends, timeoutMs: 60_000, retry: NO_RETRY, toolset: 'scm_write',
+  ownership: { requires: { kind: 'branch', ref: (a) => `${String(a['repo'])}:${String(a['branch'])}` } },
+});
+
+export const prOpen = defineTool({
+  toolId: 'github.pr_open', capability: 'pr.open', version: '1.0.0',
+  summaryForAgent: 'Open a pull request from a branch your task created.',
+  input: z.object({ repo, head: branchName, base: branchName.optional(), title: z.string().min(1).max(256), body: z.string().max(60_000).optional(), draft: z.boolean().optional() }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'medium',
+  backends: githubBackends, timeoutMs: 20_000, retry: NO_RETRY, toolset: 'scm_write',
+  ownership: {
+    requires: { kind: 'branch', ref: (a) => `${String(a['repo'])}:${String(a['head'])}` },
+    creates: { kind: 'pr', ref: (a, items) => { const n = (items[0] as { number?: number } | undefined)?.number; return n ? `${String(a['repo'])}#${n}` : undefined; }, ttlMs: 14 * DAY },
+  },
+});
+
+export const prComment = defineTool({
+  toolId: 'github.pr_comment', capability: 'pr.comment', version: '1.0.0',
+  summaryForAgent: 'Add a comment to a pull request or issue.',
+  input: z.object({ repo, number: z.number().int().positive(), body: z.string().min(1).max(60_000) }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 20_000, retry: NO_RETRY, toolset: 'scm_write',
+});
+
+// ---------------------------------------------------------------- tracker
+export const issueSearch = defineTool({
+  toolId: 'jira.issue_search', capability: 'issue.search', version: '1.0.0',
+  summaryForAgent: 'Search Jira issues with JQL.',
+  input: z.object({ jql: z.string().min(1).max(2000), limit: z.number().int().min(1).max(100).optional() }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: [{ id: BACKEND_IDS.jira, trust: 'high', posture: 2 }], timeoutMs: 15_000, retry: READ_RETRY, toolset: 'tracker',
+});
+
+export const issueComment = defineTool({
+  toolId: 'jira.issue_comment', capability: 'issue.comment', version: '1.0.0',
+  summaryForAgent: 'Add a comment to a Jira issue.',
+  input: z.object({ key: issueKey, body: z.string().min(1).max(30_000) }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'low',
+  backends: [{ id: BACKEND_IDS.jira, trust: 'high', posture: 2 }], timeoutMs: 15_000, retry: NO_RETRY, toolset: 'tracker',
+});
+
+export const issueTransition = defineTool({
+  toolId: 'jira.issue_transition', capability: 'issue.transition', version: '1.0.0',
+  summaryForAgent: 'Move a Jira issue through a workflow transition (by transition id, name or target status).',
+  input: z.object({ key: issueKey, transition: z.string().min(1).max(200), comment: z.string().max(30_000).optional() }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'medium',
+  backends: [{ id: BACKEND_IDS.jira, trust: 'high', posture: 2 }], timeoutMs: 15_000, retry: NO_RETRY, toolset: 'tracker',
+});
+
+// ---------------------------------------------------------------- ci
+export const ciDispatch = defineTool({
+  toolId: 'ci.gha_dispatch', capability: 'ci.dispatch', version: '1.0.0',
+  summaryForAgent: 'Trigger a GitHub Actions workflow (workflow_dispatch) on a ref.',
+  input: z.object({ repo, workflow: z.string().min(1).max(200), ref: z.string().min(1).max(250), inputs: z.record(z.string(), z.string()).optional() }).strict(),
+  effects: ['network', 'mutates_target'], sideEffectClass: 'SE2', riskLevel: 'medium',
+  backends: [{ id: BACKEND_IDS.githubActions, trust: 'high', posture: 2 }], timeoutMs: 20_000, retry: NO_RETRY, toolset: 'ci',
+});
+
+export const ciRunStatus = defineTool({
+  toolId: 'ci.gha_run_status', capability: 'ci.run_status', version: '1.0.0',
+  summaryForAgent: 'Get a GitHub Actions run by id, or the latest runs of a workflow (optionally per branch).',
+  input: z.object({ repo, run_id: z.number().int().positive().optional(), workflow: z.string().max(200).optional(), branch: z.string().max(250).optional(), limit: z.number().int().min(1).max(20).optional() })
+    .strict().refine((a) => a.run_id !== undefined || !!a.workflow, 'run_id or workflow is required'),
+  effects: ['network'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: [{ id: BACKEND_IDS.githubActions, trust: 'high', posture: 2 }], timeoutMs: 15_000, retry: READ_RETRY, toolset: 'ci',
+});
+
+// ---------------------------------------------------------------- browser
+export const browserQa = defineTool({
+  toolId: 'browser.playwright_qa', capability: 'browser.qa', version: '1.0.0',
+  summaryForAgent: 'Run a Playwright QA pass (viewports 390/768/1440, a11y floor, optional steps) in the attested harness sandbox.',
+  input: z.object({
+    url: z.string().url().max(2000), viewports: z.array(z.number().int().min(200).max(4000)).max(6).optional(), a11y: z.boolean().optional(),
+    steps: z.array(z.object({ action: z.enum(['goto', 'click', 'fill', 'expect_text', 'screenshot']), selector: z.string().max(500).optional(), value: z.string().max(5000).optional() }).strict()).max(100).optional(),
+  }).strict(),
+  effects: ['network', 'launches_process', 'carries_target_content'], sideEffectClass: 'SE1', riskLevel: 'medium',
+  backends: [{ id: BACKEND_IDS.playwright, trust: 'high', posture: 2 }], timeoutMs: 180_000, retry: NO_RETRY, toolset: 'browser',
+});
+
+export const BUILTIN_TOOLS: readonly ToolSpec[] = [
+  repoRead, codeSearch, webFetch, issueGet,
+  branchCreate, commit, prOpen, prComment,
+  issueSearch, issueComment, issueTransition,
+  ciDispatch, ciRunStatus,
+  browserQa,
+];

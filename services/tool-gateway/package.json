@@ -3,10 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "start": "node dist/main.js"
+    "start": "node dist/main.js",
+    "test:unit": "vitest run --exclude \"test/**/*.int.test.ts\"",
+    "test:int": "vitest run test/*.int.test.ts"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.7",

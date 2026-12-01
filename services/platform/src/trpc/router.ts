@@ -1,0 +1,110 @@
+/**
+ * tRPC router for the console (`import type { AppRouter } from '@msn/platform/trpc'`). Decorator-free type graph.
+ * Transformer: superjson. Auth: the same bearer credentials as REST (tenant from the verified token).
+ */
+import { initTRPC, TRPCError } from '@trpc/server';
+import superjson from 'superjson';
+import { z } from 'zod';
+import { hasRole, type AuthContext, type Authenticator } from '../auth/authenticator.js';
+import { HTTP_STATUS, toPlatformError } from '../common/errors.js';
+import type { ApiFacade, Caller } from '../api/facade.js';
+import * as S from '../api/schemas.js';
+
+export interface TrpcContext { facade: ApiFacade; auth?: AuthContext; authError?: unknown; draining?: boolean }
+
+/** Builds the per-request context; authentication errors are deferred to protected procedures. */
+export async function createTrpcContext(facade: ApiFacade, authenticator: Authenticator, headers: Record<string, string | string[] | undefined>, draining = false): Promise<TrpcContext> {
+  const h = (k: string) => { const v = headers[k]; return Array.isArray(v) ? v[0] : v; };
+  try { return { facade, auth: await authenticator.authenticate(h('authorization'), h('x-msn-tenant')), draining }; } catch (e) { return { facade, authError: e, draining }; }
+}
+
+const TRPC_CODE: Record<number, TRPCError['code']> = { 400: 'BAD_REQUEST', 401: 'UNAUTHORIZED', 403: 'FORBIDDEN', 404: 'NOT_FOUND', 409: 'CONFLICT', 422: 'UNPROCESSABLE_CONTENT', 428: 'PRECONDITION_FAILED', 429: 'TOO_MANY_REQUESTS', 503: 'SERVICE_UNAVAILABLE', 504: 'TIMEOUT' };
+const toTrpc = (e: unknown) => {
+  if (e instanceof TRPCError) return e;
+  const pe = toPlatformError(e);
+  return new TRPCError({ code: TRPC_CODE[HTTP_STATUS[pe.code]] ?? 'INTERNAL_SERVER_ERROR', message: pe.code === 'INTERNAL' ? 'internal error' : pe.message, cause: pe });
+};
+
+const t = initTRPC.context<TrpcContext>().create({
+  transformer: superjson,
+  errorFormatter: ({ shape, error }) => ({ ...shape, data: { ...shape.data, msnCode: toPlatformError(error.cause ?? error).code } }),
+});
+
+const authed = t.procedure.use(async ({ ctx, next, type }) => {
+  if (!ctx.auth) throw toTrpc(ctx.authError ?? new TRPCError({ code: 'UNAUTHORIZED', message: 'missing bearer token' }));
+  if (ctx.auth.kind !== 'user') throw new TRPCError({ code: 'FORBIDDEN', message: 'service credentials cannot use the console API' });
+  if (ctx.draining && type === 'mutation') throw new TRPCError({ code: 'SERVICE_UNAVAILABLE', message: 'server is draining' });
+  const caller: Caller = { tenantId: ctx.auth.tenantId, principal: ctx.auth.principal, roles: ctx.auth.roles };
+  const r = await next({ ctx: { ...ctx, caller } });
+  // map domain errors (PlatformError) wrapped by tRPC as INTERNAL_SERVER_ERROR to their HTTP-equivalent codes
+  if (!r.ok && r.error.code === 'INTERNAL_SERVER_ERROR' && r.error.cause && !(r.error.cause instanceof TRPCError)) throw toTrpc(r.error.cause);
+  return r;
+});
+const withRoles = (...roles: string[]) => authed.use(({ ctx, next }) => {
+  if (!hasRole({ roles: ctx.caller.roles }, roles)) throw new TRPCError({ code: 'FORBIDDEN', message: `requires role ${roles.join('|')}` });
+  return next();
+});
+const writer = withRoles('member', 'lead', 'approver', 'admin');
+const approver = withRoles('approver', 'lead', 'admin');
+const id = z.object({ id: S.Id });
+
+export const appRouter = t.router({
+  projects: t.router({
+    list: authed.query(({ ctx }) => ctx.facade.listProjects(ctx.caller)),
+    get: authed.input(id).query(({ ctx, input }) => ctx.facade.getProject(ctx.caller, input.id)),
+    create: withRoles('lead', 'admin').input(S.CreateProjectInput).mutation(({ ctx, input }) => ctx.facade.createProject(ctx.caller, input)),
+    addRepository: withRoles('lead', 'admin').input(z.object({ projectId: S.Id, repository: S.AddRepositoryInput })).mutation(({ ctx, input }) => ctx.facade.addRepository(ctx.caller, input.projectId, input.repository)),
+  }),
+  workItems: t.router({
+    list: authed.input(S.ListWorkItemsQuery).query(({ ctx, input }) => ctx.facade.listWorkItems(ctx.caller, input)),
+    get: authed.input(id).query(({ ctx, input }) => ctx.facade.workItemDetail(ctx.caller, input.id)),
+    create: writer.input(S.CreateWorkItemInput).mutation(({ ctx, input }) => ctx.facade.createWorkItem(ctx.caller, input)),
+    cancel: writer.input(z.object({ id: S.Id, reason: z.string().optional() })).mutation(({ ctx, input }) => ctx.facade.cancelWorkItem(ctx.caller, input.id, input.reason)),
+    start: writer.input(id).mutation(({ ctx, input }) => ctx.facade.startWorkItem(ctx.caller, input.id)),
+    questions: authed.input(id).query(({ ctx, input }) => ctx.facade.listQuestions(ctx.caller, input.id)),
+    traceability: authed.input(id).query(({ ctx, input }) => ctx.facade.traceability(ctx.caller, input.id)),
+    plan: authed.input(id).query(({ ctx, input }) => ctx.facade.planOfWorkItem(ctx.caller, input.id)),
+    draftSpec: writer.input(z.object({ workItemId: S.Id, spec: S.DraftSpecInput })).mutation(({ ctx, input }) => ctx.facade.draftSpec(ctx.caller, input.workItemId, input.spec)),
+  }),
+  questions: t.router({
+    answer: writer.input(z.object({ id: S.Id, optionId: z.string().optional(), answer: z.string().optional() })).mutation(({ ctx, input }) => ctx.facade.answerQuestion(ctx.caller, input.id, S.AnswerInput.parse(input))),
+  }),
+  specs: t.router({
+    version: authed.input(z.object({ specId: S.Id, version: z.number().int().positive() })).query(({ ctx, input }) => ctx.facade.specVersion(ctx.caller, input.specId, input.version)),
+    update: writer.input(z.object({ specId: S.Id, version: z.number().int().positive(), body: S.UpdateSpecInput.shape.body })).mutation(({ ctx, input }) => ctx.facade.updateSpecVersion(ctx.caller, input.specId, input.version, { body: input.body })),
+    approve: approver.input(z.object({ specId: S.Id, version: z.number().int().positive() })).mutation(({ ctx, input }) => ctx.facade.approveSpec(ctx.caller, input.specId, input.version)),
+    amend: approver.input(z.object({ specId: S.Id, amendment: S.AmendmentInput })).mutation(({ ctx, input }) => ctx.facade.amendSpec(ctx.caller, input.specId, input.amendment)),
+  }),
+  plans: t.router({
+    get: authed.input(id).query(({ ctx, input }) => ctx.facade.planView(ctx.caller, input.id)),
+    approve: approver.input(z.object({ id: S.Id, profileHash: z.string().optional() })).mutation(({ ctx, input }) => ctx.facade.approvePlan(ctx.caller, input.id, input.profileHash)),
+  }),
+  tasks: t.router({
+    get: authed.input(id).query(({ ctx, input }) => ctx.facade.task(ctx.caller, input.id)),
+    events: authed.input(z.object({ id: S.Id, after: z.number().int().nonnegative().optional() })).query(({ ctx, input }) => ctx.facade.taskEvents(ctx.caller, input.id, input.after ?? 0)),
+    steer: writer.input(z.object({ id: S.Id, message: z.string().min(1), reason: S.SteerInput.shape.reason })).mutation(({ ctx, input }) => ctx.facade.steer(ctx.caller, input.id, { message: input.message, ...(input.reason ? { reason: input.reason } : {}) })),
+    evidenceBundle: authed.input(id).query(({ ctx, input }) => ctx.facade.bundle(ctx.caller, input.id)),
+    evaluateGates: writer.input(z.object({ id: S.Id, gates: S.EvaluateGatesInput.shape.gates, waivers: S.EvaluateGatesInput.shape.waivers })).mutation(({ ctx, input }) => ctx.facade.evaluateTaskGates(ctx.caller, input.id, { ...(input.gates ? { gates: input.gates } : {}), ...(input.waivers ? { waivers: input.waivers } : {}) })),
+  }),
+  inbox: t.router({
+    list: authed.input(S.ListInboxQuery).query(({ ctx, input }) => ctx.facade.listInbox(ctx.caller, input)),
+    decide: writer.input(z.object({ id: S.Id, decision: S.DecideInput })).mutation(({ ctx, input }) => ctx.facade.decide(ctx.caller, input.id, input.decision)),
+  }),
+  evidence: t.router({
+    get: authed.input(id).query(({ ctx, input }) => ctx.facade.evidence(ctx.caller, input.id)),
+  }),
+  policies: t.router({
+    get: authed.input(z.object({ bundle: z.string().default('msn-default') })).query(({ ctx, input }) => ctx.facade.policyBundle(ctx.caller, input.bundle)),
+    putSettings: withRoles('admin').input(z.object({ bundle: z.string().default('msn-default'), settings: S.PutPolicyInput })).mutation(({ ctx, input }) => ctx.facade.putPolicySettings(ctx.caller, input.bundle, input.settings)),
+    decisions: authed.input(S.DecisionsQuery).query(({ ctx, input }) => ctx.facade.policyDecisions(ctx.caller, input)),
+  }),
+  metrics: t.router({
+    kpi: authed.input(S.KpiQuery).query(({ ctx, input }) => ctx.facade.kpi(ctx.caller, input)),
+  }),
+  audit: t.router({
+    reconstruct: withRoles('lead', 'admin', 'auditor').input(z.object({ executionId: S.Id })).query(({ ctx, input }) => ctx.facade.reconstruct(ctx.caller, input.executionId)),
+  }),
+});
+
+export type AppRouter = typeof appRouter;
+export const createCaller = t.createCallerFactory(appRouter);

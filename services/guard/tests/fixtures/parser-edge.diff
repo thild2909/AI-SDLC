@@ -1,0 +1,62 @@
+diff --git a/src/app.ts b/src/app.ts
+index 83db48f..bf269f4 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -1,4 +1,5 @@
+ import { a } from './a';
+-const x = 1;
++const x = 2;
++const y = 3;
+ export function f() {
+   return x;
+@@ -10,3 +11,3 @@ export function g() {
+ // comment
+--- this removed line starts with three dashes
++++ this added line starts with three pluses
+ end
+diff --git a/scripts/run.sh b/scripts/run.sh
+old mode 100644
+new mode 100755
+diff --git a/assets/logo.png b/assets/logo.png
+new file mode 100644
+index 0000000..d95f3ad
+Binary files /dev/null and b/assets/logo.png differ
+diff --git a/src/old-name.ts b/src/new-name.ts
+similarity index 92%
+rename from src/old-name.ts
+rename to src/new-name.ts
+index 1111111..2222222 100644
+--- a/src/old-name.ts
++++ b/src/new-name.ts
+@@ -1,2 +1,2 @@
+-export const name = 'old';
++export const name = 'new';
+ export default name;
+diff --git a/src/base.ts b/src/base-copy.ts
+similarity index 100%
+copy from src/base.ts
+copy to src/base-copy.ts
+diff --git a/docs/notes.md b/docs/notes.md
+deleted file mode 100644
+index 3333333..0000000
+--- a/docs/notes.md
++++ /dev/null
+@@ -1,2 +0,0 @@
+-# Notes
+-old
+diff --git a/README.md b/README.md
+index 4444444..5555555 100644
+--- a/README.md
++++ b/README.md
+@@ -1 +1 @@
+-Hello
+\ No newline at end of file
++Hello world
+\ No newline at end of file
+diff --git "a/docs/my file.md" "b/docs/my file.md"
+new file mode 100644
+index 0000000..6666666
+--- /dev/null
++++ "b/docs/my file.md"
+@@ -0,0 +1 @@
++spaced

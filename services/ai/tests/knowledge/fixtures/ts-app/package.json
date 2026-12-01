@@ -1,0 +1,7 @@
+{
+  "name": "ts-app",
+  "version": "1.2.0",
+  "engines": { "node": ">=22" },
+  "dependencies": { "express": "^4.18.2", "jsonwebtoken": "^9.0.0" },
+  "devDependencies": { "vitest": "^3.0.0" }
+}

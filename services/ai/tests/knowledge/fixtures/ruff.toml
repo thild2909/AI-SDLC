@@ -1,0 +1,2 @@
+# Fixture repositories are test DATA for the code indexer: never lint or autofix them.
+extend-exclude = ["**/*"]

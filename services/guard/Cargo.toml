@@ -1,0 +1,38 @@
+[package]
+name = "msn-guard"
+version = "0.1.0"
+edition = "2024"
+description = "MSN AI SDLC guard: shell analysis, egress allowlist, credential broker, secret scanning, diff parsing, entropy audit (gRPC GuardService)"
+publish = false
+
+[lib]
+name = "msn_guard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "msn-guard"
+path = "src/main.rs"
+
+# NOTE (windows-gnu): tokio =1.40.0 and proptest =1.5.0 are pinned, and Cargo.lock pins mio 1.0.2,
+# hyper-util 0.1.10, tempfile 3.14.0, tokio-stream 0.1.16 and errno 0.3.9, so that nothing pulls windows-link /
+# windows-sys >= 0.60 / getrandom >= 0.3 (raw-dylib, which needs dlltool + an assembler on the GNU toolchain).
+# See README "Dependency versions / build notes" before running `cargo update`.
+[dependencies]
+tonic = "0.12"
+prost = "0.13"
+tonic-health = "0.12"
+tokio = { version = "=1.40.0", features = ["rt-multi-thread", "macros", "signal", "net", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+regex = "1"
+base64 = "0.22"
+
+[build-dependencies]
+protox = "0.7"
+tonic-build = "0.12"
+
+[dev-dependencies]
+proptest = "=1.5.0"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

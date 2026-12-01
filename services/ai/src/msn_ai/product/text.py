@@ -1,0 +1,89 @@
+"""Deterministic text heuristics shared by the rule twins of Product Intelligence."""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+VAGUE = re.compile(r"\b(fast|quick(ly)?|nice|user[- ]friendly|intuitive|robust|better|improve[sd]?|etc\.?|somehow|"
+                   r"maybe|probably|various|flexible|seamless|modern|easy|simple|appropriate|reasonable)\b", re.IGNORECASE)
+AC_LINE = re.compile(r"^\s*(?:[-*•]|\d+[.)]|AC[-\s]?\d*[:.)]|given\b|when\b|then\b)", re.IGNORECASE)
+GWT = re.compile(r"\bgiven\b\s*(?P<given>.+?)[,;]?\s*\bwhen\b\s*(?P<when>.+?)[,;]?\s*\bthen\b\s*(?P<then>.+)", re.IGNORECASE | re.DOTALL)
+WHEN_CLAUSE = re.compile(r"^\s*(?:when|if|whenever|once)\s+(?P<cond>.+?)[,;]\s*(?:then\s+)?(?P<rest>.+)$", re.IGNORECASE)
+WHEN_NO_COMMA = re.compile(r"^\s*(?:when|if|whenever|once)\s+(?P<cond>.+?)\s+(?:then\s+)?(?P<rest>(?:the|an?|it)\s.+)$",
+                           re.IGNORECASE)
+ACTORS = re.compile(r"\b(users?|customers?|admins?|administrators?|operators?|developers?|clients?|members?|"
+                    r"visitors?|buyers?|sellers?|managers?|staff|tenants?|reviewers?|api consumers?|as an? \w+)\b",
+                    re.IGNORECASE)
+SCOPE_WORDS = re.compile(r"\b(endpoint|api|page|screen|component|module|service|table|form|button|cli|job|"
+                         r"report|dashboard|webhook|queue)\b|[\w-]+/[\w./-]+", re.IGNORECASE)
+SCOPE_LIMITS = re.compile(r"\b(out of scope|non-goals?|only|not include|exclud(e|ing)|limited to)\b", re.IGNORECASE)
+BEHAVIOUR_WORDS = re.compile(r"\b(when|if|should|must|shall|will|returns?|shows?|displays?|sends?|creates?|"
+                             r"rejects?|allows?)\b", re.IGNORECASE)
+EDGE_WORDS = re.compile(r"\b(errors?|invalid|fail(s|ure)?|reject(s|ed)?|empty|missing|timeouts?|limits?|duplicates?|"
+                        r"denied|unauthori[sz]ed|forbidden|retry|concurren\w*|4\d\d|5\d\d)\b", re.IGNORECASE)
+CONSTRAINT_WORDS = re.compile(r"\b\d+(\.\d+)?\s?(ms|s|sec|seconds|minutes|%|mb|gb|kb|rps|req/s|requests)\b|"
+                              r"\b(must not|never|within|at most|at least|no more than|compatible|backward|"
+                              r"postgres\w*|redis|python|typescript|golang|rust|react|kubernetes|gdpr|wcag)\b", re.IGNORECASE)
+RULE_WORDS = re.compile(r"\b(must|must not|never|only|always|shall not|cannot|may not|at most|at least)\b", re.IGNORECASE)
+NON_GOAL = re.compile(r"^\s*(?:[-*•]\s*)?(?:non[- ]goals?|out of scope|not in scope)\s*[:\-]\s*(?P<x>.+)$", re.IGNORECASE)
+API_WORDS = re.compile(r"\b(api|endpoint|http|request|response|status code|rest|grpc|graphql|4\d\d|5\d\d)\b", re.IGNORECASE)
+UI_WORDS = re.compile(r"\b(page|screen|button|click|form|ui|modal|dialog|view|browser)\b", re.IGNORECASE)
+DATA_WORDS = re.compile(r"\b(database|db|table|persist\w*|store[sd]?|saved?|queue|cache|migration)\b", re.IGNORECASE)
+
+_STOP = frozenset(["a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "by", "at", "from", "as", "is", "are", "be", "been", "being", "it", "this", "that", "these", "those", "then", "than", "when", "while", "if", "where", "shall", "should", "must", "will", "can", "may", "system", "user", "users", "given", "into", "onto", "via", "not", "no"])
+
+
+def lines(text: str) -> list[str]:
+    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+
+def sentences(text: str) -> list[str]:
+    parts = re.split(r"(?<=[.!?])\s+|\n+", text)
+    return [p.strip(" -*•\t") for p in parts if len(p.strip(" -*•\t")) > 3]
+
+
+def vague_terms(text: str) -> list[str]:
+    seen: list[str] = []
+    for m in VAGUE.finditer(text):
+        w = m.group(0).lower()
+        if w not in seen:
+            seen.append(w)
+    return seen
+
+
+def extract_ac_statements(text: str) -> list[str]:
+    """Acceptance-criteria statements from free text (bullets / numbered / AC: / Given-When-Then lines)."""
+    out: list[str] = []
+    for ln in text.splitlines():
+        if not AC_LINE.match(ln):
+            continue
+        s = re.sub(r"^\s*(?:[-*•]|\d+[.)]|AC[-\s]?\d*[:.)])\s*", "", ln).strip()
+        if len(s) > 6 and s not in out:
+            out.append(s)
+    return out
+
+
+def tokens(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) > 2 and w not in _STOP}
+
+
+def containment(a: str, b: str) -> float:
+    """|A∩B| / min(|A|,|B|) over content words (robust to paraphrase length)."""
+    ta, tb = tokens(a), tokens(b)
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / min(len(ta), len(tb))
+
+
+def best_match(item: str, candidates: Iterable[str]) -> tuple[float, str]:
+    best = (0.0, "")
+    for c in candidates:
+        s = containment(item, c)
+        if s > best[0]:
+            best = (s, c)
+    return best
+
+
+def slug(text: str, words: int = 3) -> str:
+    ws = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOP][:words]
+    return "-".join(ws) or "slice"

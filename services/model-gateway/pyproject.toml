@@ -18,3 +18,5 @@ packages = ["src/msn_model_gateway"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = ["integration: needs docker compose services (Redis at localhost:56379)"]
+filterwarnings = ["ignore::UserWarning:pydantic.*", "ignore::DeprecationWarning"]

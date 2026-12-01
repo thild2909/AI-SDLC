@@ -1,0 +1,91 @@
+/** Work item intake + lifecycle (docs/03 §6.1). */
+import { TIER_PROFILES, WorkItem, compareAutonomy, compareRisk, type AutonomyLevel, type DecidedBy, type RiskTier, type WorkItemKind, type WorkItemStatus } from '../common/contracts.js';
+import { PlatformError } from '../common/errors.js';
+import { actorRef, type Actor, type TxContext } from '../common/tx.js';
+import { newId, systemClock, type Clock } from '../common/util.js';
+import { nullEventSink, type EventSink } from '../events/sink.js';
+import { checkWorkItemTransition, type WorkItemTransitionContext } from './state-machines.js';
+import type { WorkItemRecord, WorkStore } from './types.js';
+
+export interface CreateWorkItemInput {
+  projectId: string; kind: WorkItemKind; title: string; description?: string;
+  riskTier?: RiskTier; riskOverrideBy?: string; requestedAutonomy?: AutonomyLevel; touchedPaths?: string[];
+  riskFloor?: RiskTier; ambiguityScore?: number; createdBy: string; workItemId?: string;
+}
+
+/** Rule-based risk floor from touched paths / kind (docs/03 §3.1). Raises, never lowers. */
+const RISK_RULES: Array<{ tier: RiskTier; re: RegExp; why: string }> = [
+  { tier: 'T3', re: /(^|\/)(auth|authn|authz|security|crypto|payments?|billing|iam)(\/|$)/i, why: 'touches security/payment code' },
+  { tier: 'T3', re: /(^|\/)(migrations?|schema)(\/|$)|\.sql$/i, why: 'touches database schema' },
+  { tier: 'T2', re: /(^|\/)(infra|terraform|deploy|k8s|helm|\.github\/workflows)(\/|$)/i, why: 'touches infrastructure/CI' },
+  { tier: 'T2', re: /(^|\/)(api|public|openapi|proto)(\/|$)/i, why: 'touches a public API' },
+];
+export function assessRisk(input: { kind: WorkItemKind; touchedPaths?: string[]; floor?: RiskTier }): { tier: RiskTier; reasons: string[] } {
+  let tier: RiskTier = input.floor ?? 'T1';
+  const reasons = [`floor ${tier}`];
+  if (input.kind === 'incident' && compareRisk(tier, 'T2') < 0) { tier = 'T2'; reasons.push('incident'); }
+  for (const p of input.touchedPaths ?? []) for (const r of RISK_RULES) if (r.re.test(p) && compareRisk(r.tier, tier) > 0) { tier = r.tier; reasons.push(`${p}: ${r.why}`); }
+  return { tier, reasons };
+}
+
+export class WorkItemService {
+  constructor(private readonly store: WorkStore, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock) {}
+
+  create(tenantId: string, input: CreateWorkItemInput, actor: Actor, outer?: TxContext): Promise<WorkItemRecord> {
+    return this.store.runInTx(tenantId, async (ctx) => {
+      const now = this.clock.now().toISOString();
+      const assessed = assessRisk({ kind: input.kind, ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}), ...(input.riskFloor ? { floor: input.riskFloor } : {}) });
+      let tier = assessed.tier;
+      let decidedBy: DecidedBy = 'rule';
+      if (input.riskTier && input.riskOverrideBy) { tier = input.riskTier; decidedBy = 'human'; }
+      const cap = TIER_PROFILES[tier].maxAutonomy;
+      const requested = input.requestedAutonomy ?? 'L1';
+      const autonomy: AutonomyLevel = compareAutonomy(requested, cap) <= 0 ? requested : cap;
+      const parsed = WorkItem.safeParse({
+        workItemId: input.workItemId ?? newId('wi'), tenantId, projectId: input.projectId, kind: input.kind, title: input.title,
+        description: input.description ?? '', riskTier: tier, riskDecidedBy: decidedBy, autonomy, status: 'intake',
+        ambiguityScore: input.ambiguityScore, createdBy: input.createdBy, createdAt: now,
+      });
+      if (!parsed.success) throw new PlatformError('BAD_INPUT', `invalid work item: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, 'INVALID_INPUT');
+      const rec: WorkItemRecord = { ...parsed.data, updatedAt: now };
+      await this.store.insertWorkItem(ctx, rec);
+      await this.events.emit({
+        eventType: 'work_item.created', tenantId, projectId: rec.projectId, workItemId: rec.workItemId, actor: actorRef(actor),
+        payload: { kind: rec.kind, title: rec.title, riskTier: rec.riskTier, riskDecidedBy: rec.riskDecidedBy, autonomy: rec.autonomy },
+        idempotencyKey: `work_item.created:${rec.workItemId}`,
+      }, ctx);
+      await this.events.emit({
+        eventType: 'risk.assessed', tenantId, projectId: rec.projectId, workItemId: rec.workItemId, actor: actorRef(actor),
+        payload: { tier: rec.riskTier, decidedBy: rec.riskDecidedBy, reasons: decidedBy === 'human' ? [...assessed.reasons, `override by ${input.riskOverrideBy}`] : assessed.reasons, autonomy },
+      }, ctx);
+      return rec;
+    }, outer);
+  }
+
+  async get(tenantId: string, workItemId: string, outer?: TxContext): Promise<WorkItemRecord> {
+    const wi = await this.store.runInTx(tenantId, (ctx) => this.store.getWorkItem(ctx, workItemId), outer);
+    if (!wi) throw new PlatformError('NOT_FOUND', `work item ${workItemId} not found`, 'NOT_FOUND');
+    return wi;
+  }
+
+  list(tenantId: string, q: { projectId?: string; status?: string; riskTier?: string } = {}) {
+    return this.store.runInTx(tenantId, (ctx) => this.store.listWorkItems(ctx, q));
+  }
+
+  transition(tenantId: string, workItemId: string, to: WorkItemStatus, tctx: WorkItemTransitionContext, outer?: TxContext): Promise<WorkItemRecord> {
+    return this.store.runInTx(tenantId, async (ctx) => {
+      const wi = await this.store.getWorkItem(ctx, workItemId);
+      if (!wi) throw new PlatformError('NOT_FOUND', `work item ${workItemId} not found`, 'NOT_FOUND');
+      const chk = checkWorkItemTransition(wi.status, to, tctx);
+      if (!chk.ok) throw new PlatformError(chk.error === 'ACTOR_NOT_ALLOWED' ? 'PERMISSION_DENIED' : 'BAD_INPUT', chk.message, chk.error, { from: wi.status, to });
+      const at = this.clock.now().toISOString();
+      if (!(await this.store.updateWorkItemStatus(ctx, workItemId, wi.status, to, at))) throw new PlatformError('BUSY', `work item ${workItemId} changed concurrently`, 'CONCURRENT_MODIFICATION');
+      await this.events.emit({
+        eventType: 'work_item.state_changed', tenantId, projectId: wi.projectId, workItemId, actor: actorRef(tctx.actor),
+        payload: { from: wi.status, to, reason: chk.reason, note: tctx.note ?? null, approvalId: tctx.approvalId ?? tctx.planApprovalId ?? null, evidenceIds: tctx.evidenceIds ?? [] },
+        idempotencyKey: `work_item.state_changed:${workItemId}:${wi.status}->${to}:${wi.updatedAt}`,
+      }, ctx);
+      return { ...wi, status: to, updatedAt: at };
+    }, outer);
+  }
+}

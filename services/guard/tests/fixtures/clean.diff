@@ -1,0 +1,36 @@
+diff --git a/src/billing/discount.ts b/src/billing/discount.ts
+new file mode 100644
+index 0000000..1234567
+--- /dev/null
++++ b/src/billing/discount.ts
+@@ -0,0 +1,7 @@
++import { round } from '../lib/math';
++
++/** Apply a percentage discount (AC-07). */
++export function applyDiscount(amount: number, pct: number): number {
++  if (pct < 0 || pct > 100) throw new RangeError('pct out of range');
++  return round(amount * (1 - pct / 100));
++}
+diff --git a/src/billing/discount.test.ts b/src/billing/discount.test.ts
+new file mode 100644
+index 0000000..89abcde
+--- /dev/null
++++ b/src/billing/discount.test.ts
+@@ -0,0 +1,9 @@
++import { describe, expect, it } from 'vitest';
++import { applyDiscount } from './discount';
++
++describe('[AC-07] applyDiscount', () => {
++  it('applies 10%', () => {
++    expect(applyDiscount(200, 10)).toBe(180);
++  });
++  it('rejects >100', () => expect(() => applyDiscount(1, 101)).toThrow(RangeError));
++});
+diff --git a/docs/billing.md b/docs/billing.md
+index 1111111..2222222 100644
+--- a/docs/billing.md
++++ b/docs/billing.md
+@@ -3,2 +3,3 @@
+ ## Discounts
+ Discounts are percentages.
++Use `applyDiscount(amount, pct)`; pct must be within 0–100.
