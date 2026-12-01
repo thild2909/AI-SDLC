@@ -1,0 +1,37 @@
+syntax = "proto3";
+package msn.ai.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1;aiv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+import "msn/ai/v1/ai.proto";
+
+// Context inspection (docs/modules/context-models.md): what context a task WOULD receive under the active (or a draft)
+// context template, as a manifest of included / dropped items with reasons. Implemented by services/intelligence/ai
+// (msn_ai.context.grpc_service). The manifest JSON is the `ContextManifest` model (msn_ai.context.manifest).
+service ContextInspectionService {
+  rpc Preview(PreviewContextRequest) returns (ContextPreview);
+  // Validates a template document (JSON) with the Python models; returns the normalised template and errors.
+  rpc ValidateTemplate(ValidateTemplateRequest) returns (ValidateTemplateResponse);
+}
+
+message PreviewContextRequest {
+  msn.common.v1.TaskContract contract = 1;
+  string task_type = 2;                      // feature | bugfix | … ; empty = derived from contract.memory_profile, else "default"
+  google.protobuf.Struct draft_template = 3; // optional ContextTemplate JSON to preview instead of the active template
+  int32 token_budget = 4;                    // 0 = template / contract budget
+  string instruction_delivery = 5;           // default per_turn
+  repeated string touched_paths = 6;
+  bool persist = 7;                          // store the preview manifest (kind = preview)
+  string requested_by = 8;
+  string run_id = 9;
+}
+
+message ContextPreview {
+  google.protobuf.Struct manifest = 1;       // ContextManifest (references + redacted previews only)
+  ContextPackage package = 2;                // the package itself (slot contents) — callers decide whether to show it
+}
+
+message ValidateTemplateRequest { google.protobuf.Struct template = 1; }
+message ValidateTemplateResponse { bool ok = 1; repeated string errors = 2; google.protobuf.Struct template = 3; }

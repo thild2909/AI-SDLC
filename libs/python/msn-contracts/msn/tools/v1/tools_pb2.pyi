@@ -9,17 +9,19 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class CatalogRequest(_message.Message):
-    __slots__ = ("scope", "task_id", "enabled_toolsets")
+    __slots__ = ("scope", "task_id", "enabled_toolsets", "include_health")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
     TASK_ID_FIELD_NUMBER: _ClassVar[int]
     ENABLED_TOOLSETS_FIELD_NUMBER: _ClassVar[int]
+    INCLUDE_HEALTH_FIELD_NUMBER: _ClassVar[int]
     scope: _common_pb2.TenantScope
     task_id: str
     enabled_toolsets: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., task_id: _Optional[str] = ..., enabled_toolsets: _Optional[_Iterable[str]] = ...) -> None: ...
+    include_health: bool
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., task_id: _Optional[str] = ..., enabled_toolsets: _Optional[_Iterable[str]] = ..., include_health: _Optional[bool] = ...) -> None: ...
 
 class ToolDescriptor(_message.Message):
-    __slots__ = ("tool_id", "capability", "version", "summary_for_agent", "input_schema", "effects", "side_effect_class", "toolset", "risk_level")
+    __slots__ = ("tool_id", "capability", "version", "summary_for_agent", "input_schema", "effects", "side_effect_class", "toolset", "risk_level", "backend_health")
     TOOL_ID_FIELD_NUMBER: _ClassVar[int]
     CAPABILITY_FIELD_NUMBER: _ClassVar[int]
     VERSION_FIELD_NUMBER: _ClassVar[int]
@@ -29,6 +31,7 @@ class ToolDescriptor(_message.Message):
     SIDE_EFFECT_CLASS_FIELD_NUMBER: _ClassVar[int]
     TOOLSET_FIELD_NUMBER: _ClassVar[int]
     RISK_LEVEL_FIELD_NUMBER: _ClassVar[int]
+    BACKEND_HEALTH_FIELD_NUMBER: _ClassVar[int]
     tool_id: str
     capability: str
     version: str
@@ -38,7 +41,8 @@ class ToolDescriptor(_message.Message):
     side_effect_class: _common_pb2.SideEffectClass
     toolset: str
     risk_level: str
-    def __init__(self, tool_id: _Optional[str] = ..., capability: _Optional[str] = ..., version: _Optional[str] = ..., summary_for_agent: _Optional[str] = ..., input_schema: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., effects: _Optional[_Iterable[str]] = ..., side_effect_class: _Optional[_Union[_common_pb2.SideEffectClass, str]] = ..., toolset: _Optional[str] = ..., risk_level: _Optional[str] = ...) -> None: ...
+    backend_health: _containers.RepeatedCompositeFieldContainer[BackendHealth]
+    def __init__(self, tool_id: _Optional[str] = ..., capability: _Optional[str] = ..., version: _Optional[str] = ..., summary_for_agent: _Optional[str] = ..., input_schema: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., effects: _Optional[_Iterable[str]] = ..., side_effect_class: _Optional[_Union[_common_pb2.SideEffectClass, str]] = ..., toolset: _Optional[str] = ..., risk_level: _Optional[str] = ..., backend_health: _Optional[_Iterable[_Union[BackendHealth, _Mapping]]] = ...) -> None: ...
 
 class CatalogResponse(_message.Message):
     __slots__ = ("tools", "hidden_toolsets")
@@ -121,3 +125,21 @@ class ToolEnvelope(_message.Message):
     wrapped: str
     overflow_ref: str
     def __init__(self, ok: _Optional[bool] = ..., capability: _Optional[str] = ..., tool_id: _Optional[str] = ..., backend: _Optional[str] = ..., items: _Optional[_Iterable[_Union[_struct_pb2.Struct, _Mapping]]] = ..., trust: _Optional[_Union[_common_pb2.TrustLevel, str]] = ..., attempts: _Optional[_Iterable[_Union[ToolAttempt, _Mapping]]] = ..., elapsed_ms: _Optional[int] = ..., error: _Optional[_Union[_common_pb2.Error, _Mapping]] = ..., invocation_id: _Optional[str] = ..., policy_decision_id: _Optional[str] = ..., wrapped: _Optional[str] = ..., overflow_ref: _Optional[str] = ...) -> None: ...
+
+class BackendHealth(_message.Message):
+    __slots__ = ("backend", "status", "checked_at", "error_code", "detail", "item_count", "kind")
+    BACKEND_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    CHECKED_AT_FIELD_NUMBER: _ClassVar[int]
+    ERROR_CODE_FIELD_NUMBER: _ClassVar[int]
+    DETAIL_FIELD_NUMBER: _ClassVar[int]
+    ITEM_COUNT_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    backend: str
+    status: str
+    checked_at: str
+    error_code: str
+    detail: str
+    item_count: int
+    kind: str
+    def __init__(self, backend: _Optional[str] = ..., status: _Optional[str] = ..., checked_at: _Optional[str] = ..., error_code: _Optional[str] = ..., detail: _Optional[str] = ..., item_count: _Optional[int] = ..., kind: _Optional[str] = ...) -> None: ...

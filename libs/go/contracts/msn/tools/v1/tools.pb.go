@@ -28,6 +28,7 @@ type CatalogRequest struct {
 	Scope           *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
 	TaskId          string                 `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
 	EnabledToolsets []string               `protobuf:"bytes,3,rep,name=enabled_toolsets,json=enabledToolsets,proto3" json:"enabled_toolsets,omitempty"`
+	IncludeHealth   bool                   `protobuf:"varint,4,opt,name=include_health,json=includeHealth,proto3" json:"include_health,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -83,6 +84,13 @@ func (x *CatalogRequest) GetEnabledToolsets() []string {
 	return nil
 }
 
+func (x *CatalogRequest) GetIncludeHealth() bool {
+	if x != nil {
+		return x.IncludeHealth
+	}
+	return false
+}
+
 type ToolDescriptor struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	ToolId          string                 `protobuf:"bytes,1,opt,name=tool_id,json=toolId,proto3" json:"tool_id,omitempty"`
@@ -94,6 +102,7 @@ type ToolDescriptor struct {
 	SideEffectClass v1.SideEffectClass     `protobuf:"varint,7,opt,name=side_effect_class,json=sideEffectClass,proto3,enum=msn.common.v1.SideEffectClass" json:"side_effect_class,omitempty"`
 	Toolset         string                 `protobuf:"bytes,8,opt,name=toolset,proto3" json:"toolset,omitempty"`
 	RiskLevel       string                 `protobuf:"bytes,9,opt,name=risk_level,json=riskLevel,proto3" json:"risk_level,omitempty"`
+	BackendHealth   []*BackendHealth       `protobuf:"bytes,10,rep,name=backend_health,json=backendHealth,proto3" json:"backend_health,omitempty"` // only when CatalogRequest.include_health
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -189,6 +198,13 @@ func (x *ToolDescriptor) GetRiskLevel() string {
 		return x.RiskLevel
 	}
 	return ""
+}
+
+func (x *ToolDescriptor) GetBackendHealth() []*BackendHealth {
+	if x != nil {
+		return x.BackendHealth
+	}
+	return nil
 }
 
 type CatalogResponse struct {
@@ -619,15 +635,109 @@ func (x *ToolEnvelope) GetOverflowRef() string {
 	return ""
 }
 
+// Health of one backend of a tool (Health Monitor evidence, docs/03 §12): healthy | unhealthy | stale | unknown.
+type BackendHealth struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Backend       string                 `protobuf:"bytes,1,opt,name=backend,proto3" json:"backend,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	CheckedAt     string                 `protobuf:"bytes,3,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+	ErrorCode     string                 `protobuf:"bytes,4,opt,name=error_code,json=errorCode,proto3" json:"error_code,omitempty"`
+	Detail        string                 `protobuf:"bytes,5,opt,name=detail,proto3" json:"detail,omitempty"`
+	ItemCount     int32                  `protobuf:"varint,6,opt,name=item_count,json=itemCount,proto3" json:"item_count,omitempty"`
+	Kind          string                 `protobuf:"bytes,7,opt,name=kind,proto3" json:"kind,omitempty"` // kind: builtin | mcp | connector
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackendHealth) Reset() {
+	*x = BackendHealth{}
+	mi := &file_msn_tools_v1_tools_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackendHealth) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackendHealth) ProtoMessage() {}
+
+func (x *BackendHealth) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_tools_v1_tools_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackendHealth.ProtoReflect.Descriptor instead.
+func (*BackendHealth) Descriptor() ([]byte, []int) {
+	return file_msn_tools_v1_tools_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *BackendHealth) GetBackend() string {
+	if x != nil {
+		return x.Backend
+	}
+	return ""
+}
+
+func (x *BackendHealth) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *BackendHealth) GetCheckedAt() string {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return ""
+}
+
+func (x *BackendHealth) GetErrorCode() string {
+	if x != nil {
+		return x.ErrorCode
+	}
+	return ""
+}
+
+func (x *BackendHealth) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *BackendHealth) GetItemCount() int32 {
+	if x != nil {
+		return x.ItemCount
+	}
+	return 0
+}
+
+func (x *BackendHealth) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
 var File_msn_tools_v1_tools_proto protoreflect.FileDescriptor
 
 const file_msn_tools_v1_tools_proto_rawDesc = "" +
 	"\n" +
-	"\x18msn/tools/v1/tools.proto\x12\fmsn.tools.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\x86\x01\n" +
+	"\x18msn/tools/v1/tools.proto\x12\fmsn.tools.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xad\x01\n" +
 	"\x0eCatalogRequest\x120\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12)\n" +
-	"\x10enabled_toolsets\x18\x03 \x03(\tR\x0fenabledToolsets\"\xea\x02\n" +
+	"\x10enabled_toolsets\x18\x03 \x03(\tR\x0fenabledToolsets\x12%\n" +
+	"\x0einclude_health\x18\x04 \x01(\bR\rincludeHealth\"\xae\x03\n" +
 	"\x0eToolDescriptor\x12\x17\n" +
 	"\atool_id\x18\x01 \x01(\tR\x06toolId\x12\x1e\n" +
 	"\n" +
@@ -640,7 +750,9 @@ const file_msn_tools_v1_tools_proto_rawDesc = "" +
 	"\x11side_effect_class\x18\a \x01(\x0e2\x1e.msn.common.v1.SideEffectClassR\x0fsideEffectClass\x12\x18\n" +
 	"\atoolset\x18\b \x01(\tR\atoolset\x12\x1d\n" +
 	"\n" +
-	"risk_level\x18\t \x01(\tR\triskLevel\"n\n" +
+	"risk_level\x18\t \x01(\tR\triskLevel\x12B\n" +
+	"\x0ebackend_health\x18\n" +
+	" \x03(\v2\x1b.msn.tools.v1.BackendHealthR\rbackendHealth\"n\n" +
 	"\x0fCatalogResponse\x122\n" +
 	"\x05tools\x18\x01 \x03(\v2\x1c.msn.tools.v1.ToolDescriptorR\x05tools\x12'\n" +
 	"\x0fhidden_toolsets\x18\x02 \x03(\tR\x0ehiddenToolsets\"\xe4\x02\n" +
@@ -685,7 +797,18 @@ const file_msn_tools_v1_tools_proto_rawDesc = "" +
 	" \x01(\tR\finvocationId\x12,\n" +
 	"\x12policy_decision_id\x18\v \x01(\tR\x10policyDecisionId\x12\x18\n" +
 	"\awrapped\x18\f \x01(\tR\awrapped\x12!\n" +
-	"\foverflow_ref\x18\r \x01(\tR\voverflowRef2\xe1\x01\n" +
+	"\foverflow_ref\x18\r \x01(\tR\voverflowRef\"\xca\x01\n" +
+	"\rBackendHealth\x12\x18\n" +
+	"\abackend\x18\x01 \x01(\tR\abackend\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1d\n" +
+	"\n" +
+	"checked_at\x18\x03 \x01(\tR\tcheckedAt\x12\x1d\n" +
+	"\n" +
+	"error_code\x18\x04 \x01(\tR\terrorCode\x12\x16\n" +
+	"\x06detail\x18\x05 \x01(\tR\x06detail\x12\x1d\n" +
+	"\n" +
+	"item_count\x18\x06 \x01(\x05R\titemCount\x12\x12\n" +
+	"\x04kind\x18\a \x01(\tR\x04kind2\xe1\x01\n" +
 	"\vToolGateway\x12F\n" +
 	"\aCatalog\x12\x1c.msn.tools.v1.CatalogRequest\x1a\x1d.msn.tools.v1.CatalogResponse\x12A\n" +
 	"\x06Invoke\x12\x1b.msn.tools.v1.InvokeRequest\x1a\x1a.msn.tools.v1.ToolEnvelope\x12G\n" +
@@ -703,7 +826,7 @@ func file_msn_tools_v1_tools_proto_rawDescGZIP() []byte {
 	return file_msn_tools_v1_tools_proto_rawDescData
 }
 
-var file_msn_tools_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_msn_tools_v1_tools_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_msn_tools_v1_tools_proto_goTypes = []any{
 	(*CatalogRequest)(nil),   // 0: msn.tools.v1.CatalogRequest
 	(*ToolDescriptor)(nil),   // 1: msn.tools.v1.ToolDescriptor
@@ -712,37 +835,39 @@ var file_msn_tools_v1_tools_proto_goTypes = []any{
 	(*ReconcileRequest)(nil), // 4: msn.tools.v1.ReconcileRequest
 	(*ToolAttempt)(nil),      // 5: msn.tools.v1.ToolAttempt
 	(*ToolEnvelope)(nil),     // 6: msn.tools.v1.ToolEnvelope
-	(*v1.TenantScope)(nil),   // 7: msn.common.v1.TenantScope
-	(*structpb.Struct)(nil),  // 8: google.protobuf.Struct
-	(v1.SideEffectClass)(0),  // 9: msn.common.v1.SideEffectClass
-	(v1.ErrorCode)(0),        // 10: msn.common.v1.ErrorCode
-	(v1.TrustLevel)(0),       // 11: msn.common.v1.TrustLevel
-	(*v1.Error)(nil),         // 12: msn.common.v1.Error
+	(*BackendHealth)(nil),    // 7: msn.tools.v1.BackendHealth
+	(*v1.TenantScope)(nil),   // 8: msn.common.v1.TenantScope
+	(*structpb.Struct)(nil),  // 9: google.protobuf.Struct
+	(v1.SideEffectClass)(0),  // 10: msn.common.v1.SideEffectClass
+	(v1.ErrorCode)(0),        // 11: msn.common.v1.ErrorCode
+	(v1.TrustLevel)(0),       // 12: msn.common.v1.TrustLevel
+	(*v1.Error)(nil),         // 13: msn.common.v1.Error
 }
 var file_msn_tools_v1_tools_proto_depIdxs = []int32{
-	7,  // 0: msn.tools.v1.CatalogRequest.scope:type_name -> msn.common.v1.TenantScope
-	8,  // 1: msn.tools.v1.ToolDescriptor.input_schema:type_name -> google.protobuf.Struct
-	9,  // 2: msn.tools.v1.ToolDescriptor.side_effect_class:type_name -> msn.common.v1.SideEffectClass
-	1,  // 3: msn.tools.v1.CatalogResponse.tools:type_name -> msn.tools.v1.ToolDescriptor
-	7,  // 4: msn.tools.v1.InvokeRequest.scope:type_name -> msn.common.v1.TenantScope
-	8,  // 5: msn.tools.v1.InvokeRequest.args:type_name -> google.protobuf.Struct
-	7,  // 6: msn.tools.v1.ReconcileRequest.scope:type_name -> msn.common.v1.TenantScope
-	10, // 7: msn.tools.v1.ToolAttempt.code:type_name -> msn.common.v1.ErrorCode
-	8,  // 8: msn.tools.v1.ToolEnvelope.items:type_name -> google.protobuf.Struct
-	11, // 9: msn.tools.v1.ToolEnvelope.trust:type_name -> msn.common.v1.TrustLevel
-	5,  // 10: msn.tools.v1.ToolEnvelope.attempts:type_name -> msn.tools.v1.ToolAttempt
-	12, // 11: msn.tools.v1.ToolEnvelope.error:type_name -> msn.common.v1.Error
-	0,  // 12: msn.tools.v1.ToolGateway.Catalog:input_type -> msn.tools.v1.CatalogRequest
-	3,  // 13: msn.tools.v1.ToolGateway.Invoke:input_type -> msn.tools.v1.InvokeRequest
-	4,  // 14: msn.tools.v1.ToolGateway.Reconcile:input_type -> msn.tools.v1.ReconcileRequest
-	2,  // 15: msn.tools.v1.ToolGateway.Catalog:output_type -> msn.tools.v1.CatalogResponse
-	6,  // 16: msn.tools.v1.ToolGateway.Invoke:output_type -> msn.tools.v1.ToolEnvelope
-	6,  // 17: msn.tools.v1.ToolGateway.Reconcile:output_type -> msn.tools.v1.ToolEnvelope
-	15, // [15:18] is the sub-list for method output_type
-	12, // [12:15] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	8,  // 0: msn.tools.v1.CatalogRequest.scope:type_name -> msn.common.v1.TenantScope
+	9,  // 1: msn.tools.v1.ToolDescriptor.input_schema:type_name -> google.protobuf.Struct
+	10, // 2: msn.tools.v1.ToolDescriptor.side_effect_class:type_name -> msn.common.v1.SideEffectClass
+	7,  // 3: msn.tools.v1.ToolDescriptor.backend_health:type_name -> msn.tools.v1.BackendHealth
+	1,  // 4: msn.tools.v1.CatalogResponse.tools:type_name -> msn.tools.v1.ToolDescriptor
+	8,  // 5: msn.tools.v1.InvokeRequest.scope:type_name -> msn.common.v1.TenantScope
+	9,  // 6: msn.tools.v1.InvokeRequest.args:type_name -> google.protobuf.Struct
+	8,  // 7: msn.tools.v1.ReconcileRequest.scope:type_name -> msn.common.v1.TenantScope
+	11, // 8: msn.tools.v1.ToolAttempt.code:type_name -> msn.common.v1.ErrorCode
+	9,  // 9: msn.tools.v1.ToolEnvelope.items:type_name -> google.protobuf.Struct
+	12, // 10: msn.tools.v1.ToolEnvelope.trust:type_name -> msn.common.v1.TrustLevel
+	5,  // 11: msn.tools.v1.ToolEnvelope.attempts:type_name -> msn.tools.v1.ToolAttempt
+	13, // 12: msn.tools.v1.ToolEnvelope.error:type_name -> msn.common.v1.Error
+	0,  // 13: msn.tools.v1.ToolGateway.Catalog:input_type -> msn.tools.v1.CatalogRequest
+	3,  // 14: msn.tools.v1.ToolGateway.Invoke:input_type -> msn.tools.v1.InvokeRequest
+	4,  // 15: msn.tools.v1.ToolGateway.Reconcile:input_type -> msn.tools.v1.ReconcileRequest
+	2,  // 16: msn.tools.v1.ToolGateway.Catalog:output_type -> msn.tools.v1.CatalogResponse
+	6,  // 17: msn.tools.v1.ToolGateway.Invoke:output_type -> msn.tools.v1.ToolEnvelope
+	6,  // 18: msn.tools.v1.ToolGateway.Reconcile:output_type -> msn.tools.v1.ToolEnvelope
+	16, // [16:19] is the sub-list for method output_type
+	13, // [13:16] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_msn_tools_v1_tools_proto_init() }
@@ -756,7 +881,7 @@ func file_msn_tools_v1_tools_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_tools_v1_tools_proto_rawDesc), len(file_msn_tools_v1_tools_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

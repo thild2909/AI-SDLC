@@ -13,11 +13,13 @@ service ToolGateway {
   rpc Reconcile(ReconcileRequest) returns (ToolEnvelope);      // after crash: idempotency-key lookup
 }
 
-message CatalogRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; repeated string enabled_toolsets = 3; }
+message CatalogRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; repeated string enabled_toolsets = 3;
+  bool include_health = 4; }   // fill ToolDescriptor.backend_health (console registry view; off on the agent hot path)
 message ToolDescriptor {
   string tool_id = 1; string capability = 2; string version = 3; string summary_for_agent = 4;
   google.protobuf.Struct input_schema = 5; repeated string effects = 6; msn.common.v1.SideEffectClass side_effect_class = 7;
   string toolset = 8; string risk_level = 9;
+  repeated BackendHealth backend_health = 10;   // only when CatalogRequest.include_health
 }
 message CatalogResponse { repeated ToolDescriptor tools = 1; repeated string hidden_toolsets = 2; }
 
@@ -35,4 +37,10 @@ message ToolEnvelope {
   repeated ToolAttempt attempts = 7; int32 elapsed_ms = 8; msn.common.v1.Error error = 9;
   string invocation_id = 10; string policy_decision_id = 11; string wrapped = 12;   // nonce-framed untrusted text
   string overflow_ref = 13;
+}
+
+// Health of one backend of a tool (Health Monitor evidence, docs/03 §12): healthy | unhealthy | stale | unknown.
+message BackendHealth {
+  string backend = 1; string status = 2; string checked_at = 3; string error_code = 4; string detail = 5;
+  int32 item_count = 6; string kind = 7;   // kind: builtin | mcp | connector
 }
