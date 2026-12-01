@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"0199a213-dead-beef-0000-000000000001"}
+{"type":"turn.started"}
+{"type":"error","message":"Reconnecting... 1/5"}
+{"type":"turn.failed","error":{"message":"stream disconnected before completion: 429 Too Many Requests: rate limit"}}

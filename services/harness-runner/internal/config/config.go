@@ -1,0 +1,205 @@
+// Package config is the typed, validated runtime configuration of the harness runner (environment variables).
+// Behaviour (tier profiles, sandbox profiles, hooks, breakers) is code; only operational settings live here.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mindsupernova/msn-aisdlc/services/harness-runner/internal/sandbox"
+)
+
+// Config of the harness runner.
+type Config struct {
+	GRPCPort      int
+	MetricsPort   int
+	HookPort      int
+	HookPublicURL string // URL of the hook endpoint as seen from inside the sandbox (via the egress proxy)
+	RunnerID      string
+	Version       string
+
+	DatabaseURL string // empty or "memory" ⇒ in-memory store (dev/test only)
+
+	PlatformAddr string
+	ToolsAddr    string
+	GuardAddr    string
+	AIAddr       string
+	RPCTimeout   time.Duration
+
+	SandboxDriver        string // docker | k8s | local | fake
+	AllowUnisolated      bool
+	AllowWeakerIsolation bool
+	DockerRuntime        string
+	ProxyNetwork         string
+	EgressProxyURL       string
+	PullImages           bool
+	Images               map[sandbox.ProfileID]sandbox.ImageRef
+	WorkspaceRoot        string
+	AttestationKey       string
+	PolicyBundleHash     string
+	EgressDefaults       map[string]string
+
+	DefaultAdapter  string
+	DefaultProfile  sandbox.ProfileID
+	AllowMock       bool
+	ClaudeBin       string
+	CodexBin        string
+	AllowedModels   []string
+	MaxSessions     int
+	CheckpointEvery int
+	ShutdownGrace   time.Duration
+	InterruptGrace  time.Duration
+	ValidateLease   bool
+	HookProfile     string
+}
+
+func env(k, def string) string {
+	if v, ok := os.LookupEnv(k); ok && v != "" {
+		return v
+	}
+	return def
+}
+
+func envInt(k string, def int) (int, error) {
+	v := env(k, "")
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, fmt.Errorf("%s must be an integer: %w", k, err)
+	}
+	return n, nil
+}
+
+func envBool(k string, def bool) bool {
+	v := strings.ToLower(env(k, ""))
+	if v == "" {
+		return def
+	}
+	return v == "1" || v == "true" || v == "yes" || v == "on"
+}
+
+func envDur(k string, def time.Duration) (time.Duration, error) {
+	v := env(k, "")
+	if v == "" {
+		return def, nil
+	}
+	return time.ParseDuration(v)
+}
+
+// ParseImage parses "ref@sha256:<64hex>".
+func ParseImage(s string) (sandbox.ImageRef, error) {
+	ref, dg, ok := strings.Cut(s, "@")
+	if !ok || ref == "" || !sandbox.ImageDigestRe.MatchString(dg) {
+		return sandbox.ImageRef{}, fmt.Errorf("image %q must be pinned as ref@sha256:<digest>", s)
+	}
+	return sandbox.ImageRef{Ref: ref, Digest: dg}, nil
+}
+
+// Load reads and validates the configuration.
+func Load() (*Config, error) {
+	c := &Config{
+		HookPublicURL:        env("MSN_HARNESS_HOOK_PUBLIC_URL", "http://host.docker.internal:8461"),
+		RunnerID:             env("MSN_HARNESS_RUNNER_ID", hostname()),
+		Version:              env("MSN_HARNESS_VERSION", "0.1.0"),
+		DatabaseURL:          env("MSN_DATABASE_URL", "postgresql://msn:msn_dev_password@localhost:15432/msn"),
+		PlatformAddr:         env("MSN_PLATFORM_GRPC_ADDR", "localhost:50071"),
+		ToolsAddr:            env("MSN_TOOL_GATEWAY_GRPC_ADDR", "localhost:50081"),
+		GuardAddr:            env("MSN_GUARD_GRPC_ADDR", "localhost:50091"),
+		AIAddr:               env("MSN_AI_GRPC_ADDR", "localhost:50051"),
+		SandboxDriver:        env("MSN_HARNESS_SANDBOX_DRIVER", "docker"),
+		AllowUnisolated:      envBool("MSN_HARNESS_ALLOW_UNISOLATED", false),
+		AllowWeakerIsolation: envBool("MSN_HARNESS_ALLOW_WEAKER_ISOLATION", false),
+		DockerRuntime:        env("MSN_HARNESS_DOCKER_RUNTIME", ""),
+		ProxyNetwork:         env("MSN_HARNESS_PROXY_NETWORK", ""),
+		EgressProxyURL:       env("MSN_HARNESS_EGRESS_PROXY_URL", ""),
+		PullImages:           envBool("MSN_HARNESS_PULL_IMAGES", true),
+		WorkspaceRoot:        env("MSN_HARNESS_WORKSPACE_ROOT", ""),
+		AttestationKey:       env("MSN_HARNESS_ATTESTATION_KEY", ""),
+		PolicyBundleHash:     env("MSN_HARNESS_POLICY_BUNDLE_HASH", "dev-bundle"),
+		DefaultAdapter:       env("MSN_HARNESS_DEFAULT_ADAPTER", "claude-code"),
+		DefaultProfile:       sandbox.ProfileID(env("MSN_HARNESS_DEFAULT_PROFILE", string(sandbox.DevBuild))),
+		AllowMock:            envBool("MSN_HARNESS_ALLOW_MOCK", false),
+		ClaudeBin:            env("MSN_HARNESS_CLAUDE_BIN", "claude"),
+		CodexBin:             env("MSN_HARNESS_CODEX_BIN", "codex"),
+		ValidateLease:        envBool("MSN_HARNESS_VALIDATE_LEASE", true),
+		HookProfile:          env("MSN_HARNESS_HOOK_PROFILE", "standard"),
+		Images:               map[sandbox.ProfileID]sandbox.ImageRef{},
+		EgressDefaults: map[string]string{"org": env("MSN_HARNESS_EGRESS_ORG", "none"), "previewHost": env("MSN_HARNESS_PREVIEW_HOST", "preview.invalid"),
+			"cloudApiHost": env("MSN_HARNESS_CLOUD_API_HOST", "cloud.invalid")},
+	}
+	var err error
+	if c.GRPCPort, err = envInt("MSN_HARNESS_PORT", 50061); err != nil {
+		return nil, err
+	}
+	if c.MetricsPort, err = envInt("MSN_HARNESS_METRICS_PORT", 9464); err != nil {
+		return nil, err
+	}
+	if c.HookPort, err = envInt("MSN_HARNESS_HOOK_PORT", 8461); err != nil {
+		return nil, err
+	}
+	if c.MaxSessions, err = envInt("MSN_HARNESS_MAX_SESSIONS", 4); err != nil {
+		return nil, err
+	}
+	if c.CheckpointEvery, err = envInt("MSN_HARNESS_CHECKPOINT_EVERY_TURNS", 5); err != nil {
+		return nil, err
+	}
+	if c.RPCTimeout, err = envDur("MSN_HARNESS_RPC_TIMEOUT", 10*time.Second); err != nil {
+		return nil, err
+	}
+	if c.ShutdownGrace, err = envDur("MSN_HARNESS_SHUTDOWN_GRACE", 60*time.Second); err != nil {
+		return nil, err
+	}
+	if c.InterruptGrace, err = envDur("MSN_HARNESS_INTERRUPT_GRACE", 15*time.Second); err != nil {
+		return nil, err
+	}
+	if m := env("MSN_HARNESS_ALLOWED_MODELS", ""); m != "" {
+		c.AllowedModels = strings.Split(m, ",")
+	}
+	for id := range sandbox.Profiles {
+		k := "MSN_HARNESS_IMAGE_" + strings.ToUpper(strings.ReplaceAll(string(id), "-", "_"))
+		if v := env(k, ""); v != "" {
+			img, err := ParseImage(v)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", k, err)
+			}
+			c.Images[id] = img
+		}
+	}
+	return c, c.Validate()
+}
+
+// Validate checks invariants of the configuration.
+func (c *Config) Validate() error {
+	if c.MaxSessions < 1 {
+		return fmt.Errorf("MSN_HARNESS_MAX_SESSIONS must be ≥ 1")
+	}
+	if _, ok := sandbox.Profiles[c.DefaultProfile]; !ok {
+		return fmt.Errorf("unknown default sandbox profile %q", c.DefaultProfile)
+	}
+	switch c.SandboxDriver {
+	case "docker", "k8s", "fake":
+	case "local":
+		if !c.AllowUnisolated {
+			return fmt.Errorf("sandbox driver 'local' provides no isolation: set MSN_HARNESS_ALLOW_UNISOLATED=true (dev only)")
+		}
+	default:
+		return fmt.Errorf("unknown sandbox driver %q", c.SandboxDriver)
+	}
+	if c.SandboxDriver == "fake" && !c.AllowMock {
+		return fmt.Errorf("sandbox driver 'fake' is for tests/dev with MSN_HARNESS_ALLOW_MOCK=true only")
+	}
+	return nil
+}
+
+func hostname() string {
+	h, err := os.Hostname()
+	if err != nil {
+		return "harness-runner"
+	}
+	return h
+}

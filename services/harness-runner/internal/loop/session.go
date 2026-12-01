@@ -1,0 +1,186 @@
+package loop
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	commonv1 "github.com/mindsupernova/msn-aisdlc/gen/go/msn/common/v1"
+	"github.com/mindsupernova/msn-aisdlc/services/harness-runner/internal/adapters"
+	"github.com/mindsupernova/msn-aisdlc/services/harness-runner/internal/herr"
+	"github.com/mindsupernova/msn-aisdlc/services/harness-runner/internal/router"
+	"github.com/mindsupernova/msn-aisdlc/services/harness-runner/internal/sandbox"
+	"github.com/mindsupernova/msn-aisdlc/services/harness-runner/internal/state"
+)
+
+// Outcome of a run (never "completed": only the orchestrator completes after gates).
+type Outcome string
+
+const (
+	ReadyForVerification Outcome = "ready_for_verification"
+	Escalated            Outcome = "escalated"
+	Paused               Outcome = "paused"
+	Refused              Outcome = "refused"
+	Failed               Outcome = "failed"
+	Cancelled            Outcome = "cancelled"
+)
+
+// PendingTurn is a turn whose events are being processed (checkpointed so resume continues mid-turn).
+type PendingTurn struct {
+	TurnIndex int                   `json:"turn_index"`
+	Events    []adapters.Event      `json:"events"`
+	Idx       int                   `json:"idx"`
+	Results   []adapters.ToolResult `json:"results"`
+}
+
+// LoopState is the serializable loop state stored in checkpoints.
+type LoopState struct {
+	SessionID        string                  `json:"session_id"`
+	AgentRunID       string                  `json:"agent_run_id"`
+	Turn             int                     `json:"turn"`
+	Attempt          int                     `json:"attempt"`
+	History          []HistoryItem           `json:"history"`
+	Attributions     []Attribution           `json:"attributions"`
+	NextInput        adapters.TurnInput      `json:"next_input"`
+	Breaker          BreakerState            `json:"breaker"`
+	Budget           BudgetState             `json:"budget"`
+	Routing          router.Decision         `json:"routing"`
+	ContextDigest    string                  `json:"context_digest"`
+	ContextRef       string                  `json:"context_ref"`
+	ExecutorRef      *adapters.CheckpointRef `json:"executor_ref,omitempty"`
+	PendingTurn      *PendingTurn            `json:"pending_turn,omitempty"`
+	DeniedNative     []string                `json:"denied_native"`
+	EvidenceRefs     []string                `json:"evidence_refs"`
+	PendingApprovals map[string]string       `json:"pending_approvals"` // approval key → inbox item id
+	PendingInbox     string                  `json:"pending_inbox,omitempty"`
+	Checks           map[string]string       `json:"checks"` // check id → passed | failed
+	LastFingerprint  string                  `json:"last_fingerprint,omitempty"`
+	StartedAt        time.Time               `json:"started_at"`
+}
+
+// Steer is a queued steering message.
+type Steer struct {
+	Message string `json:"message"`
+	Actor   string `json:"actor"`
+}
+
+// Control is the thread-safe control surface of a running session (Steer / Pause / Cancel / interrupt).
+type Control struct {
+	mu          sync.Mutex
+	steers      []Steer
+	cancel      *Steer
+	pause       string
+	turnCancel  context.CancelFunc
+	nativeInbox string
+}
+
+// NewControl creates a Control.
+func NewControl() *Control { return &Control{} }
+
+// Steer queues a message delivered at the next turn.
+func (c *Control) Steer(msg, actor string) {
+	c.mu.Lock()
+	c.steers = append(c.steers, Steer{msg, actor})
+	c.mu.Unlock()
+}
+
+// Cancel requests cancellation (cause required) and interrupts the in-flight turn.
+func (c *Control) Cancel(actor, cause string) {
+	c.mu.Lock()
+	c.cancel = &Steer{Message: cause, Actor: actor}
+	f := c.turnCancel
+	c.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+// RequestPause asks the loop to checkpoint and stop at the next turn boundary.
+func (c *Control) RequestPause(reason string) {
+	c.mu.Lock()
+	if reason == "" {
+		reason = "pause requested"
+	}
+	c.pause = reason
+	c.mu.Unlock()
+}
+
+// ClearPause resets a pause request (resume).
+func (c *Control) ClearPause() { c.mu.Lock(); c.pause = ""; c.mu.Unlock() }
+
+// Interrupt aborts the in-flight vendor turn (shutdown deadline).
+func (c *Control) Interrupt() {
+	c.mu.Lock()
+	f := c.turnCancel
+	c.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+// PauseRequested reports whether a pause was requested.
+func (c *Control) PauseRequested() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.pause != "" }
+
+func (c *Control) takeSteers() []Steer {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s := c.steers
+	c.steers = nil
+	return s
+}
+func (c *Control) cancelled() *Steer { c.mu.Lock(); defer c.mu.Unlock(); return c.cancel }
+func (c *Control) pauseReason() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pause
+}
+func (c *Control) setTurnCancel(f context.CancelFunc) { c.mu.Lock(); c.turnCancel = f; c.mu.Unlock() }
+func (c *Control) setNativeInbox(id string)           { c.mu.Lock(); c.nativeInbox = id; c.mu.Unlock() }
+func (c *Control) takeNativeInbox() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	id := c.nativeInbox
+	c.nativeInbox = ""
+	return id
+}
+
+// Session is the live state of one run.
+type Session struct {
+	Contract    *commonv1.TaskContract
+	J           *state.Journal
+	H           *adapters.SessionHandle
+	St          *LoopState
+	Br          *Breakers
+	Budget      *Budget
+	Attestation *sandbox.Attestation
+	Run         *state.AgentRun
+	Ctl         *Control
+
+	replayResults map[string]adapters.ToolResult
+	pendingLedger map[string]state.SideEffect // call id → pending side effect
+	pendingTrip   string
+	nativeBreach  string
+	mu            sync.Mutex // guards DeniedNative (native hook endpoint runs concurrently)
+}
+
+// Result of RunTask / ResumeTask.
+type Result struct {
+	Outcome           Outcome       `json:"outcome"`
+	SessionID         string        `json:"session_id"`
+	AgentRunID        string        `json:"agent_run_id"`
+	TaskID            string        `json:"task_id"`
+	ContractHash      string        `json:"contract_hash"`
+	Reason            string        `json:"reason"`
+	EvidenceIDs       []string      `json:"evidence_ids"`
+	InboxItemID       string        `json:"inbox_item_id,omitempty"`
+	CheckpointID      string        `json:"checkpoint_id,omitempty"`
+	ErrorCode         herr.Code     `json:"error_code,omitempty"`
+	Attributions      []Attribution `json:"attributions"`
+	Turns             int           `json:"turns"`
+	Attempts          int           `json:"attempts"`
+	Usage             BudgetUsage   `json:"usage"`
+	Model             string        `json:"model"`
+	AttestationDigest string        `json:"attestation_digest"`
+	HeadCommit        string        `json:"head_commit,omitempty"`
+	DiffRef           string        `json:"diff_ref,omitempty"`
+}
