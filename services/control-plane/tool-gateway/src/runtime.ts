@@ -30,6 +30,9 @@ import { HttpPlaywrightRunner, PlaywrightBackend, type PlaywrightRunner } from '
 import { WebFetchBackend } from './connectors/web-fetch.js';
 import { Metrics } from './metrics.js';
 import { BACKEND_IDS, BUILTIN_TOOLS } from './tools/catalog.js';
+import { wireIntegrationRegistry } from './integrations/wire.js';
+import type { IntegrationRegistry } from './integrations/registry.js';
+import type { IntegrationAdminService } from './integrations/admin-service.js';
 
 export interface RuntimeOverrides {
   fetch?: FetchFn;
@@ -42,6 +45,8 @@ export interface RuntimeOverrides {
   playwrightRunner?: PlaywrightRunner;
   governor?: ResourceGovernor;
   extraBackends?: ToolBackend[];
+  /** Registry of tenant integrations (platform admin module); default: Postgres-backed when the store is postgres. */
+  integrationRegistry?: IntegrationRegistry;
   logger?: Logger;
 }
 
@@ -54,6 +59,8 @@ export interface Runtime {
   db?: PgDb;
   redis?: Redis;
   reapers: Partial<Record<ResourceKind, ResourceReaper>>;
+  /** Registry-backed connectors + IntegrationAdmin gRPC service (absent when the registry is disabled). */
+  integrationAdmin?: IntegrationAdminService;
   discoverMcp(): Promise<{ server: string; tools: number; error?: string }[]>;
   runHealthChecks(): Promise<void>;
   runGc(): Promise<{ tenant: string; released: number; failed: number }[]>;
@@ -148,6 +155,8 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
   const pwRunner = o.playwrightRunner ?? (config.harnessSandboxUrl ? new HttpPlaywrightRunner(config.harnessSandboxUrl, http) : undefined);
   if (pwRunner) gateway.registerBackend(new PlaywrightBackend(pwRunner));
   for (const b of o.extraBackends ?? []) gateway.registerBackend(b);
+  // tenant integration registry (admin module): per-tenant jira / github_app / github_actions, env config as fallback
+  const integrations = wireIntegrationRegistry(gateway, { db, registry: o.integrationRegistry, http, logger, mcpTransportFactory: o.mcpTransportFactory });
 
   const mcp = new McpConnector(config.mcpServers, { ...(o.mcpTransportFactory ? { transportFactory: o.mcpTransportFactory } : {}), egress });
   closers.push(() => mcp.closeAll());
@@ -155,7 +164,7 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
   const timers: NodeJS.Timeout[] = [];
 
   const rt: Runtime = {
-    config, gateway, metrics, logger, mcp, reapers, ...(db ? { db } : {}), ...(redis ? { redis } : {}),
+    config, gateway, metrics, logger, mcp, reapers, ...(integrations ? { integrationAdmin: integrations.admin } : {}), ...(db ? { db } : {}), ...(redis ? { redis } : {}),
 
     async discoverMcp() {
       const out: { server: string; tools: number; error?: string }[] = [];

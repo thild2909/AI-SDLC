@@ -12,7 +12,7 @@ export const RUNTIME = Symbol.for('msn.tool-gateway.runtime');
 export class GrpcLifecycle implements OnApplicationBootstrap, OnApplicationShutdown {
   readonly server: ToolGatewayGrpcServer;
   constructor(@Inject(RUNTIME) private readonly rt: Runtime, @Inject(CONFIG) private readonly cfg: GatewayConfig) {
-    this.server = new ToolGatewayGrpcServer(rt.gateway, rt.metrics);
+    this.server = new ToolGatewayGrpcServer(rt.gateway, rt.metrics, { integrationAdmin: rt.integrationAdmin });
   }
   async onApplicationBootstrap(): Promise<void> {
     const discovered = await this.rt.discoverMcp();

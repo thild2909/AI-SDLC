@@ -1,0 +1,29 @@
+syntax = "proto3";
+package msn.tools.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/tools/v1;toolsv1";
+
+import "msn/common/v1/common.proto";
+
+// Integration registry administration (platform admin module → tool-gateway), docs/modules/admin.md.
+// The platform owns the registry (admin.integrations, envelope-encrypted secrets); the tool-gateway reads it and
+// decrypts credentials itself, so secret material never crosses this API.
+service IntegrationAdmin {
+  // Live probe of one registered integration with the existing connectors (read-only calls only).
+  rpc TestConnection(TestConnectionRequest) returns (TestConnectionResponse);
+  // Drop cached registry entries for a tenant after an admin change (enable/disable, config, secret rotation).
+  rpc InvalidateRegistry(InvalidateRegistryRequest) returns (InvalidateRegistryResponse);
+}
+
+message TestConnectionRequest { msn.common.v1.TenantScope scope = 1; string integration_id = 2; }
+message TestConnectionResponse {
+  bool ok = 1;
+  string detail = 2;            // human-readable outcome (never contains secret material)
+  int32 latency_ms = 3;
+  string checked_at = 4;        // RFC 3339
+  string probe = 5;             // what was called, e.g. "GET /app", "GET /rest/api/3/myself"
+  int32 item_count = 6;
+  msn.common.v1.ErrorCode code = 7;
+}
+message InvalidateRegistryRequest { msn.common.v1.TenantScope scope = 1; }
+message InvalidateRegistryResponse { int32 dropped = 1; }

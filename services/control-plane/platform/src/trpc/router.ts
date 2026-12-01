@@ -9,6 +9,7 @@ import { hasRole, type AuthContext, type Authenticator } from '../auth/authentic
 import { HTTP_STATUS, toPlatformError } from '../common/errors.js';
 import type { ApiFacade, Caller } from '../api/facade.js';
 import * as S from '../api/schemas.js';
+import { adminRouter } from './admin.router.js';
 import { architectureRouter } from './architecture.router.js';
 import { deploymentsRouter } from './deployments.router.js';
 
@@ -51,6 +52,7 @@ const approver = withRoles('approver', 'lead', 'admin');
 const id = z.object({ id: S.Id });
 
 export const appRouter = t.router({
+  admin: adminRouter,
   projects: t.router({
     list: authed.query(({ ctx }) => ctx.facade.listProjects(ctx.caller)),
     get: authed.input(id).query(({ ctx, input }) => ctx.facade.getProject(ctx.caller, input.id)),

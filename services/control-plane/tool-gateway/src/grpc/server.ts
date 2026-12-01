@@ -9,6 +9,7 @@ import { fromStruct, toStruct, type PStruct } from '../clients/struct.js';
 import type { ToolGateway } from '../core/gateway.js';
 import type { GatewayEnvelope, ToolCallContext } from '../core/types.js';
 import type { Metrics } from '../metrics.js';
+import { addIntegrationAdminService, type IntegrationAdminService } from '../integrations/admin-service.js';
 
 interface TenantScopeMsg { tenant_id: string; project_id: string; principal: string; role: string }
 interface CatalogReq { scope?: TenantScopeMsg; task_id: string; enabled_toolsets: string[]; include_health?: boolean }
@@ -44,7 +45,7 @@ export class ToolGatewayGrpcServer {
   private serving = false;
   boundPort = 0;
 
-  constructor(private readonly gateway: ToolGateway, private readonly metrics?: Metrics, private readonly opts: { maxMessageBytes?: number } = {}) {}
+  constructor(private readonly gateway: ToolGateway, private readonly metrics?: Metrics, private readonly opts: { maxMessageBytes?: number; integrationAdmin?: IntegrationAdminService | undefined } = {}) {}
 
   private ctxFrom(req: InvokeReq, call: grpc.ServerUnaryCall<unknown, unknown>): ToolCallContext {
     const s = req.scope;
@@ -116,6 +117,8 @@ export class ToolGatewayGrpcServer {
         return envelopeToProto(await this.gateway.reconcile(req.scope.tenant_id, req.idempotency_key));
       }),
     });
+
+    if (this.opts.integrationAdmin) addIntegrationAdminService(server, this.opts.integrationAdmin);
 
     const healthDef = protoLoader.loadSync(healthProtoPath(), LOADER_OPTIONS);
     const health = grpc.loadPackageDefinition(healthDef) as unknown as { grpc: { health: { v1: { Health: grpc.ServiceClientConstructor } } } };

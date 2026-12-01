@@ -8,7 +8,22 @@ import { PlatformError } from '../common/errors.js';
 import type { Principal } from '../common/tx.js';
 import type { PlatformConfig } from '../config/config.js';
 
-export interface AuthContext { tenantId: string; principal: Principal; roles: string[]; kind: 'user' | 'service'; subject: string }
+export interface AuthContext {
+  tenantId: string; principal: Principal; roles: string[]; kind: 'user' | 'service'; subject: string;
+  /** Set by the admin extension (src/admin/identity.ts): how the caller authenticated and its directory identity. */
+  credential?: 'dev' | 'jwt' | 'session' | 'api_token' | 'service';
+  userId?: string; sessionId?: string; email?: string;
+  /** Project-scoped role bindings (admin.role_bindings with project_id); tenant-wide roles stay in `roles`. */
+  projectRoles?: Record<string, string[]>;
+}
+/**
+ * Optional extension (registered by the admin module): opaque platform credentials (console sessions, API tokens)
+ * and directory-backed role resolution for dev-token / JWT identities (deactivated users are refused).
+ */
+export interface AuthExtension {
+  authenticateOpaque(token: string): Promise<AuthContext | null>;
+  resolve(ctx: AuthContext, claims?: Record<string, unknown>): Promise<AuthContext>;
+}
 export interface JwksProvider { getKey(kid: string | undefined, alg: string): Promise<KeyObject> }
 
 export class HttpJwksProvider implements JwksProvider {
@@ -64,6 +79,7 @@ const TENANT_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 export class Authenticator {
   private readonly dev = new Map<string, AuthContext>();
   private readonly jwks?: JwksProvider;
+  private ext?: AuthExtension;
   constructor(private readonly cfg: PlatformConfig, jwks?: JwksProvider) {
     for (const entry of (cfg.MSN_AUTH_DEV_TOKENS ?? '').split(',').map((s) => s.trim()).filter(Boolean)) {
       const eq = entry.indexOf('=');
@@ -77,13 +93,17 @@ export class Authenticator {
     if (j) this.jwks = j;
   }
 
+  /** Register the admin extension (sessions, API tokens, directory roles). */
+  use(ext: AuthExtension): void { this.ext = ext; }
+
   /** `tenantHeader` is honoured ONLY for the service token (internal callers acting for a tenant). */
   async authenticate(authorization: string | undefined, tenantHeader?: string): Promise<AuthContext> {
     const m = /^Bearer\s+(.+)$/i.exec(authorization ?? '');
     if (!m) throw new PlatformError('NEED_LOGIN', 'missing bearer token');
     const token = m[1]!.trim();
+    if (this.ext) { const o = await this.ext.authenticateOpaque(token); if (o) return o; }
     const d = this.dev.get(token);
-    if (d) return structuredClone(d);
+    if (d) { const c: AuthContext = { ...structuredClone(d), credential: 'dev' }; return this.ext ? this.ext.resolve(c) : c; }
     if (this.cfg.MSN_SERVICE_TOKEN && token === this.cfg.MSN_SERVICE_TOKEN) {
       if (!tenantHeader || !TENANT_RE.test(tenantHeader)) throw new PlatformError('BAD_INPUT', 'service token requires an x-msn-tenant header');
       return { tenantId: tenantHeader, principal: { id: 'service', kind: 'service', roles: ['service'] }, roles: ['service'], kind: 'service', subject: 'service' };
@@ -95,7 +115,8 @@ export class Authenticator {
     const raw = claims[this.cfg.MSN_OIDC_ROLES_CLAIM];
     const roles = Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' ? raw.split(/[ ,]/).filter(Boolean) : [];
     const sub = String(claims.sub ?? 'unknown');
-    return { tenantId, principal: { id: sub, kind: 'human', roles }, roles, kind: 'user', subject: sub };
+    const ctx: AuthContext = { tenantId, principal: { id: sub, kind: 'human', roles }, roles, kind: 'user', subject: sub, credential: 'jwt', ...(typeof claims.email === 'string' ? { email: claims.email } : {}) };
+    return this.ext ? this.ext.resolve(ctx, claims) : ctx;
   }
 }
 
