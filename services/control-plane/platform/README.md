@@ -169,3 +169,17 @@ Uses tables of `0000`–`0009`; `db/postgres/migrations/0010_platform.sql` adds 
 - **Inbox → workflow signals:** `spec:` approvals signal `spec_approved`, `plan:` approvals `plan_approved`, other approvals
   `approval_decided`; question answers signal `answer` and escalation resolutions `approval_decided` — all keyed with
   `inbox_item_id` and carrying `decision`/`approved`/`comment`/`answer` as the Go workflow expects.
+
+## Architecture & Diagrams (`src/architecture/`, docs/modules/architecture.md)
+
+- `ArchitectureModule` (imported by `AppModule`): `ArchitectureService` (documents with immutable content-hashed versions, server-side
+  diff, ADR lifecycle, component → code links), REST controller `/v1/architecture/*`, tRPC sub-router `architecture.*`
+  (`src/trpc/architecture.router.ts`, built from the root router's exported `t`/`authed`/`withRoles` kit; the service is looked up
+  per app through `src/architecture/registry.ts`), and the gRPC client of the Python Architect Agent
+  (`msn.ai.v1.ArchitectureService`, token `ARCHITECTURE_AI` — override in tests).
+- Approvals: T2+ document versions and ADR acceptance go through the Inbox (`architecture:version:<doc>@<v>`, `adr:accept:<adr>`);
+  decided approvals are applied by an `approval.decided` subscription and idempotently on every read.
+- RBAC: viewer reads; member creates/edits documents, versions, proposed ADRs, links and runs generate/draft; lead/approver/admin
+  request ADR acceptance, deprecate, lower a T2+ tier or archive. RLS on every `arch.*` table (forced), content immutability by grants.
+- Env: `MSN_ARCH_AI_ADDR` (default `localhost:50051`), `MSN_ARCH_AI_DEADLINE_MS` (default 30000).
+- Tests: `test/architecture.test.ts`, `test/architecture.int.test.ts` (Postgres + fake agent over real gRPC).

@@ -107,3 +107,12 @@ Port: 3000.
 - Spec authoring (`workItems.draftSpec`, `specs.update`) has no UI yet.
 - `notFound()` on streamed dynamic pages renders the not-found UI with HTTP 200 (Next streaming behaviour with `loading.tsx`).
 - Dark mode follows the OS setting (no manual toggle).
+
+## Architecture (`/architecture`, docs/modules/architecture.md)
+
+Project picker; documents & diagrams (SVG renderer of the typed model in `lib/architecture.ts` + `components/architecture/diagram-svg.tsx`
+— no Mermaid runtime; layered layout with column wrapping, sequence lifelines, keyboard-focusable nodes), node side panel with
+component → code links, Mermaid source, version history, visual before/after diff (added green, removed red, changed amber), JSON
+edit → new immutable version, ADR list/detail with lifecycle actions, "Generate from repo" and "Draft from work item" (Architect
+Agent via the platform). The work item page has an Architecture section (`components/architecture/work-item-architecture.tsx`).
+Tests: `test/architecture.test.ts`.
