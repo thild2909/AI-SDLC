@@ -118,6 +118,35 @@ export function formatDateTime(iso: string | null | undefined): string {
   return d.toISOString().replace('T', ' ').slice(0, 19) + 'Z';
 }
 
+/** Compact span: "45s", "12m", "3h", "2d". */
+function compactSpan(ms: number): string {
+  const s = Math.round(Math.abs(ms) / 1000);
+  if (s < 60) return `${s}s`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 48) return `${h}h`;
+  return `${Math.round(h / 24)}d`;
+}
+
+/** "just now", "12m ago", "in 3h". DASH for missing/invalid input. */
+export function formatRelative(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return DASH;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return DASH;
+  const diff = t - now.getTime();
+  if (Math.abs(diff) < 45_000) return 'just now';
+  return diff < 0 ? `${compactSpan(diff)} ago` : `in ${compactSpan(diff)}`;
+}
+
+/** SLA state of an open inbox item: overdue (bad), due within the hour (warn), otherwise fine (muted). */
+export function slaState(iso: string | null | undefined, now: Date = new Date()): { tone: 'bad' | 'warn' | 'muted'; label: string } {
+  if (!iso || Number.isNaN(new Date(iso).getTime())) return { tone: 'muted', label: 'No SLA' };
+  const diff = new Date(iso).getTime() - now.getTime();
+  if (diff <= 0) return { tone: 'bad', label: `Overdue ${compactSpan(diff)}` };
+  return { tone: diff <= 3_600_000 ? 'warn' : 'muted', label: `Due in ${compactSpan(diff)}` };
+}
+
 /** Pixel position of value v on a chart (y grows downwards). */
 export function scaleY(v: number, height: number, pad: number, domain: [number, number]): number {
   const span = domain[1] - domain[0] || 1;

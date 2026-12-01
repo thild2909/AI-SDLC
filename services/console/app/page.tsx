@@ -1,11 +1,12 @@
 import {
-  AlertTriangle, ArrowRight, CheckCircle2, CircleDollarSign, FolderKanban, Gauge, Hand, Loader2, type LucideIcon, ShieldAlert, TrendingUp,
+  AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, CircleDollarSign, Clock, FolderKanban, Gauge, Hand, Loader2, type LucideIcon,
+  MessageCircleQuestion, ShieldAlert, TrendingUp,
 } from 'lucide-react';
 import Link from 'next/link';
 import { HomePrompt } from '@/components/home-prompt';
-import { Badge, ErrorPanel, Level, Time } from '@/components/ui';
+import { ErrorPanel, Level } from '@/components/ui';
 import { settle, type Result } from '@/lib/errors';
-import { formatRate, formatUsd, humanize } from '@/lib/format';
+import { formatDateTime, formatRate, formatRelative, formatUsd, humanize, slaState } from '@/lib/format';
 import { api } from '@/lib/server/trpc';
 import { getSession } from '@/lib/server/session';
 import type { InboxItem, KpiReport, WorkItemRow } from '@/lib/trpc/types';
@@ -32,6 +33,8 @@ export default async function Overview() {
   const greeting = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}${name}`;
   const items = work.ok ? work.data.items : [];
   const open = inbox.ok ? inbox.data.items : [];
+  const projectNames = new Map(projects.ok ? projects.data.items.map((p) => [p.projectId, p.name] as const) : []);
+  const now = new Date();
 
   return (
     <div className="space-y-10">
@@ -48,19 +51,14 @@ export default async function Overview() {
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
-        <section aria-labelledby="h-ai" className="panel p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 id="h-ai">What the AI is doing</h2>
-            <Link href="/workspace" className="text-sm">Open workspace</Link>
-          </div>
-          {!work.ok ? <ErrorPanel error={work.error} context="workItems.list" /> : <AiActivity items={items} />}
+        <section aria-labelledby="h-ai" className="panel overflow-hidden">
+          <PanelHeader id="h-ai" title="What the AI is doing" subtitle="Live state of agent-driven work" href="/workspace" linkLabel="Open workspace" />
+          {!work.ok ? <div className="p-5"><ErrorPanel error={work.error} context="workItems.list" /></div> : <AiActivity items={items} projectNames={projectNames} now={now} />}
         </section>
-        <section aria-labelledby="h-att" className="panel p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 id="h-att">Needs your attention</h2>
-            <Link href="/inbox" className="text-sm">Inbox</Link>
-          </div>
-          {!inbox.ok ? <ErrorPanel error={inbox.error} context="inbox.list" /> : <Attention items={open} />}
+        <section aria-labelledby="h-att" className="panel overflow-hidden">
+          <PanelHeader id="h-att" title="Needs your attention" subtitle="Decisions only a human can make" href="/inbox" linkLabel="Inbox"
+            count={inbox.ok && open.length ? open.length : undefined} />
+          {!inbox.ok ? <div className="p-5"><ErrorPanel error={inbox.error} context="inbox.list" /></div> : <Attention items={open} now={now} />}
         </section>
       </div>
     </div>
@@ -104,53 +102,183 @@ function Widgets({ projects, items, open, kpi }: { projects: number | null; item
 
 const fmt = (n: number | null) => (n === null ? '—' : String(n));
 
-function AiActivity({ items }: { items: WorkItemRow[] }) {
-  const groups: { title: string; Icon: LucideIcon; tone: string; rows: WorkItemRow[]; empty: string }[] = [
-    { title: 'Running', Icon: Loader2, tone: 'text-sky-600', rows: items.filter((w) => RUNNING.has(w.status)), empty: 'No agents running.' },
-    { title: 'Waiting for a human', Icon: Hand, tone: 'text-amber-600', rows: items.filter((w) => NEEDS_HUMAN.has(w.status)), empty: 'Nothing is blocked on people.' },
-    { title: 'Failed / rolled back', Icon: AlertTriangle, tone: 'text-red-600', rows: items.filter((w) => FAILED.has(w.status)), empty: 'No failures.' },
-  ];
+function PanelHeader({ id, title, subtitle, href, linkLabel, count }: { id: string; title: string; subtitle: string; href: string; linkLabel: string; count?: number | undefined }) {
   return (
-    <div className="space-y-5">
-      {groups.map((g) => (
-        <div key={g.title}>
-          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold"><g.Icon className={`size-3.5 ${g.tone}`} aria-hidden />{g.title} <span className="muted font-normal">({g.rows.length})</span></p>
-          {g.rows.length === 0 ? <p className="muted text-xs">{g.empty}</p> : (
-            <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
-              {g.rows.slice(0, 5).map((w) => (
-                <li key={w.workItemId} className="flex items-center gap-3 py-2">
-                  <div className="min-w-0 flex-1">
-                    <Link href={`/work/${encodeURIComponent(w.workItemId)}`} className="line-clamp-1 text-sm font-medium">{w.title}</Link>
-                    <p className="muted text-xs">{humanize(w.kind)} · updated <Time iso={w.updatedAt} /></p>
-                  </div>
-                  <Level value={w.riskTier} />
-                  <Badge value={w.status} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
+    <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-5 py-4 dark:border-zinc-800">
+      <div className="min-w-0">
+        <h2 id={id} className="flex items-center gap-2">
+          {title}
+          {count ? <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold tabular-nums text-white dark:bg-red-500">{count}</span> : null}
+        </h2>
+        <p className="muted mt-0.5 text-xs">{subtitle}</p>
+      </div>
+      <Link href={href} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm no-underline hover:bg-zinc-100 hover:no-underline dark:hover:bg-zinc-800">
+        {linkLabel} <ArrowRight className="size-3.5" aria-hidden />
+      </Link>
     </div>
   );
 }
 
-function Attention({ items }: { items: InboxItem[] }) {
-  if (!items.length) return <p className="muted rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm dark:border-zinc-700">All clear — no open questions, approvals or escalations.</p>;
-  const order = { escalation: 0, approval: 1, question: 2 } as Record<string, number>;
+function RelTime({ iso, now }: { iso: string | null | undefined; now: Date }) {
+  if (!iso) return <span>—</span>;
+  return <time dateTime={iso} title={formatDateTime(iso)} className="whitespace-nowrap">{formatRelative(iso, now)}</time>;
+}
+
+const shortId = (id: string) => `#${id.replace(/^[a-z]+_/, '').slice(-6)}`;
+
+type Group = { key: string; title: string; Icon: LucideIcon; rows: WorkItemRow[]; empty: string; accent: string; chip: string; dot: string };
+
+function AiActivity({ items, projectNames, now }: { items: WorkItemRow[]; projectNames: Map<string, string>; now: Date }) {
+  const byRecent = (a: WorkItemRow, b: WorkItemRow) => b.updatedAt.localeCompare(a.updatedAt);
+  const groups: Group[] = [
+    { key: 'human', title: 'Waiting for you', Icon: Hand, rows: items.filter((w) => NEEDS_HUMAN.has(w.status)).sort(byRecent), empty: 'Nothing is blocked on people.',
+      accent: 'text-amber-600 dark:text-amber-400', chip: 'bg-amber-50 ring-amber-200 dark:bg-amber-950/40 dark:ring-amber-900', dot: 'bg-amber-500' },
+    { key: 'running', title: 'Running', Icon: Loader2, rows: items.filter((w) => RUNNING.has(w.status)).sort(byRecent), empty: 'No agents running right now.',
+      accent: 'text-sky-600 dark:text-sky-400', chip: 'bg-sky-50 ring-sky-200 dark:bg-sky-950/40 dark:ring-sky-900', dot: 'bg-sky-500' },
+    { key: 'failed', title: 'Failed / rolled back', Icon: AlertTriangle, rows: items.filter((w) => FAILED.has(w.status)).sort(byRecent), empty: 'No failures.',
+      accent: 'text-red-600 dark:text-red-400', chip: 'bg-red-50 ring-red-200 dark:bg-red-950/40 dark:ring-red-900', dot: 'bg-red-500' },
+  ];
+  const total = groups.reduce((n, g) => n + g.rows.length, 0);
   return (
-    <ul className="space-y-2">
-      {[...items].sort((a, b) => (order[a.kind] ?? 3) - (order[b.kind] ?? 3)).slice(0, 8).map((i) => (
-        <li key={i.inboxItemId}>
-          <Link href={`/inbox?kind=${i.kind}`} className="block rounded-xl border border-zinc-200 p-3 text-inherit no-underline transition hover:border-zinc-300 hover:bg-zinc-50 hover:no-underline dark:border-zinc-800 dark:hover:bg-zinc-800/50">
-            <div className="mb-1 flex items-center gap-2">
-              <Badge value={i.kind} tone={i.kind === 'escalation' ? 'bad' : i.kind === 'approval' ? 'warn' : 'info'} />
-              <span className="muted ml-auto text-xs">SLA <Time iso={i.slaDueAt} /></span>
+    <div>
+      {/* Summary strip: counts per state + proportion bar. */}
+      <div className="px-5 pt-4">
+        <ul className="grid grid-cols-3 gap-2">
+          {groups.map((g) => (
+            <li key={g.key} className={`rounded-xl px-3 py-2 ring-1 ring-inset ${g.rows.length ? g.chip : 'bg-zinc-50 ring-zinc-200 dark:bg-zinc-800/40 dark:ring-zinc-800'}`}>
+              <span className={`flex items-center gap-1.5 text-xs font-medium ${g.rows.length ? g.accent : 'muted'}`}>
+                <g.Icon className={`size-3.5 ${g.key === 'running' && g.rows.length ? 'animate-spin [animation-duration:2.5s]' : ''}`} aria-hidden />{g.title}
+              </span>
+              <span className={`block text-xl font-semibold tabular-nums ${g.rows.length ? '' : 'muted'}`}>{g.rows.length}</span>
+            </li>
+          ))}
+        </ul>
+        {total ? (
+          <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" aria-hidden>
+            {groups.map((g) => g.rows.length ? <span key={g.key} className={g.dot} style={{ width: `${(g.rows.length / total) * 100}%` }} /> : null)}
+          </div>
+        ) : null}
+      </div>
+
+      {total === 0 ? (
+        <p className="muted m-5 rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm dark:border-zinc-700">The AI is idle — start something from the prompt above.</p>
+      ) : (
+        <div className="space-y-4 px-5 pb-5 pt-4">
+          {groups.map((g) => g.rows.length === 0 ? null : (
+            <div key={g.key}>
+              <h3 className={`mb-1 text-xs font-semibold uppercase tracking-wide ${g.accent}`}>{g.title}</h3>
+              <ul className="-mx-2">
+                {g.rows.slice(0, 5).map((w) => <ActivityRow key={w.workItemId} w={w} g={g} project={projectNames.get(w.projectId)} now={now} />)}
+              </ul>
+              {g.rows.length > 5 ? <Link href="/work" className="ml-2 mt-1 inline-block text-xs">+{g.rows.length - 5} more</Link> : null}
             </div>
-            <p className="line-clamp-2 text-sm">{i.title}</p>
+          ))}
+          {groups.filter((g) => g.rows.length === 0).map((g) => (
+            <p key={g.key} className="muted flex items-center gap-1.5 text-xs">
+              <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />{g.empty}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ActivityRow({ w, g, project, now }: { w: WorkItemRow; g: Group; project: string | undefined; now: Date }) {
+  return (
+    <li>
+      <Link href={`/work/${encodeURIComponent(w.workItemId)}`}
+        className="group flex items-center gap-3 rounded-lg px-2 py-2 text-inherit no-underline transition hover:bg-zinc-50 hover:no-underline dark:hover:bg-zinc-800/50">
+        <span className="relative flex size-2 shrink-0" aria-hidden>
+          {g.key === 'running' ? <span className={`absolute inline-flex size-full animate-ping rounded-full opacity-60 ${g.dot}`} /> : null}
+          <span className={`relative inline-flex size-2 rounded-full ${g.dot}`} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-1 text-sm font-medium group-hover:text-brand-700 dark:group-hover:text-brand-300">{w.title}</span>
+          <span className="muted flex flex-wrap items-center gap-x-1.5 text-xs">
+            {project ? <><span className="max-w-[12rem] truncate">{project}</span><span aria-hidden>·</span></> : null}
+            <span className="font-mono">{shortId(w.workItemId)}</span><span aria-hidden>·</span>
+            <span>{humanize(w.kind)}</span><span aria-hidden>·</span>
+            <RelTime iso={w.updatedAt} now={now} />
+          </span>
+        </span>
+        <span className="hidden text-xs font-medium sm:inline">
+          <span className="sr-only">Status: </span><span className={g.accent}>{humanize(w.status)}</span>
+        </span>
+        <Level value={w.riskTier} title="Risk tier" />
+        <ChevronRight className="size-4 shrink-0 text-zinc-300 transition group-hover:translate-x-0.5 group-hover:text-zinc-500 dark:text-zinc-600" aria-hidden />
+      </Link>
+    </li>
+  );
+}
+
+const KIND_META: Record<string, { label: string; Icon: LucideIcon; icon: string }> = {
+  escalation: { label: 'Escalations', Icon: ShieldAlert, icon: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' },
+  approval: { label: 'Approvals', Icon: Hand, icon: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300' },
+  question: { label: 'Questions', Icon: MessageCircleQuestion, icon: 'bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300' },
+};
+const SLA_TONE = { bad: 'text-red-700 dark:text-red-300 font-semibold', warn: 'text-amber-700 dark:text-amber-300 font-medium', muted: 'muted' } as const;
+
+function Attention({ items, now }: { items: InboxItem[]; now: Date }) {
+  if (!items.length) {
+    return (
+      <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
+        <span className="grid size-10 place-items-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"><CheckCircle2 className="size-5" aria-hidden /></span>
+        <p className="text-sm font-medium">All clear</p>
+        <p className="muted text-xs">No open questions, approvals or escalations.</p>
+      </div>
+    );
+  }
+  const order: Record<string, number> = { escalation: 0, approval: 1, question: 2 };
+  // Collapse repeats (same kind + message) into one row with a count; keep the most urgent SLA.
+  const groups = new Map<string, { item: InboxItem; text: string; count: number }>();
+  for (const i of items) {
+    const text = i.title.replace(/^(escalation|approval|question)\s*:\s*/i, '');
+    const key = `${i.kind}|${text}`;
+    const g = groups.get(key);
+    if (!g) groups.set(key, { item: i, text, count: 1 });
+    else { g.count++; if (i.slaDueAt < g.item.slaDueAt) g.item = i; }
+  }
+  const rows = [...groups.values()].sort((a, b) => (order[a.item.kind] ?? 3) - (order[b.item.kind] ?? 3) || a.item.slaDueAt.localeCompare(b.item.slaDueAt));
+  const kinds = Object.keys(KIND_META).map((k) => ({ k, n: items.filter((i) => i.kind === k).length }));
+  const shown = rows.slice(0, 6);
+  return (
+    <div>
+      <nav aria-label="Inbox by kind" className="flex flex-wrap gap-1.5 px-5 pt-4">
+        {kinds.map(({ k, n }) => (
+          <Link key={k} href={`/inbox?kind=${k}`}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs no-underline ring-1 ring-inset hover:no-underline ${n ? 'font-medium text-inherit ring-zinc-300 hover:bg-zinc-50 dark:ring-zinc-700 dark:hover:bg-zinc-800' : 'muted ring-zinc-200 dark:ring-zinc-800'}`}>
+            {KIND_META[k]!.label}<span className="tabular-nums">{n}</span>
           </Link>
-        </li>
-      ))}
-    </ul>
+        ))}
+      </nav>
+      <ul className="space-y-1 px-3 pb-3 pt-3">
+        {shown.map(({ item: i, text, count }) => {
+          const meta = KIND_META[i.kind] ?? KIND_META.question!;
+          const sla = slaState(i.slaDueAt, now);
+          return (
+            <li key={i.inboxItemId}>
+              <Link href={`/inbox?kind=${i.kind}`} className="group flex gap-3 rounded-xl p-2 text-inherit no-underline transition hover:bg-zinc-50 hover:no-underline dark:hover:bg-zinc-800/50">
+                <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${meta.icon}`}><meta.Icon className="size-4" aria-hidden /><span className="sr-only">{i.kind}</span></span>
+                <span className="min-w-0 flex-1">
+                  <span className="line-clamp-2 text-sm leading-snug" title={i.title}>{text}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs">
+                    <span className={`inline-flex items-center gap-1 ${SLA_TONE[sla.tone]}`}><Clock className="size-3" aria-hidden />
+                      <time dateTime={i.slaDueAt} title={`SLA ${formatDateTime(i.slaDueAt)}`}>{sla.label}</time></span>
+                    {i.workItemId ? <><span className="muted" aria-hidden>·</span><span className="muted font-mono">{shortId(i.workItemId)}</span></> : null}
+                    {count > 1 ? <><span className="muted" aria-hidden>·</span><span className="rounded bg-zinc-100 px-1.5 font-medium tabular-nums dark:bg-zinc-800">×{count}</span></> : null}
+                  </span>
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > shown.length ? (
+        <Link href="/inbox" className="block border-t border-zinc-100 px-5 py-2.5 text-center text-sm no-underline hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800/50">
+          View all {items.length} in inbox
+        </Link>
+      ) : null}
+    </div>
   );
 }

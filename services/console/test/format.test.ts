@@ -63,3 +63,22 @@ describe('linePath', () => {
     expect(linePath([null, null], 10, 10)).toBe('');
   });
 });
+
+describe('formatRelative / slaState', () => {
+  const now = new Date('2026-12-01T10:00:00Z');
+  it('formats past, future and near-now', async () => {
+    const { formatRelative } = await import('../lib/format');
+    expect(formatRelative('2026-12-01T09:59:30Z', now)).toBe('just now');
+    expect(formatRelative('2026-12-01T09:48:00Z', now)).toBe('12m ago');
+    expect(formatRelative('2026-12-01T13:00:00Z', now)).toBe('in 3h');
+    expect(formatRelative('2026-11-28T10:00:00Z', now)).toBe('3d ago');
+    expect(formatRelative('nope', now)).toBe('—');
+    expect(formatRelative(null, now)).toBe('—');
+  });
+  it('classifies SLA urgency', async () => {
+    const { slaState } = await import('../lib/format');
+    expect(slaState('2026-12-01T09:30:00Z', now)).toEqual({ tone: 'bad', label: 'Overdue 30m' });
+    expect(slaState('2026-12-01T10:20:00Z', now)).toEqual({ tone: 'warn', label: 'Due in 20m' });
+    expect(slaState('2026-12-01T15:00:00Z', now)).toEqual({ tone: 'muted', label: 'Due in 5h' });
+  });
+});

@@ -4,8 +4,9 @@
  * optimistic concurrency on `expectedVersion`; this form only checks that the text is a JSON object.
  */
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
+import { canonicalJson } from '@/lib/format-json';
 import { trpc } from '@/lib/trpc/react';
 
 export function PolicySettingsForm({ bundle, settings, version }: { bundle: string; settings: unknown; version: number }) {
@@ -13,6 +14,10 @@ export function PolicySettingsForm({ bundle, settings, version }: { bundle: stri
   const initial = JSON.stringify(settings, null, 2);
   const [text, setText] = useState(initial);
   const [parseError, setParseError] = useState<string | null>(null);
+  // After a publish (or someone else's), show the server's current settings for the new version.
+  useEffect(() => { setText(initial); setParseError(null); }, [version]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Dirty = the JSON differs from the saved settings (formatting and key order do not count).
+  const dirty = canonicalJson(text) !== canonicalJson(initial);
   const put = trpc.policies.putSettings.useMutation({ onSuccess: () => router.refresh() });
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -29,7 +34,7 @@ export function PolicySettingsForm({ bundle, settings, version }: { bundle: stri
       </label>
       {parseError ? <p id="settings-err" role="alert" className="text-sm text-red-700 dark:text-red-300">{parseError}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <button className="btn" disabled={put.isPending || text === initial}>Publish settings v{version + 1}</button>
+        <button className="btn" disabled={put.isPending || !dirty}>Publish settings v{version + 1}</button>
         <button type="button" className="btn-secondary" onClick={() => { setText(initial); setParseError(null); }} disabled={text === initial}>Reset</button>
         <MutationStatus error={put.error} pending={put.isPending} success={put.data ? `Published settings v${put.data.settingsVersion}` : null} />
       </div>

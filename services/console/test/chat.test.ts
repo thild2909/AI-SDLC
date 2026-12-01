@@ -43,3 +43,13 @@ describe('nav helpers', () => {
     expect(parseMode('rogue')).toBe('supervised');
   });
 });
+
+describe('questionsSignature', async () => {
+  const { questionsSignature } = await import('../lib/work');
+  it('is order-independent and changes when a question is answered or added', () => {
+    const a = questionsSignature([{ questionId: 'q2', status: 'open' }, { questionId: 'q1', status: 'open' }]);
+    expect(a).toBe(questionsSignature([{ questionId: 'q1', status: 'open' }, { questionId: 'q2', status: 'open' }]));
+    expect(questionsSignature([{ questionId: 'q1', status: 'answered' }, { questionId: 'q2', status: 'open' }])).not.toBe(a);
+    expect(questionsSignature([{ questionId: 'q1', status: 'open' }])).not.toBe(a);
+  });
+});

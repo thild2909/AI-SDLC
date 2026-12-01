@@ -180,6 +180,7 @@ export async function runAssistant(req: ChatRequest, emit: Emit, signal: AbortSi
   const usage = { input: 0, output: 0 };
   let stopReason: string | null = null;
   let model: string | null = null;
+  let emittedText = false;
 
   let runner = client.beta.messages.toolRunner({
     model: ASSISTANT_MODEL,
@@ -203,8 +204,14 @@ export async function runAssistant(req: ChatRequest, emit: Emit, signal: AbortSi
     for (let attempt = 0; ; attempt++) {
       try {
         for await (const messageStream of runner) {
+          // Text from separate model turns (around tool calls) or blocks must not run together: "…first. ## Summary".
+          let needBreak = emittedText;
           for await (const event of messageStream) {
-            if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') emit({ type: 'text', delta: event.delta.text });
+            if (event.type === 'content_block_start' && event.content_block.type === 'text' && emittedText) needBreak = true;
+            if (event.type === 'content_block_delta' && event.delta.type === 'text_delta' && event.delta.text) {
+              emit({ type: 'text', delta: needBreak ? `\n\n${event.delta.text}` : event.delta.text });
+              needBreak = false; emittedText = true;
+            }
           }
           const message = await messageStream.finalMessage();
           attempt = 0;

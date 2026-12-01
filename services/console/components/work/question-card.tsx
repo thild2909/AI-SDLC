@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
 import { Badge } from '@/components/ui';
 import { trpc } from '@/lib/trpc/react';
+import { optionNeedsText } from '@/lib/work';
+import { AnswerText } from './answer-text';
 
 export interface QuestionLike {
   questionId: string; text: string; options: { id: string; label: string; description?: string | undefined }[]; recommendedOptionId: string | null;
@@ -40,7 +42,7 @@ export function QuestionCard({ q, canAnswer }: { q: QuestionLike; canAnswer: boo
             ))}
           </fieldset>
           {q.recommendationRationale ? <p className="muted text-xs">Why recommended: {q.recommendationRationale}</p> : null}
-          <label className="flex flex-col gap-1">Free-text answer (optional) <input name="answer" disabled={!canAnswer} /></label>
+          <AnswerText needsText={optionNeedsText(q.options.find((o) => o.id === option)?.label)} disabled={!canAnswer} />
           <div className="flex items-center gap-2">
             <button className="btn" disabled={!canAnswer || answer.isPending}>Answer</button>
             <MutationStatus error={answer.error} pending={answer.isPending} />

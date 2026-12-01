@@ -25,7 +25,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           <KeyValues items={[
             ['Risk floor', <Level key="r" value={p.data.defaultRiskFloor} />], ['Policy profile', p.data.policyProfile], ['Status', <Badge key="s" value={p.data.status} />], ['Created', <Time key="c" iso={p.data.createdAt} />],
             ['Work items', <Link key="w" href={`/work?projectId=${encodeURIComponent(p.data.projectId)}`}>Open list →</Link>],
-            ['KPIs', <Link key="k" href={`/?scope=${encodeURIComponent(`project:${p.data.projectId}`)}`}>Project dashboard →</Link>],
+            ['KPIs', <Link key="k" href={`/analytics?scope=${encodeURIComponent(`project:${p.data.projectId}`)}`}>Project dashboard →</Link>],
           ]} />
         </Section>
         <Section id="h-r" title="Add repository">

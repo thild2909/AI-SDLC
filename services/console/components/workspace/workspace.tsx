@@ -190,7 +190,7 @@ export function Workspace() {
                 type="button" onClick={() => setActiveId(t.id)} aria-current={t.id === activeId ? 'true' : undefined}
                 className={`w-full truncate rounded-lg px-2 py-1.5 pr-7 text-left text-sm ${t.id === activeId ? 'bg-zinc-200/70 font-medium dark:bg-zinc-800' : 'text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800/60'}`}
               >{t.title}</button>
-              <button type="button" onClick={() => { remove(t.id); if (t.id === activeId) setActiveId(null); }} className="absolute right-1 top-1 hidden rounded p-1 text-zinc-400 hover:text-red-600 group-hover:block" aria-label={`Delete conversation ${t.title}`}>
+              <button type="button" onClick={() => { remove(t.id); if (t.id === activeId) setActiveId(null); }} className="absolute right-1 top-1 rounded p-1 text-zinc-400 opacity-0 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" aria-label={`Delete conversation ${t.title}`}>
                 <Trash2 className="size-3.5" aria-hidden />
               </button>
             </li>
@@ -274,9 +274,11 @@ export function Workspace() {
                   {openInbox.error ? <p className="text-xs text-red-700 dark:text-red-300">{describeError(openInbox.error).title}</p> : (
                     <ul className="space-y-1.5">
                       {(openInbox.data?.items ?? []).map((i) => (
-                        <li key={i.inboxItemId} className="rounded-lg border border-zinc-200 p-2 text-xs dark:border-zinc-800">
-                          <div className="mb-1 flex items-center gap-1"><Badge value={i.kind} tone={i.kind === 'escalation' ? 'bad' : i.kind === 'approval' ? 'warn' : 'info'} /></div>
-                          <p className="line-clamp-2">{i.title}</p>
+                        <li key={i.inboxItemId}>
+                          <Link href={`/inbox?kind=${i.kind}`} className="block rounded-lg border border-zinc-200 p-2 text-xs text-inherit no-underline hover:bg-zinc-100 hover:no-underline dark:border-zinc-800 dark:hover:bg-zinc-800">
+                            <div className="mb-1 flex items-center gap-1"><Badge value={i.kind} tone={i.kind === 'escalation' ? 'bad' : i.kind === 'approval' ? 'warn' : 'info'} /></div>
+                            <p className="line-clamp-2">{i.title}</p>
+                          </Link>
                         </li>
                       ))}
                       {openInbox.data?.items.length === 0 ? <li className="muted text-xs">Inbox is clear.</li> : null}

@@ -22,6 +22,14 @@ export function HomePrompt({ projects, greeting }: { projects: { projectId: stri
     const p = new URLSearchParams({ q, mode, ...(projectId ? { project: projectId } : {}) });
     router.push(`/workspace?${p.toString()}`);
   };
+  /** Template chips fill the prompt and put the cursor at its end so the user keeps typing. */
+  const prefill = (t: string) => {
+    setText(t);
+    requestAnimationFrame(() => {
+      const el = document.getElementById('composer') as HTMLTextAreaElement | null;
+      if (el) { el.focus(); el.setSelectionRange(t.length, t.length); }
+    });
+  };
   return (
     <div className="mx-auto w-full max-w-3xl">
       <h1 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">{greeting}</h1>
@@ -36,7 +44,7 @@ export function HomePrompt({ projects, greeting }: { projects: { projectId: stri
       <ul className="mt-4 flex flex-wrap justify-center gap-2">
         {CHIPS.map(({ Icon, label, prompt }) => (
           <li key={label}>
-            <button type="button" className="chip" onClick={() => (prompt.endsWith(': ') ? setText(prompt) : go(prompt))}>
+            <button type="button" className="chip" onClick={() => (prompt.endsWith(': ') ? prefill(prompt) : go(prompt))}>
               <Icon className="size-3.5" aria-hidden />{label}
             </button>
           </li>

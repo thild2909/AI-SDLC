@@ -4,6 +4,7 @@ import { DagView } from '@/components/dag-view';
 import { StatusTimeline } from '@/components/status-timeline';
 import { Badge, Empty, ErrorPanel, KeyValues, Level, Mono, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { WorkItemActions } from '@/components/work/actions';
+import { WorkItemAutoRefresh } from '@/components/work/auto-refresh';
 import { LiveTasks } from '@/components/work/live-tasks';
 import { QuestionCard } from '@/components/work/question-card';
 import { AmendForm, ApprovePlanButton, ApproveSpecButton } from '@/components/work/spec-actions';
@@ -14,6 +15,7 @@ import { first, type SearchParams } from '@/lib/params';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 import { TERMINAL } from '@/lib/timeline';
+import { questionsSignature } from '@/lib/work';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Work item' };
@@ -45,6 +47,8 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
         subtitle={<><Mono>{w.workItemId}</Mono> · {humanize(w.kind)} · project <Mono>{w.projectId}</Mono></>}
         actions={writer ? <WorkItemActions workItemId={w.workItemId} terminal={TERMINAL.has(w.status)} /> : null}
       />
+      <WorkItemAutoRefresh workItemId={w.workItemId} status={w.status} active={!TERMINAL.has(w.status)}
+        questionsSignature={questions.ok ? questionsSignature(questions.data.items) : ''} />
       <div className="space-y-6">
         <Section id="h-status" title="Status">
           <div className="mb-4 flex flex-wrap items-center gap-3 text-sm">
@@ -54,7 +58,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             <span>Ambiguity {w.ambiguityScore === null ? '—' : w.ambiguityScore.toFixed(2)}</span>
             <span className="muted">created <Time iso={w.createdAt} /> by {w.createdBy}</span>
             <Link href={`/evidence?workItemId=${encodeURIComponent(w.workItemId)}`}>Traceability & evidence →</Link>
-            <Link href={`/?scope=${encodeURIComponent(`work_item:${w.workItemId}`)}`}>KPIs →</Link>
+            <Link href={`/analytics?scope=${encodeURIComponent(`work_item:${w.workItemId}`)}`}>KPIs →</Link>
           </div>
           <StatusTimeline transitions={w.timeline} current={w.status} />
           {w.description ? <details className="mt-4"><summary className="cursor-pointer text-sm">Description</summary><p className="mt-2 whitespace-pre-wrap text-sm">{w.description}</p></details> : null}

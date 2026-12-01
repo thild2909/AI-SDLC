@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
 import { Badge, DataBlock, Empty, ErrorPanel, Level, Mono, Skeleton, Time } from '@/components/ui';
+import { AnswerText } from '@/components/work/answer-text';
+import { optionNeedsText } from '@/lib/work';
 import { describeError } from '@/lib/errors';
 import { INTERVENTION_REASONS, humanize } from '@/lib/format';
 import { trpc } from '@/lib/trpc/react';
@@ -93,7 +95,7 @@ function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'qu
         <form onSubmit={submit} className="space-y-2">
           <Options name={`q-${item.inboxItemId}`} options={q.options} recommended={q.recommendedOptionId} value={opt} onChange={setOpt} disabled={!canWrite} />
           {q.recommendationRationale ? <p className="muted text-xs">Why recommended: {q.recommendationRationale}</p> : null}
-          <label className="flex flex-col gap-1">Free-text answer (optional) <input name="answer" disabled={!canWrite} /></label>
+          <AnswerText needsText={optionNeedsText(q.options.find((o) => o.id === opt)?.label)} disabled={!canWrite} />
           <div className="flex items-center gap-2"><button className="btn" disabled={!canWrite || decide.isPending}>Answer</button><MutationStatus error={decide.error} pending={decide.isPending} /></div>
         </form>
       )}
