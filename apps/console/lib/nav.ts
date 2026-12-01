@@ -36,7 +36,7 @@ export const NAV: readonly NavGroup[] = [
     id: 'ops', label: 'AI Operations', links: [
       { href: '/agents', label: 'Agents', icon: 'agents' },
       { href: '/memory', label: 'Knowledge & Memory', icon: 'memory' },
-      { href: '/ai-ops', label: 'Harness & Models', icon: 'aiops', status: 'preview' },
+      { href: '/harness', label: 'Harness', icon: 'aiops' },
       { href: '/evidence', label: 'Evidence', icon: 'evidence' },
       { href: '/policies', label: 'Policies', icon: 'policies' },
       { href: '/audit', label: 'Audit', icon: 'audit' },
