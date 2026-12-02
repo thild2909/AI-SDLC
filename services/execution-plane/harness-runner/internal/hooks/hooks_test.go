@@ -222,3 +222,37 @@ func TestHTTPEndpoint(t *testing.T) {
 		t.Fatal("session mismatch accepted")
 	}
 }
+
+type slowNative struct{ wait time.Duration }
+
+func (s slowNative) HandleNativeHook(ctx context.Context, _, _ string, _ WireRequest) (WireResponse, error) {
+	select {
+	case <-ctx.Done():
+		return WireResponse{Verdict: Deny, Reason: "cancelled"}, nil
+	case <-time.After(s.wait):
+		return WireResponse{Verdict: Allow}, nil
+	}
+}
+
+// A pre-tool hook may wait (inline approval) longer than the server's ReadTimeout: the request context must not be
+// cancelled by the read deadline once the body was read.
+func TestHTTPEndpointOutlivesReadTimeout(t *testing.T) {
+	srv := httptest.NewUnstartedServer(HTTPHandler(slowNative{wait: 600 * time.Millisecond}))
+	srv.Config.ReadTimeout = 150 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+	b, _ := json.Marshal(WireRequest{Protocol: WireProtocol, VendorEvent: "PreToolUse", ToolName: "Bash"})
+	r, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/hooks/claude-code", bytes.NewReader(b))
+	r.Header.Set("Authorization", "Bearer x")
+	r.Header.Set("X-MSN-Session", "hs_1")
+	resp, err := http.DefaultClient.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var wr WireResponse
+	_ = json.NewDecoder(resp.Body).Decode(&wr)
+	if wr.Verdict != Allow {
+		t.Fatalf("request context cancelled by ReadTimeout: %+v", wr)
+	}
+}

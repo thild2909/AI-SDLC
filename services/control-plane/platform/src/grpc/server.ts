@@ -17,7 +17,7 @@ import { TargetKind } from '../evidence/core.js';
 import { checkMethod } from '../evidence/evidence.service.js';
 import type { InboxService } from '../inbox/inbox.service.js';
 import type { InterventionLogger } from '../inbox/interventions.js';
-import { EscalationSource } from '../inbox/types.js';
+import { EscalationSource, type EscalationPayload } from '../inbox/types.js';
 import type { LifecycleService } from '../lifecycle/lifecycle.service.js';
 import type { Metrics } from '../metrics/metrics.js';
 import type { PolicyService } from '../policy/policy.service.js';
@@ -26,6 +26,7 @@ import type { WorkflowService } from '../work/workflows.service.js';
 import type { SpecService } from '../work/specs.service.js';
 import type { DeploymentService } from '../deployments/deployments.service.js';
 import { releaseServiceHandlers } from '../deployments/grpc.js';
+import type { ReviewReadiness } from '../reviews/readiness.js';
 import {
   OK_ERROR, autonomyFromProto, decidedByToProto, errorToProto, jsonToStruct, proofToProto, riskTierFromProto, roleFromProto, sideEffectFromProto, structToJson,
   type ProtoStruct,
@@ -40,13 +41,25 @@ export interface GrpcDeps {
   deployments?: DeploymentService;
   /** Cost accounting: `usage.recorded` events are appended together with their budget charge (harness-ops/usage.ts). */
   usage?: Pick<UsageAccrual, 'append'>;
+  /** Rendezvous with the async change review (reviews/readiness.ts) before task gates are evaluated. */
+  reviewReadiness?: Pick<ReviewReadiness, 'awaitTask'>;
+  /** Max wait for an in-flight review analysis in EvaluateGates (default 25 s; the orchestrator's activity timeout is 30 s). */
+  reviewWaitMs?: number;
+  logger?: { warn(msg: string, data?: Record<string, unknown>): void };
 }
+/** Task gates fed by the change review's evidence (G2 secret_scan / static analysis, G4, GD). */
+const REVIEW_FED_GATES: ReadonlySet<string> = new Set(['G2', 'G4', 'GD']);
 type Scope = { tenantId?: string; projectId?: string; principal?: string; role?: string };
 type Req = Record<string, unknown>;
 const ACTOR_KINDS: readonly ActorKind[] = ['orchestrator', 'harness', 'agent', 'human', 'system'];
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const HARNESS_EVIDENCE_KINDS = new Set(['sandbox_attestation', 'check_result', 'entropy_report', 'harness_completion', 'workspace_diff']);
 const isHarnessEvidence = (raw: Record<string, unknown>) => raw.produced_by === 'harness' && HARNESS_EVIDENCE_KINDS.has(str(raw.kind));
+/** Check methods (P3) whose task-level run (no `:<AC>` suffix) is bound as proof to every AC of the task. */
+const TASK_WIDE_AC_PROOF_METHODS: ReadonlySet<string> = new Set(['integration_test', 'api_test', 'e2e']);
+/** Diagnosis keys only the harness sets on its escalations (controller.escalate): marks them `origin: 'harness'`. */
+const HARNESS_DIAGNOSIS_KEYS = ['agent_run_id', 'session_id'] as const;
+const ESCALATION_LABELS: Record<string, string> = { retry: 'Retry', cancel: 'Cancel', replan: 'Re-plan' };
 const camel = (s: string) => s.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
 
 function tenantOf(t: unknown): string {
@@ -146,6 +159,12 @@ export class PlatformGrpcServer {
         const gates = requested.filter((g) => Gate.safeParse(g).success).map((g) => Gate.parse(g));
         if (checks.length && !str(r.taskId)) throw new PlatformError('BAD_INPUT', `unknown gate ${checks[0]} (check ids need task_id)`);
         const tier = riskTierFromProto(r.tier);
+        // the change review of the task's latest workspace diff records G2/G4/GD evidence asynchronously: wait for the
+        // in-flight deterministic analysis (bounded below the orchestrator's 30 s activity timeout) — reviews/readiness.ts
+        if (str(r.taskId) && (!gates.length || gates.some((g) => REVIEW_FED_GATES.has(g))) && this.d.reviewReadiness) {
+          const ready = await this.d.reviewReadiness.awaitTask(tenantOf(scope.tenantId), str(r.taskId), this.d.reviewWaitMs ?? 25_000);
+          if (!ready) this.d.logger?.warn('review analysis still running after the wait; evaluating gates without it', { taskId: str(r.taskId) });
+        }
         const checkResults = checks.length ? await d.evidence.checkStatuses(tenantOf(scope.tenantId), str(r.taskId), checks) : [];
         if (!gates.length && checks.length) {
           return { gates: checkResults.map((c) => ({ gate: c.gate, status: c.status, proofLevel: 0, evidenceIds: c.evidenceIds, reasons: c.reasons })), allPassed: checkResults.every((c) => c.status === 'passed'), summaryHash: '' };
@@ -237,6 +256,9 @@ export class PlatformGrpcServer {
           requestedBy: str(scope.principal) || 'orchestrator', ...target, ...(scope.projectId ? { projectId: scope.projectId } : {}), ...(Number(r.slaMinutes) > 0 ? { slaMinutes: Number(r.slaMinutes) } : {}),
           question: { question: str(r.question), options, recommendedOptionId: options.some((o) => o.id === rec) ? rec : options[0]!.id, allowFreeText: !opts.length || !options.some((o) => o.id === rec), ...(rec && !options.some((o) => o.id === rec) ? { recommendationRationale: rec } : {}) },
         });
+        // the orchestrator asks about a graph node whose harness session escalated: that harness escalation is the same
+        // event and nobody waits on it — close it so the Inbox shows ONE actionable item (and autopilot decides one)
+        if (target.taskId) await this.supersedeHarnessEscalations(tenantId, target.taskId, item.itemId);
         return { inboxItemId: item.itemId };
       }),
       RequestApproval: this.wrap('InboxService', 'RequestApproval', async (r) => {
@@ -253,7 +275,9 @@ export class PlatformGrpcServer {
           evidenceIds: ((p.evidence_ids ?? p.evidenceIds ?? []) as string[]),
           ...(str(p.tier) || (p.risk as Record<string, unknown> | undefined)?.tier ? { risk: { tier: (str(p.tier) || (p.risk as Record<string, string>).tier) as 'T1' } } : {}),
           ...(str(p.diff_ref ?? p.diffRef) ? { diffRef: str(p.diff_ref ?? p.diffRef) } : {}), ...(str(p.rollback_plan ?? p.rollbackPlan) ? { rollbackPlan: str(p.rollback_plan ?? p.rollbackPlan) } : {}),
-          ...(str(p.policy_decision_id ?? p.policyDecisionId) ? { policyDecisionId: str(p.policy_decision_id ?? p.policyDecisionId) } : {}),
+          // the harness sends the PDP decision of the `ask` as `decision_id`: resolving it on the final decision commits
+          // (approved) or discards (rejected) the session-state updates the engine held for that ask
+          ...(str(p.policy_decision_id ?? p.policyDecisionId ?? p.decision_id) ? { policyDecisionId: str(p.policy_decision_id ?? p.policyDecisionId ?? p.decision_id) } : {}),
           ...(p.two_person_rule === true || p.twoPersonRule === true ? { twoPersonRule: true } : {}), details: p,
         };
         const taskTarget = str(r.taskId) ? await this.target(tenantId, str(r.taskId)) : {};
@@ -268,10 +292,18 @@ export class PlatformGrpcServer {
         const tenantId = tenantOf(scope.tenantId);
         const diag = structToJson(r.diagnosis as ProtoStruct);
         const src = EscalationSource.safeParse(diag.source);
+        // options / recommendation from the caller (orchestrator: diagnosis.options ["retry","cancel","replan"], .recommended);
+        // default Retry / Cancel. Harness escalations carry its session ids (or an explicit diagnosis.origin).
+        const asked = (Array.isArray(diag.options) ? diag.options : []).map((o) => (typeof o === 'string' ? o : o && typeof o === 'object' ? str((o as Record<string, unknown>).id) : '')).filter((o) => /^[a-z][a-z0-9_.-]{0,63}$/i.test(o));
+        const ids = asked.length ? [...new Set(asked)] : ['retry', 'cancel'];
+        const options = ids.map((id) => ({ id, label: ESCALATION_LABELS[id] ?? id }));
+        const rec = str(diag.recommended) || str(diag.recommended_option_id) || str(diag.recommendedOptionId);
+        const origin = ['harness', 'orchestrator', 'platform'].includes(str(diag.origin)) ? str(diag.origin) as 'harness'
+          : HARNESS_DIAGNOSIS_KEYS.some((k) => str(diag[k])) ? 'harness' : 'orchestrator';
         const item = await d.inbox.escalate(tenantId, {
           requestedBy: str(scope.principal) || 'orchestrator', ...(await this.target(tenantId, str(r.taskId))), ...(scope.projectId ? { projectId: scope.projectId } : {}),
           escalation: { reason: str(r.reason) || 'escalation', source: src.success ? src.data : 'other', ...(str(diag.attribution_id) ? { attributionId: str(diag.attribution_id) } : {}), diagnosis: diag,
-            options: [{ id: 'retry', label: 'Retry' }, { id: 'cancel', label: 'Cancel' }] },
+            options, ...(ids.includes(rec) ? { recommendedOptionId: rec } : {}), origin },
         });
         return { inboxItemId: item.itemId };
       }),
@@ -296,6 +328,11 @@ export class PlatformGrpcServer {
           ...(Number(r.eventVersion) > 0 ? { eventVersion: Number(r.eventVersion) } : {}), ...(occurredAt ? { occurredAt } : {}),
           ...opt('eventId'), ...opt('projectId'), ...opt('workItemId'), ...opt('taskId'), ...opt('executionId'), ...opt('correlationId'), ...opt('causationId'), ...opt('idempotencyKey'), ...opt('schemaRef'),
         });
+        if (event.eventType === 'risk.assessed' && event.workItemId) {
+          // the orchestrator's Decision-Plane tier governs the lifecycle: reflect it on the work item (raise only)
+          const tier = String((event.payload as Record<string, unknown>).tier ?? '');
+          if (/^T[0-4]$/.test(tier)) await d.workItems.raiseRiskTier(event.tenantId, event.workItemId, tier as 'T2', 'rule').catch(() => false);
+        }
         const ms = new Date(event.occurredAt).getTime();
         return {
           eventId: event.eventId, eventType: event.eventType, eventVersion: event.eventVersion, tenantId: event.tenantId, projectId: event.projectId ?? '', workItemId: event.workItemId ?? '', taskId: event.taskId ?? '',
@@ -305,6 +342,16 @@ export class PlatformGrpcServer {
       }),
     };
     return { policy, evidence, work, inbox, events };
+  }
+
+  /** Cancels the task's open harness escalations (best effort): superseded by the orchestrator's question `byItemId`. */
+  private async supersedeHarnessEscalations(tenantId: string, taskId: string, byItemId: string): Promise<void> {
+    try {
+      for (const e of await this.d.inbox.list(tenantId, { taskId, kind: 'escalation', status: 'open' })) {
+        if ((e.payload as EscalationPayload).origin !== 'harness') continue;
+        await this.d.inbox.cancel(tenantId, e.itemId, 'system:orchestrator', `superseded by the orchestrator question ${byItemId}`).catch(() => undefined);
+      }
+    } catch { /* best effort: the escalation stays visible */ }
   }
 
   /** `wi:<id>` (orchestrator convention, AskRequest has no work_item_id) or a raw work item id → workItemId; else taskId. */
@@ -329,8 +376,10 @@ export class PlatformGrpcServer {
    */
   private async harnessEvidence(tenantId: string, raw: Record<string, unknown>, scope: Scope): Promise<{ input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'proof' | 'verification' | 'supporting' | 'baseline' | 'counterevidence' }> }> {
     const kind = str(raw.kind); const taskId = str(raw.task_id);
-    if (!taskId) throw new PlatformError('BAD_INPUT', `${kind} evidence requires task_id`);
     const data = (raw.data && typeof raw.data === 'object' ? raw.data : {}) as Record<string, unknown>;
+    // the work item's RESULT diff (harness PublishResult) has no task: subject = work item (reviews: change set `wi:<id>`)
+    if (!taskId && kind === 'workspace_diff' && str(raw.work_item_id)) return this.workItemResultDiff(tenantId, raw, data, scope);
+    if (!taskId) throw new PlatformError('BAD_INPUT', `${kind} evidence requires task_id`);
     const producer = { principal: 'system:harness', ...(str(raw.agent_run_id) ? { agentRunId: str(raw.agent_run_id) } : {}), ...(str(data.tool_call_id) ? { toolCallId: str(data.tool_call_id) } : {}) };
     const environment = { ...(str(data.attestation_digest) ? { sandboxAttestation: str(data.attestation_digest) } : {}), ...(str(data.base_commit) ? { commit: str(data.base_commit) } : {}), runner: `harness:${str(raw.session_id)}` };
     const results = new Set(['passed', 'failed', 'skipped', 'not_run', 'blocked', 'waived']);
@@ -338,15 +387,28 @@ export class PlatformGrpcServer {
     const base = { tenantId: str(scope.tenantId), projectId: str(scope.projectId) || 'unknown', subject: { kind: 'task', id: taskId }, producer, environment, links, confidence: 'observed' as const, authority: 'our_run' as const };
     const bind: Array<{ kind: string; id: string; role: 'proof' | 'supporting' }> = [];
     if (kind === 'check_result') {
-      const checkId = str(data.check_id); const res = str(data.result).toLowerCase();
-      const result = (res === 'pass' || res === 'ok' ? 'passed' : results.has(res) ? res : 'failed') as 'passed';
+      const checkId = str(data.check_id); const res = str(data.result).toLowerCase().replace(/[\s-]+/g, '_');
+      const method = checkMethod(checkId);
+      // `not_applicable`: the harness found no such tool configured in the repository (e.g. no type checker). Recorded
+      // as `skipped` + params.not_applicable; gates accept it ONLY for lint/typecheck (gates.ts NOT_APPLICABLE_METHODS).
+      const notApplicable = res === 'not_applicable' || res === 'n/a' || res === 'na';
+      const result = (notApplicable ? 'skipped' : res === 'pass' || res === 'ok' ? 'passed' : results.has(res) ? res : 'failed') as 'passed';
       bind.push({ kind: TargetKind.TASK, id: taskId, role: 'proof' });
       const ac = checkId.includes(':') ? checkId.slice(checkId.indexOf(':') + 1) : '';
-      if (ac) {
+      if (ac || TASK_WIDE_AC_PROOF_METHODS.has(method)) {
         const subject = await this.d.evidence.subjectForTask(tenantId, taskId).catch(() => undefined);
-        if (subject?.specId && subject.acceptanceCriteria.some((a) => a.acId === ac)) bind.push({ kind: TargetKind.AC, id: `${subject.specId}:${ac}`, role: 'proof' });
+        if (subject?.specId) {
+          // `<check>:<AC>` proves that AC; a task-level integration/api/e2e run (T2+ base check `integration`, no AC
+          // suffix) exercises the task's whole change, so it is bound to every AC of the task (else G3 at T2+ never
+          // reached the tier's P3 floor). A failing run then fails those ACs too — as it should.
+          const targets = ac ? subject.acceptanceCriteria.filter((a) => a.acId === ac) : subject.acceptanceCriteria;
+          for (const a of targets) bind.push({ kind: TargetKind.AC, id: `${subject.specId}:${a.acId}`, role: 'proof' });
+        }
       }
-      return { input: { ...base, operation: `check:${checkId}`, method: checkMethod(checkId), params: { check_id: checkId, capability: str(data.capability) }, result, summary: JSON.stringify({ kind, ...data }).slice(0, 2000) }, bind };
+      return {
+        input: { ...base, operation: `check:${checkId}`, method, params: { check_id: checkId, capability: str(data.capability), ...(notApplicable ? { not_applicable: true, reason: str(data.reason) || str(data.summary) || 'no tool configured in the repository' } : {}) },
+          result, summary: JSON.stringify({ kind, ...data }).slice(0, 2000) }, bind,
+      };
     }
     if (kind === 'workspace_diff') {
       // reviews: the task workspace `git diff` is stored as a CAS artifact (the change set source for Code & Reviews)
@@ -360,6 +422,31 @@ export class PlatformGrpcServer {
     const result = kind === 'entropy_report' ? (data.within_thresholds === false ? 'failed' : 'passed') : 'passed';
     bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
     return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}), summary: JSON.stringify(data).slice(0, 2000) }, bind };
+  }
+
+  /**
+   * Work-item result diff: `{kind:'workspace_diff', produced_by:'harness', work_item_id, data:{unified_diff, head_commit,
+   * base_commit, changed_files, branch, truncated}}` → evidence (subject = work item, diff as CAS artifact) bound to the
+   * work item as supporting. The reviews hook turns it into the change set `harness` / `wi:<workItemId>`.
+   */
+  private async workItemResultDiff(tenantId: string, raw: Record<string, unknown>, data: Record<string, unknown>, scope: Scope): Promise<{ input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'supporting' }> }> {
+    const workItemId = str(raw.work_item_id);
+    const text = typeof data.unified_diff === 'string' ? data.unified_diff : '';
+    const ref = await this.d.evidence.storeArtifact(tenantId, Buffer.from(text, 'utf8'), { contentType: 'text/x-diff' });
+    const files = Array.isArray(data.changed_files) ? data.changed_files.map(String) : [];
+    const head = str(data.head_commit); const baseCommit = str(data.base_commit);
+    return {
+      input: {
+        tenantId: str(scope.tenantId), projectId: str(scope.projectId) || 'unknown', subject: { kind: 'work_item', id: workItemId }, operation: 'workspace_diff', method: 'workspace_diff',
+        producer: { principal: 'system:harness', ...(str(raw.agent_run_id) ? { agentRunId: str(raw.agent_run_id) } : {}) },
+        environment: { ...(head || baseCommit ? { commit: head || baseCommit } : {}), runner: `harness:${str(raw.session_id) || 'publish'}` },
+        links: [`work_item:${workItemId}`, ...(head ? [`commit:${head}`] : []), `at:${str(raw.at)}`],
+        params: { kind: 'workspace_diff', scope: 'work_item', diff_sha256: ref.sha256, head_commit: head, base_commit: baseCommit, changed_files: files, files: files.length, branch: str(data.branch), truncated: data.truncated === true },
+        result: 'passed', confidence: 'observed', authority: 'our_run', artifacts: [{ role: 'supporting', sha256: ref.sha256, contentType: 'text/x-diff' }],
+        summary: `work item result diff: ${files.length} file(s)${head ? ` @ ${head.slice(0, 12)}` : ''}${data.truncated === true ? ' (truncated)' : ''}`,
+      },
+      bind: [{ kind: TargetKind.WORK_ITEM, id: workItemId, role: 'supporting' }],
+    };
   }
 
   private toEvidenceInput(raw: Record<string, unknown>, scope: Scope): { input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'proof' | 'verification' | 'supporting' | 'baseline' | 'counterevidence' }> } {

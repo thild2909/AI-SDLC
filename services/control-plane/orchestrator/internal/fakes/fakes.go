@@ -51,7 +51,9 @@ type graphSim struct {
 	status     string
 	nodes      map[string]string // task → status
 	outcome    map[string]string
-	asked      map[string]bool
+	asked      map[string]int    // task → needs_input rounds answered
+	kind       map[string]string // task → input kind of its open needs_input
+	inbox      map[string]string // task → Inbox item the fake harness opened for its open needs_input
 	tokens     map[string]int64
 	hold       int
 	advances   int
@@ -71,9 +73,19 @@ type World struct {
 	Plan          *aiv1.WorkPlan
 	NeedsInput    map[string]string // task → question asked once by the graph before leasing
 	HoldUntil     map[string]int    // task → stays pending until the graph advanced this many times
-	PauseOnce     map[string]bool   // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
-	RunningPolls  int               // GetGraphRun reports "running" this many times after each run/resume
-	GraphFailOnce bool              // first RunFeatureGraph returns status "failed"
+	// NeedsInputKind: task → input kind the graph reports for its needs_input (approval | escalation | session_approval)
+	NeedsInputKind map[string]string
+	// NeedsInputInbox: task → the fake harness opens an Inbox escalation item for its needs_input (reported on the node)
+	NeedsInputInbox map[string]bool
+	// NeedsInputTimes: task → how many times it asks (default 1)
+	NeedsInputTimes map[string]int
+	// GraphAnswers records the resume answers per task
+	GraphAnswers map[string][]map[string]any
+	// task → its next "recovering" transition is refused with STALE_FENCING_TOKEN (the lease was superseded meanwhile)
+	StaleOnRecover map[string]bool
+	PauseOnce      map[string]bool // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
+	RunningPolls   int             // GetGraphRun reports "running" this many times after each run/resume
+	GraphFailOnce  bool            // first RunFeatureGraph returns status "failed"
 	// GraphFailReason replaces the failed run's interrupt reason ("node crashed") when set.
 	GraphFailReason string
 	// PlanScript: PlanWork call n (0-based) returns PlanScript[n] when present, else Plan (re-planning tests).
@@ -117,7 +129,7 @@ type World struct {
 func NewWorld(tier commonv1.RiskTier) *World {
 	w := &World{
 		Tier: tier, MaxAutonomy: commonv1.AutonomyLevel_AUTONOMY_LEVEL_L2, G1Pass: true, ReleasePass: true,
-		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
+		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, NeedsInputKind: map[string]string{}, NeedsInputInbox: map[string]bool{}, NeedsInputTimes: map[string]int{}, GraphAnswers: map[string][]map[string]any{}, StaleOnRecover: map[string]bool{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
 		GateEvals: map[string]int{}, lastGates: map[string]*platformv1.GatesResult{}, leases: map[string]*lease{}, graphs: map[string]*graphSim{},
 	}
 	w.Spec = &aiv1.SpecDraft{
@@ -307,7 +319,7 @@ func (s Graph) RunFeatureGraph(_ context.Context, r *aiv1.RunGraphRequest) (*aiv
 		g = s.W.graphs[thread]
 	}
 	if g == nil {
-		g = &graphSim{thread: thread, plan: r.GetPlan(), nodes: map[string]string{}, outcome: map[string]string{}, asked: map[string]bool{}, tokens: map[string]int64{}}
+		g = &graphSim{thread: thread, plan: r.GetPlan(), nodes: map[string]string{}, outcome: map[string]string{}, asked: map[string]int{}, kind: map[string]string{}, inbox: map[string]string{}, tokens: map[string]int64{}}
 		for _, t := range r.GetPlan().GetTasks() {
 			g.nodes[t.GetId()] = "pending"
 		}
@@ -381,11 +393,17 @@ func (s Graph) ResumeGraph(_ context.Context, r *aiv1.ResumeGraphRequest) (*aiv1
 			g.nodes[task] = "pending"
 		}
 	}
-	for task := range asMap(in["answers"]) {
+	for task, v := range asMap(in["answers"]) {
 		if task == "_graph" {
 			continue
 		}
-		g.asked[task] = true
+		s.W.GraphAnswers[task] = append(s.W.GraphAnswers[task], asMap(v))
+		g.asked[task]++
+		delete(g.inbox, task)
+		if d, _ := asMap(v)["decision"].(string); d == "cancel" || (d == "rejected" && g.kind[task] == "approval") {
+			g.nodes[task], g.status = "cancelled", "cancelled"
+			return g.run(), nil
+		}
 		g.nodes[task] = "pending"
 	}
 	g.status = ""
@@ -413,9 +431,13 @@ func (w *World) advance(g *graphSim) {
 		if !ready || g.advances < w.HoldUntil[id] {
 			continue
 		}
-		if q, ok := w.NeedsInput[id]; ok && !g.asked[id] {
+		if q, ok := w.NeedsInput[id]; ok && g.asked[id] < max(1, w.NeedsInputTimes[id]) {
 			g.nodes[id] = "needs_input"
 			g.outcome[id] = q
+			g.kind[id] = w.NeedsInputKind[id]
+			if w.NeedsInputInbox[id] {
+				g.inbox[id] = Inbox{W: w}.add("escalation", "escalation", "task-"+id, "", q, 0).GetInboxItemId()
+			}
 			continue
 		}
 		g.nodes[id] = "lease_requested"
@@ -456,7 +478,14 @@ func (g *graphSim) run() *aiv1.GraphRun {
 		ids = append(ids, t.GetId())
 	}
 	for _, id := range ids {
-		r.Nodes = append(r.Nodes, &aiv1.GraphNodeResult{TaskId: id, Status: g.nodes[id], Outcome: g.outcome[id], EvidenceIds: []string{"ev-" + id}})
+		n := &aiv1.GraphNodeResult{TaskId: id, Status: g.nodes[id], Outcome: g.outcome[id], EvidenceIds: []string{"ev-" + id}}
+		if g.nodes[id] == "needs_input" {
+			n.InputKind, n.InboxItemId = g.kind[id], g.inbox[id]
+		}
+		if g.nodes[id] == "completed" {
+			n.HeadCommit = "head-" + id
+		}
+		r.Nodes = append(r.Nodes, n)
 	}
 	return r
 }
@@ -524,6 +553,11 @@ func (s Work) TransitionTask(_ context.Context, r *platformv1.TaskTransition) (*
 	last := s.W.lastGates[r.GetTaskId()]
 	passed := last != nil && last.GetAllPassed() && last.GetSummaryHash() == r.GetGateSummaryHash()
 	s.W.TaskTransitions = append(s.W.TaskTransitions, TaskTransitionRec{TaskID: r.GetTaskId(), To: r.GetTo(), Actor: r.GetActorKind(), Reason: r.GetReason(), GateHash: r.GetGateSummaryHash(), Token: r.GetFencingToken(), GatesPassedBefore: passed})
+	if r.GetTo() == "recovering" && s.W.StaleOnRecover[r.GetTaskId()] {
+		delete(s.W.StaleOnRecover, r.GetTaskId())
+		delete(s.W.leases, r.GetTaskId())
+		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_STALE_FENCING_TOKEN, Message: "stale fencing token (lease superseded)"}, nil
+	}
 	if r.GetTo() == "completed" && (r.GetActorKind() != "orchestrator" || r.GetGateSummaryHash() == "") {
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_POLICY_DENY, Message: "completed requires orchestrator + gate summary"}, nil
 	}

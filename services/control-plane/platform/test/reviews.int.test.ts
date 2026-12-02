@@ -119,6 +119,30 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
     expect(view.permissions).toMatchObject({ canApprove: false, canComment: true }); // ann is a member, T2 needs an approver
   });
 
+  it('work item RESULT diff (harness PublishResult, subject = work item) → change set harness / wi:<id>; idempotent on the same head', async () => {
+    const wiId = t2.wi.workItemId;
+    const result = async (diff: string, head: string) => {
+      const ref = await evidence.storeArtifact(A, Buffer.from(diff, 'utf8'), { contentType: 'text/x-diff' });
+      const ev = await evidence.record(A, {
+        tenantId: A, projectId: 'shop', subject: { kind: 'work_item', id: wiId }, operation: 'workspace_diff', method: 'workspace_diff',
+        params: { kind: 'workspace_diff', scope: 'work_item', diff_sha256: ref.sha256, head_commit: head, base_commit: 'base1', changed_files: ['src/api/users.ts'], branch: 'msn/wi' },
+        result: 'passed', confidence: 'observed', authority: 'our_run', environment: { commit: head }, producer: { principal: 'system:harness' }, artifacts: [{ role: 'supporting', sha256: ref.sha256, contentType: 'text/x-diff' }],
+      });
+      await evidence.bind(A, ev.evidenceId, { kind: TargetKind.WORK_ITEM, id: wiId }, 'supporting');
+      return ev;
+    };
+    const ev = await result(DIFF, 'head1');
+    const r = await svc.ingestWorkItemDiff(A, 'system:reviews', { workItemId: wiId, evidenceId: ev.evidenceId });
+    expect(r).toMatchObject({ created: true, revision: 1 });
+    expect(r.changeSet).toMatchObject({ source: 'harness', sourceRef: `wi:${wiId}`, workItemId: wiId, taskId: null, headCommit: 'head1', baseCommit: 'base1' });
+    // same head ⇒ the existing change set, no new revision (even when re-published with another diff rendering)
+    const again = await svc.ingestWorkItemDiff(A, 'system:reviews', { workItemId: wiId });
+    expect(again).toMatchObject({ newRevision: false, changeSet: { changeSetId: r.changeSet.changeSetId } });
+    await result(DIFF.replace('console.log(user);', 'console.debug(user);'), 'head2');
+    const next = await svc.ingestWorkItemDiff(A, 'system:reviews', { workItemId: wiId });
+    expect(next).toMatchObject({ newRevision: true, revision: 2, changeSet: { changeSetId: r.changeSet.changeSetId } });
+  });
+
   it('threads: anchored to a line on a side present in the diff; resolve and reopen; agents may comment', async () => {
     await expect(svc.openThread(A, ann, { changeSetId: csId, filePath: 'src/api/users.ts', line: 40, side: 'new', body: 'x' })).rejects.toMatchObject({ code: 'BAD_INPUT' });
     const t = await svc.openThread(A, ann, { changeSetId: csId, filePath: 'src/api/users.ts', line: 3, side: 'new', body: 'Why log the user?' });

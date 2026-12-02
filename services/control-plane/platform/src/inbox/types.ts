@@ -39,6 +39,12 @@ export const EscalationPayload = z.object({
   reason: z.string().min(1), source: EscalationSource, attributionId: z.string().optional(),
   options: z.array(QuestionOption).default([]), recommendedOptionId: z.string().optional(), escalatedFromItemId: z.string().optional(),
   diagnosis: z.record(z.unknown()).optional(),
+  /**
+   * Who escalated. `harness`: an in-session escalation (budget / turn limit / stall) — the orchestrator turns the same
+   * outcome into its own Inbox question for the graph node, so this item is informational for the workflow (nobody
+   * waits on its decision; autopilot never spends the work item's retry budget or cancels anything for it).
+   */
+  origin: z.enum(['harness', 'orchestrator', 'platform']).optional(),
 });
 export type EscalationPayload = z.infer<typeof EscalationPayload>;
 

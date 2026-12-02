@@ -24,6 +24,7 @@ import { registerReviews } from './registry.js';
 import { ReviewService, type ReviewActor } from './reviews.service.js';
 import * as S from './schemas.js';
 import { PgReviewStore } from './store.js';
+import { reviewReadiness } from './readiness.js';
 
 export const REVIEW_AGENT = Symbol('REVIEW_AGENT');
 export const REVIEW_PRS = Symbol('REVIEW_PRS');
@@ -112,20 +113,57 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
   }
   onEvent(e: DomainEvent) {
     const p = e.payload as { method?: string; subject?: { kind?: string; id?: string }; evidenceId?: string } | undefined;
-    if ((e.eventType !== 'evidence.created' && e.eventType !== 'evidence.version_bumped') || p?.method !== 'workspace_diff' || p.subject?.kind !== 'task' || !p.subject.id) return;
-    this.schedule(e.tenantId, p.subject.id, p.evidenceId, 1);
+    if ((e.eventType !== 'evidence.created' && e.eventType !== 'evidence.version_bumped') || p?.method !== 'workspace_diff' || !p.subject?.id) return;
+    if (p.subject.kind === 'work_item') { this.scheduleWorkItem(e.tenantId, p.subject.id, p.evidenceId, 1); return; }
+    if (p.subject.kind !== 'task') return;
+    let done!: () => void;
+    const deterministic = new Promise<void>((resolve) => { done = resolve; });
+    // EvaluateGates waits for this (reviews/readiness.ts): the gate evidence must exist before the task is verified
+    reviewReadiness.track(e.tenantId, p.subject.id, deterministic);
+    this.schedule(e.tenantId, p.subject.id, p.evidenceId, 1, done);
   }
-  private schedule(tenantId: string, taskId: string, evidenceId: string | undefined, attempt: number) {
+  /**
+   * Two phases: (1) the deterministic analyzers (skipLlm) record the check evidence the gates need — fast, awaited by
+   * EvaluateGates; (2) the LLM review runs afterwards and only ADDS its findings (no check evidence again: re-recording
+   * the same checks would supersede the evidence a passed gate relied on and turn it stale).
+   */
+  private schedule(tenantId: string, taskId: string, evidenceId: string | undefined, attempt: number, done: () => void) {
+    const h = setTimeout(() => {
+      this.pending.delete(h);
+      void (async () => {
+        let changeSetId: string | undefined;
+        try {
+          const r = await this.s.ingestHarnessDiff(tenantId, 'system:reviews', { taskId, ...(evidenceId ? { evidenceId } : {}) });
+          if (r.newRevision) {
+            changeSetId = r.changeSet.changeSetId;
+            await this.s.runAnalysis(tenantId, 'system:reviews', { changeSetId, skipLlm: true });
+          }
+        } catch (err) {
+          const code = (err as { code?: string }).code;
+          if (code === 'NOT_FOUND' && attempt < 5) { this.schedule(tenantId, taskId, evidenceId, attempt + 1, done); return; } // recording tx not committed yet
+          this.log.warn({ err: (err as Error).message, tenantId, taskId }, 'reviews: workspace diff ingestion failed');
+        }
+        done();
+        if (changeSetId) {
+          await this.s.runAnalysis(tenantId, 'system:reviews', { changeSetId, llmOnly: true })
+            .catch((err: unknown) => this.log.warn({ err: (err as Error).message, tenantId, taskId }, 'reviews: LLM review failed'));
+        }
+      })();
+    }, 200 * attempt);
+    this.pending.add(h);
+  }
+  /** Work-item result diff (harness PublishResult) → change set `harness` / `wi:<id>` + one review analysis. */
+  private scheduleWorkItem(tenantId: string, workItemId: string, evidenceId: string | undefined, attempt: number) {
     const h = setTimeout(() => {
       this.pending.delete(h);
       void (async () => {
         try {
-          const r = await this.s.ingestHarnessDiff(tenantId, 'system:reviews', { taskId, ...(evidenceId ? { evidenceId } : {}) });
+          const r = await this.s.ingestWorkItemDiff(tenantId, 'system:reviews', { workItemId, ...(evidenceId ? { evidenceId } : {}) });
           if (r.newRevision) await this.s.runAnalysis(tenantId, 'system:reviews', { changeSetId: r.changeSet.changeSetId });
         } catch (err) {
           const code = (err as { code?: string }).code;
-          if (code === 'NOT_FOUND' && attempt < 5) { this.schedule(tenantId, taskId, evidenceId, attempt + 1); return; } // recording tx not committed yet
-          this.log.warn({ err: (err as Error).message, tenantId, taskId }, 'reviews: workspace diff ingestion failed');
+          if (code === 'NOT_FOUND' && attempt < 5) { this.scheduleWorkItem(tenantId, workItemId, evidenceId, attempt + 1); return; } // recording tx not committed yet
+          this.log.warn({ err: (err as Error).message, tenantId, workItemId }, 'reviews: work item result diff ingestion failed');
         }
       })();
     }, 200 * attempt);

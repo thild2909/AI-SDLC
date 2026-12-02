@@ -149,7 +149,10 @@ export class WorkflowService {
       if (!chk.ok) throw new PlatformError(chk.error === 'ACTOR_NOT_ALLOWED' ? 'PERMISSION_DENIED' : 'BAD_INPUT', chk.message, chk.error, { from: task.status, to });
       const issuesToken = to === 'leased';
       if (tctx.actor.kind === 'harness' && (tctx.fencingToken === undefined || tctx.fencingToken <= 0)) throw new PlatformError('STALE_FENCING_TOKEN', 'harness transitions must carry a fencing token', 'STALE_FENCING_TOKEN');
-      if (!issuesToken && tctx.fencingToken !== undefined && tctx.fencingToken > 0 && TASK_ACTIVE.has(task.status)) await this.leases.validateFencing(tenantId, taskId, tctx.fencingToken, ctx);
+      if (!issuesToken && tctx.fencingToken !== undefined && tctx.fencingToken > 0 && TASK_ACTIVE.has(task.status)) {
+        // leaving execution with the lease's own (possibly expired) token is allowed: recovery after an outage must work
+        await this.leases.validateFencing(tenantId, taskId, tctx.fencingToken, ctx, { allowExpired: (to === 'recovering' || to === 'cancelled') && tctx.actor.kind !== 'harness' });
+      }
       const patch = taskTransitionEffects(task, to, tctx);
       const at = this.clock.now().toISOString();
       const updated = await this.store.updateTask(ctx, taskId, task.status, patch, at);

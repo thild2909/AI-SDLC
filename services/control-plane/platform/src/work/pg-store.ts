@@ -1,6 +1,6 @@
 /** PostgreSQL WorkStore (schema `work`, RLS via Db.withTenant). */
 import type { Db, SqlExecutor } from '../db/db.js';
-import type { SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowDescriptor } from '../common/contracts.js';
+import type { DecidedBy, RiskTier, SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowDescriptor } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { iso, json, optIso, optNum, optStr } from '../common/util.js';
@@ -88,6 +88,11 @@ export class PgWorkStore implements WorkStore {
   }
   async updateWorkItemStatus(ctx: TxContext, id: string, from: WorkItemStatus, to: WorkItemStatus, at: string) {
     return (await x(ctx).query('UPDATE work.work_items SET status = $3, updated_at = $4 WHERE work_item_id = $1 AND status = $2', [id, from, to, at])).rowCount === 1;
+  }
+
+  async setWorkItemRiskTier(ctx: TxContext, id: string, p: { tier: RiskTier; decidedBy: DecidedBy; at: string }) {
+    return (await x(ctx).query('UPDATE work.work_items SET risk_tier = $2, risk_decided_by = $3, updated_at = $4 WHERE work_item_id = $1',
+      [id, p.tier, p.decidedBy, p.at])).rowCount === 1;
   }
 
   async setWorkItemAutopilot(ctx: TxContext, id: string, p: AutopilotPatch) {

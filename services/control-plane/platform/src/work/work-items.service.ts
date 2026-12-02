@@ -84,6 +84,22 @@ export class WorkItemService {
    * Autopilot on/off (console Autonomous mode). `by` = principal ref of the caller; while on, inbox/autopilot.ts decides
    * the work item's Inbox items on behalf of `by`. A no-op change (already in that state) records nothing.
    */
+  /**
+   * The orchestrator re-assesses the risk tier at intake (Decision Plane over title + description); the work item
+   * then shows and is governed by that tier. Only ever RAISES the tier (a human override or a higher intake tier stays).
+   */
+  async raiseRiskTier(tenantId: string, workItemId: string, tier: RiskTier, decidedBy: DecidedBy, outer?: TxContext): Promise<boolean> {
+    return this.store.runInTx(tenantId, async (ctx) => {
+      const wi = await this.store.getWorkItem(ctx, workItemId);
+      if (!wi || compareRisk(tier, wi.riskTier) <= 0 || wi.riskDecidedBy === 'human') return false;
+      const at = this.clock.now().toISOString();
+      if (!(await this.store.setWorkItemRiskTier(ctx, workItemId, { tier, decidedBy, at }))) return false;
+      await this.events.emit({ eventType: 'work_item.risk_raised', tenantId, projectId: wi.projectId, workItemId, actor: 'orchestrator',
+        payload: { from: wi.riskTier, to: tier, decidedBy } }, ctx);
+      return true;
+    }, outer);
+  }
+
   setAutopilot(tenantId: string, workItemId: string, enabled: boolean, by: string, actor: Actor, outer?: TxContext): Promise<WorkItemRecord> {
     return this.store.runInTx(tenantId, async (ctx) => {
       const wi = await this.store.getWorkItem(ctx, workItemId);

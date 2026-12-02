@@ -28,7 +28,7 @@ func platformCtx(ctx workflow.Context) workflow.Context {
 
 // aiCtx: cognition calls (LLM-backed, slower; idempotent by request content).
 func aiCtx(ctx workflow.Context) workflow.Context {
-	return workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 5 * time.Minute, RetryPolicy: retry(5, 2*time.Minute)})
+	return workflow.WithActivityOptions(ctx, workflow.ActivityOptions{StartToCloseTimeout: 12 * time.Minute, RetryPolicy: retry(5, 2*time.Minute)}) // DraftSpec self-revises (up to 3 drafts + replays on a frontier model)
 }
 
 // graphAwaitCtx: long-running poll with heartbeats; a lost worker is detected within HeartbeatTimeout.

@@ -23,6 +23,7 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/config"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/hooks"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/loop"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/relay"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/router"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/service"
@@ -163,7 +164,7 @@ func run(log *slog.Logger) error {
 			log.Warn("MSN_HARNESS_DISABLED_HOOKS: protected, fail-closed or unknown hooks are never disabled", "refused", refused)
 		}
 	}
-	rt :=router.New(router.Config{AllowedModels: cfg.AllowedModels})
+	rt := router.New(router.Config{AllowedModels: cfg.AllowedModels})
 	var roleSchemas map[string]string
 	if cfg.AgentRolesDir != "" {
 		if roleSchemas, err = loop.LoadRoleOutputSchemas(cfg.AgentRolesDir); err != nil {
@@ -177,8 +178,10 @@ func run(log *slog.Logger) error {
 	svc := service.New(service.Options{SCM: scm, AllowUnhookedWrites: cfg.AllowUnhookedWrites, RunnerID: cfg.RunnerID, HarnessVersion: cfg.Version, MaxSessions: cfg.MaxSessions, AllowMock: cfg.AllowMock, ContractMock: cfg.MockScript == "contract", InitWorkspaceGit: cfg.WorkspaceGit,
 		DefaultAdapter: cfg.DefaultAdapter, DefaultProfile: cfg.DefaultProfile, PolicyBundleHash: cfg.PolicyBundleHash, Images: cfg.Images,
 		WorkspaceRoot: cfg.WorkspaceRoot, EgressProxyURL: cfg.EgressProxyURL, EgressDefaults: cfg.EgressDefaults, HookPublicURL: cfg.HookPublicURL,
+		NativeApprovalWait:   cfg.NativeApprovalWait,
+		Relay:                &relay.Minter{GatewayURL: cfg.ModelGatewayURL, ServiceToken: cfg.ModelGatewayToken, PublicURL: cfg.ModelRelayPublicURL},
 		CheckpointEveryTurns: cfg.CheckpointEvery, InterruptGrace: cfg.InterruptGrace, RoleOutputSchemas: roleSchemas},
-		store, sm, mgr, svcs, rt, engine, service.DefaultExecutorFactory(cfg.ClaudeBin, cfg.CodexBin, cfg.AllowMock, nil), log)
+		store, sm, mgr, svcs, rt, engine, service.DefaultExecutorFactory(cfg.ClaudeBin, cfg.CodexBin, cfg.AllowMock, cfg.AdapterPrices), log)
 
 	// ---- gRPC
 	lis, err := net.Listen("tcp", fmt.Sprintf(":%d", cfg.GRPCPort))
@@ -199,7 +202,9 @@ func run(log *slog.Logger) error {
 	// ---- metrics + probes
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", promhttp.HandlerFor(svc.Metrics.Registry, promhttp.HandlerOpts{}))
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	// work item result download (git bundle of refs/heads/wi/<id>); the shared service token guards it when set
+	mux.Handle("/v1/results/", svc.ResultBundleHandler(os.Getenv("MSN_GRPC_TOKEN")))
+	mux.HandleFunc("/healthz",func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		cctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()

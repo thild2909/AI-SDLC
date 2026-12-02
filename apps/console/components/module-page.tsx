@@ -11,21 +11,21 @@ export interface Capability { title: string; detail: string; Icon?: LucideIcon }
 /** `Icon` is accepted for callers' sake but no longer drawn: page headers are text-only (ChatGPT/OpenAI style). */
 export function ModuleHeader({ layer, title, subtitle, actions }: { layer: string; title: string; subtitle: string; Icon: LucideIcon; actions?: ReactNode }) {
   return (
-    <header className="mb-8 flex flex-wrap items-start gap-4">
-            <div className="min-w-0 flex-1">
+    <header className="mb-8 flex flex-wrap items-end gap-x-6 gap-y-3 border-b border-line pb-5 dark:border-line-dark">
+      <div className="min-w-0 flex-1">
         <p className="eyebrow">{layer}</p>
-        <h1 className="mt-0.5">{title}</h1>
-        <p className="muted mt-1 max-w-3xl text-sm">{subtitle}</p>
+        <h1 className="mt-1">{title}</h1>
+        <p className="muted mt-1.5 max-w-[72ch] text-sm leading-6">{subtitle}</p>
       </div>
-      {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }
 
 export function NotConnected({ children }: { children: ReactNode }) {
   return (
-    <div role="status" className="mb-6 flex gap-3 rounded-xl bg-sidebar p-4 text-sm dark:border-line-dark dark:bg-sidebar-dark">
-      <CircleDashed className="mt-0.5 size-4 shrink-0 text-zinc-500" aria-hidden />
+    <div role="status" className="mb-6 flex gap-3 rounded-xl border border-dashed border-zinc-300 bg-canvas p-4 text-sm leading-6 dark:border-line-dark dark:bg-canvas-dark">
+      <CircleDashed className="mt-[3px] size-4 shrink-0 text-zinc-500" aria-hidden />
       <div>{children}</div>
     </div>
   );
@@ -39,7 +39,7 @@ export function CapabilityGrid({ title, items }: { title: string; items: Capabil
         {items.map((c) => (
           <li key={c.title} className="panel p-4">
             {c.Icon ? <span className="icon-tile mb-4"><c.Icon className="size-[18px]" strokeWidth={1.75} aria-hidden /></span> : null}
-            <p className="text-[15px] font-medium">{c.title}</p>
+            <p className="font-display text-[15px] font-semibold">{c.title}</p>
             <p className="muted mt-1 text-sm leading-relaxed">{c.detail}</p>
           </li>
         ))}
@@ -55,7 +55,7 @@ export function RelatedLinks({ links }: { links: { href: string; label: string; 
       <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {links.map((l) => (
           <li key={l.href}>
-            <Link href={l.href} className="panel group flex items-center gap-3 p-4 text-inherit no-underline transition-colors hover:bg-sidebar hover:no-underline dark:hover:bg-sidebar-dark">
+            <Link href={l.href} className="panel group flex items-center gap-3 p-4 text-inherit no-underline transition-colors hover:border-zinc-300 hover:no-underline dark:hover:border-zinc-700">
               <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{l.label}</span><span className="muted block text-xs">{l.detail}</span></span>
               <ArrowRight className="size-4 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-ink dark:group-hover:text-white" aria-hidden />
             </Link>

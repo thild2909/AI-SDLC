@@ -99,7 +99,13 @@ export class PolicyEngine {
     }
   }
 
-  async evaluate(phase: PolicyPhase, ctx: PolicyContext): Promise<PolicyEvaluation> {
+  /** `opts.hold: false` — an `ask` holds no session-state updates (re-evaluation of a call whose approval is pending: the
+   * first ask already holds them, resolved by resolveAsk on the decision; holding again per poll only leaked rows). */
+  async evaluate(phase: PolicyPhase, ctx: PolicyContext, opts: { hold?: boolean } = {}): Promise<PolicyEvaluation> {
+    return this.evaluateInner(phase, ctx, opts.hold !== false);
+  }
+
+  private async evaluateInner(phase: PolicyPhase, ctx: PolicyContext, hold: boolean): Promise<PolicyEvaluation> {
     const failClosed = FAIL_CLOSED_PHASES.has(phase);
     const state = await this.stateStore.get(ctx.tenantId, ctx.sessionId);
     const policies = this.applicable(phase, ctx);
@@ -108,7 +114,7 @@ export class PolicyEngine {
     if (ctx.command !== undefined) {
       const a = await this.analyze(ctx);
       // a command that cannot be analysed is never executed, whatever the phase
-      if (!a.ok) return this.finish(phase, ctx, state, { verdict: 'deny', decidedBy: 'system', deciding: ['engine.shell-analysis'], reason: a.reason, labels: [a.label], updates: [], content: ctx.content, errors: [] });
+      if (!a.ok) return this.finish(phase, ctx, state, hold, { verdict: 'deny', decidedBy: 'system', deciding: ['engine.shell-analysis'], reason: a.reason, labels: [a.label], updates: [], content: ctx.content, errors: [] });
       shell = a.shell;
     }
     const base: PolicyInput = { phase, ctx, state: freeze(state), content: ctx.content, ...(shell ? { shell } : {}) };
@@ -130,9 +136,9 @@ export class PolicyEngine {
     const withShell = shell ? { shell } : {};
 
     const fc = passes.find((p) => p.failClosed)?.failClosed;
-    if (fc) return this.finish(phase, ctx, state, { verdict: 'deny', decidedBy: 'system', deciding: [fc.policyId], reason: `policy ${fc.policyId} failed in fail-closed phase ${phase}: ${fc.message}`, labels: ['policy:error', ...compound], updates: [], content: ctx.content, errors: [...errors, fc], ...withShell });
+    if (fc) return this.finish(phase, ctx, state, hold, { verdict: 'deny', decidedBy: 'system', deciding: [fc.policyId], reason: `policy ${fc.policyId} failed in fail-closed phase ${phase}: ${fc.message}`, labels: ['policy:error', ...compound], updates: [], content: ctx.content, errors: [...errors, fc], ...withShell });
     const denyHit = passes.find((p) => p.deny)?.deny;
-    if (denyHit) return this.finish(phase, ctx, state, { verdict: 'deny', decidedBy: denyHit.outcome.decidedBy ?? 'rule', deciding: [denyHit.policy.id], reason: denyHit.outcome.reason, labels: [...new Set([...(denyHit.outcome.labels ?? []), ...compound])], updates: denyHit.outcome.stateUpdates ?? [], content: ctx.content, errors, ...withShell });
+    if (denyHit) return this.finish(phase, ctx, state, hold, { verdict: 'deny', decidedBy: denyHit.outcome.decidedBy ?? 'rule', deciding: [denyHit.policy.id], reason: denyHit.outcome.reason, labels: [...new Set([...(denyHit.outcome.labels ?? []), ...compound])], updates: denyHit.outcome.stateUpdates ?? [], content: ctx.content, errors, ...withShell });
 
     const hits = passes.flatMap((p) => p.hits);
     const content = passA.content;
@@ -141,14 +147,14 @@ export class PolicyEngine {
     const common = { content, errors, updates, ...withShell };
     const pick = (v: PolicyVerdict) => hits.filter((h) => h.outcome.verdict === v);
     const asks = pick('ask');
-    if (asks.length) return this.finish(phase, ctx, state, { verdict: 'ask', decidedBy: decidedByOf(asks), deciding: [...new Set(asks.map((h) => h.policy.id))], reason: asks.map((h) => h.outcome.reason).join('; '), labels: [...labelsOf(hits), ...compound], ...common });
-    if (this.o.compoundCommandFloor === 'ask' && shell?.compound) return this.finish(phase, ctx, state, { verdict: 'ask', decidedBy: 'rule', deciding: ['engine.compound-floor'], reason: 'compound shell commands require approval (compound floor)', labels: [...labelsOf(hits), ...compound], ...common });
+    if (asks.length) return this.finish(phase, ctx, state, hold, { verdict: 'ask', decidedBy: decidedByOf(asks), deciding: [...new Set(asks.map((h) => h.policy.id))], reason: asks.map((h) => h.outcome.reason).join('; '), labels: [...labelsOf(hits), ...compound], ...common });
+    if (this.o.compoundCommandFloor === 'ask' && shell?.compound) return this.finish(phase, ctx, state, hold, { verdict: 'ask', decidedBy: 'rule', deciding: ['engine.compound-floor'], reason: 'compound shell commands require approval (compound floor)', labels: [...labelsOf(hits), ...compound], ...common });
     const transforms = pick('transform');
-    if (transforms.length) return this.finish(phase, ctx, state, { verdict: 'transform', decidedBy: decidedByOf(transforms), deciding: [...new Set(transforms.map((h) => h.policy.id))], reason: transforms.map((h) => h.outcome.reason).join('; '), labels: [...labelsOf(hits), ...compound], ...common });
+    if (transforms.length) return this.finish(phase, ctx, state, hold, { verdict: 'transform', decidedBy: decidedByOf(transforms), deciding: [...new Set(transforms.map((h) => h.policy.id))], reason: transforms.map((h) => h.outcome.reason).join('; '), labels: [...labelsOf(hits), ...compound], ...common });
     const allows = pick('allow');
-    if (allows.length) return this.finish(phase, ctx, state, { verdict: 'allow', decidedBy: decidedByOf(allows), deciding: [...new Set(allows.map((h) => h.policy.id))], reason: allows.map((h) => h.outcome.reason).join('; '), labels: [...labelsOf(hits), ...compound], ...common });
+    if (allows.length) return this.finish(phase, ctx, state, hold, { verdict: 'allow', decidedBy: decidedByOf(allows), deciding: [...new Set(allows.map((h) => h.policy.id))], reason: allows.map((h) => h.outcome.reason).join('; '), labels: [...labelsOf(hits), ...compound], ...common });
     const dv = this.o.defaultVerdict ?? 'allow';
-    return this.finish(phase, ctx, state, { verdict: dv, decidedBy: 'system', deciding: [], reason: `no applicable policy; default ${dv}`, labels: compound, ...common });
+    return this.finish(phase, ctx, state, hold, { verdict: dv, decidedBy: 'system', deciding: [], reason: `no applicable policy; default ${dv}`, labels: compound, ...common });
   }
 
   /** Approved ⇒ held updates committed; rejected ⇒ discarded (no trace). A human decision is logged either way. */
@@ -189,15 +195,17 @@ export class PolicyEngine {
     return res;
   }
 
-  private async finish(phase: PolicyPhase, ctx: PolicyContext, state: SessionState, r: Final): Promise<PolicyEvaluation> {
+  private async finish(phase: PolicyPhase, ctx: PolicyContext, state: SessionState, hold: boolean, r: Final): Promise<PolicyEvaluation> {
     const decisionId = newId('pd');
     let finalState = state;
     let held = false;
     if (r.verdict === 'deny') {
       finalState = await this.stateStore.apply(ctx.tenantId, ctx.sessionId, [...r.updates, { op: 'incr', counter: 'denials', by: 1 }, { op: 'risk', delta: this.o.denialRisk ?? 10, reason: 'policy denial' }]);
     } else if (r.verdict === 'ask') {
-      await this.stateStore.hold({ decisionId, tenantId: ctx.tenantId, sessionId: ctx.sessionId, updates: r.updates });
-      held = true;
+      if (hold) {
+        await this.stateStore.hold({ decisionId, tenantId: ctx.tenantId, sessionId: ctx.sessionId, updates: r.updates });
+        held = true;
+      }
       finalState = applyStateUpdates(state, r.updates); // projected, not committed
     } else if (r.updates.length) {
       finalState = await this.stateStore.apply(ctx.tenantId, ctx.sessionId, r.updates);

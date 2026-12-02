@@ -77,6 +77,11 @@ class HarnessServiceStub:
                 request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.SerializeToString,
                 response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.TaskOutcome.FromString,
                 _registered_method=True)
+        self.PublishResult = channel.unary_unary(
+                '/msn.harness.v1.HarnessService/PublishResult',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultRequest.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultResponse.FromString,
+                _registered_method=True)
 
 
 class HarnessServiceServicer:
@@ -136,6 +141,15 @@ class HarnessServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def PublishResult(self, request, context):
+        """Publish a finished work item's result: merge the task heads (in order) into refs/heads/wi/<work item> of the work
+        item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
+        Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HarnessServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -178,6 +192,11 @@ def add_HarnessServiceServicer_to_server(servicer, server):
                     servicer.AwaitOutcome,
                     request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.FromString,
                     response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.TaskOutcome.SerializeToString,
+            ),
+            'PublishResult': grpc.unary_unary_rpc_method_handler(
+                    servicer.PublishResult,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultRequest.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -399,6 +418,33 @@ class HarnessService:
             '/msn.harness.v1.HarnessService/AwaitOutcome',
             msn_dot_harness_dot_v1_dot_harness__pb2.SessionRef.SerializeToString,
             msn_dot_harness_dot_v1_dot_harness__pb2.TaskOutcome.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PublishResult(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessService/PublishResult',
+            msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultRequest.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultResponse.FromString,
             options,
             channel_credentials,
             insecure,

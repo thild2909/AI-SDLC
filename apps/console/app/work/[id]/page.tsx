@@ -23,16 +23,17 @@ import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 import { TERMINAL } from '@/lib/timeline';
 import { STAGE_LABEL, nowState, questionsSignature, type NowTone, type WorkStatus } from '@/lib/work';
+import { ResultSection } from './result-section';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Work item' };
 
 const KIND_ICON: Record<string, LucideIcon> = { feature: PackagePlus, bug: Bug, refactor: Repeat2, chore: Wrench, spike: FlaskConical, incident: Siren };
 const NOW_TONE: Record<NowTone, string> = {
-  person: 'border-amber-500 dark:border-amber-400',
-  agents: 'border-brand-600 dark:border-brand-400',
-  done: 'border-emerald-600 dark:border-emerald-400',
-  stopped: 'border-zinc-400 dark:border-zinc-500',
+  person: 'border-l-amber-500 dark:border-l-amber-400',
+  agents: 'border-l-brand-600 dark:border-l-brand-400',
+  done: 'border-l-emerald-600 dark:border-l-emerald-400',
+  stopped: 'border-l-zinc-400 dark:border-l-zinc-500',
 };
 const RISK_TEXT: Record<string, string> = { T2: 'text-amber-700 dark:text-amber-400', T3: 'text-red-700 dark:text-red-400', T4: 'font-semibold text-red-700 dark:text-red-400' };
 const SPEC_STATUS: Record<string, string> = { draft: 'draft', in_review: 'in review', approved: 'approved', superseded: 'superseded', rejected: 'rejected' };
@@ -83,6 +84,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
     { href: '#plan', label: 'Plan', state: !plan ? 'not planned' : !plan.ok ? 'unavailable' : plan.data.approval ? 'approved' : <span className="text-amber-700 dark:text-amber-400">needs approval</span> },
     { href: '#architecture', label: 'Architecture', state: '' },
     { href: '#tasks', label: 'Tasks', state: w.tasks.length ? `${tasksDone} of ${w.tasks.length} done` : 'none yet' },
+    { href: '#result', label: 'Result', state: w.status === 'done' ? 'delivered' : '' },
   ];
 
   return (
@@ -92,10 +94,12 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
 
       <BackLink href="/work" label="Work items" trail={[{ href: `/work?projectId=${encodeURIComponent(w.projectId)}`, label: projectName }]} />
 
-      <header className="mb-8 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+      <header className="mb-6 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0 max-w-3xl">
-          <p className="mb-2 flex items-center gap-1.5 text-sm text-zinc-500 dark:text-zinc-400"><Icon className="size-4" strokeWidth={1.75} aria-hidden />{humanize(w.kind)}</p>
-          <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-balance">{w.title}</h1>
+          <p className="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 dark:bg-hover-dark dark:text-zinc-200"><Icon className="size-3.5" strokeWidth={2} aria-hidden />{humanize(w.kind)}</span>
+          </p>
+          <h1 className="text-[24px] leading-tight text-balance sm:text-[28px]">{w.title}</h1>
           {lead ? <p className="mt-3 max-w-[68ch] text-[15px] leading-7 text-zinc-700 dark:text-zinc-300">{lead}</p> : null}
           {rest.length ? (
             <details className="mt-2 max-w-[68ch] text-[15px] leading-7 text-zinc-700 dark:text-zinc-300">
@@ -109,14 +113,14 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
 
       <LifecycleRail transitions={w.timeline} current={w.status} />
 
-      <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_17rem]">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_17rem] lg:gap-10">
         <div className="min-w-0 space-y-12">
           {/* ── Now ── */}
-          <section aria-labelledby="h-now" className={`border-l-[3px] pl-5 ${NOW_TONE[now.tone]}`}>
-            <h2 id="h-now" className="text-lg font-semibold">{now.headline}</h2>
+          <section aria-labelledby="h-now" className={`panel border-l-[3px] px-5 py-4 ${NOW_TONE[now.tone]}`}>
+            <h2 id="h-now" className="text-[17px] leading-7">{now.headline}</h2>
             {now.detail ? <p className="muted mt-1 text-sm">{now.detail}</p> : null}
             {waiting.length ? (
-              <ul className="mt-4 space-y-5">
+              <ul className="mt-4 space-y-5 border-t border-line pt-4 dark:border-line-dark">
                 {waiting.map((i) => {
                   const mine = i.kind === 'approval' && me !== null && i.approval.requestedBy.endsWith(`:${me}`);
                   const mayApprove = i.kind === 'approval' && approver && (!mine || requesterMayApprove(i.approval.action, i.package.riskTier));
@@ -181,10 +185,10 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
 
                   <div>
                     <h3 className="mb-3">Acceptance criteria</h3>
-                    <ol className="divide-y divide-zinc-100 border-y border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
+                    <ol className="panel divide-y divide-line overflow-hidden dark:divide-line-dark">
                       {spec.data.body.acceptanceCriteria.map((ac) => (
-                        <li key={ac.acId} className="grid gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[4.5rem_minmax(0,1fr)_11rem]">
-                          <span className="font-mono text-xs text-zinc-500 sm:pt-0.5 dark:text-zinc-400">{ac.acId}</span>
+                        <li key={ac.acId} className="grid gap-x-4 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[4.5rem_minmax(0,1fr)_11rem]">
+                          <span className="w-fit self-start rounded bg-zinc-100 px-1.5 font-mono text-xs leading-5 text-zinc-600 dark:bg-hover-dark dark:text-zinc-300">{ac.acId}</span>
                           <div className="min-w-0">
                             <p>{ac.statement}</p>
                             {ac.given || ac.when || ac.then ? (
@@ -278,11 +282,16 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
           <Block id="tasks" title="Agent tasks" note={w.tasks.length ? `${tasksDone} of ${w.tasks.length} done` : null}>
             <LiveTasks workItemId={w.workItemId} initial={w.tasks} canSteer={writer} />
           </Block>
+
+          {/* ── Result ── */}
+          <Block id="result" title="Result" note={w.status === 'done' ? 'what the agents delivered' : null}>
+            <ResultSection client={client} workItemId={w.workItemId} status={w.status} tasks={w.tasks} canWrite={writer} />
+          </Block>
         </div>
 
         {/* ── Facts + outline ── */}
-        <aside className="order-first space-y-8 text-sm lg:order-none lg:sticky lg:top-8 lg:self-start">
-          <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5">
+        <aside className="order-first space-y-6 text-sm lg:order-none lg:sticky lg:top-8 lg:self-start">
+          <dl className="panel grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 p-4">
             <dt className="muted">Stage</dt><dd>{STAGE_LABEL[w.status as WorkStatus] ?? humanize(w.status)}</dd>
             <dt className="muted">Risk</dt>
             <dd><span className={RISK_TEXT[w.riskTier] ?? ''}>{w.riskTier}</span> <span className="muted">set by {humanize(w.riskDecidedBy).toLowerCase()}</span></dd>
@@ -295,11 +304,11 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
           </dl>
 
           <nav aria-label="On this page" className="hidden lg:block">
-            <p className="muted mb-2 text-xs">On this page</p>
-            <ul className="space-y-1">
+            <p className="eyebrow mb-2 px-2">On this page</p>
+            <ul className="space-y-px border-l border-line dark:border-line-dark">
               {outline.map((o) => (
                 <li key={o.href}>
-                  <a href={o.href} className="flex items-baseline justify-between gap-3 rounded-md px-2 py-1 text-ink no-underline hover:bg-hover hover:no-underline dark:text-zinc-100 dark:hover:bg-hover-dark">
+                  <a href={o.href} className="-ml-px flex items-baseline justify-between gap-3 border-l-2 border-transparent px-3 py-1 text-ink no-underline hover:border-zinc-400 hover:bg-hover/60 hover:no-underline dark:text-zinc-100 dark:hover:border-zinc-500 dark:hover:bg-hover-dark">
                     <span>{o.label}</span><span className="muted truncate text-xs">{o.state}</span>
                   </a>
                 </li>
@@ -307,7 +316,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             </ul>
           </nav>
 
-          <ul className="space-y-1.5 border-t border-line pt-4 dark:border-line-dark">
+          <ul className="space-y-1.5 border-t border-line px-2 pt-4 dark:border-line-dark">
             <li><Link href={`/evidence?workItemId=${encodeURIComponent(w.workItemId)}`}>Evidence and traceability</Link></li>
             <li><Link href={`/analytics?scope=${encodeURIComponent(`work_item:${w.workItemId}`)}`}>Delivery metrics</Link></li>
           </ul>
@@ -321,8 +330,8 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
 function Block({ id, title, note, actions, children }: { id: string; title: string; note?: string | null; actions?: ReactNode; children: ReactNode }) {
   return (
     <section id={id} aria-labelledby={`h-${id}`} className="scroll-mt-6">
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-line pb-2 dark:border-line-dark">
-        <h2 id={`h-${id}`} className="text-lg font-semibold">{title}{note ? <span className="muted ml-2 text-sm font-normal">{note}</span> : null}</h2>
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2 border-b border-line pb-2.5 dark:border-line-dark">
+        <h2 id={`h-${id}`} className="text-[17px] leading-7">{title}{note ? <span className="muted ml-2 font-sans text-sm font-normal">{note}</span> : null}</h2>
         {actions}
       </div>
       {children}

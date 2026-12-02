@@ -19,14 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	HarnessService_StartTask_FullMethodName    = "/msn.harness.v1.HarnessService/StartTask"
-	HarnessService_Steer_FullMethodName        = "/msn.harness.v1.HarnessService/Steer"
-	HarnessService_Pause_FullMethodName        = "/msn.harness.v1.HarnessService/Pause"
-	HarnessService_Resume_FullMethodName       = "/msn.harness.v1.HarnessService/Resume"
-	HarnessService_Cancel_FullMethodName       = "/msn.harness.v1.HarnessService/Cancel"
-	HarnessService_GetStatus_FullMethodName    = "/msn.harness.v1.HarnessService/GetStatus"
-	HarnessService_StreamEvents_FullMethodName = "/msn.harness.v1.HarnessService/StreamEvents"
-	HarnessService_AwaitOutcome_FullMethodName = "/msn.harness.v1.HarnessService/AwaitOutcome"
+	HarnessService_StartTask_FullMethodName     = "/msn.harness.v1.HarnessService/StartTask"
+	HarnessService_Steer_FullMethodName         = "/msn.harness.v1.HarnessService/Steer"
+	HarnessService_Pause_FullMethodName         = "/msn.harness.v1.HarnessService/Pause"
+	HarnessService_Resume_FullMethodName        = "/msn.harness.v1.HarnessService/Resume"
+	HarnessService_Cancel_FullMethodName        = "/msn.harness.v1.HarnessService/Cancel"
+	HarnessService_GetStatus_FullMethodName     = "/msn.harness.v1.HarnessService/GetStatus"
+	HarnessService_StreamEvents_FullMethodName  = "/msn.harness.v1.HarnessService/StreamEvents"
+	HarnessService_AwaitOutcome_FullMethodName  = "/msn.harness.v1.HarnessService/AwaitOutcome"
+	HarnessService_PublishResult_FullMethodName = "/msn.harness.v1.HarnessService/PublishResult"
 )
 
 // HarnessServiceClient is the client API for HarnessService service.
@@ -45,6 +46,10 @@ type HarnessServiceClient interface {
 	GetStatus(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (*TaskSessionStatus, error)
 	StreamEvents(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (grpc.ServerStreamingClient[HarnessEvent], error)
 	AwaitOutcome(ctx context.Context, in *SessionRef, opts ...grpc.CallOption) (*TaskOutcome, error)
+	// Publish a finished work item's result: merge the task heads (in order) into refs/heads/wi/<work item> of the work
+	// item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
+	// Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
+	PublishResult(ctx context.Context, in *PublishResultRequest, opts ...grpc.CallOption) (*PublishResultResponse, error)
 }
 
 type harnessServiceClient struct {
@@ -144,6 +149,16 @@ func (c *harnessServiceClient) AwaitOutcome(ctx context.Context, in *SessionRef,
 	return out, nil
 }
 
+func (c *harnessServiceClient) PublishResult(ctx context.Context, in *PublishResultRequest, opts ...grpc.CallOption) (*PublishResultResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PublishResultResponse)
+	err := c.cc.Invoke(ctx, HarnessService_PublishResult_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HarnessServiceServer is the server API for HarnessService service.
 // All implementations must embed UnimplementedHarnessServiceServer
 // for forward compatibility.
@@ -160,6 +175,10 @@ type HarnessServiceServer interface {
 	GetStatus(context.Context, *SessionRef) (*TaskSessionStatus, error)
 	StreamEvents(*SessionRef, grpc.ServerStreamingServer[HarnessEvent]) error
 	AwaitOutcome(context.Context, *SessionRef) (*TaskOutcome, error)
+	// Publish a finished work item's result: merge the task heads (in order) into refs/heads/wi/<work item> of the work
+	// item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
+	// Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
+	PublishResult(context.Context, *PublishResultRequest) (*PublishResultResponse, error)
 	mustEmbedUnimplementedHarnessServiceServer()
 }
 
@@ -193,6 +212,9 @@ func (UnimplementedHarnessServiceServer) StreamEvents(*SessionRef, grpc.ServerSt
 }
 func (UnimplementedHarnessServiceServer) AwaitOutcome(context.Context, *SessionRef) (*TaskOutcome, error) {
 	return nil, status.Error(codes.Unimplemented, "method AwaitOutcome not implemented")
+}
+func (UnimplementedHarnessServiceServer) PublishResult(context.Context, *PublishResultRequest) (*PublishResultResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PublishResult not implemented")
 }
 func (UnimplementedHarnessServiceServer) mustEmbedUnimplementedHarnessServiceServer() {}
 func (UnimplementedHarnessServiceServer) testEmbeddedByValue()                        {}
@@ -352,6 +374,24 @@ func _HarnessService_AwaitOutcome_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HarnessService_PublishResult_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PublishResultRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessServiceServer).PublishResult(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessService_PublishResult_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessServiceServer).PublishResult(ctx, req.(*PublishResultRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HarnessService_ServiceDesc is the grpc.ServiceDesc for HarnessService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -386,6 +426,10 @@ var HarnessService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AwaitOutcome",
 			Handler:    _HarnessService_AwaitOutcome_Handler,
+		},
+		{
+			MethodName: "PublishResult",
+			Handler:    _HarnessService_PublishResult_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

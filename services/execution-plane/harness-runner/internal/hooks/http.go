@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // ErrUnauthorized is returned by a NativeHookHandler for an unknown session / bad token.
@@ -41,6 +42,11 @@ func HTTPHandler(h NativeHookHandler) http.Handler {
 			http.Error(w, "read error", http.StatusBadRequest)
 			return
 		}
+		// The body is in: lift the server's ReadTimeout for the rest of the request. Otherwise net/http's background
+		// read hits that deadline while the handler still runs and CANCELS the request context — capping the inline
+		// wait of a pre-tool hook for an Inbox approval at ReadTimeout (30s) instead of the configured wait. A real
+		// client disconnect still cancels the context.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 		var req WireRequest
 		if len(body) > MaxHookBody {
 			req = WireRequest{Protocol: WireProtocol, Truncated: true}

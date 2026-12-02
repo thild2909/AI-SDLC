@@ -22,6 +22,25 @@ export type FindingDisposition = 'open' | 'accepted' | 'false_positive' | 'dupli
 export interface SecurityFinding { findingId: string; severity: FindingSeverity; disposition: FindingDisposition; title?: string; riskAcceptanceApprovalId?: string; evidenceId?: string }
 export interface GateRequirements { requiredMethods: string[]; watchedMethods: string[]; requiredApprovalActions: string[] }
 
+/**
+ * Methods that satisfy a required method. Producers name the same kind of check differently: the harness runs
+ * `secrets_scan` / `static`, the Code Review Agent records `sast` (a static analysis of the change). Without these
+ * equivalences G2 at T2+ waited for a method no producer emits.
+ */
+export const METHOD_EQUIVALENTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  static_analysis: ['static_analysis', 'static', 'sast'],
+  secret_scan: ['secret_scan', 'secrets_scan'],
+  security_scan: ['security_scan', 'sast'],
+});
+export const methodsSatisfying = (required: string): readonly string[] => METHOD_EQUIVALENTS[required] ?? [required];
+/**
+ * Checks the harness may report as `not_applicable` (the repository has no such tool configured, e.g. no type checker
+ * in a plain JS/Python repo). Only these, only from the harness (`system:harness`), and the gate result says so.
+ */
+export const NOT_APPLICABLE_METHODS: ReadonlySet<string> = new Set(['lint', 'typecheck']);
+export const isNotApplicable = (e: StoredEvidence): boolean =>
+  e.params.not_applicable === true && e.result === 'skipped' && e.producer.principal === 'system:harness' && e.authority === 'our_run';
+
 export function defaultGateRequirements(gate: Gate, tier: RiskTier): GateRequirements {
   const t2 = atLeast.risk(tier, 'T2'); const t3 = atLeast.risk(tier, 'T3');
   switch (gate) {
@@ -62,16 +81,19 @@ export function evaluateGate(input: GateEvaluationInput): GateEvaluation {
   const eligible = input.evidence.filter((e) => activeProving.has(e.evidenceId) && isCurrent(e, latest));
   const used = new Map<string, StoredEvidence>();
 
-  const watched = new Set([...req.watchedMethods, ...req.requiredMethods]);
+  const watched = new Set([...req.watchedMethods, ...req.requiredMethods.flatMap((m) => methodsSatisfying(m))]);
   for (const ev of eligible) {
     if (!watched.has(ev.method)) continue;
     used.set(ev.evidenceId, ev);
     if (ev.result === 'failed') failures.push(`${ev.method} failed (${ev.evidenceId})`);
   }
   for (const m of req.requiredMethods) {
-    const cands = eligible.filter((e) => e.method === m);
+    const accepted = methodsSatisfying(m);
+    const cands = eligible.filter((e) => accepted.includes(e.method));
     if (cands.some((e) => countsAsPassed(e))) continue;
-    blockers.push(cands.length === 0 ? `missing evidence: ${m}` : `${m} has no valid pass (${cands.map((e) => `${e.result}:${passDisqualifiers(e).join('+')}`).join(', ')})`);
+    const na = NOT_APPLICABLE_METHODS.has(m) ? cands.find(isNotApplicable) : undefined;
+    if (na) { notes.push(`${m} not applicable: ${String(na.params.reason ?? 'no tool configured in the repository')} (${na.evidenceId})`); continue; }
+    blockers.push(cands.length === 0 ? `missing evidence: ${m}${accepted.length > 1 ? ` (any of ${accepted.join('/')})` : ''}` : `${m} has no valid pass (${cands.map((e) => `${e.result}:${passDisqualifiers(e).join('+')}`).join(', ')})`);
   }
   const approvals = input.approvals ?? [];
   for (const action of req.requiredApprovalActions) {
@@ -152,7 +174,17 @@ export function evaluateGate(input: GateEvaluationInput): GateEvaluation {
 export const requiredGates = (tier: RiskTier): Gate[] => [...TIER_PROFILES[tier].requiredGates];
 /** Work-item level gates (discovery, release, production); everything else is bound to each task (Go orchestrator TaskGates). */
 const WORK_ITEM_LEVEL: ReadonlySet<Gate> = new Set(['G0', 'G5', 'G6']);
-export const taskGates = (tier: RiskTier): Gate[] => TIER_PROFILES[tier].requiredGates.filter((g) => !WORK_ITEM_LEVEL.has(g));
+/**
+ * Roles that cannot run checks (agents/roles/*.json: no test.run / lint.run / shell.exec) never produce G2 (lint/
+ * typecheck) or G3 (per-AC proof) evidence, and they change no code — so the change review behind G4 (sast/sca/
+ * secret_scan) and GD (docs_links/api_docs_sync) sees an empty diff (`empty_run`, never a pass). Requiring those gates
+ * blocked e.g. the architect's contract task forever. Their output is proven by the implementing and verifier tasks
+ * (same rule as the orchestrator's TaskGatesFor and the harness).
+ */
+export const READ_ONLY_ROLES: ReadonlySet<string> = new Set(['architect', 'ba', 'planner', 'product']);
+export const READ_ONLY_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G2', 'G3', 'G4', 'GD']);
+export const taskGates = (tier: RiskTier, role?: string): Gate[] =>
+  TIER_PROFILES[tier].requiredGates.filter((g) => !WORK_ITEM_LEVEL.has(g) && !(role && READ_ONLY_ROLES.has(role) && READ_ONLY_SKIPPED_GATES.has(g)));
 /** Work-item gates: G1 (spec ready) + discovery/release gates of the tier; G6 always guards `done`. */
 export const workItemGates = (tier: RiskTier): Gate[] => [...new Set<Gate>([...TIER_PROFILES[tier].requiredGates.filter((g) => g === 'G1' || WORK_ITEM_LEVEL.has(g)), 'G6'])];
 

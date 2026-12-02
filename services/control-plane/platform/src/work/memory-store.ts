@@ -1,5 +1,5 @@
 /** In-memory WorkStore for unit tests: serialised transactions with snapshot rollback (same CAS semantics as Pg). */
-import type { SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowDescriptor } from '../common/contracts.js';
+import type { DecidedBy, RiskTier, SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowDescriptor } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import { InMemoryTx, type TxContext } from '../common/tx.js';
 import type { AcAmendment, AutopilotPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
@@ -34,6 +34,11 @@ export class InMemoryWorkStore implements WorkStore {
     const w = this.t(ctx).workItems.get(id); if (!w) return false;
     w.autopilot = p.enabled; w.autopilotBy = p.by; w.updatedAt = p.at;
     if (p.enabled) w.autopilotSince = p.at; else delete w.autopilotSince;
+    return true;
+  }
+  async setWorkItemRiskTier(ctx: TxContext, id: string, p: { tier: RiskTier; decidedBy: DecidedBy; at: string }) {
+    const w = this.t(ctx).workItems.get(id); if (!w) return false;
+    w.riskTier = p.tier; w.riskDecidedBy = p.decidedBy; w.updatedAt = p.at;
     return true;
   }
   async insertSpec(ctx: TxContext, s: SpecRecord) { this.t(ctx).specs.set(s.specId, c(s)); }

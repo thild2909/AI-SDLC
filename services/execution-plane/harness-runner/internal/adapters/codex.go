@@ -146,9 +146,10 @@ func ParseCodexEventLine(line string, st *CodexStreamState) []Event {
 			if text != "" {
 				out = append(out, Event{Type: EvText, Delta: text})
 			}
-			if mk, found, valid := ExtractCompletionMarker(text); found {
-				if !valid {
+			if mk, found, why := ParseCompletionMarker(text); found {
+				if why != "" {
 					st.InvalidMarkers++
+					out = append(out, Event{Type: EvCompletionInvalid, Message: why})
 				} else {
 					out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs, Payload: mk.Payload})
 				}

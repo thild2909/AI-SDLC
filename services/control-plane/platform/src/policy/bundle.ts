@@ -7,7 +7,7 @@ import { AutonomyLevel, RiskTier, SideEffectClass } from '../common/contracts.js
 import { hashObject } from '../common/util.js';
 import type { GuardClient } from '../clients/guard.client.js';
 import {
-  BudgetPolicy, DEFAULT_EGRESS_ALLOW, DEFAULT_ROLE_CAPABILITIES, DEFAULT_SENSITIVE_PATTERNS, EgressPolicy, GIT_OPERATIONS, GitGuardrailsPolicy,
+  BudgetExtensionPolicy, BudgetPolicy, DEFAULT_EGRESS_ALLOW, DEFAULT_ROLE_CAPABILITIES, DEFAULT_SENSITIVE_PATTERNS, EgressPolicy, GIT_OPERATIONS, GitGuardrailsPolicy,
   IntentAnchoringPolicy, MaxToolCallsPolicy, ProtectedPathsPolicy, RedactionPolicy, SessionRiskPolicy, ShellSafetyPolicy, SideEffectDefaultsPolicy,
   DEFAULT_PROTECTED_PATHS, type GitOperation,
 } from './builtins.js';
@@ -30,6 +30,8 @@ export const PolicySettings = z.object({
   gitRequirements: z.record(z.string(), GitReq).default({}).refine((r) => Object.keys(r).every((k) => (GIT_OPERATIONS as readonly string[]).includes(k)), 'unknown git operation'),
   roleCapabilities: z.record(z.string(), z.array(z.string())).default(DEFAULT_ROLE_CAPABILITIES),
   budgetAskAtFraction: z.number().min(0).max(1).default(0.8),
+  /** Harness REQUEST `budget.extend` (in-session extension at the threshold) asks for an approval. */
+  budgetExtensionAsk: z.boolean().default(true),
   sessionRisk: z.object({
     askThreshold: z.number().positive().default(60),
     weights: z.object({ sensitiveFile: z.number().nonnegative().optional(), newEgressHost: z.number().nonnegative().optional(), highSideEffect: z.number().nonnegative().optional() }).strict().default({}),
@@ -68,6 +70,7 @@ export function buildBundle(guard: GuardClient, settings: PolicySettings = defau
     new ShellSafetyPolicy(),
     new IntentAnchoringPolicy(settings.roleCapabilities),
     new BudgetPolicy(settings.budgetAskAtFraction),
+    new BudgetExtensionPolicy(settings.budgetExtensionAsk),
     new SessionRiskPolicy(settings.sessionRisk.askThreshold, settings.sessionRisk.weights, settings.sessionRisk.sensitivePatterns ?? DEFAULT_SENSITIVE_PATTERNS),
     new MaxToolCallsPolicy(settings.maxToolCalls),
     new RedactionPolicy(guard, settings.redaction, undefined, t),

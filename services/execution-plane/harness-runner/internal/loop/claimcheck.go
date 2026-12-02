@@ -307,9 +307,142 @@ func (c *Controller) recordedEvidence(ctx context.Context, s *Session) (map[stri
 	return out, nil
 }
 
+// harnessFilled are claim fields a native agent cannot know and the harness fills in (completion-claim@1 & co):
+// the evidence ids exist only once the harness ran the declared checks at the claim.
+var harnessFilled = map[string]bool{"task_id": true, "evidence": true, "checks": true}
+
+// fillNativeClaim completes a native agent's claim payload with what only the harness knows: task_id, the
+// acceptance refs (all ACs, if the agent omitted them), the required-check statuses the harness itself observed
+// and the evidence recorded for this task. Agent-provided values are kept, except checks: only harness results
+// count.
+func (c *Controller) fillNativeClaim(ctx context.Context, s *Session, payload map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range payload {
+		out[k] = v
+	}
+	ct := s.Contract
+	if _, ok := out["task_id"].(string); !ok {
+		out["task_id"] = ct.TaskId
+	}
+	if _, ok := out["acceptance_refs"].([]any); !ok {
+		refs := []any{}
+		for _, id := range acIDs(ct) {
+			refs = append(refs, id)
+		}
+		out["acceptance_refs"] = refs
+	}
+	checks := map[string]any{}
+	for _, id := range ct.RequiredChecks {
+		st := s.St.Checks[id]
+		if st != "passed" && st != "failed" {
+			st = "not_run"
+		}
+		checks[id] = st
+	}
+	out["checks"] = checks
+	if ev, ok := out["evidence"].([]any); !ok || len(ev) == 0 {
+		ids := append([]string(nil), s.St.EvidenceRefs...)
+		if len(ids) == 0 {
+			if known, err := c.recordedEvidence(ctx, s); err == nil {
+				for id := range known {
+					ids = append(ids, id)
+				}
+				sort.Strings(ids)
+			}
+		}
+		list := []any{}
+		for _, id := range ids {
+			list = append(list, map[string]any{"evidence_id": id, "kind": "harness"})
+		}
+		out["evidence"] = list
+	}
+	return out
+}
+
+// completionExample renders one complete, valid <msn:completion> marker for the task's role (output schema fields
+// with placeholders; fields the harness fills in for native agents are left out).
+func (c *Controller) completionExample(ct *commonv1.TaskContract) string {
+	ex := map[string]any{"summary": "<what you changed and how it meets each acceptance criterion>", "evidence_refs": []any{}}
+	native := c.nativeTools()
+	if sc := OutputSchemas[c.Cfg.RoleOutputSchemas[contract.RoleName(ct.Role)]]; sc != nil {
+		for _, f := range sc.Fields {
+			if !f.Required || (native && harnessFilled[f.Name]) {
+				continue
+			}
+			ex[f.Name] = examplePlaceholder(ct, f)
+		}
+	}
+	b, _ := json.Marshal(ex)
+	return "<msn:completion>" + string(b) + "</msn:completion>"
+}
+
+func examplePlaceholder(ct *commonv1.TaskContract, f OutField) any {
+	switch f.Kind {
+	case OKString:
+		if f.Name == "task_id" {
+			return ct.TaskId
+		}
+		return "<" + f.Name + ">"
+	case OKStrings:
+		if f.Name == "acceptance_refs" {
+			out := []any{}
+			for _, id := range acIDs(ct) {
+				out = append(out, id)
+			}
+			return out
+		}
+		return []any{}
+	case OKInt:
+		return 0
+	case OKBool:
+		return false
+	case OKEnum:
+		if len(f.Enum) > 0 {
+			return f.Enum[0]
+		}
+		return ""
+	case OKStatusMap:
+		m := map[string]any{}
+		for _, id := range ct.RequiredChecks {
+			m[id] = "passed"
+		}
+		if len(m) == 0 {
+			m["<check id>"] = "passed"
+		}
+		return m
+	case OKStringsMap:
+		m := map[string]any{}
+		for _, id := range acIDs(ct) {
+			m[id] = []any{"<test name>"}
+		}
+		return m
+	case OKObject:
+		return exampleObject(ct, f.Fields)
+	case OKObjects:
+		if f.Required || f.MinItems > 0 {
+			return []any{exampleObject(ct, f.Fields)}
+		}
+		return []any{}
+	}
+	return nil
+}
+
+func exampleObject(ct *commonv1.TaskContract, fields []OutField) map[string]any {
+	m := map[string]any{}
+	for _, f := range fields {
+		if f.Required {
+			m[f.Name] = examplePlaceholder(ct, f)
+		}
+	}
+	return m
+}
+
 // checkClaim validates the claim payload (role output schema) and its citations; non-empty ⇒ claim rejected.
 func (c *Controller) checkClaim(ctx context.Context, s *Session, claim adapters.Event) []Blocker {
 	payload := ClaimPayload(claim)
+	if c.nativeTools() {
+		payload = c.fillNativeClaim(ctx, s, payload)
+	}
 	var out []Blocker
 	if id := c.Cfg.RoleOutputSchemas[contract.RoleName(s.Contract.Role)]; id != "" {
 		if sc := OutputSchemas[id]; sc != nil {

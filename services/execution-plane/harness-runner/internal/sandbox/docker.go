@@ -144,6 +144,8 @@ func BuildContainerConfig(req DriverCreateRequest, o DockerOptions) (*container.
 		}
 		network = o.ProxyNetwork
 		env["HTTP_PROXY"], env["HTTPS_PROXY"], env["NO_PROXY"] = req.ProxyURL, req.ProxyURL, ""
+		// lowercase too: curl, wget and pip only honour http_proxy / https_proxy for plain-http URLs
+		env["http_proxy"], env["https_proxy"], env["no_proxy"] = req.ProxyURL, req.ProxyURL, ""
 	}
 	keys := make([]string, 0, len(env))
 	for k, v := range env {

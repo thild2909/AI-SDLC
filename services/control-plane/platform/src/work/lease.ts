@@ -49,13 +49,17 @@ export class LeaseManager {
     }, outer);
   }
 
-  /** STALE_FENCING_TOKEN unless `token` is the current, live lease token. */
-  validateFencing(tenantId: string, taskId: string, token: number, outer?: TxContext): Promise<Lease> {
+  /**
+   * STALE_FENCING_TOKEN unless `token` is the current, live lease token. `allowExpired`: the current token of a lease
+   * that has expired is still accepted — only for transitions that LEAVE execution (→ recovering / cancelled): the lease
+   * owner reporting its own lease dead must not be refused because it is dead. A superseded token is always refused.
+   */
+  validateFencing(tenantId: string, taskId: string, token: number, outer?: TxContext, opts: { allowExpired?: boolean } = {}): Promise<Lease> {
     return this.store.runInTx(tenantId, async (ctx) => {
       const cur = await this.store.getLease(ctx, taskId);
       if (!cur) throw stale(`task ${taskId} has no lease; token ${token} rejected`);
       if (cur.fencingToken !== token) throw stale(`stale fencing token ${token} for task ${taskId} (current ${cur.fencingToken})`);
-      if (!this.live(cur, this.clock.now())) throw stale(`lease for task ${taskId} expired at ${cur.expiresAt}; token ${token} rejected`);
+      if (!opts.allowExpired && !this.live(cur, this.clock.now())) throw stale(`lease for task ${taskId} expired at ${cur.expiresAt}; token ${token} rejected`);
       return cur;
     }, outer);
   }

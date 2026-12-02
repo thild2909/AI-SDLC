@@ -39,8 +39,8 @@ export function HomePrompt({ projects, greeting, webSearchUnavailable }: { proje
   };
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <h1 className="text-center text-[28px] font-normal tracking-tight">{greeting}</h1>
-      <p className="muted mt-2 text-center text-sm">Give the agents a task, ask about delivery, or review what needs you.</p>
+      <h1 className="text-center text-[26px] sm:text-[32px] sm:leading-10">{greeting}</h1>
+      <p className="muted mx-auto mt-2 max-w-[52ch] text-center text-[15px]">Give the agents a task, ask about delivery, or review what needs you.</p>
       <div className="mt-7">
         <Composer
           large value={text} onChange={setText} onSubmit={() => go(text)} autoFocus
@@ -53,9 +53,9 @@ export function HomePrompt({ projects, greeting, webSearchUnavailable }: { proje
           toolbar={<>
             <ModeToggle mode={mode} onChange={setMode} />
             {project ? (
-              <span className="inline-flex max-w-48 items-center gap-1 rounded-full bg-hover py-1 pl-2.5 pr-1 text-xs dark:bg-hover-dark">
+              <span className="inline-flex max-w-48 items-center gap-1 rounded-md bg-zinc-100 py-1 pl-2 pr-1 text-xs dark:bg-hover-dark">
                 <FolderKanban className="size-3.5 text-zinc-500" aria-hidden /><span className="truncate">{project.name}</span>
-                <button type="button" onClick={() => setProjectId('')} className="rounded-full p-0.5 hover:bg-white dark:hover:bg-bubble-dark" aria-label={`Remove project ${project.name}`}><X className="size-3" aria-hidden /></button>
+                <button type="button" onClick={() => setProjectId('')} className="rounded p-0.5 hover:bg-canvas dark:hover:bg-bubble-dark" aria-label={`Remove project ${project.name}`}><X className="size-3" aria-hidden /></button>
               </span>
             ) : null}
           </>}

@@ -61,6 +61,16 @@ func DialClients(aiAddr, platformAddr string, callTimeout time.Duration) (activi
 	return activities.NewGRPCClients(ai, pl), func() { _ = ai.Close(); _ = pl.Close() }, nil
 }
 
+// DialResults dials the harness-runner for HarnessService.PublishResult (work item result publishing).
+func DialResults(harnessAddr string, callTimeout time.Duration) (activities.ResultPublisher, func(), error) {
+	opts := append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithChainUnaryInterceptor(deadline(callTimeout), bearer(os.Getenv("MSN_GRPC_TOKEN")))}, tracing.DialOptions()...)
+	conn, err := grpc.NewClient(harnessAddr, opts...)
+	if err != nil {
+		return nil, nil, fmt.Errorf("dial harness %s: %w", harnessAddr, err)
+	}
+	return activities.NewHarnessResults(conn), func() { _ = conn.Close() }, nil
+}
+
 // bearer adds the shared service token to every outgoing call (no-op when the token is empty).
 func bearer(token string) grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
@@ -105,6 +115,16 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 		return err
 	}
 	defer closeFn()
+	if cfg.HarnessAddr != "" {
+		results, closeResults, err := DialResults(cfg.HarnessAddr, cfg.PublishTimeout)
+		if err != nil {
+			return err
+		}
+		defer closeResults()
+		clients.Results = results
+	} else {
+		log.Warn("MSN_HARNESS_ADDR not set: work item results are not published (PublishResult reports not configured)")
+	}
 	w := worker.New(tc, cfg.TaskQueue, worker.Options{})
 	Register(w, activities.New(clients, m), &activities.Sweeper{Temporal: activities.TemporalClientPort{Client: tc, Namespace: cfg.TemporalNamespace}, Work: clients.Work, Grace: 5 * time.Second})
 	if err := w.Start(); err != nil {

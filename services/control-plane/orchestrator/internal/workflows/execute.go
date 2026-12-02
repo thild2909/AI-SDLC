@@ -1,12 +1,14 @@
 package workflows
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/domain"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/model"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 )
 
@@ -26,6 +28,8 @@ import (
 
 func (s *lifecycle) execute(ctx workflow.Context) error {
 	in := s.in
+	s.inboxV = workflow.GetVersion(ctx, changeGraphInboxItems, workflow.DefaultVersion, versionGraphInboxItems)
+	s.renewV = workflow.GetVersion(ctx, changeWaitLeaseRenewal, workflow.DefaultVersion, versionWaitLeaseRenewal)
 	var snap model.GraphSnapshot
 	if err := workflow.ExecuteActivity(platformCtx(ctx), a.StartGraph, model.StartGraphIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Plan: s.plan, Spec: s.spec, RepoRef: in.RepoRef, BaseCommit: in.BaseCommit}).Get(ctx, &snap); err != nil {
 		return err
@@ -67,6 +71,7 @@ func (s *lifecycle) execute(ctx workflow.Context) error {
 			}
 			snap = out.Snapshot
 		case model.GraphCompleted:
+			s.resultNodes = append([]model.GraphNode{}, snap.Nodes...)
 			if domain.AllCompleted(s.plan, s.tasks) {
 				s.emit(ctx, "graph.completed", map[string]any{"thread_id": s.threadID})
 				return nil
@@ -159,6 +164,19 @@ func (s *lifecycle) handleInterrupt(ctx workflow.Context, snap model.GraphSnapsh
 			if q == "" {
 				q = snap.InterruptReason
 			}
+			if s.inboxV >= versionGraphInboxItems {
+				if s.waitingInput == nil {
+					s.waitingInput = map[string]bool{}
+				}
+				s.waitingInput[t.ID] = true
+				ans, err := s.decideNeedsInput(ctx, t, n, q)
+				delete(s.waitingInput, t.ID)
+				if err != nil {
+					return nil, err
+				}
+				answers[t.ID] = ans
+				continue
+			}
 			ans, err := s.askAndWait(ctx, t.ID, t.PlatformID, q)
 			if err != nil {
 				return nil, err
@@ -242,6 +260,21 @@ func (s *lifecycle) grantLease(ctx workflow.Context, t *domain.TaskState) (map[s
 	return map[string]any{"task_id": t.PlatformID, "fencing_token": l.FencingToken, "expires_at": l.ExpiresAt}, "", nil
 }
 
+// taskGates: the gates task t must pass (versioned: read-only roles skip G2/G3 from wil-read-only-task-gates v1 on,
+// and G4/GD as well from v2 on).
+func (s *lifecycle) taskGates(ctx workflow.Context, t *domain.TaskState) []string {
+	v := workflow.GetVersion(ctx, changeReadOnlyTaskGates, workflow.DefaultVersion, versionReadOnlyTaskGatesV2)
+	pt, _ := s.plan.Task(t.ID)
+	switch {
+	case v >= versionReadOnlyTaskGatesV2:
+		return domain.ReadOnlyTaskGatesFor(s.tier, pt.Role)
+	case v >= versionReadOnlyTaskGates:
+		return domain.TaskGatesFor(s.tier, pt.Role)
+	default:
+		return domain.TaskGates(s.tier)
+	}
+}
+
 func (s *lifecycle) holder() string { return model.GraphLeaseHolderPrefix + s.threadID }
 
 // verifyTask is the ONLY path to `completed` (invariant 2): gates from the evidence service, independently
@@ -255,7 +288,7 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 	}
 	t.Status = domain.TaskVerifying
 	var sum domain.GateSummary
-	if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: s.in.Scope, TaskID: t.PlatformID, WorkItemID: s.in.WorkItemID, Tier: s.tier, Gates: domain.TaskGates(s.tier)}).Get(ctx, &sum); err != nil {
+	if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: s.in.Scope, TaskID: t.PlatformID, WorkItemID: s.in.WorkItemID, Tier: s.tier, Gates: s.taskGates(ctx, t)}).Get(ctx, &sum); err != nil {
 		return nil, err
 	}
 	ev := domain.EvaluateGates(sum)
@@ -367,6 +400,97 @@ func (s *lifecycle) askAndWait(ctx workflow.Context, taskID, platformID, text st
 	return map[string]any{"answer": open[0].Answer, "by": open[0].By, "inbox_item_id": open[0].InboxItemID}, nil
 }
 
+// decideNeedsInput answers a needs_input node (wil-graph-inbox-items) with ONE human/autopilot decision:
+//
+//   - the harness already opened an Inbox item (escalation: retry | cancel; in-session approval: approve | reject) →
+//     wait for the decision on THAT item — no second, option-less "graph interrupt" question;
+//   - a graph gate approval (needs_human, input_kind=approval) → a real approval with the task's side-effect class;
+//   - a harness escalation without an Inbox item (the harness could not open one) → an orchestrator escalation.
+//
+// A harness escalation answered "retry" counts against the task's repair budget; at the limit the orchestrator
+// escalates once more (retry extends the budget, cancel stops, replan re-plans) instead of re-running forever.
+func (s *lifecycle) decideNeedsInput(ctx workflow.Context, t *domain.TaskState, n model.GraphNode, question string) (map[string]any, error) {
+	var (
+		p     model.SignalPayload
+		inbox string
+		err   error
+	)
+	switch {
+	case n.InboxItemID != "":
+		inbox = n.InboxItemID
+		s.openInbox = append(s.openInbox, inbox)
+		p, err = s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "harness input "+t.ID)
+	case n.InputKind == model.InputKindApproval:
+		pt, _ := s.plan.Task(t.ID)
+		se := pt.SideEffect
+		if se == "" {
+			se = "SE1"
+		}
+		inbox, err = s.requestApproval(ctx, "task:"+t.PlatformID, se, t.PlatformID, map[string]any{
+			"task_id": t.PlatformID, "plan_task_id": t.ID, "role": pt.Role, "title": pt.Title, "reason": question, "tier": string(s.tier),
+		})
+		if err != nil {
+			return nil, err
+		}
+		p, err = s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "task approval "+t.ID)
+	case n.InputKind == "":
+		// an AI service that does not report the input kind yet (older graph): keep the question path
+		return s.askAndWait(ctx, t.ID, t.PlatformID, question)
+	default:
+		inbox = s.escalate(ctx, t.PlatformID, question, map[string]any{"task_id": t.PlatformID, "options": []string{"retry", "cancel"}, "recommended": "retry"})
+		if inbox == "" {
+			return s.askAndWait(ctx, t.ID, t.PlatformID, question) // the Inbox refused the escalation: old path
+		}
+		p, err = s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "task escalation "+t.ID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if replanDecision(p) && s.canReplan() {
+		return nil, &replanRequest{trigger: "human_replan", reason: fmt.Sprintf("task %s: %s", t.ID, question), taskID: t.ID, by: p.Actor, guidance: p.Str("comment")}
+	}
+	decision := p.Decision()
+	if decision == "" {
+		decision = "retry" // a resolve without a recognised option keeps the task going (it never approves anything)
+	}
+	if n.InputKind == model.InputKindApproval && decision != "approved" {
+		decision = "rejected"
+	}
+	ans := map[string]any{"answer": decision, "decision": decision, "comment": p.Str("comment"), "by": p.Actor, "inbox_item_id": inbox}
+	if n.InputKind != model.InputKindEscalation || decision != "retry" {
+		return ans, nil
+	}
+	// ---- harness escalation → retry: bounded by the task's repair budget
+	t.Attempt++
+	s.emit(ctx, "task.escalation_retry", map[string]any{"task_id": t.PlatformID, "attempt": t.Attempt, "max_attempts": t.MaxAttempts, "reason": question, "by": p.Actor})
+	if t.Attempt < t.MaxAttempts {
+		return ans, nil
+	}
+	reason := fmt.Sprintf("task %s escalated by the agent harness %d time(s) (repair limit %d): %s", t.ID, t.Attempt, t.MaxAttempts, question)
+	limit := s.escalate(ctx, t.PlatformID, reason, map[string]any{"task_id": t.PlatformID, "attempts": t.Attempt, "options": s.escalationOptions("retry", "cancel"), "recommended": "cancel"})
+	if limit == "" {
+		return ans, nil
+	}
+	q, err := s.awaitDecision(ctx, model.SignalApprovalDecided, limit, "task repair limit "+t.ID)
+	if err != nil {
+		return nil, err
+	}
+	if replanDecision(q) && s.canReplan() {
+		return nil, &replanRequest{trigger: "human_replan", reason: reason, taskID: t.ID, by: q.Actor, guidance: q.Str("comment")}
+	}
+	switch q.Decision() {
+	case "retry", "approved":
+		t.MaxAttempts += domain.Profile(s.tier).RepairLoops
+		if s.opt.RepairLoops > 0 {
+			t.MaxAttempts = t.Attempt + s.opt.RepairLoops
+		}
+		return map[string]any{"answer": "retry", "decision": "retry", "comment": q.Str("comment"), "by": q.Actor, "inbox_item_id": limit}, nil
+	default:
+		s.cancelReason = fmt.Sprintf("task %s cancelled by %s at the repair limit", t.ID, q.Actor)
+		return nil, stop(model.StatusCancelled, "%s", s.cancelReason)
+	}
+}
+
 // ---- lease bookkeeping -------------------------------------------------------------------------------------
 
 func (s *lifecycle) renewals() []model.LeaseRenewal {
@@ -376,6 +500,20 @@ func (s *lifecycle) renewals() []model.LeaseRenewal {
 		if t != nil && t.Status == domain.TaskLeased && t.FencingToken > 0 {
 			out = append(out, model.LeaseRenewal{TaskID: t.PlatformID, Holder: s.holder(), FencingToken: t.FencingToken, TTLSec: s.opt.LeaseTTLSeconds})
 		}
+	}
+	return out
+}
+
+// waitRenewals: the leases renewed while the workflow waits for a decision (wil-wait-lease-renewal) — every held lease
+// except those of tasks that are themselves waiting for input (no session runs under them; they get a NEW token
+// after the answer anyway), so a wait that only blocks the asking task adds no renewal history at all.
+func (s *lifecycle) waitRenewals() []model.LeaseRenewal {
+	var out []model.LeaseRenewal
+	for _, r := range s.renewals() {
+		if t := s.byPlatformID(r.TaskID); t != nil && s.waitingInput[t.ID] {
+			continue
+		}
+		out = append(out, r)
 	}
 	return out
 }
@@ -404,12 +542,21 @@ func (s *lifecycle) recoverTask(ctx workflow.Context, t *domain.TaskState, reaso
 		return nil
 	}
 	if err := s.transitionTask(ctx, t, domain.TaskRecovering, reason, ""); err != nil {
-		return err
+		if !isStaleFencing(err) || workflow.GetVersion(ctx, changeLeaseRecoveryStale, workflow.DefaultVersion, versionLeaseRecoveryStale) < versionLeaseRecoveryStale {
+			return err
+		}
+		workflow.GetLogger(ctx).Warn("lease already superseded; recovering locally", "task", t.ID, "error", err)
 	}
 	s.emit(ctx, "task.lease_expired", map[string]any{"task_id": t.PlatformID, "fencing_token": t.FencingToken})
 	t.Status, t.LeaseExpiresAt = domain.TaskRecovering, ""
 	// keep FencingToken as the floor for the next grant; mark it unusable by status
 	return nil
+}
+
+// isStaleFencing: the platform refused a write because the fencing token is not the current live lease token.
+func isStaleFencing(err error) bool {
+	var ae *temporal.ApplicationError
+	return errors.As(err, &ae) && ae.Type() == "ERROR_CODE_STALE_FENCING_TOKEN"
 }
 
 // processExpiredLeases applies `lease_expired` signals from LeaseRecovery.

@@ -54,6 +54,13 @@ class NodeView:
     outcome: str = ""  # harness Outcome name, or the question for needs_input
     evidence_ids: tuple[str, ...] = ()
     session_id: str = ""
+    # needs_input only: the Inbox item the harness already opened (escalation / in-session approval) and the input kind
+    # (approval | escalation) — the orchestrator waits on that item instead of asking a second question
+    inbox_item_id: str = ""
+    input_kind: str = ""
+    # the task's sealed result in the work item's integration repository (refs/heads/task/<task>)
+    head_commit: str = ""
+    diff_ref: str = ""
 
 
 @dataclass(frozen=True)
@@ -208,9 +215,13 @@ class FeatureGraphRunner:
             st = RUNNING if t.id in running_tasks else r.get("status", PENDING)
             if st == CANCELLED:
                 st = PENDING  # node never completed; the run itself reports `cancelled`
+            needs_input = st == NEEDS_INPUT
             nodes.append(NodeView(task_id=t.id, status=st,
-                                  outcome=r.get("question", "") if st == NEEDS_INPUT else r.get("outcome", ""),
-                                  evidence_ids=tuple(r.get("evidence_ids", [])), session_id=r.get("session_id", "")))
+                                  outcome=r.get("question", "") if needs_input else r.get("outcome", ""),
+                                  evidence_ids=tuple(r.get("evidence_ids", [])), session_id=r.get("session_id", ""),
+                                  inbox_item_id=str(r.get("inbox_item_id") or "") if needs_input else "",
+                                  input_kind=str(r.get("input_kind") or "") if needs_input else "",
+                                  head_commit=str(r.get("head_commit") or ""), diff_ref=str(r.get("diff_ref") or "")))
         interrupts = tuple({"id": i.id, **(i.value if isinstance(i.value, dict) else {"value": i.value})}
                            for i in snap.interrupts)
         error = self._errors.get(thread_id, "")

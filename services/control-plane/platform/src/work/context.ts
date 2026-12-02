@@ -19,24 +19,24 @@ export class WorkEvidenceContextResolver implements EvidenceContextResolver {
       if (!v && wf) {
         // spec kept by the AI service: ACs are the task's acceptance refs (proof level floor from the tier)
         return {
-          taskId, workItemId: wi.workItemId, projectId: wi.projectId, tier: wi.riskTier, specId: wf.specId, specVersion: wf.specVersion, externalSpec: true, blockingOpenQuestions: 0,
+          taskId, ...(task.role ? { role: task.role } : {}), workItemId: wi.workItemId, projectId: wi.projectId, tier: wi.riskTier, specId: wf.specId, specVersion: wf.specVersion, externalSpec: true, blockingOpenQuestions: 0,
           acceptanceCriteria: task.acceptanceRefs.map((acId) => ({ acId, statement: acId, verificationMethods: ['unit_test'], minProofLevel: 'P0' })),
           ...(wi.ambiguityScore !== undefined ? { ambiguityScore: wi.ambiguityScore } : {}),
         };
       }
       const acs = v ? v.body.acceptanceCriteria.filter((a) => !task.acceptanceRefs.length || task.acceptanceRefs.includes(a.acId)) : [];
       return {
-        taskId, workItemId: wi.workItemId, projectId: wi.projectId, tier: wi.riskTier, acceptanceCriteria: acs, blockingOpenQuestions: v ? blockingOpenQuestions(v.body).length : 0,
+        taskId, ...(task.role ? { role: task.role } : {}), workItemId: wi.workItemId, projectId: wi.projectId, tier: wi.riskTier, acceptanceCriteria: acs, blockingOpenQuestions: v ? blockingOpenQuestions(v.body).length : 0,
         ...(v ? { specId: v.specId, specVersion: v.version } : {}), ...(wi.ambiguityScore !== undefined ? { ambiguityScore: wi.ambiguityScore } : {}),
       };
     }, outer);
   }
 
   /** Tasks of the work item's (latest) plan with their status (used by the pre-production G6 rule). */
-  tasksOfWorkItem(tenantId: string, workItemId: string, outer?: TxContext): Promise<{ taskId: string; status: string }[]> {
+  tasksOfWorkItem(tenantId: string, workItemId: string, outer?: TxContext): Promise<{ taskId: string; status: string; role?: string }[]> {
     return this.store.runInTx(tenantId, async (ctx) => {
       const wf = await this.store.getWorkflowByWorkItem(ctx, workItemId);
-      return wf ? (await this.store.listTasks(ctx, wf.workflowId)).map((t) => ({ taskId: t.taskId, status: t.status })) : [];
+      return wf ? (await this.store.listTasks(ctx, wf.workflowId)).map((t) => ({ taskId: t.taskId, status: t.status, ...(t.role ? { role: t.role } : {}) })) : [];
     }, outer);
   }
 

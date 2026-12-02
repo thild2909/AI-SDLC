@@ -17,8 +17,8 @@ def test_read_only_role_without_check_capability_gets_no_required_check() -> Non
     assert required_checks(_task(AgentRole.ARCHITECT), RiskTier.T1) == []
 
 
-def test_read_only_role_that_can_run_checks_keeps_evidence_review() -> None:
-    assert required_checks(_task(AgentRole.VERIFIER), RiskTier.T2) == ["evidence_review"]
+def test_read_only_role_that_can_run_checks_gets_no_role_specific_check() -> None:
+    assert required_checks(_task(AgentRole.VERIFIER), RiskTier.T2) == []
 
 
 def test_writer_checks_unchanged() -> None:

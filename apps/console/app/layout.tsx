@@ -7,7 +7,7 @@ import { getSession, hasStaleSession } from '@/lib/server/session';
 import './globals.css';
 
 export const metadata: Metadata = { title: { default: 'MSN AI SDLC', template: '%s · MSN AI SDLC' }, description: 'AI-native engineering workspace for the MSN AI SDLC' };
-export const viewport: Viewport = { themeColor: [{ media: '(prefers-color-scheme: light)', color: '#fafafa' }, { media: '(prefers-color-scheme: dark)', color: '#09090b' }] };
+export const viewport: Viewport = { themeColor: [{ media: '(prefers-color-scheme: light)', color: '#101a2b' }, { media: '(prefers-color-scheme: dark)', color: '#080d15' }] };
 // Every page reads the session and the platform at request time: never prerender (no fetch at build time).
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +18,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-white focus:p-2 dark:focus:bg-zinc-900">Skip to content</a>
+        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded-lg focus:bg-canvas focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:shadow-float dark:focus:bg-canvas-dark">Skip to content</a>
         <TrpcProvider>
           <AppShell subject={session?.subject ?? null} mode={session?.mode ?? null} roles={session?.roles ?? []}>{children}</AppShell>
         </TrpcProvider>

@@ -1,7 +1,7 @@
 /** Work domain records and persistence port (docs/08 §3). */
 import type {
   AcceptanceCriterion, Budget, EffectPolicy, LifecycleMode, ProofLevel, SideEffectClass, SpecBody, SpecVersionStatus, TaskStatus,
-  VerificationStatus, WorkItem, WorkItemStatus, WorkflowDescriptor, NodeKind,
+  VerificationStatus, WorkItem, WorkItemStatus, WorkflowDescriptor, NodeKind, DecidedBy, RiskTier,
 } from '../common/contracts.js';
 import type { TxContext } from '../common/tx.js';
 import type { GateSummary } from './gate-summary.js';
@@ -59,6 +59,8 @@ export interface WorkStore {
   updateWorkItemStatus(ctx: TxContext, workItemId: string, from: WorkItemStatus, to: WorkItemStatus, at: string): Promise<boolean>;
   /** Sets autopilot on/off: autopilot_by = p.by, autopilot_since = p.at when enabled (NULL when disabled). */
   setWorkItemAutopilot(ctx: TxContext, workItemId: string, p: AutopilotPatch): Promise<boolean>;
+  /** Sets the risk tier (orchestrator re-assessment; callers only ever raise it). */
+  setWorkItemRiskTier(ctx: TxContext, workItemId: string, p: { tier: RiskTier; decidedBy: DecidedBy; at: string }): Promise<boolean>;
 
   insertSpec(ctx: TxContext, spec: SpecRecord): Promise<void>;
   getSpec(ctx: TxContext, specId: string): Promise<SpecRecord | null>;

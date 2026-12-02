@@ -84,6 +84,274 @@ func (Outcome) EnumDescriptor() ([]byte, []int) {
 	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{0}
 }
 
+type ResultHead struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	TaskId         string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	PlatformTaskId string                 `protobuf:"bytes,2,opt,name=platform_task_id,json=platformTaskId,proto3" json:"platform_task_id,omitempty"`
+	Role           string                 `protobuf:"bytes,3,opt,name=role,proto3" json:"role,omitempty"`
+	HeadCommit     string                 `protobuf:"bytes,4,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ResultHead) Reset() {
+	*x = ResultHead{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResultHead) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResultHead) ProtoMessage() {}
+
+func (x *ResultHead) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResultHead.ProtoReflect.Descriptor instead.
+func (*ResultHead) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ResultHead) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ResultHead) GetPlatformTaskId() string {
+	if x != nil {
+		return x.PlatformTaskId
+	}
+	return ""
+}
+
+func (x *ResultHead) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *ResultHead) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+type PublishResultRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scope         *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	WorkItemId    string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	RepoRef       string                 `protobuf:"bytes,4,opt,name=repo_ref,json=repoRef,proto3" json:"repo_ref,omitempty"`
+	BaseCommit    string                 `protobuf:"bytes,5,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"` // empty ⇒ refs/heads/main of the integration repository
+	Heads         []*ResultHead          `protobuf:"bytes,6,rep,name=heads,proto3" json:"heads,omitempty"`                             // merged in this order
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PublishResultRequest) Reset() {
+	*x = PublishResultRequest{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PublishResultRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PublishResultRequest) ProtoMessage() {}
+
+func (x *PublishResultRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PublishResultRequest.ProtoReflect.Descriptor instead.
+func (*PublishResultRequest) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *PublishResultRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *PublishResultRequest) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *PublishResultRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *PublishResultRequest) GetRepoRef() string {
+	if x != nil {
+		return x.RepoRef
+	}
+	return ""
+}
+
+func (x *PublishResultRequest) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *PublishResultRequest) GetHeads() []*ResultHead {
+	if x != nil {
+		return x.Heads
+	}
+	return nil
+}
+
+type PublishResultResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Published     bool                   `protobuf:"varint,1,opt,name=published,proto3" json:"published,omitempty"`
+	Branch        string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	HeadCommit    string                 `protobuf:"bytes,3,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	BaseCommit    string                 `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	EvidenceId    string                 `protobuf:"bytes,5,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
+	ChangeSetId   string                 `protobuf:"bytes,6,opt,name=change_set_id,json=changeSetId,proto3" json:"change_set_id,omitempty"`
+	Files         []string               `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
+	Additions     int32                  `protobuf:"varint,8,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions     int32                  `protobuf:"varint,9,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	Reason        string                 `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"` // why nothing was published (conflict, no changes, …)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PublishResultResponse) Reset() {
+	*x = PublishResultResponse{}
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PublishResultResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PublishResultResponse) ProtoMessage() {}
+
+func (x *PublishResultResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PublishResultResponse.ProtoReflect.Descriptor instead.
+func (*PublishResultResponse) Descriptor() ([]byte, []int) {
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *PublishResultResponse) GetPublished() bool {
+	if x != nil {
+		return x.Published
+	}
+	return false
+}
+
+func (x *PublishResultResponse) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetEvidenceId() string {
+	if x != nil {
+		return x.EvidenceId
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetChangeSetId() string {
+	if x != nil {
+		return x.ChangeSetId
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *PublishResultResponse) GetAdditions() int32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *PublishResultResponse) GetDeletions() int32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+func (x *PublishResultResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 type StartTaskRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	IdempotencyKey string                 `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
@@ -97,7 +365,7 @@ type StartTaskRequest struct {
 
 func (x *StartTaskRequest) Reset() {
 	*x = StartTaskRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[0]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -109,7 +377,7 @@ func (x *StartTaskRequest) String() string {
 func (*StartTaskRequest) ProtoMessage() {}
 
 func (x *StartTaskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[0]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -122,7 +390,7 @@ func (x *StartTaskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartTaskRequest.ProtoReflect.Descriptor instead.
 func (*StartTaskRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{0}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *StartTaskRequest) GetIdempotencyKey() string {
@@ -172,7 +440,7 @@ type TaskSession struct {
 
 func (x *TaskSession) Reset() {
 	*x = TaskSession{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[1]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -184,7 +452,7 @@ func (x *TaskSession) String() string {
 func (*TaskSession) ProtoMessage() {}
 
 func (x *TaskSession) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[1]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -197,7 +465,7 @@ func (x *TaskSession) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSession.ProtoReflect.Descriptor instead.
 func (*TaskSession) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{1}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *TaskSession) GetSessionId() string {
@@ -238,7 +506,7 @@ type SessionRef struct {
 
 func (x *SessionRef) Reset() {
 	*x = SessionRef{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[2]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -250,7 +518,7 @@ func (x *SessionRef) String() string {
 func (*SessionRef) ProtoMessage() {}
 
 func (x *SessionRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[2]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -263,7 +531,7 @@ func (x *SessionRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionRef.ProtoReflect.Descriptor instead.
 func (*SessionRef) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{2}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SessionRef) GetTenantId() string {
@@ -291,7 +559,7 @@ type SteerRequest struct {
 
 func (x *SteerRequest) Reset() {
 	*x = SteerRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[3]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -303,7 +571,7 @@ func (x *SteerRequest) String() string {
 func (*SteerRequest) ProtoMessage() {}
 
 func (x *SteerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[3]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -316,7 +584,7 @@ func (x *SteerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SteerRequest.ProtoReflect.Descriptor instead.
 func (*SteerRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{3}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SteerRequest) GetSession() *SessionRef {
@@ -351,7 +619,7 @@ type ResumeRequest struct {
 
 func (x *ResumeRequest) Reset() {
 	*x = ResumeRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[4]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -363,7 +631,7 @@ func (x *ResumeRequest) String() string {
 func (*ResumeRequest) ProtoMessage() {}
 
 func (x *ResumeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[4]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -376,7 +644,7 @@ func (x *ResumeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeRequest.ProtoReflect.Descriptor instead.
 func (*ResumeRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{4}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ResumeRequest) GetSession() *SessionRef {
@@ -411,7 +679,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[5]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -423,7 +691,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[5]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -436,7 +704,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{5}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CancelRequest) GetSession() *SessionRef {
@@ -470,7 +738,7 @@ type CheckpointRef struct {
 
 func (x *CheckpointRef) Reset() {
 	*x = CheckpointRef{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[6]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +750,7 @@ func (x *CheckpointRef) String() string {
 func (*CheckpointRef) ProtoMessage() {}
 
 func (x *CheckpointRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[6]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +763,7 @@ func (x *CheckpointRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckpointRef.ProtoReflect.Descriptor instead.
 func (*CheckpointRef) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{6}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CheckpointRef) GetCheckpointId() string {
@@ -522,7 +790,7 @@ type Ack struct {
 
 func (x *Ack) Reset() {
 	*x = Ack{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[7]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -534,7 +802,7 @@ func (x *Ack) String() string {
 func (*Ack) ProtoMessage() {}
 
 func (x *Ack) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[7]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -547,7 +815,7 @@ func (x *Ack) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ack.ProtoReflect.Descriptor instead.
 func (*Ack) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{7}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Ack) GetOk() bool {
@@ -578,7 +846,7 @@ type TaskSessionStatus struct {
 
 func (x *TaskSessionStatus) Reset() {
 	*x = TaskSessionStatus{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[8]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -590,7 +858,7 @@ func (x *TaskSessionStatus) String() string {
 func (*TaskSessionStatus) ProtoMessage() {}
 
 func (x *TaskSessionStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[8]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -603,7 +871,7 @@ func (x *TaskSessionStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSessionStatus.ProtoReflect.Descriptor instead.
 func (*TaskSessionStatus) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{8}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TaskSessionStatus) GetSessionId() string {
@@ -661,7 +929,7 @@ type HarnessEvent struct {
 
 func (x *HarnessEvent) Reset() {
 	*x = HarnessEvent{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[9]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -673,7 +941,7 @@ func (x *HarnessEvent) String() string {
 func (*HarnessEvent) ProtoMessage() {}
 
 func (x *HarnessEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[9]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -686,7 +954,7 @@ func (x *HarnessEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HarnessEvent.ProtoReflect.Descriptor instead.
 func (*HarnessEvent) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{9}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *HarnessEvent) GetSeq() int64 {
@@ -743,7 +1011,7 @@ type TaskOutcome struct {
 
 func (x *TaskOutcome) Reset() {
 	*x = TaskOutcome{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[10]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -755,7 +1023,7 @@ func (x *TaskOutcome) String() string {
 func (*TaskOutcome) ProtoMessage() {}
 
 func (x *TaskOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[10]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -768,7 +1036,7 @@ func (x *TaskOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskOutcome.ProtoReflect.Descriptor instead.
 func (*TaskOutcome) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{10}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TaskOutcome) GetSessionId() string {
@@ -864,7 +1132,7 @@ type ListSessionsRequest struct {
 
 func (x *ListSessionsRequest) Reset() {
 	*x = ListSessionsRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[11]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -876,7 +1144,7 @@ func (x *ListSessionsRequest) String() string {
 func (*ListSessionsRequest) ProtoMessage() {}
 
 func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[11]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -889,7 +1157,7 @@ func (x *ListSessionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsRequest.ProtoReflect.Descriptor instead.
 func (*ListSessionsRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{11}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListSessionsRequest) GetTenantId() string {
@@ -958,7 +1226,7 @@ type ListSessionsResponse struct {
 
 func (x *ListSessionsResponse) Reset() {
 	*x = ListSessionsResponse{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[12]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1238,7 @@ func (x *ListSessionsResponse) String() string {
 func (*ListSessionsResponse) ProtoMessage() {}
 
 func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[12]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1251,7 @@ func (x *ListSessionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSessionsResponse.ProtoReflect.Descriptor instead.
 func (*ListSessionsResponse) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{12}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListSessionsResponse) GetSessions() []*SessionSummary {
@@ -1032,7 +1300,7 @@ type SessionSummary struct {
 
 func (x *SessionSummary) Reset() {
 	*x = SessionSummary{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[13]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1044,7 +1312,7 @@ func (x *SessionSummary) String() string {
 func (*SessionSummary) ProtoMessage() {}
 
 func (x *SessionSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[13]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1057,7 +1325,7 @@ func (x *SessionSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionSummary.ProtoReflect.Descriptor instead.
 func (*SessionSummary) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{13}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SessionSummary) GetSessionId() string {
@@ -1259,7 +1527,7 @@ type ContractSummary struct {
 
 func (x *ContractSummary) Reset() {
 	*x = ContractSummary{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[14]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1271,7 +1539,7 @@ func (x *ContractSummary) String() string {
 func (*ContractSummary) ProtoMessage() {}
 
 func (x *ContractSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[14]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1284,7 +1552,7 @@ func (x *ContractSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContractSummary.ProtoReflect.Descriptor instead.
 func (*ContractSummary) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{14}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ContractSummary) GetTaskId() string {
@@ -1479,7 +1747,7 @@ type ToolCallStep struct {
 
 func (x *ToolCallStep) Reset() {
 	*x = ToolCallStep{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[15]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1491,7 +1759,7 @@ func (x *ToolCallStep) String() string {
 func (*ToolCallStep) ProtoMessage() {}
 
 func (x *ToolCallStep) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[15]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1504,7 +1772,7 @@ func (x *ToolCallStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ToolCallStep.ProtoReflect.Descriptor instead.
 func (*ToolCallStep) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{15}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ToolCallStep) GetCallId() string {
@@ -1682,7 +1950,7 @@ type StepEvent struct {
 
 func (x *StepEvent) Reset() {
 	*x = StepEvent{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[16]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1694,7 +1962,7 @@ func (x *StepEvent) String() string {
 func (*StepEvent) ProtoMessage() {}
 
 func (x *StepEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[16]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1707,7 +1975,7 @@ func (x *StepEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepEvent.ProtoReflect.Descriptor instead.
 func (*StepEvent) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{16}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StepEvent) GetSeq() int64 {
@@ -1771,7 +2039,7 @@ type LoopStep struct {
 
 func (x *LoopStep) Reset() {
 	*x = LoopStep{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[17]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1783,7 +2051,7 @@ func (x *LoopStep) String() string {
 func (*LoopStep) ProtoMessage() {}
 
 func (x *LoopStep) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[17]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1796,7 +2064,7 @@ func (x *LoopStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoopStep.ProtoReflect.Descriptor instead.
 func (*LoopStep) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{17}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *LoopStep) GetTurn() int32 {
@@ -1895,7 +2163,7 @@ type CheckpointInfo struct {
 
 func (x *CheckpointInfo) Reset() {
 	*x = CheckpointInfo{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[18]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1907,7 +2175,7 @@ func (x *CheckpointInfo) String() string {
 func (*CheckpointInfo) ProtoMessage() {}
 
 func (x *CheckpointInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[18]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1920,7 +2188,7 @@ func (x *CheckpointInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CheckpointInfo.ProtoReflect.Descriptor instead.
 func (*CheckpointInfo) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{18}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *CheckpointInfo) GetCheckpointId() string {
@@ -2009,7 +2277,7 @@ type ListCheckpointsResponse struct {
 
 func (x *ListCheckpointsResponse) Reset() {
 	*x = ListCheckpointsResponse{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[19]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2021,7 +2289,7 @@ func (x *ListCheckpointsResponse) String() string {
 func (*ListCheckpointsResponse) ProtoMessage() {}
 
 func (x *ListCheckpointsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[19]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2034,7 +2302,7 @@ func (x *ListCheckpointsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCheckpointsResponse.ProtoReflect.Descriptor instead.
 func (*ListCheckpointsResponse) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{19}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ListCheckpointsResponse) GetCheckpoints() []*CheckpointInfo {
@@ -2057,7 +2325,7 @@ type BudgetDimension struct {
 
 func (x *BudgetDimension) Reset() {
 	*x = BudgetDimension{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[20]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2069,7 +2337,7 @@ func (x *BudgetDimension) String() string {
 func (*BudgetDimension) ProtoMessage() {}
 
 func (x *BudgetDimension) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[20]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2082,7 +2350,7 @@ func (x *BudgetDimension) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BudgetDimension.ProtoReflect.Descriptor instead.
 func (*BudgetDimension) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{20}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BudgetDimension) GetName() string {
@@ -2129,7 +2397,7 @@ type BudgetMeter struct {
 
 func (x *BudgetMeter) Reset() {
 	*x = BudgetMeter{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[21]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2141,7 +2409,7 @@ func (x *BudgetMeter) String() string {
 func (*BudgetMeter) ProtoMessage() {}
 
 func (x *BudgetMeter) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[21]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2154,7 +2422,7 @@ func (x *BudgetMeter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BudgetMeter.ProtoReflect.Descriptor instead.
 func (*BudgetMeter) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{21}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BudgetMeter) GetDimensions() []*BudgetDimension {
@@ -2183,7 +2451,7 @@ type AttestationInfo struct {
 
 func (x *AttestationInfo) Reset() {
 	*x = AttestationInfo{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[22]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2195,7 +2463,7 @@ func (x *AttestationInfo) String() string {
 func (*AttestationInfo) ProtoMessage() {}
 
 func (x *AttestationInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[22]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2208,7 +2476,7 @@ func (x *AttestationInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttestationInfo.ProtoReflect.Descriptor instead.
 func (*AttestationInfo) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{22}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *AttestationInfo) GetAttestationId() string {
@@ -2315,7 +2583,7 @@ type SandboxInfo struct {
 
 func (x *SandboxInfo) Reset() {
 	*x = SandboxInfo{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[23]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2327,7 +2595,7 @@ func (x *SandboxInfo) String() string {
 func (*SandboxInfo) ProtoMessage() {}
 
 func (x *SandboxInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[23]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2340,7 +2608,7 @@ func (x *SandboxInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxInfo.ProtoReflect.Descriptor instead.
 func (*SandboxInfo) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{23}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SandboxInfo) GetSandboxId() string {
@@ -2495,7 +2763,7 @@ type FailureAttribution struct {
 
 func (x *FailureAttribution) Reset() {
 	*x = FailureAttribution{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[24]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2507,7 +2775,7 @@ func (x *FailureAttribution) String() string {
 func (*FailureAttribution) ProtoMessage() {}
 
 func (x *FailureAttribution) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[24]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2520,7 +2788,7 @@ func (x *FailureAttribution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FailureAttribution.ProtoReflect.Descriptor instead.
 func (*FailureAttribution) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{24}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *FailureAttribution) GetAttributionId() string {
@@ -2615,7 +2883,7 @@ type EntropyAudit struct {
 
 func (x *EntropyAudit) Reset() {
 	*x = EntropyAudit{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[25]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2627,7 +2895,7 @@ func (x *EntropyAudit) String() string {
 func (*EntropyAudit) ProtoMessage() {}
 
 func (x *EntropyAudit) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[25]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2640,7 +2908,7 @@ func (x *EntropyAudit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EntropyAudit.ProtoReflect.Descriptor instead.
 func (*EntropyAudit) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{25}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *EntropyAudit) GetEvidenceId() string {
@@ -2704,7 +2972,7 @@ type JournalIntegrity struct {
 
 func (x *JournalIntegrity) Reset() {
 	*x = JournalIntegrity{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[26]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2716,7 +2984,7 @@ func (x *JournalIntegrity) String() string {
 func (*JournalIntegrity) ProtoMessage() {}
 
 func (x *JournalIntegrity) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[26]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2729,7 +2997,7 @@ func (x *JournalIntegrity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JournalIntegrity.ProtoReflect.Descriptor instead.
 func (*JournalIntegrity) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{26}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *JournalIntegrity) GetEntries() int64 {
@@ -2773,7 +3041,7 @@ type InterventionEntry struct {
 
 func (x *InterventionEntry) Reset() {
 	*x = InterventionEntry{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[27]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2785,7 +3053,7 @@ func (x *InterventionEntry) String() string {
 func (*InterventionEntry) ProtoMessage() {}
 
 func (x *InterventionEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[27]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2798,7 +3066,7 @@ func (x *InterventionEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InterventionEntry.ProtoReflect.Descriptor instead.
 func (*InterventionEntry) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{27}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *InterventionEntry) GetType() string {
@@ -2849,7 +3117,7 @@ type ResumeFromCheckpointRequest struct {
 
 func (x *ResumeFromCheckpointRequest) Reset() {
 	*x = ResumeFromCheckpointRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[28]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2861,7 +3129,7 @@ func (x *ResumeFromCheckpointRequest) String() string {
 func (*ResumeFromCheckpointRequest) ProtoMessage() {}
 
 func (x *ResumeFromCheckpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[28]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2874,7 +3142,7 @@ func (x *ResumeFromCheckpointRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeFromCheckpointRequest.ProtoReflect.Descriptor instead.
 func (*ResumeFromCheckpointRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{28}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ResumeFromCheckpointRequest) GetSession() *SessionRef {
@@ -2931,7 +3199,7 @@ type ResumeRequestRecord struct {
 
 func (x *ResumeRequestRecord) Reset() {
 	*x = ResumeRequestRecord{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[29]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2943,7 +3211,7 @@ func (x *ResumeRequestRecord) String() string {
 func (*ResumeRequestRecord) ProtoMessage() {}
 
 func (x *ResumeRequestRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[29]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2956,7 +3224,7 @@ func (x *ResumeRequestRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeRequestRecord.ProtoReflect.Descriptor instead.
 func (*ResumeRequestRecord) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{29}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ResumeRequestRecord) GetRequestId() string {
@@ -3059,7 +3327,7 @@ type SessionDetail struct {
 
 func (x *SessionDetail) Reset() {
 	*x = SessionDetail{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[30]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3071,7 +3339,7 @@ func (x *SessionDetail) String() string {
 func (*SessionDetail) ProtoMessage() {}
 
 func (x *SessionDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[30]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3084,7 +3352,7 @@ func (x *SessionDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionDetail.ProtoReflect.Descriptor instead.
 func (*SessionDetail) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{30}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SessionDetail) GetSummary() *SessionSummary {
@@ -3201,7 +3469,7 @@ type RunnerHealthRequest struct {
 
 func (x *RunnerHealthRequest) Reset() {
 	*x = RunnerHealthRequest{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[31]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3213,7 +3481,7 @@ func (x *RunnerHealthRequest) String() string {
 func (*RunnerHealthRequest) ProtoMessage() {}
 
 func (x *RunnerHealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[31]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3226,7 +3494,7 @@ func (x *RunnerHealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunnerHealthRequest.ProtoReflect.Descriptor instead.
 func (*RunnerHealthRequest) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{31}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RunnerHealthRequest) GetTenantId() string {
@@ -3250,7 +3518,7 @@ type DriverInfo struct {
 
 func (x *DriverInfo) Reset() {
 	*x = DriverInfo{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[32]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3262,7 +3530,7 @@ func (x *DriverInfo) String() string {
 func (*DriverInfo) ProtoMessage() {}
 
 func (x *DriverInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[32]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3275,7 +3543,7 @@ func (x *DriverInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DriverInfo.ProtoReflect.Descriptor instead.
 func (*DriverInfo) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{32}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DriverInfo) GetName() string {
@@ -3335,7 +3603,7 @@ type SandboxProfileInfo struct {
 
 func (x *SandboxProfileInfo) Reset() {
 	*x = SandboxProfileInfo{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[33]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3347,7 +3615,7 @@ func (x *SandboxProfileInfo) String() string {
 func (*SandboxProfileInfo) ProtoMessage() {}
 
 func (x *SandboxProfileInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[33]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3360,7 +3628,7 @@ func (x *SandboxProfileInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxProfileInfo.ProtoReflect.Descriptor instead.
 func (*SandboxProfileInfo) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{33}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SandboxProfileInfo) GetProfileId() string {
@@ -3428,7 +3696,7 @@ type HookInfo struct {
 
 func (x *HookInfo) Reset() {
 	*x = HookInfo{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[34]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3440,7 +3708,7 @@ func (x *HookInfo) String() string {
 func (*HookInfo) ProtoMessage() {}
 
 func (x *HookInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[34]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3453,7 +3721,7 @@ func (x *HookInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HookInfo.ProtoReflect.Descriptor instead.
 func (*HookInfo) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{34}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *HookInfo) GetId() string {
@@ -3539,7 +3807,7 @@ type RunnerHealth struct {
 
 func (x *RunnerHealth) Reset() {
 	*x = RunnerHealth{}
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[35]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3551,7 +3819,7 @@ func (x *RunnerHealth) String() string {
 func (*RunnerHealth) ProtoMessage() {}
 
 func (x *RunnerHealth) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_harness_v1_harness_proto_msgTypes[35]
+	mi := &file_msn_harness_v1_harness_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3564,7 +3832,7 @@ func (x *RunnerHealth) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunnerHealth.ProtoReflect.Descriptor instead.
 func (*RunnerHealth) Descriptor() ([]byte, []int) {
-	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{35}
+	return file_msn_harness_v1_harness_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *RunnerHealth) GetRunnerId() string {
@@ -3704,7 +3972,38 @@ var File_msn_harness_v1_harness_proto protoreflect.FileDescriptor
 
 const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\n" +
-	"\x1cmsn/harness/v1/harness.proto\x12\x0emsn.harness.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xe5\x01\n" +
+	"\x1cmsn/harness/v1/harness.proto\x12\x0emsn.harness.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\x84\x01\n" +
+	"\n" +
+	"ResultHead\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12(\n" +
+	"\x10platform_task_id\x18\x02 \x01(\tR\x0eplatformTaskId\x12\x12\n" +
+	"\x04role\x18\x03 \x01(\tR\x04role\x12\x1f\n" +
+	"\vhead_commit\x18\x04 \x01(\tR\n" +
+	"headCommit\"\xee\x01\n" +
+	"\x14PublishResultRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12 \n" +
+	"\fwork_item_id\x18\x02 \x01(\tR\n" +
+	"workItemId\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12\x19\n" +
+	"\brepo_ref\x18\x04 \x01(\tR\arepoRef\x12\x1f\n" +
+	"\vbase_commit\x18\x05 \x01(\tR\n" +
+	"baseCommit\x120\n" +
+	"\x05heads\x18\x06 \x03(\v2\x1a.msn.harness.v1.ResultHeadR\x05heads\"\xbe\x02\n" +
+	"\x15PublishResultResponse\x12\x1c\n" +
+	"\tpublished\x18\x01 \x01(\bR\tpublished\x12\x16\n" +
+	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x1f\n" +
+	"\vhead_commit\x18\x03 \x01(\tR\n" +
+	"headCommit\x12\x1f\n" +
+	"\vbase_commit\x18\x04 \x01(\tR\n" +
+	"baseCommit\x12\x1f\n" +
+	"\vevidence_id\x18\x05 \x01(\tR\n" +
+	"evidenceId\x12\"\n" +
+	"\rchange_set_id\x18\x06 \x01(\tR\vchangeSetId\x12\x14\n" +
+	"\x05files\x18\a \x03(\tR\x05files\x12\x1c\n" +
+	"\tadditions\x18\b \x01(\x05R\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\t \x01(\x05R\tdeletions\x12\x16\n" +
+	"\x06reason\x18\n" +
+	" \x01(\tR\x06reason\"\xe5\x01\n" +
 	"\x10StartTaskRequest\x12'\n" +
 	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\x12#\n" +
 	"\rfencing_token\x18\x02 \x01(\x03R\ffencingToken\x127\n" +
@@ -4111,7 +4410,7 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\x0eOUTCOME_PAUSED\x10\x03\x12\x13\n" +
 	"\x0fOUTCOME_REFUSED\x10\x04\x12\x12\n" +
 	"\x0eOUTCOME_FAILED\x10\x05\x12\x15\n" +
-	"\x11OUTCOME_CANCELLED\x10\x062\xc1\x04\n" +
+	"\x11OUTCOME_CANCELLED\x10\x062\x9f\x05\n" +
 	"\x0eHarnessService\x12J\n" +
 	"\tStartTask\x12 .msn.harness.v1.StartTaskRequest\x1a\x1b.msn.harness.v1.TaskSession\x12:\n" +
 	"\x05Steer\x12\x1c.msn.harness.v1.SteerRequest\x1a\x13.msn.harness.v1.Ack\x12B\n" +
@@ -4120,7 +4419,8 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\x06Cancel\x12\x1d.msn.harness.v1.CancelRequest\x1a\x13.msn.harness.v1.Ack\x12J\n" +
 	"\tGetStatus\x12\x1a.msn.harness.v1.SessionRef\x1a!.msn.harness.v1.TaskSessionStatus\x12J\n" +
 	"\fStreamEvents\x12\x1a.msn.harness.v1.SessionRef\x1a\x1c.msn.harness.v1.HarnessEvent0\x01\x12G\n" +
-	"\fAwaitOutcome\x12\x1a.msn.harness.v1.SessionRef\x1a\x1b.msn.harness.v1.TaskOutcome2\xd1\x03\n" +
+	"\fAwaitOutcome\x12\x1a.msn.harness.v1.SessionRef\x1a\x1b.msn.harness.v1.TaskOutcome\x12\\\n" +
+	"\rPublishResult\x12$.msn.harness.v1.PublishResultRequest\x1a%.msn.harness.v1.PublishResultResponse2\xd1\x03\n" +
 	"\x13HarnessAdminService\x12Y\n" +
 	"\fListSessions\x12#.msn.harness.v1.ListSessionsRequest\x1a$.msn.harness.v1.ListSessionsResponse\x12G\n" +
 	"\n" +
@@ -4142,123 +4442,131 @@ func file_msn_harness_v1_harness_proto_rawDescGZIP() []byte {
 }
 
 var file_msn_harness_v1_harness_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_msn_harness_v1_harness_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_msn_harness_v1_harness_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_msn_harness_v1_harness_proto_goTypes = []any{
 	(Outcome)(0),                        // 0: msn.harness.v1.Outcome
-	(*StartTaskRequest)(nil),            // 1: msn.harness.v1.StartTaskRequest
-	(*TaskSession)(nil),                 // 2: msn.harness.v1.TaskSession
-	(*SessionRef)(nil),                  // 3: msn.harness.v1.SessionRef
-	(*SteerRequest)(nil),                // 4: msn.harness.v1.SteerRequest
-	(*ResumeRequest)(nil),               // 5: msn.harness.v1.ResumeRequest
-	(*CancelRequest)(nil),               // 6: msn.harness.v1.CancelRequest
-	(*CheckpointRef)(nil),               // 7: msn.harness.v1.CheckpointRef
-	(*Ack)(nil),                         // 8: msn.harness.v1.Ack
-	(*TaskSessionStatus)(nil),           // 9: msn.harness.v1.TaskSessionStatus
-	(*HarnessEvent)(nil),                // 10: msn.harness.v1.HarnessEvent
-	(*TaskOutcome)(nil),                 // 11: msn.harness.v1.TaskOutcome
-	(*ListSessionsRequest)(nil),         // 12: msn.harness.v1.ListSessionsRequest
-	(*ListSessionsResponse)(nil),        // 13: msn.harness.v1.ListSessionsResponse
-	(*SessionSummary)(nil),              // 14: msn.harness.v1.SessionSummary
-	(*ContractSummary)(nil),             // 15: msn.harness.v1.ContractSummary
-	(*ToolCallStep)(nil),                // 16: msn.harness.v1.ToolCallStep
-	(*StepEvent)(nil),                   // 17: msn.harness.v1.StepEvent
-	(*LoopStep)(nil),                    // 18: msn.harness.v1.LoopStep
-	(*CheckpointInfo)(nil),              // 19: msn.harness.v1.CheckpointInfo
-	(*ListCheckpointsResponse)(nil),     // 20: msn.harness.v1.ListCheckpointsResponse
-	(*BudgetDimension)(nil),             // 21: msn.harness.v1.BudgetDimension
-	(*BudgetMeter)(nil),                 // 22: msn.harness.v1.BudgetMeter
-	(*AttestationInfo)(nil),             // 23: msn.harness.v1.AttestationInfo
-	(*SandboxInfo)(nil),                 // 24: msn.harness.v1.SandboxInfo
-	(*FailureAttribution)(nil),          // 25: msn.harness.v1.FailureAttribution
-	(*EntropyAudit)(nil),                // 26: msn.harness.v1.EntropyAudit
-	(*JournalIntegrity)(nil),            // 27: msn.harness.v1.JournalIntegrity
-	(*InterventionEntry)(nil),           // 28: msn.harness.v1.InterventionEntry
-	(*ResumeFromCheckpointRequest)(nil), // 29: msn.harness.v1.ResumeFromCheckpointRequest
-	(*ResumeRequestRecord)(nil),         // 30: msn.harness.v1.ResumeRequestRecord
-	(*SessionDetail)(nil),               // 31: msn.harness.v1.SessionDetail
-	(*RunnerHealthRequest)(nil),         // 32: msn.harness.v1.RunnerHealthRequest
-	(*DriverInfo)(nil),                  // 33: msn.harness.v1.DriverInfo
-	(*SandboxProfileInfo)(nil),          // 34: msn.harness.v1.SandboxProfileInfo
-	(*HookInfo)(nil),                    // 35: msn.harness.v1.HookInfo
-	(*RunnerHealth)(nil),                // 36: msn.harness.v1.RunnerHealth
-	nil,                                 // 37: msn.harness.v1.RunnerHealth.TenantSessionsByStateEntry
-	(*v1.TaskContract)(nil),             // 38: msn.common.v1.TaskContract
-	(*v1.Error)(nil),                    // 39: msn.common.v1.Error
-	(*v1.Budget)(nil),                   // 40: msn.common.v1.Budget
-	(*structpb.Struct)(nil),             // 41: google.protobuf.Struct
+	(*ResultHead)(nil),                  // 1: msn.harness.v1.ResultHead
+	(*PublishResultRequest)(nil),        // 2: msn.harness.v1.PublishResultRequest
+	(*PublishResultResponse)(nil),       // 3: msn.harness.v1.PublishResultResponse
+	(*StartTaskRequest)(nil),            // 4: msn.harness.v1.StartTaskRequest
+	(*TaskSession)(nil),                 // 5: msn.harness.v1.TaskSession
+	(*SessionRef)(nil),                  // 6: msn.harness.v1.SessionRef
+	(*SteerRequest)(nil),                // 7: msn.harness.v1.SteerRequest
+	(*ResumeRequest)(nil),               // 8: msn.harness.v1.ResumeRequest
+	(*CancelRequest)(nil),               // 9: msn.harness.v1.CancelRequest
+	(*CheckpointRef)(nil),               // 10: msn.harness.v1.CheckpointRef
+	(*Ack)(nil),                         // 11: msn.harness.v1.Ack
+	(*TaskSessionStatus)(nil),           // 12: msn.harness.v1.TaskSessionStatus
+	(*HarnessEvent)(nil),                // 13: msn.harness.v1.HarnessEvent
+	(*TaskOutcome)(nil),                 // 14: msn.harness.v1.TaskOutcome
+	(*ListSessionsRequest)(nil),         // 15: msn.harness.v1.ListSessionsRequest
+	(*ListSessionsResponse)(nil),        // 16: msn.harness.v1.ListSessionsResponse
+	(*SessionSummary)(nil),              // 17: msn.harness.v1.SessionSummary
+	(*ContractSummary)(nil),             // 18: msn.harness.v1.ContractSummary
+	(*ToolCallStep)(nil),                // 19: msn.harness.v1.ToolCallStep
+	(*StepEvent)(nil),                   // 20: msn.harness.v1.StepEvent
+	(*LoopStep)(nil),                    // 21: msn.harness.v1.LoopStep
+	(*CheckpointInfo)(nil),              // 22: msn.harness.v1.CheckpointInfo
+	(*ListCheckpointsResponse)(nil),     // 23: msn.harness.v1.ListCheckpointsResponse
+	(*BudgetDimension)(nil),             // 24: msn.harness.v1.BudgetDimension
+	(*BudgetMeter)(nil),                 // 25: msn.harness.v1.BudgetMeter
+	(*AttestationInfo)(nil),             // 26: msn.harness.v1.AttestationInfo
+	(*SandboxInfo)(nil),                 // 27: msn.harness.v1.SandboxInfo
+	(*FailureAttribution)(nil),          // 28: msn.harness.v1.FailureAttribution
+	(*EntropyAudit)(nil),                // 29: msn.harness.v1.EntropyAudit
+	(*JournalIntegrity)(nil),            // 30: msn.harness.v1.JournalIntegrity
+	(*InterventionEntry)(nil),           // 31: msn.harness.v1.InterventionEntry
+	(*ResumeFromCheckpointRequest)(nil), // 32: msn.harness.v1.ResumeFromCheckpointRequest
+	(*ResumeRequestRecord)(nil),         // 33: msn.harness.v1.ResumeRequestRecord
+	(*SessionDetail)(nil),               // 34: msn.harness.v1.SessionDetail
+	(*RunnerHealthRequest)(nil),         // 35: msn.harness.v1.RunnerHealthRequest
+	(*DriverInfo)(nil),                  // 36: msn.harness.v1.DriverInfo
+	(*SandboxProfileInfo)(nil),          // 37: msn.harness.v1.SandboxProfileInfo
+	(*HookInfo)(nil),                    // 38: msn.harness.v1.HookInfo
+	(*RunnerHealth)(nil),                // 39: msn.harness.v1.RunnerHealth
+	nil,                                 // 40: msn.harness.v1.RunnerHealth.TenantSessionsByStateEntry
+	(*v1.TenantScope)(nil),              // 41: msn.common.v1.TenantScope
+	(*v1.TaskContract)(nil),             // 42: msn.common.v1.TaskContract
+	(*v1.Error)(nil),                    // 43: msn.common.v1.Error
+	(*v1.Budget)(nil),                   // 44: msn.common.v1.Budget
+	(*structpb.Struct)(nil),             // 45: google.protobuf.Struct
 }
 var file_msn_harness_v1_harness_proto_depIdxs = []int32{
-	38, // 0: msn.harness.v1.StartTaskRequest.contract:type_name -> msn.common.v1.TaskContract
-	3,  // 1: msn.harness.v1.SteerRequest.session:type_name -> msn.harness.v1.SessionRef
-	3,  // 2: msn.harness.v1.ResumeRequest.session:type_name -> msn.harness.v1.SessionRef
-	3,  // 3: msn.harness.v1.CancelRequest.session:type_name -> msn.harness.v1.SessionRef
-	39, // 4: msn.harness.v1.Ack.error:type_name -> msn.common.v1.Error
-	40, // 5: msn.harness.v1.TaskSessionStatus.spent:type_name -> msn.common.v1.Budget
-	41, // 6: msn.harness.v1.HarnessEvent.data:type_name -> google.protobuf.Struct
-	0,  // 7: msn.harness.v1.TaskOutcome.outcome:type_name -> msn.harness.v1.Outcome
-	39, // 8: msn.harness.v1.TaskOutcome.error:type_name -> msn.common.v1.Error
-	40, // 9: msn.harness.v1.TaskOutcome.usage:type_name -> msn.common.v1.Budget
-	14, // 10: msn.harness.v1.ListSessionsResponse.sessions:type_name -> msn.harness.v1.SessionSummary
-	40, // 11: msn.harness.v1.SessionSummary.spent:type_name -> msn.common.v1.Budget
-	40, // 12: msn.harness.v1.SessionSummary.limit:type_name -> msn.common.v1.Budget
-	40, // 13: msn.harness.v1.ContractSummary.budget:type_name -> msn.common.v1.Budget
-	41, // 14: msn.harness.v1.ToolCallStep.args:type_name -> google.protobuf.Struct
-	41, // 15: msn.harness.v1.ToolCallStep.result:type_name -> google.protobuf.Struct
-	41, // 16: msn.harness.v1.StepEvent.data:type_name -> google.protobuf.Struct
-	16, // 17: msn.harness.v1.LoopStep.tool_calls:type_name -> msn.harness.v1.ToolCallStep
-	17, // 18: msn.harness.v1.LoopStep.events:type_name -> msn.harness.v1.StepEvent
-	19, // 19: msn.harness.v1.ListCheckpointsResponse.checkpoints:type_name -> msn.harness.v1.CheckpointInfo
-	21, // 20: msn.harness.v1.BudgetMeter.dimensions:type_name -> msn.harness.v1.BudgetDimension
-	23, // 21: msn.harness.v1.SandboxInfo.attestation:type_name -> msn.harness.v1.AttestationInfo
-	3,  // 22: msn.harness.v1.ResumeFromCheckpointRequest.session:type_name -> msn.harness.v1.SessionRef
-	14, // 23: msn.harness.v1.SessionDetail.summary:type_name -> msn.harness.v1.SessionSummary
-	15, // 24: msn.harness.v1.SessionDetail.contract:type_name -> msn.harness.v1.ContractSummary
-	18, // 25: msn.harness.v1.SessionDetail.steps:type_name -> msn.harness.v1.LoopStep
-	19, // 26: msn.harness.v1.SessionDetail.checkpoints:type_name -> msn.harness.v1.CheckpointInfo
-	22, // 27: msn.harness.v1.SessionDetail.budget:type_name -> msn.harness.v1.BudgetMeter
-	24, // 28: msn.harness.v1.SessionDetail.sandbox:type_name -> msn.harness.v1.SandboxInfo
-	25, // 29: msn.harness.v1.SessionDetail.attributions:type_name -> msn.harness.v1.FailureAttribution
-	26, // 30: msn.harness.v1.SessionDetail.entropy:type_name -> msn.harness.v1.EntropyAudit
-	30, // 31: msn.harness.v1.SessionDetail.resume_requests:type_name -> msn.harness.v1.ResumeRequestRecord
-	27, // 32: msn.harness.v1.SessionDetail.journal:type_name -> msn.harness.v1.JournalIntegrity
-	11, // 33: msn.harness.v1.SessionDetail.outcome:type_name -> msn.harness.v1.TaskOutcome
-	28, // 34: msn.harness.v1.SessionDetail.interventions:type_name -> msn.harness.v1.InterventionEntry
-	17, // 35: msn.harness.v1.SessionDetail.lifecycle:type_name -> msn.harness.v1.StepEvent
-	37, // 36: msn.harness.v1.RunnerHealth.tenant_sessions_by_state:type_name -> msn.harness.v1.RunnerHealth.TenantSessionsByStateEntry
-	33, // 37: msn.harness.v1.RunnerHealth.drivers:type_name -> msn.harness.v1.DriverInfo
-	34, // 38: msn.harness.v1.RunnerHealth.profiles:type_name -> msn.harness.v1.SandboxProfileInfo
-	35, // 39: msn.harness.v1.RunnerHealth.hooks:type_name -> msn.harness.v1.HookInfo
-	1,  // 40: msn.harness.v1.HarnessService.StartTask:input_type -> msn.harness.v1.StartTaskRequest
-	4,  // 41: msn.harness.v1.HarnessService.Steer:input_type -> msn.harness.v1.SteerRequest
-	3,  // 42: msn.harness.v1.HarnessService.Pause:input_type -> msn.harness.v1.SessionRef
-	5,  // 43: msn.harness.v1.HarnessService.Resume:input_type -> msn.harness.v1.ResumeRequest
-	6,  // 44: msn.harness.v1.HarnessService.Cancel:input_type -> msn.harness.v1.CancelRequest
-	3,  // 45: msn.harness.v1.HarnessService.GetStatus:input_type -> msn.harness.v1.SessionRef
-	3,  // 46: msn.harness.v1.HarnessService.StreamEvents:input_type -> msn.harness.v1.SessionRef
-	3,  // 47: msn.harness.v1.HarnessService.AwaitOutcome:input_type -> msn.harness.v1.SessionRef
-	12, // 48: msn.harness.v1.HarnessAdminService.ListSessions:input_type -> msn.harness.v1.ListSessionsRequest
-	3,  // 49: msn.harness.v1.HarnessAdminService.GetSession:input_type -> msn.harness.v1.SessionRef
-	3,  // 50: msn.harness.v1.HarnessAdminService.ListCheckpoints:input_type -> msn.harness.v1.SessionRef
-	29, // 51: msn.harness.v1.HarnessAdminService.ResumeFromCheckpoint:input_type -> msn.harness.v1.ResumeFromCheckpointRequest
-	32, // 52: msn.harness.v1.HarnessAdminService.GetRunnerHealth:input_type -> msn.harness.v1.RunnerHealthRequest
-	2,  // 53: msn.harness.v1.HarnessService.StartTask:output_type -> msn.harness.v1.TaskSession
-	8,  // 54: msn.harness.v1.HarnessService.Steer:output_type -> msn.harness.v1.Ack
-	7,  // 55: msn.harness.v1.HarnessService.Pause:output_type -> msn.harness.v1.CheckpointRef
-	2,  // 56: msn.harness.v1.HarnessService.Resume:output_type -> msn.harness.v1.TaskSession
-	8,  // 57: msn.harness.v1.HarnessService.Cancel:output_type -> msn.harness.v1.Ack
-	9,  // 58: msn.harness.v1.HarnessService.GetStatus:output_type -> msn.harness.v1.TaskSessionStatus
-	10, // 59: msn.harness.v1.HarnessService.StreamEvents:output_type -> msn.harness.v1.HarnessEvent
-	11, // 60: msn.harness.v1.HarnessService.AwaitOutcome:output_type -> msn.harness.v1.TaskOutcome
-	13, // 61: msn.harness.v1.HarnessAdminService.ListSessions:output_type -> msn.harness.v1.ListSessionsResponse
-	31, // 62: msn.harness.v1.HarnessAdminService.GetSession:output_type -> msn.harness.v1.SessionDetail
-	20, // 63: msn.harness.v1.HarnessAdminService.ListCheckpoints:output_type -> msn.harness.v1.ListCheckpointsResponse
-	30, // 64: msn.harness.v1.HarnessAdminService.ResumeFromCheckpoint:output_type -> msn.harness.v1.ResumeRequestRecord
-	36, // 65: msn.harness.v1.HarnessAdminService.GetRunnerHealth:output_type -> msn.harness.v1.RunnerHealth
-	53, // [53:66] is the sub-list for method output_type
-	40, // [40:53] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	41, // 0: msn.harness.v1.PublishResultRequest.scope:type_name -> msn.common.v1.TenantScope
+	1,  // 1: msn.harness.v1.PublishResultRequest.heads:type_name -> msn.harness.v1.ResultHead
+	42, // 2: msn.harness.v1.StartTaskRequest.contract:type_name -> msn.common.v1.TaskContract
+	6,  // 3: msn.harness.v1.SteerRequest.session:type_name -> msn.harness.v1.SessionRef
+	6,  // 4: msn.harness.v1.ResumeRequest.session:type_name -> msn.harness.v1.SessionRef
+	6,  // 5: msn.harness.v1.CancelRequest.session:type_name -> msn.harness.v1.SessionRef
+	43, // 6: msn.harness.v1.Ack.error:type_name -> msn.common.v1.Error
+	44, // 7: msn.harness.v1.TaskSessionStatus.spent:type_name -> msn.common.v1.Budget
+	45, // 8: msn.harness.v1.HarnessEvent.data:type_name -> google.protobuf.Struct
+	0,  // 9: msn.harness.v1.TaskOutcome.outcome:type_name -> msn.harness.v1.Outcome
+	43, // 10: msn.harness.v1.TaskOutcome.error:type_name -> msn.common.v1.Error
+	44, // 11: msn.harness.v1.TaskOutcome.usage:type_name -> msn.common.v1.Budget
+	17, // 12: msn.harness.v1.ListSessionsResponse.sessions:type_name -> msn.harness.v1.SessionSummary
+	44, // 13: msn.harness.v1.SessionSummary.spent:type_name -> msn.common.v1.Budget
+	44, // 14: msn.harness.v1.SessionSummary.limit:type_name -> msn.common.v1.Budget
+	44, // 15: msn.harness.v1.ContractSummary.budget:type_name -> msn.common.v1.Budget
+	45, // 16: msn.harness.v1.ToolCallStep.args:type_name -> google.protobuf.Struct
+	45, // 17: msn.harness.v1.ToolCallStep.result:type_name -> google.protobuf.Struct
+	45, // 18: msn.harness.v1.StepEvent.data:type_name -> google.protobuf.Struct
+	19, // 19: msn.harness.v1.LoopStep.tool_calls:type_name -> msn.harness.v1.ToolCallStep
+	20, // 20: msn.harness.v1.LoopStep.events:type_name -> msn.harness.v1.StepEvent
+	22, // 21: msn.harness.v1.ListCheckpointsResponse.checkpoints:type_name -> msn.harness.v1.CheckpointInfo
+	24, // 22: msn.harness.v1.BudgetMeter.dimensions:type_name -> msn.harness.v1.BudgetDimension
+	26, // 23: msn.harness.v1.SandboxInfo.attestation:type_name -> msn.harness.v1.AttestationInfo
+	6,  // 24: msn.harness.v1.ResumeFromCheckpointRequest.session:type_name -> msn.harness.v1.SessionRef
+	17, // 25: msn.harness.v1.SessionDetail.summary:type_name -> msn.harness.v1.SessionSummary
+	18, // 26: msn.harness.v1.SessionDetail.contract:type_name -> msn.harness.v1.ContractSummary
+	21, // 27: msn.harness.v1.SessionDetail.steps:type_name -> msn.harness.v1.LoopStep
+	22, // 28: msn.harness.v1.SessionDetail.checkpoints:type_name -> msn.harness.v1.CheckpointInfo
+	25, // 29: msn.harness.v1.SessionDetail.budget:type_name -> msn.harness.v1.BudgetMeter
+	27, // 30: msn.harness.v1.SessionDetail.sandbox:type_name -> msn.harness.v1.SandboxInfo
+	28, // 31: msn.harness.v1.SessionDetail.attributions:type_name -> msn.harness.v1.FailureAttribution
+	29, // 32: msn.harness.v1.SessionDetail.entropy:type_name -> msn.harness.v1.EntropyAudit
+	33, // 33: msn.harness.v1.SessionDetail.resume_requests:type_name -> msn.harness.v1.ResumeRequestRecord
+	30, // 34: msn.harness.v1.SessionDetail.journal:type_name -> msn.harness.v1.JournalIntegrity
+	14, // 35: msn.harness.v1.SessionDetail.outcome:type_name -> msn.harness.v1.TaskOutcome
+	31, // 36: msn.harness.v1.SessionDetail.interventions:type_name -> msn.harness.v1.InterventionEntry
+	20, // 37: msn.harness.v1.SessionDetail.lifecycle:type_name -> msn.harness.v1.StepEvent
+	40, // 38: msn.harness.v1.RunnerHealth.tenant_sessions_by_state:type_name -> msn.harness.v1.RunnerHealth.TenantSessionsByStateEntry
+	36, // 39: msn.harness.v1.RunnerHealth.drivers:type_name -> msn.harness.v1.DriverInfo
+	37, // 40: msn.harness.v1.RunnerHealth.profiles:type_name -> msn.harness.v1.SandboxProfileInfo
+	38, // 41: msn.harness.v1.RunnerHealth.hooks:type_name -> msn.harness.v1.HookInfo
+	4,  // 42: msn.harness.v1.HarnessService.StartTask:input_type -> msn.harness.v1.StartTaskRequest
+	7,  // 43: msn.harness.v1.HarnessService.Steer:input_type -> msn.harness.v1.SteerRequest
+	6,  // 44: msn.harness.v1.HarnessService.Pause:input_type -> msn.harness.v1.SessionRef
+	8,  // 45: msn.harness.v1.HarnessService.Resume:input_type -> msn.harness.v1.ResumeRequest
+	9,  // 46: msn.harness.v1.HarnessService.Cancel:input_type -> msn.harness.v1.CancelRequest
+	6,  // 47: msn.harness.v1.HarnessService.GetStatus:input_type -> msn.harness.v1.SessionRef
+	6,  // 48: msn.harness.v1.HarnessService.StreamEvents:input_type -> msn.harness.v1.SessionRef
+	6,  // 49: msn.harness.v1.HarnessService.AwaitOutcome:input_type -> msn.harness.v1.SessionRef
+	2,  // 50: msn.harness.v1.HarnessService.PublishResult:input_type -> msn.harness.v1.PublishResultRequest
+	15, // 51: msn.harness.v1.HarnessAdminService.ListSessions:input_type -> msn.harness.v1.ListSessionsRequest
+	6,  // 52: msn.harness.v1.HarnessAdminService.GetSession:input_type -> msn.harness.v1.SessionRef
+	6,  // 53: msn.harness.v1.HarnessAdminService.ListCheckpoints:input_type -> msn.harness.v1.SessionRef
+	32, // 54: msn.harness.v1.HarnessAdminService.ResumeFromCheckpoint:input_type -> msn.harness.v1.ResumeFromCheckpointRequest
+	35, // 55: msn.harness.v1.HarnessAdminService.GetRunnerHealth:input_type -> msn.harness.v1.RunnerHealthRequest
+	5,  // 56: msn.harness.v1.HarnessService.StartTask:output_type -> msn.harness.v1.TaskSession
+	11, // 57: msn.harness.v1.HarnessService.Steer:output_type -> msn.harness.v1.Ack
+	10, // 58: msn.harness.v1.HarnessService.Pause:output_type -> msn.harness.v1.CheckpointRef
+	5,  // 59: msn.harness.v1.HarnessService.Resume:output_type -> msn.harness.v1.TaskSession
+	11, // 60: msn.harness.v1.HarnessService.Cancel:output_type -> msn.harness.v1.Ack
+	12, // 61: msn.harness.v1.HarnessService.GetStatus:output_type -> msn.harness.v1.TaskSessionStatus
+	13, // 62: msn.harness.v1.HarnessService.StreamEvents:output_type -> msn.harness.v1.HarnessEvent
+	14, // 63: msn.harness.v1.HarnessService.AwaitOutcome:output_type -> msn.harness.v1.TaskOutcome
+	3,  // 64: msn.harness.v1.HarnessService.PublishResult:output_type -> msn.harness.v1.PublishResultResponse
+	16, // 65: msn.harness.v1.HarnessAdminService.ListSessions:output_type -> msn.harness.v1.ListSessionsResponse
+	34, // 66: msn.harness.v1.HarnessAdminService.GetSession:output_type -> msn.harness.v1.SessionDetail
+	23, // 67: msn.harness.v1.HarnessAdminService.ListCheckpoints:output_type -> msn.harness.v1.ListCheckpointsResponse
+	33, // 68: msn.harness.v1.HarnessAdminService.ResumeFromCheckpoint:output_type -> msn.harness.v1.ResumeRequestRecord
+	39, // 69: msn.harness.v1.HarnessAdminService.GetRunnerHealth:output_type -> msn.harness.v1.RunnerHealth
+	56, // [56:70] is the sub-list for method output_type
+	42, // [42:56] is the sub-list for method input_type
+	42, // [42:42] is the sub-list for extension type_name
+	42, // [42:42] is the sub-list for extension extendee
+	0,  // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_msn_harness_v1_harness_proto_init() }
@@ -4272,7 +4580,7 @@ func file_msn_harness_v1_harness_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_harness_v1_harness_proto_rawDesc), len(file_msn_harness_v1_harness_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   37,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

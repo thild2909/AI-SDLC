@@ -38,6 +38,34 @@ const (
 	// escalation's buttons dead ("workflow execution already completed").
 	changeSpecEscalationWait  = "wil-spec-escalation-wait"
 	versionSpecEscalationWait = workflow.Version(1)
+	// wil-read-only-task-gates: tasks of read-only roles (architect, ba, planner, product) are completed on G1 only —
+	// they cannot run checks, so G2/G3 blocked them forever (repair loop → escalation).
+	changeReadOnlyTaskGates  = "wil-read-only-task-gates"
+	versionReadOnlyTaskGates = workflow.Version(1)
+	// v2: read-only roles also skip G4 (review) and GD (diff audit): they produce no code diff to review or audit.
+	versionReadOnlyTaskGatesV2 = workflow.Version(2)
+	// wil-graph-inbox-items: a needs_input node whose Inbox item the harness already opened (escalation / in-session
+	// approval) is decided on THAT item (no second "graph interrupt" question); gate approvals (needs_human) become
+	// real approvals with the task's side-effect class; harness escalations count against the task's repair budget
+	// (limit → orchestrator escalation retry | cancel | replan); "cancel" ends the task instead of re-running it.
+	changeGraphInboxItems  = "wil-graph-inbox-items"
+	versionGraphInboxItems = workflow.Version(1)
+	// wil-wait-lease-renewal: while the workflow waits for a human / autopilot decision during execution, the leases
+	// it holds are renewed every TTL/3 (before, renewals only ran inside AwaitGraph, so every lease expired during a
+	// wait); a refused renewal is processed like a lease_expired signal.
+	changeWaitLeaseRenewal  = "wil-wait-lease-renewal"
+	versionWaitLeaseRenewal = workflow.Version(1)
+	// wil-publish-result: once every task is verified, the work item's result (merge of the builder tasks' heads in the
+	// integration repository → refs/heads/wi/<work item>) is published with a work-item workspace_diff + change set,
+	// best effort (a failure is recorded, never blocks the lifecycle).
+	changePublishResult  = "wil-publish-result"
+	versionPublishResult = workflow.Version(1)
+	// wil-lease-recovery-stale: a lease_expired recovery refused with STALE_FENCING_TOKEN means the old lease is dead
+	// anyway (a newer lease superseded it, or it is gone): the task is marked Recovering locally so the scheduler
+	// claims a fresh lease, instead of keeping the dead token and failing every later transition of that task
+	// (outage of 2026-12-01: harness unreachable → leases expired → tasks stuck "leased", lifecycle failed).
+	changeLeaseRecoveryStale  = "wil-lease-recovery-stale"
+	versionLeaseRecoveryStale = workflow.Version(1)
 )
 
 // WorkItemLifecycle is the durable work-item lifecycle (docs/03 §6.1, §16; docs/00 §5):
@@ -164,6 +192,9 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 	s.replanV = workflow.GetVersion(ctx, changeReplan, workflow.DefaultVersion, versionReplan)
 	if err := s.executeWithReplan(ctx); err != nil {
 		return err
+	}
+	if workflow.GetVersion(ctx, changePublishResult, workflow.DefaultVersion, versionPublishResult) >= versionPublishResult {
+		s.publishResult(ctx)
 	}
 
 	// ---- Verification → release approval.
@@ -534,10 +565,60 @@ func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
 // ======================================================================== shared helpers
 
 // await blocks until cond holds, the timeout fires (ok=false) or the context is cancelled (err).
+// From wil-wait-lease-renewal on, the leases the workflow holds are renewed every TTL/3 while it waits (a human /
+// autopilot decision during execution would otherwise outlive every lease: renewals only ran inside AwaitGraph).
 func (s *lifecycle) await(ctx workflow.Context, signals []string, timeout time.Duration, cond func() bool) (bool, error) {
 	s.pending = signals
 	defer func() { s.pending = nil }()
-	return workflow.AwaitWithTimeout(ctx, timeout, cond)
+	if s.renewV < versionWaitLeaseRenewal {
+		return workflow.AwaitWithTimeout(ctx, timeout, cond)
+	}
+	every := time.Duration(s.opt.LeaseTTLSeconds) * time.Second / 3
+	if every <= 0 {
+		every = 30 * time.Second
+	}
+	deadline := workflow.Now(ctx).Add(timeout)
+	for {
+		remaining := deadline.Sub(workflow.Now(ctx))
+		if remaining <= 0 {
+			return cond(), nil
+		}
+		if len(s.waitRenewals()) == 0 {
+			return workflow.AwaitWithTimeout(ctx, remaining, cond)
+		}
+		step := every
+		if remaining < step {
+			step = remaining
+		}
+		ok, err := workflow.AwaitWithTimeout(ctx, step, cond)
+		if err != nil || ok {
+			return ok, err
+		}
+		s.renewHeldLeases(ctx)
+	}
+}
+
+// renewHeldLeases renews every lease the workflow holds (ClaimTask by the same holder, like AwaitGraph). A refused
+// renewal, or one that comes back with another token, means the lease is lost: it is queued like a `lease_expired`
+// signal, so the next processExpiredLeases moves the task to recovering and a NEW token is issued. Best effort: an
+// activity error keeps the lease as is (the platform reaper / LeaseRecovery still catch a real expiry).
+func (s *lifecycle) renewHeldLeases(ctx workflow.Context) {
+	for _, r := range s.waitRenewals() {
+		t := s.byPlatformID(r.TaskID)
+		if t == nil {
+			continue
+		}
+		var l model.Lease
+		if err := workflow.ExecuteActivity(platformCtx(ctx), a.ClaimTask, model.ClaimIn{TenantID: s.in.Scope.TenantID, TaskID: r.TaskID, Holder: r.Holder, TTLSec: r.TTLSec}).Get(ctx, &l); err != nil {
+			workflow.GetLogger(ctx).Warn("lease renewal during wait failed", "task", t.ID, "error", err)
+			continue
+		}
+		if !l.Granted || l.FencingToken != r.FencingToken {
+			s.expired = append(s.expired, model.LeaseExpiredSignal{TaskID: t.ID, FencingToken: r.FencingToken})
+			continue
+		}
+		t.LeaseExpiresAt = l.ExpiresAt
+	}
 }
 
 // awaitDecision waits for an approval-like signal for the inbox item. Timeout → escalation inbox item → wait again →

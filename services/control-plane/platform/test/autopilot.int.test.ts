@@ -56,7 +56,7 @@ describe.skipIf(!up)('autopilot e2e', () => {
     const A = h.tenantA;
     const common = { requestedBy: 'user:ann', workItemId: wiId, projectId: prj };
     const q = await inbox.askQuestion(A, { ...common, question: { question: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], recommendedOptionId: 'b' } });
-    const spec = await inbox.requestApproval(A, { ...common, package: { action: `spec:${wiId}`, sideEffectClass: 'SE0', impact: { summary: 'spec' } } });
+    const spec = await inbox.requestApproval(A, { ...common, package: { action: `spec:${wiId}`, sideEffectClass: 'SE0', impact: { summary: 'spec' }, risk: { tier: 'T1' } } });
     const se4 = await inbox.requestApproval(A, { ...common, requestedBy: 'system:orchestrator', package: { action: `deploy:${wiId}`, sideEffectClass: 'SE4', impact: { summary: 'prod' } } });
     const esc = await inbox.escalate(A, { ...common, requestedBy: 'system:orchestrator', escalation: { reason: 'G2 failing', source: 'repair_limit', options: [{ id: 'retry', label: 'Retry' }, { id: 'cancel', label: 'Cancel' }], recommendedOptionId: 'retry' } });
 

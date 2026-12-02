@@ -57,6 +57,10 @@ func NormalizePath(p string) string {
 // Match reports whether path matches pattern.
 func Match(path, pattern string) bool {
 	p := NormalizePath(path)
+	if anchored, ok := strings.CutPrefix(pattern, "/"); ok {
+		// a leading "/" anchors the pattern at the workspace root (no basename-at-any-depth matching)
+		return Compile(anchored).MatchString(p)
+	}
 	r := Compile(pattern)
 	if r.MatchString(p) {
 		return true

@@ -26,6 +26,58 @@ OUTCOME_REFUSED: Outcome
 OUTCOME_FAILED: Outcome
 OUTCOME_CANCELLED: Outcome
 
+class ResultHead(_message.Message):
+    __slots__ = ("task_id", "platform_task_id", "role", "head_commit")
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    PLATFORM_TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    ROLE_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    task_id: str
+    platform_task_id: str
+    role: str
+    head_commit: str
+    def __init__(self, task_id: _Optional[str] = ..., platform_task_id: _Optional[str] = ..., role: _Optional[str] = ..., head_commit: _Optional[str] = ...) -> None: ...
+
+class PublishResultRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "title", "repo_ref", "base_commit", "heads")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    REPO_REF_FIELD_NUMBER: _ClassVar[int]
+    BASE_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    HEADS_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    title: str
+    repo_ref: str
+    base_commit: str
+    heads: _containers.RepeatedCompositeFieldContainer[ResultHead]
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., title: _Optional[str] = ..., repo_ref: _Optional[str] = ..., base_commit: _Optional[str] = ..., heads: _Optional[_Iterable[_Union[ResultHead, _Mapping]]] = ...) -> None: ...
+
+class PublishResultResponse(_message.Message):
+    __slots__ = ("published", "branch", "head_commit", "base_commit", "evidence_id", "change_set_id", "files", "additions", "deletions", "reason")
+    PUBLISHED_FIELD_NUMBER: _ClassVar[int]
+    BRANCH_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    BASE_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_ID_FIELD_NUMBER: _ClassVar[int]
+    CHANGE_SET_ID_FIELD_NUMBER: _ClassVar[int]
+    FILES_FIELD_NUMBER: _ClassVar[int]
+    ADDITIONS_FIELD_NUMBER: _ClassVar[int]
+    DELETIONS_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    published: bool
+    branch: str
+    head_commit: str
+    base_commit: str
+    evidence_id: str
+    change_set_id: str
+    files: _containers.RepeatedScalarFieldContainer[str]
+    additions: int
+    deletions: int
+    reason: str
+    def __init__(self, published: _Optional[bool] = ..., branch: _Optional[str] = ..., head_commit: _Optional[str] = ..., base_commit: _Optional[str] = ..., evidence_id: _Optional[str] = ..., change_set_id: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., additions: _Optional[int] = ..., deletions: _Optional[int] = ..., reason: _Optional[str] = ...) -> None: ...
+
 class StartTaskRequest(_message.Message):
     __slots__ = ("idempotency_key", "fencing_token", "contract", "adapter_hint", "sandbox_profile")
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]

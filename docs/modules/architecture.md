@@ -111,7 +111,7 @@ Events (hash chain + outbox, `architecture.*`): `document_created`, `document_up
 `adr_accepted`, `adr_acceptance_declined`, `adr_superseded`, `adr_deprecated`, `adr_work_item_linked/unlinked`,
 `component_linked/unlinked`; plus the Inbox's own `approval.requested/decided`.
 
-Config: `MSN_ARCH_AI_ADDR` (default `localhost:50051`), `MSN_ARCH_AI_DEADLINE_MS` (30000). AI side: `MSN_ARCH_REPOS`.
+Config: `MSN_ARCH_AI_ADDR` (default `localhost:50051`), `MSN_ARCH_AI_DEADLINE_MS` (180000). AI side: `MSN_ARCH_REPOS`.
 
 ## Console (`/architecture`)
 

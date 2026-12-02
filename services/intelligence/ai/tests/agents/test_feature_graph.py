@@ -355,3 +355,58 @@ def test_role_adapter_binding_respects_hook_coverage() -> None:
     assert adapter_for(dev, RiskTier.T1, cfg) == "claude-code"      # writing role: never bound to an unhooked adapter
     assert adapter_for(qa, RiskTier.T1, cfg) == "claude-code"
     assert adapter_for(task("V", AgentRole.VERIFIER), RiskTier.T2, cfg) == "codex"  # cross-vendor verifier unchanged
+
+
+# ---- harness Inbox items / cancel / autopilot guidance (orchestrator wil-graph-inbox-items)
+def test_escalation_reports_its_inbox_item_and_kind(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_ESCALATED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 1))
+    n = view.node("T-01-dev")
+    assert n.status == "needs_input" and n.inbox_item_id == "inbox-T-01-dev" and n.input_kind == "escalation"
+    pb = runner.get(TENANT, view.thread_id)
+    from msn_ai.agents.service import view_to_pb
+    node = next(x for x in view_to_pb(pb).nodes if x.task_id == "T-01-dev")
+    assert node.inbox_item_id == "inbox-T-01-dev" and node.input_kind == "escalation"
+
+
+def test_escalation_cancel_ends_the_task_instead_of_rerunning(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_ESCALATED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 1))
+    view = runner.resume(TENANT, view.thread_id, {"answers": {"T-01-dev": {
+        "answer": "cancel", "decision": "cancel", "by": "autopilot:user:ann", "inbox_item_id": "inbox-T-01-dev"}}})
+    assert view.status == "cancelled" and len(env.harness.started("T-01-dev")) == 1
+
+
+def test_autopilot_answers_are_not_repair_guidance(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_ESCALATED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 1))
+    view = runner.resume(TENANT, view.thread_id, {"answers": {"T-01-dev": {
+        "answer": "[autopilot assumption] No additional input from the requester: decide from the work item request",
+        "comment": "Autopilot (Autonomous mode, enabled by user:ann): option \"retry\" chosen", "by": "autopilot:user:ann"}}})
+    done = Orchestrator(runner, TENANT, next_token=10).drive(view)
+    goal = env.harness.started("T-01-dev")[1].contract.goal
+    assert done.status == "completed" and "autopilot" not in goal.lower() and "Repair guidance" not in goal
+
+
+def test_answer_wins_over_a_lease_revoked_during_the_wait(env: Env) -> None:
+    env.harness.script["T-01-dev"] = [hpb.OUTCOME_ESCALATED]
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    view = runner.resume(TENANT, runner.start(_req(plan, acs)).thread_id, _lease("T-01-dev", 1))
+    view = runner.resume(TENANT, view.thread_id, {"revoked": {"T-01-dev": "lease_expired"},
+                                                  "answers": {"T-01-dev": {"decision": "cancel", "by": "user:lead"}}})
+    assert view.status == "cancelled"
+
+
+def test_completed_nodes_report_their_head_commit(env: Env) -> None:
+    env.harness.heads["T-01-dev"] = "sha-dev"
+    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    runner = env.runner()
+    done = Orchestrator(runner, TENANT).drive(runner.start(_req(plan, acs)))
+    assert done.status == "completed" and done.node("T-01-dev").head_commit == "sha-dev"

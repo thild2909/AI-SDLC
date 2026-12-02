@@ -225,7 +225,14 @@ func InstructionDeliveryProbe(payloads func() [][]string) Probe {
 		}
 		in := func(s string) bool { return strings.Contains(s, sentinel) }
 		in1, in2 := has(0, in), has(1, in)
+		inMsg := func(s string) bool {
+			return in(s) && (strings.Contains(s, "first-message") || strings.Contains(s, "second-message"))
+		}
 		switch {
+		case in1 && in2 && !has(0, inMsg) && !has(1, inMsg):
+			// a separate system-prompt channel re-supplied on every invocation (a resumed CLI session does not keep an
+			// appended system prompt): still additive to the vendor's own system prompt
+			return Observation{"startup_additive", "instructions passed separately (appended system prompt) on every turn"}, nil
 		case in1 && in2:
 			return Observation{"per_turn", "instructions sent on every turn"}, nil
 		case in1 && has(0, func(s string) bool { return in(s) && strings.Contains(s, "first-message") }):

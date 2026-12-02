@@ -160,6 +160,46 @@ export class ReviewService {
     return { ...r, evidenceId: ev.evidenceId };
   }
 
+  /**
+   * Work-item RESULT diff: the harness PublishResult records `workspace_diff` evidence with a WORK ITEM subject (params
+   * head_commit, base_commit, changed_files, branch; the diff as its supporting artifact or params.unified_diff). It
+   * becomes the change set `harness` / `wi:<workItemId>` (taskId null) that the console shows as the work item's result.
+   * Idempotent on the same head commit (and, as for every change set, on an identical diff).
+   */
+  async ingestWorkItemDiff(tenantId: string, actorRefStr: string, input: { workItemId: string; evidenceId?: string }) {
+    let ev: StoredEvidence | undefined;
+    if (input.evidenceId) {
+      ev = await this.d.evidence.get(tenantId, input.evidenceId);
+      if (!ev || ev.method !== 'workspace_diff' || ev.subject.kind !== 'work_item' || ev.subject.id !== input.workItemId) throw new PlatformError('NOT_FOUND', `workspace_diff evidence ${input.evidenceId} not found for work item ${input.workItemId}`);
+    } else {
+      const bindings = await this.d.evidence.bindings(tenantId, { targetKind: TargetKind.WORK_ITEM, targetId: input.workItemId });
+      const candidates: StoredEvidence[] = [];
+      for (const b of bindings) { const e = await this.d.evidence.get(tenantId, b.evidenceId); if (e?.method === 'workspace_diff' && e.subject.kind === 'work_item') candidates.push(e); }
+      ev = candidates.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.evidenceVersion - b.evidenceVersion).pop();
+      if (!ev) throw new PlatformError('NOT_FOUND', `work item ${input.workItemId} has no result workspace_diff evidence yet`, 'NO_WORKSPACE_DIFF');
+    }
+    const head = typeof ev.params.head_commit === 'string' && ev.params.head_commit ? ev.params.head_commit : (ev.environment.commit ?? null);
+    const base = typeof ev.params.base_commit === 'string' && ev.params.base_commit ? ev.params.base_commit : null;
+    const sourceRef = `wi:${input.workItemId}`;
+    if (head) {
+      const existing = await this.tx(tenantId, (ctx) => this.d.store.findBySource(ctx, 'harness', sourceRef));
+      if (existing && existing.headCommit === head) return { changeSet: existing, revision: existing.currentRevision, created: false, newRevision: false, evidenceId: ev.evidenceId };
+    }
+    let text = typeof ev.params.unified_diff === 'string' ? ev.params.unified_diff : '';
+    const art = ev.artifacts.find((a) => a.role === 'supporting') ?? ev.artifacts[0];
+    if (art) {
+      if (!this.d.blobs) throw new PlatformError('INTERNAL', 'no blob store configured');
+      text = Buffer.from(await this.d.blobs.get(tenantId, art.sha256)).toString('utf8');
+    }
+    const wi = await this.d.workItems.get(tenantId, input.workItemId);
+    const limitations = ev.params.truncated === true ? ['result diff truncated by the harness (size cap)'] : [];
+    const r = await this.upsertFromDiff(tenantId, {
+      source: 'harness', sourceRef, projectId: wi.projectId, workItemId: input.workItemId, taskId: null, title: `Result: ${wi.title}`,
+      author: 'agent:harness', authorKind: 'agent', riskTier: wi.riskTier, unifiedDiff: text, baseCommit: base, headCommit: head, url: null, createdBy: actorRefStr, limitations,
+    });
+    return { ...r, evidenceId: ev.evidenceId };
+  }
+
   /** GitHub PR through the Tool Gateway (`pr.get` + paged `pr.files`); per-file patches are reassembled into a git diff. */
   async ingestPullRequest(tenantId: string, actor: ReviewActor, input: { repo: string; number: number; projectId?: string; taskId?: string }) {
     if (!this.d.prs) throw new PlatformError('INTERNAL', 'tool gateway client not configured');
@@ -361,7 +401,7 @@ export class ReviewService {
    * for each check (bound to the task as proof, so G4/GD can pass or fail on it). Agent unreachable ⇒ a failed run
    * is stored and NO evidence is written (not_run never becomes passed).
    */
-  async runAnalysis(tenantId: string, actor: ReviewActor | string, input: { changeSetId: string; skipLlm?: boolean }) {
+  async runAnalysis(tenantId: string, actor: ReviewActor | string, input: { changeSetId: string; skipLlm?: boolean; llmOnly?: boolean }) {
     const who = typeof actor === 'string' ? actor : actorRef(actor);
     const { cs, rev } = await this.tx(tenantId, async (ctx) => {
       const c = await this.requireChangeSet(ctx, input.changeSetId);
@@ -391,9 +431,11 @@ export class ReviewService {
         summary: {},
       };
       const findings: Finding[] = []; const checks: SecurityCheck[] = [];
+      // llmOnly: supplement of a deterministic run on the same revision (ReviewsHooks phase 2) — only the LLM findings
+      // are new; analyzer findings and check evidence were stored by phase 1
       if (report) {
-        for (const f of report.findings) findings.push(this.toFinding(run, f, files));
-        for (const c of report.checks) for (const f of c.findings) findings.push(this.toFinding(run, { ...f, source: 'security' }, files));
+        for (const f of report.findings) if (!input.llmOnly || f.source === 'llm') findings.push(this.toFinding(run, f, files));
+        if (!input.llmOnly) for (const c of report.checks) for (const f of c.findings) findings.push(this.toFinding(run, { ...f, source: 'security' }, files));
       }
       run.summary = {
         findings: findings.length, bySeverity: Object.fromEntries(SEVERITIES.map((s) => [s, findings.filter((f) => f.severity === s).length])),
@@ -401,7 +443,7 @@ export class ReviewService {
       };
       await this.d.store.insertRun(ctx, tenantId, run);
       for (const f of findings) await this.d.store.insertFinding(ctx, tenantId, f);
-      if (report) {
+      if (report && !input.llmOnly) {
         for (const c of report.checks) {
           if (!SECURITY_METHODS.includes(c.method as SecurityMethod)) continue;
           checks.push(await this.recordCheckEvidence(ctx, cs, rev, run, c));

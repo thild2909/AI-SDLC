@@ -29,17 +29,30 @@ type CompletionMarker struct {
 
 // ExtractCompletionMarker returns (marker, found, valid).
 func ExtractCompletionMarker(text string) (CompletionMarker, bool, bool) {
-	m := markerRe.FindStringSubmatch(text)
-	if m == nil {
-		return CompletionMarker{}, false, false
+	mk, found, why := ParseCompletionMarker(text)
+	return mk, found, found && why == ""
+}
+
+var fenceRe = regexp.MustCompile("(?s)^```[A-Za-z0-9_-]*\\s*(.*?)\\s*```$")
+
+// ParseCompletionMarker parses the LAST <msn:completion> marker of text (an agent may quote the format earlier).
+// Markdown code fences around the JSON are tolerated. why != "" ⇒ found but invalid (the reason, for the agent).
+func ParseCompletionMarker(text string) (mk CompletionMarker, found bool, why string) {
+	all := markerRe.FindAllStringSubmatch(text, -1)
+	if len(all) == 0 {
+		return CompletionMarker{}, false, ""
+	}
+	body := strings.TrimSpace(all[len(all)-1][1])
+	if f := fenceRe.FindStringSubmatch(body); f != nil {
+		body = strings.TrimSpace(f[1])
 	}
 	var v map[string]any
-	if err := json.Unmarshal([]byte(strings.TrimSpace(m[1])), &v); err != nil {
-		return CompletionMarker{}, true, false
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		return CompletionMarker{}, true, "invalid JSON: " + err.Error()
 	}
 	s, ok := v["summary"].(string)
 	if !ok {
-		return CompletionMarker{}, true, false
+		return CompletionMarker{}, true, `"summary" (string) is missing`
 	}
 	out := CompletionMarker{Summary: s, EvidenceRefs: []string{}, Payload: v}
 	refs, _ := v["evidence_refs"].([]any)
@@ -51,16 +64,20 @@ func ExtractCompletionMarker(text string) (CompletionMarker, bool, bool) {
 			out.EvidenceRefs = append(out.EvidenceRefs, rs)
 		}
 	}
-	return out, true, true
+	return out, true, ""
 }
 
 // ---------------------------------------------------------------- tool name mapping
 
+// claudeToolCapability maps Claude Code tools onto the capabilities roles are granted (agents/roles/*.json):
+// file search / listing are reads (fs.read), the todo list is todo.write, and inspecting / stopping a background
+// shell belongs to shell.exec — otherwise these everyday tools were denied as unknown capabilities and the agent fell
+// back to shell pipelines (each one a shell-analyzer decision, often an approval).
 var claudeToolCapability = map[string]string{
-	"Bash": "shell.exec", "BashOutput": "shell.read", "KillShell": "shell.kill",
+	"Bash": "shell.exec", "BashOutput": "shell.exec", "KillShell": "shell.exec", "KillBash": "shell.exec",
 	"Read": "fs.read", "Write": "fs.write", "Edit": "fs.write", "MultiEdit": "fs.write", "NotebookEdit": "fs.write",
-	"Glob": "fs.glob", "Grep": "fs.search", "LS": "fs.list",
-	"WebFetch": "web.fetch", "WebSearch": "web.search", "Task": "agent.spawn", "TodoWrite": "plan.update",
+	"Glob": "fs.read", "Grep": "fs.read", "LS": "fs.read", "NotebookRead": "fs.read",
+	"WebFetch": "web.fetch", "WebSearch": "web.search", "Task": "agent.spawn", "TodoWrite": "todo.write",
 }
 var mcpToolRe = regexp.MustCompile(`^mcp__([^_].*?)__(.+)$`)
 
@@ -89,7 +106,10 @@ type ClaudeStreamState struct {
 	InvalidMarkers int
 	SawResult      bool
 	ResultText     string
-	toolUseNames   map[string]string
+	// Price, when set, replaces the CLI's own `total_cost_usd` (priced as Anthropic models): through the model relay
+	// the gateway may serve another provider (e.g. DeepSeek), so cost is computed from tokens at that price.
+	Price        *ModelPrice
+	toolUseNames map[string]string
 }
 
 // NewClaudeStreamState creates an empty state.
@@ -254,9 +274,17 @@ func ParseClaudeStreamLine(line string, st *ClaudeStreamState) []Event {
 		text, _ := msg["result"].(string)
 		st.ResultText = text
 		u, _ := msg["usage"].(map[string]any)
+		usd := num(msg["total_cost_usd"])
+		if p := st.Price; p != nil {
+			usd = (num(u["input_tokens"])+num(u["cache_creation_input_tokens"]))*p.InputPer1M/1e6 +
+				num(u["cache_read_input_tokens"])*p.CachedInputPer1M/1e6 + num(u["output_tokens"])*p.OutputPer1M/1e6
+		}
+		// The token budget meters fresh tokens: cache reads re-read the same context every agent turn (an agentic CLI
+		// re-sends its whole transcript) and are ~1/10–1/30 of the input price — they are charged in USD (above), not
+		// counted against the token budget, which a 50-tool-call session would otherwise exhaust on context alone.
 		out = append(out, Event{Type: EvUsage,
-			TokensIn:  int64(num(u["input_tokens"]) + num(u["cache_creation_input_tokens"]) + num(u["cache_read_input_tokens"])),
-			TokensOut: int64(num(u["output_tokens"])), USD: num(msg["total_cost_usd"])})
+			TokensIn:  int64(num(u["input_tokens"]) + num(u["cache_creation_input_tokens"])),
+			TokensOut: int64(num(u["output_tokens"])), USD: usd})
 		subtype, _ := msg["subtype"].(string)
 		if subtype == "" {
 			subtype = "unknown"
@@ -268,9 +296,10 @@ func ParseClaudeStreamLine(line string, st *ClaudeStreamState) []Event {
 				m = "claude result " + subtype
 			}
 			out = append(out, Event{Type: EvError, Code: code, Message: m, Retryable: retryableCode(code)})
-		} else if mk, found, valid := ExtractCompletionMarker(text); found {
-			if !valid {
+		} else if mk, found, why := ParseCompletionMarker(text); found {
+			if why != "" {
 				st.InvalidMarkers++
+				out = append(out, Event{Type: EvCompletionInvalid, Message: why})
 			} else {
 				out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs, Payload: mk.Payload})
 			}
@@ -317,7 +346,9 @@ func ComposeTurnPrompt(in TurnInput) string {
 func BuildClaudeArgs(h *SessionHandle, in TurnInput, extra []string) []string {
 	spec := h.Spec
 	args := []string{"-p", ComposeTurnPrompt(in), "--output-format", "stream-json", "--verbose", "--model", h.Model}
-	if h.VendorSessionID == "" && spec.SystemPrompt != "" {
+	// every invocation: Claude Code does not persist an appended system prompt in the session transcript, so a
+	// resumed turn without it loses the completion protocol / output schema instructions
+	if spec.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", spec.SystemPrompt)
 	}
 	if len(spec.AllowedTools) > 0 {
@@ -450,6 +481,8 @@ type ClaudeCodeExecutor struct {
 	*cliExecutor
 	mu        sync.Mutex
 	LastState map[string]*ClaudeStreamState
+	// Price overrides the CLI-reported cost (model relay to a non-Anthropic provider); nil ⇒ CLI cost.
+	Price *ModelPrice
 }
 
 // NewClaudeCode creates the executor. bin defaults to "claude".
@@ -471,6 +504,7 @@ func (e *ClaudeCodeExecutor) Start(_ context.Context, s SessionSpec) (*SessionHa
 }
 func (e *ClaudeCodeExecutor) RunTurn(ctx context.Context, h *SessionHandle, in TurnInput) (<-chan Event, error) {
 	st := NewClaudeStreamState()
+	st.Price = e.Price
 	e.mu.Lock()
 	e.LastState[h.SessionID] = st
 	e.mu.Unlock()

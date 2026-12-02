@@ -52,6 +52,17 @@ type Config struct {
 	// RoleOutputSchemas maps role → output_schema id (agents/roles/*.json; LoadRoleOutputSchemas). Completion claims of
 	// a mapped role are validated against OutputSchemas[id]; nil ⇒ schema unavailable, only citations are checked.
 	RoleOutputSchemas map[string]string
+	// NativeApprovalWait: how long a native pre-tool hook that needs an approval waits for the Inbox decision (polling
+	// the policy re-evaluation) before falling back to pausing the session. 0 ⇒ pause immediately. Keeps autopilot /
+	// a watching human from costing a full pause → checkpoint → resume cycle per approval.
+	NativeApprovalWait time.Duration
+	// NativeApprovalPoll is the polling interval (default 5s).
+	NativeApprovalPoll time.Duration
+	// TransientRetries: consecutive transient executor errors of a native CLI (rate limit, 5xx, crash, lost vendor
+	// session) retried without attribution / repair attempt (default 3; negative ⇒ never).
+	TransientRetries int
+	// TransientBackoff is the first retry delay, doubled per retry, capped at 1 minute (default 5s).
+	TransientBackoff time.Duration
 }
 
 // TaskGates are the task-level gates the harness pre-checks (G4+ are integration/release gates run by the orchestrator).
@@ -60,6 +71,22 @@ func TaskGates(t commonv1.RiskTier) []string {
 		return []string{"G2"}
 	}
 	return []string{"G1", "G2", "G3"}
+}
+
+// ApplicableGates drops the code-proof gates (G2 lint/typecheck, G3 per-AC proof) for a task that cannot run checks
+// (a read-only role such as the architect's contract task): it can never produce that evidence, so the gates would
+// block its completion forever. The ACs are proven by the implementing and verifier tasks; G1 still applies.
+func ApplicableGates(gates, allowedCapabilities []string) []string {
+	if contract.CanRunChecks(allowedCapabilities) {
+		return gates
+	}
+	out := make([]string, 0, len(gates))
+	for _, g := range gates {
+		if g != "G2" && g != "G3" {
+			out = append(out, g)
+		}
+	}
+	return out
 }
 
 // Deps are the collaborators of the controller.
@@ -102,6 +129,12 @@ func New(d Deps, cfg Config) *Controller {
 	}
 	if cfg.Workdir == "" {
 		cfg.Workdir = sandbox.Workdir
+	}
+	if cfg.TransientRetries == 0 {
+		cfg.TransientRetries = 3
+	}
+	if cfg.TransientBackoff == 0 {
+		cfg.TransientBackoff = 5 * time.Second
 	}
 	if d.Svc == nil {
 		d.Svc = &clients.Set{}
@@ -286,8 +319,7 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 			return refuse(string(ev)+" blocked: "+strings.Join(hr.Reasons, "; "), herr.PolicyDeny, "")
 		}
 	}
-	system, brief := renderContext(ct, pkg, memories)
-	system += c.outputSchemaPrompt(ct)
+	system, brief := c.renderContext(ct, pkg, memories)
 	spec := adapters.SessionSpec{SessionID: sessionID, TenantID: ct.Scope.TenantId, ProjectID: ct.Scope.ProjectId, TaskID: ct.TaskId, AgentRunID: agentRunID,
 		Role: contract.RoleName(ct.Role), Model: routing.Model, SandboxID: s.Attestation.SandboxID, AttestationDigest: s.Attestation.Digest,
 		ContextPackageRef: pkg.PackageId, SystemPrompt: system, PolicyProfile: c.Cfg.PolicyProfile, Workdir: c.Cfg.Workdir, AllowedTools: c.Cfg.AllowedTools, PermissionMode: c.Cfg.PermissionMode}
@@ -336,8 +368,15 @@ const CompletionProtocol = "When — and only when — every acceptance criterio
 	"end your final message with <msn:completion>{\"summary\":\"...\",\"evidence_refs\":[]}</msn:completion>. A claim without it is ignored; " +
 	"a claim with TODOs, stubs, skipped tests or checks that were not run is rejected."
 
-func renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextPackage, mem []*aiv1.RetrievedMemory) (string, string) {
-	system := strings.TrimSpace(pkg.System + "\n\n" + CompletionProtocol)
+// nativeTools reports a vendor CLI that runs its own tools (pre-tool hooks enforce policy).
+func (c *Controller) nativeTools() bool {
+	return c.D.Executor != nil && c.D.Executor.ToolExecution() == adapters.NativeHooked
+}
+
+// renderContext renders the system prompt (context system + completion protocol + output schema) and the brief.
+func (c *Controller) renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextPackage, mem []*aiv1.RetrievedMemory) (string, string) {
+	native := c.nativeTools()
+	system := strings.TrimSpace(pkg.System+"\n\n"+CompletionProtocol) + c.outputSchemaPrompt(ct)
 	var b strings.Builder
 	if pkg.Prefix != "" {
 		b.WriteString(pkg.Prefix + "\n\n")
@@ -353,7 +392,13 @@ func renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextPackage, mem []*a
 	if len(ct.NonGoals) > 0 {
 		b.WriteString("\nNon-goals: " + strings.Join(ct.NonGoals, "; ") + "\n")
 	}
-	b.WriteString("\nRequired checks (run each with the check.run tool or your shell): " + strings.Join(ct.RequiredChecks, ", ") + "\n")
+	if native {
+		b.WriteString("\n" + checksBrief(ct))
+		b.WriteString("\nCompletion: when every acceptance criterion is met, end your final message with exactly one marker like this (valid JSON, no code fences):\n" +
+			c.completionExample(ct) + "\n")
+	} else {
+		b.WriteString("\nRequired checks (run each with the check.run tool or your shell): " + strings.Join(ct.RequiredChecks, ", ") + "\n")
+	}
 	for _, sl := range pkg.Slots {
 		fmt.Fprintf(&b, "\n<msn:context name=%q framing=%q>\n%s\n</msn:context>\n", sl.Name, sl.Framing, sl.Content)
 	}
@@ -491,6 +536,12 @@ func (c *Controller) resumeTask(ctx context.Context, req ResumeRequest) (Result,
 			ctl.steers = append(steers, ctl.steers...)
 			ctl.mu.Unlock()
 		}
+		if st.PendingTurn == nil && st.NextInput.Message == "" && len(st.NextInput.ToolResults) == 0 {
+			// the agent was told to stop and wait: say that the wait is over (else it only gets a generic "continue")
+			st.NextInput.Message = "The pending human decision (inbox " + st.PendingInbox + ") has been made and the session resumed. " +
+				"If you were waiting for an approval, retry the exact same command now — if it is still refused, the approval was denied: choose another approach. " +
+				"Then continue with the task."
+		}
 		st.PendingInbox = ""
 	}
 	if _, err := j.Append(ctx, state.KSessionResumed, map[string]any{"checkpoint_id": latest.CheckpointID, "checkpoint_kind": latest.Kind, "from_journal_seq": latest.JournalSeq,
@@ -546,6 +597,8 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 				st.NextInput.Message = "Continue with the task. Claim completion only when all acceptance criteria are met and the required checks have been run."
 			}
 			turnIndex := st.Turn
+			s.lastInput = st.NextInput
+			c.armHookBudget(s)
 			events, err := c.runTurn(ctx, s, turnIndex)
 			if err != nil {
 				return Result{}, err
@@ -599,24 +652,7 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 			c.emit(ctx, s, "harness.breaker_tripped", map[string]any{"kind": trip.Kind, "reason": trip.Reason})
 			return c.escalate(ctx, s, "breaker", "breaker "+trip.Kind+": "+trip.Reason, "", "")
 		}
-		if r, err := c.checkBudget(ctx, s); err != nil || r != nil {
-			if err != nil {
-				return Result{}, err
-			}
-			return *r, nil
-		}
-		if id := s.Ctl.takeNativeInbox(); id != "" && st.PendingInbox == "" {
-			st.PendingInbox = id
-		}
-		if st.PendingInbox != "" {
-			cp, err := c.checkpoint(ctx, s, state.CPPause)
-			if err != nil {
-				return Result{}, err
-			}
-			return c.finish(ctx, s, Paused, "waiting for human input", finishOpts{checkpoint: cp, inbox: st.PendingInbox})
-		}
-
-		var claim, execErr *adapters.Event
+		var claim, execErr, badClaim *adapters.Event
 		for i := range turn.Events {
 			e := &turn.Events[i]
 			if e.Type == adapters.EvCompletionClaim && claim == nil {
@@ -625,22 +661,61 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 			if e.Type == adapters.EvError && execErr == nil {
 				execErr = e
 			}
+			if e.Type == adapters.EvCompletionInvalid && badClaim == nil {
+				badClaim = e
+			}
 		}
-		st.NextInput = adapters.TurnInput{ToolResults: turn.Results}
-		switch {
-		case claim != nil:
+		if execErr == nil {
+			st.TransientRetries = 0
+		}
+		nativeInbox := s.Ctl.takeNativeInbox()
+		if nativeInbox != "" && st.PendingInbox == "" {
+			st.PendingInbox = nativeInbox
+		}
+		// a claim is verified BEFORE the budget / pending-approval pause: a turn that finished the task and crossed a
+		// budget threshold on the way must not be escalated or paused instead of being verified
+		if claim != nil && st.PendingInbox == "" {
+			st.NextInput = adapters.TurnInput{ToolResults: turn.Results}
 			if r, err := c.handleClaim(ctx, s, *claim, fp, prevFP); err != nil || r != nil {
 				if err != nil {
 					return Result{}, err
 				}
 				return *r, nil
 			}
-		case execErr != nil:
-			if r, err := c.handleFailure(ctx, s, fp, prevFP, failure{err: execErr}); err != nil || r != nil {
-				if err != nil {
-					return Result{}, err
+		}
+		if r, err := c.checkBudget(ctx, s); err != nil || r != nil {
+			if err != nil {
+				return Result{}, err
+			}
+			return *r, nil
+		}
+		if st.PendingInbox != "" {
+			cp, err := c.checkpoint(ctx, s, state.CPPause)
+			if err != nil {
+				return Result{}, err
+			}
+			return c.finish(ctx, s, Paused, "waiting for human input", finishOpts{checkpoint: cp, inbox: st.PendingInbox})
+		}
+		if claim != nil {
+			// handled above (rejected ⇒ repair feedback already in NextInput)
+		} else if execErr != nil {
+			st.NextInput = adapters.TurnInput{ToolResults: turn.Results}
+			if retried, err := c.retryTransient(ctx, s, execErr); err != nil {
+				return Result{}, err
+			} else if !retried {
+				if r, err := c.handleFailure(ctx, s, fp, prevFP, failure{err: execErr}); err != nil || r != nil {
+					if err != nil {
+						return Result{}, err
+					}
+					return *r, nil
 				}
-				return *r, nil
+			}
+		} else {
+			st.NextInput = adapters.TurnInput{ToolResults: turn.Results}
+			if badClaim != nil {
+				// a marker the harness could not parse is not a claim: say so (else the agent believes it claimed)
+				st.NextInput.Message = "Your <msn:completion> marker was found but could not be parsed (" + badClaim.Message + "). " +
+					"Re-send it as valid JSON with no code fences, exactly in this form:\n" + c.completionExample(s.Contract)
 			}
 		}
 		if n := c.Cfg.CheckpointEveryTurns; n > 0 && st.Turn%n == 0 {
@@ -715,6 +790,15 @@ func (c *Controller) processTurn(ctx context.Context, s *Session) (*Result, erro
 			if native {
 				s.mu.Lock()
 				denied := contains(s.St.DeniedNative, e.CallID)
+				if key, asked := s.St.AskedNative[e.CallID]; asked && e.Status == "ok" {
+					// executed after an "ask": legitimate only if the pre-tool hook got the approval for this exact call
+					if s.St.ApprovedNative[key] > 0 {
+						s.St.ApprovedNative[key]--
+					} else {
+						denied = true
+					}
+					delete(s.St.AskedNative, e.CallID)
+				}
 				s.mu.Unlock()
 				if e.Status == "ok" && denied {
 					s.nativeBreach = fmt.Sprintf("native tool call %s executed although policy denied it (hook coverage gap)", e.CallID)
@@ -836,7 +920,7 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 			dd.Verdict, dd.Reason, dd.Code = "deny", "write without a target path", herr.BadInput
 			return dd
 		}
-		if hr := c.hook(ctx, s, hooks.FileBeforeWrite, FileWritePayload{Contract: ct, Path: target}); hr.Blocked {
+		if hr := c.hook(ctx, s, hooks.FileBeforeWrite, FileWritePayload{Contract: ct, Path: target, Protected: c.ensureProtected(ctx, s)}); hr.Blocked {
 			dd.Verdict, dd.Reason, dd.Code, dd.Feedback = "deny", strings.Join(hr.Reasons, "; "), herr.PolicyDeny, strings.Join(hr.Feedback, "\n")
 			return dd
 		}
@@ -849,7 +933,7 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 			dd.Verdict, dd.Reason, dd.Code = "deny", "shell analyzer not configured (fail-closed)", herr.PolicyDeny
 			return dd
 		}
-		an, err := g.AnalyzeShell(ctx, shellReq(ct, cmd))
+		an, err := g.AnalyzeShell(ctx, shellReq(ct, c.ensureProtected(ctx, s), cmd))
 		if err != nil || an == nil || !an.ParseOk {
 			why := "unparseable command"
 			if err != nil {
@@ -879,6 +963,11 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 		}
 	}
 	pargs := map[string]any{"call": approvalKey, "args": args, "tool_id": desc.ToolID}
+	if guardVerdict == "ask" {
+		// the shell analyzer demands an approval even when the policy bundle would allow: the platform must then check
+		// the Inbox approval on re-evaluation (pending ⇒ ask, rejected ⇒ deny) instead of returning its own allow
+		pargs["__msn_guard_ask"] = true
+	}
 	s.mu.Lock()
 	inbox := s.St.PendingApprovals[approvalKey]
 	s.mu.Unlock()
@@ -917,18 +1006,52 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 	return dd
 }
 
-func shellReq(ct *commonv1.TaskContract, cmd string) *guardv1.ShellRequest {
-	return &guardv1.ShellRequest{Command: cmd, Autonomy: contract.AutonomyName(ct.Autonomy), ProtectedPaths: ct.ProtectedPaths}
+// shellReq builds the shell-analyzer request. Absolute paths into the sandbox worktree (/workspace/…, which vendor
+// CLIs use everywhere) are rewritten workspace-relative for the analysis: the analyzer does not know the workspace
+// root and would treat every absolute write as "outside the workspace" (an approval per command). Escapes stay
+// escapes (/workspace/../x ⇒ ./../x).
+func shellReq(ct *commonv1.TaskContract, protected []string, cmd string) *guardv1.ShellRequest {
+	return &guardv1.ShellRequest{Command: RelativizeWorkdir(cmd, sandbox.Workdir), Autonomy: contract.AutonomyName(ct.Autonomy), ProtectedPaths: protected}
+}
+
+// RelativizeWorkdir rewrites the absolute worktree path root in a shell command to "." (only whole path tokens:
+// /workspacefoo and /x/workspace are left alone).
+func RelativizeWorkdir(cmd, root string) string {
+	if root == "" || !strings.Contains(cmd, root) {
+		return cmd
+	}
+	const before = " \t\n'\"=<>|;&(:`"
+	const after = " \t\n'\"<>|;&)`/"
+	var b strings.Builder
+	for i := 0; i < len(cmd); {
+		if strings.HasPrefix(cmd[i:], root) && (i == 0 || strings.IndexByte(before, cmd[i-1]) >= 0) {
+			j := i + len(root)
+			if j == len(cmd) || strings.IndexByte(after, cmd[j]) >= 0 {
+				b.WriteString(".")
+				i = j
+				continue
+			}
+		}
+		b.WriteByte(cmd[i])
+		i++
+	}
+	return b.String()
 }
 
 func (c *Controller) handleToolCall(ctx context.Context, s *Session, e adapters.Event) (adapters.ToolResult, string, error) {
+	return c.handleToolCallKey(ctx, s, e, e.CallID)
+}
+
+// handleToolCallKey runs a harness-mediated call whose Inbox approval is tracked under approvalKey (the call id for
+// agent calls; a stable key for harness-issued calls such as declared checks, so an approval outlives one claim).
+func (c *Controller) handleToolCallKey(ctx context.Context, s *Session, e adapters.Event, approvalKey string) (adapters.ToolResult, string, error) {
 	ctx, span := startToolSpan(ctx, s, e)
-	res, pause, err := c.runToolCall(ctx, s, e)
+	res, pause, err := c.runToolCall(ctx, s, e, approvalKey)
 	endToolSpan(span, res, pause, err)
 	return res, pause, err
 }
 
-func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Event) (adapters.ToolResult, string, error) {
+func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Event, approvalKey string) (adapters.ToolResult, string, error) {
 	d := c.D
 	ct, st := s.Contract, s.St
 	if r, ok := s.replayResults[e.CallID]; ok {
@@ -941,14 +1064,14 @@ func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Eve
 	}
 	dd := c.validateInput(e.Capability, args)
 	if dd.Verdict == "" { // schema-valid (or no schema): run the permission pipeline
-		dd = c.decide(ctx, s, e.CallID, e.Capability, args)
+		dd = c.decide(ctx, s, approvalKey, e.Capability, args)
 	}
 	recordDecision(ctx, dd)
 	switch dd.Verdict {
 	case "deny":
 		s.mu.Lock()
-		had := st.PendingApprovals[e.CallID]
-		delete(st.PendingApprovals, e.CallID)
+		had := st.PendingApprovals[approvalKey]
+		delete(st.PendingApprovals, approvalKey)
 		s.mu.Unlock()
 		if had != "" {
 			c.intervention(ctx, s, "rejection", "inbox:"+had, "POLICY_REQUIRED", "")
@@ -957,12 +1080,12 @@ func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Eve
 		return r, "", err
 	case "ask":
 		s.mu.Lock()
-		inbox := st.PendingApprovals[e.CallID]
+		inbox := st.PendingApprovals[approvalKey]
 		s.mu.Unlock()
 		if inbox == "" {
 			inbox = c.requestApproval(ctx, s, e.Capability, dd.SE, map[string]any{"call_id": e.CallID, "args": args, "decision_id": dd.DecisionID, "reason": dd.Reason})
 			s.mu.Lock()
-			st.PendingApprovals[e.CallID] = inbox
+			st.PendingApprovals[approvalKey] = inbox
 			s.mu.Unlock()
 		}
 		if _, err := s.J.Append(ctx, state.KHumanAsked, map[string]any{"kind": "policy_ask", "call_id": e.CallID, "inbox_item_id": inbox}); err != nil {
@@ -971,8 +1094,8 @@ func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Eve
 		return adapters.ToolResult{}, inbox, nil
 	}
 	s.mu.Lock()
-	had := st.PendingApprovals[e.CallID]
-	delete(st.PendingApprovals, e.CallID)
+	had := st.PendingApprovals[approvalKey]
+	delete(st.PendingApprovals, approvalKey)
 	s.mu.Unlock()
 	if had != "" {
 		c.intervention(ctx, s, "approval", "inbox:"+had, "POLICY_REQUIRED", "")
@@ -1104,6 +1227,9 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 			res.Status = "denied"
 		}
 		res.ErrorCode, res.Message = string(tr.ErrorCode), tr.Message
+		if len(tr.Items) > 0 { // a failed check's output (exit code / stderr) is what the repair needs
+			res.Output = map[string]any{"trust": tr.Trust, "items": tr.Items, "wrapped": tr.Wrapped}
+		}
 	}
 	if sideEffect {
 		status := state.SECommitted
@@ -1164,8 +1290,8 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 			}
 		}
 		c.hook(ctx, s, hooks.TestAfter, map[string]any{"call_id": callID, "capability": capability, "ok": tr.OK, "checks": checks})
-		if trip := s.Br.ObserveCheck(tr.OK); trip != nil {
-			s.pendingTrip = trip.Reason
+		if !s.inDeclaredChecks { // declared checks of a claim are observed once for the whole claim (runDeclaredChecks)
+			c.observeCheck(s, tr.OK)
 		}
 	}
 	return res, nil
@@ -1174,14 +1300,28 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 // auditNativeCall: native executors run tools themselves (enforced by the hook shim). The harness audits each
 // request against policy and detects hook coverage gaps (denied but executed ⇒ breach ⇒ escalate).
 func (c *Controller) auditNativeCall(ctx context.Context, s *Session, e adapters.Event) error {
-	s.Budget.AddToolCall()
 	args := e.Args
 	if args == nil {
 		args = map[string]any{}
 	}
 	dd := c.decide(ctx, s, "native:"+e.CallID, e.Capability, args)
+	if seRank[dd.SE] >= seRank["SE1"] {
+		// the tool_calls budget meters acting calls; reads / searches (SE0) of a vendor CLI are not metered
+		s.Budget.AddToolCall()
+	}
 	if _, err := s.J.Append(ctx, state.KPolicyDecided, map[string]any{"phase": "TOOL_CALL", "call_id": e.CallID, "native": true, "verdict": dd.Verdict, "reason": dd.Reason}); err != nil {
 		return err
+	}
+	if dd.Verdict == "ask" {
+		// the stream shows the call before its pre-tool hook ran: the hook may still obtain the Inbox approval
+		// (awaitNativeApproval). Whether executing it was a breach is decided when the call completes.
+		s.mu.Lock()
+		if s.St.AskedNative == nil {
+			s.St.AskedNative = map[string]string{}
+		}
+		s.St.AskedNative[e.CallID] = NativeApprovalKey(e.Capability, args)
+		s.mu.Unlock()
+		return nil
 	}
 	if dd.Verdict != "allow" {
 		s.mu.Lock()
@@ -1208,7 +1348,7 @@ func (c *Controller) NativeHook(ctx context.Context, s *Session, req hooks.WireR
 	for _, ev := range req.Events {
 		switch ev {
 		case hooks.ToolBefore:
-			key := "native:" + canon.MustHash(map[string]any{"cap": capability, "args": args})
+			key := NativeApprovalKey(capability, args)
 			dd := c.decide(ctx, s, key, capability, args)
 			switch dd.Verdict {
 			case "deny":
@@ -1226,12 +1366,41 @@ func (c *Controller) NativeHook(ctx context.Context, s *Session, req hooks.WireR
 					s.St.PendingApprovals[key] = inbox
 					s.mu.Unlock()
 				}
+				if v, reason, ok := c.awaitNativeApproval(ctx, s, key, capability, args); ok {
+					if v == "allow" {
+						s.mu.Lock()
+						delete(s.St.PendingApprovals, key)
+						if s.St.ApprovedNative == nil {
+							s.St.ApprovedNative = map[string]int{}
+						}
+						s.St.ApprovedNative[key]++ // the stream audit of this call must not flag it as a coverage gap
+						s.mu.Unlock()
+						c.intervention(ctx, s, "approval", "inbox:"+inbox, "POLICY_REQUIRED", "")
+						return hooks.WireResponse{Verdict: hooks.Allow}
+					}
+					s.mu.Lock()
+					delete(s.St.PendingApprovals, key)
+					s.mu.Unlock()
+					return hooks.WireResponse{Verdict: hooks.Deny, Reason: "approval denied (inbox " + inbox + "): " + reason + ". Choose another approach."}
+				}
 				s.Ctl.setNativeInbox(inbox)
 				return hooks.WireResponse{Verdict: hooks.Deny, Reason: "approval required (inbox " + inbox + "); the session will pause until a human decides. Do not retry now."}
+			}
+			if seRank[dd.SE] >= seRank["SE1"] && s.hookBudgetOn.Load() && s.hookCallsLeft.Add(-1) < 0 {
+				return hooks.WireResponse{Verdict: hooks.Deny, Reason: "the tool-call budget of this task is exhausted. Stop making changes: " +
+					"if the task is done, claim completion now; otherwise summarize what remains and end your turn (the harness will ask for a budget extension)."}
 			}
 			s.mu.Lock()
 			had := s.St.PendingApprovals[key]
 			delete(s.St.PendingApprovals, key)
+			if had != "" {
+				// allowed through an earlier Inbox approval (e.g. decided while the session was paused): the post-turn
+				// audit re-decides this call as "ask" and must find the approval, not report a hook coverage gap
+				if s.St.ApprovedNative == nil {
+					s.St.ApprovedNative = map[string]int{}
+				}
+				s.St.ApprovedNative[key]++
+			}
 			s.mu.Unlock()
 			if had != "" {
 				c.intervention(ctx, s, "approval", "inbox:"+had, "POLICY_REQUIRED", "")
@@ -1239,7 +1408,7 @@ func (c *Controller) NativeHook(ctx context.Context, s *Session, req hooks.WireR
 		case hooks.FileBeforeWrite:
 			// already covered by decide() for write capabilities; dispatch for non-mapped write tools
 			if !IsWriteCapability(capability) {
-				if hr := c.hook(ctx, s, hooks.FileBeforeWrite, FileWritePayload{Contract: s.Contract, Path: WriteTarget(args)}); hr.Blocked {
+				if hr := c.hook(ctx, s, hooks.FileBeforeWrite, FileWritePayload{Contract: s.Contract, Path: WriteTarget(args), Protected: c.ensureProtected(ctx, s)}); hr.Blocked {
 					return hooks.WireResponse{Verdict: hooks.Deny, Reason: strings.Join(hr.Reasons, "; "), Feedback: strings.Join(hr.Feedback, "\n")}
 				}
 			}
@@ -1256,6 +1425,35 @@ func (c *Controller) NativeHook(ctx context.Context, s *Session, req hooks.WireR
 		}
 	}
 	return out
+}
+
+// awaitNativeApproval polls the policy re-evaluation of a pending native call (it carries the Inbox item) until the
+// approval is decided or NativeApprovalWait elapses. ok=false ⇒ still pending (caller pauses the session).
+func (c *Controller) awaitNativeApproval(ctx context.Context, s *Session, key, capability string, args map[string]any) (verdict, reason string, ok bool) {
+	wait := c.Cfg.NativeApprovalWait
+	if wait <= 0 {
+		return "", "", false
+	}
+	poll := c.Cfg.NativeApprovalPoll
+	if poll <= 0 {
+		poll = 5 * time.Second
+	}
+	deadline := time.Now().Add(wait)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return "", "", false
+		case <-time.After(poll):
+		}
+		dd := c.decide(ctx, s, key, capability, args)
+		switch dd.Verdict {
+		case "allow":
+			return "allow", dd.Reason, true
+		case "deny":
+			return "deny", firstNonEmpty(dd.Feedback, dd.Reason), true
+		}
+	}
+	return "", "", false
 }
 
 func firstNonEmpty(a, b string) string {
@@ -1278,7 +1476,28 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 	if err != nil {
 		return c.handleFailure(ctx, s, fp, prevFP, failure{err: &adapters.Event{Type: adapters.EvError, Code: string(herr.CodeOf(err)), Message: "workspace diff failed: " + err.Error()}})
 	}
+	c.ensureProtected(ctx, s)
+	dc := c.runDeclaredChecks(ctx, s) // native CLIs: the harness runs the declared required checks itself
 	g := d.Guard.Check(ctx, s, df)
+	if len(dc.Blockers) > 0 || (!g.OK && (len(dc.Waived) > 0 || len(dc.Ran) > 0)) {
+		// the declared-check blockers carry the reason (command output / denial); drop the guard's bare duplicates,
+		// and the not_run of checks a read-only role cannot have declared (warnings, not blockers)
+		var keep []Blocker
+		for _, b := range g.Blockers {
+			if (b.Kind == "not_run" || b.Kind == "check_failed") && (dc.Ran[b.Location] || dc.Explained[b.Location]) {
+				continue
+			}
+			if b.Kind == "not_run" && dc.Waived[b.Location] {
+				continue
+			}
+			keep = append(keep, b)
+		}
+		g.Blockers = append(append([]Blocker{}, dc.Blockers...), keep...)
+		g.OK = len(g.Blockers) == 0
+	}
+	if len(dc.Warnings) > 0 {
+		_, _ = s.J.Append(ctx, state.KHookDispatched, map[string]any{"event": "completion.declared_checks", "verdict": "warn", "warnings": dc.Warnings})
+	}
 	if cb := c.checkClaim(ctx, s, claim); len(cb) > 0 { // role output schema + evidence citation existence
 		g.OK = false
 		g.Blockers = append(g.Blockers, cb...)
@@ -1323,6 +1542,7 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 	if c.Cfg.Gates != nil {
 		gates = c.Cfg.Gates(ct.RiskTier)
 	}
+	gates = ApplicableGates(gates, ct.AllowedCapabilities)
 	if ev := d.Svc.Evidence; ev != nil && len(gates) > 0 {
 		gr, err := ev.EvaluateGates(ctx, &platformv1.GatesRequest{Scope: ct.Scope, TaskId: ct.TaskId, WorkItemId: ct.WorkItemId, Tier: ct.RiskTier, Gates: gates})
 		if err != nil {
@@ -1340,9 +1560,7 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		if _, err := s.J.Append(ctx, state.KGatesEvaluated, map[string]any{"passed": gr.AllPassed, "gates": summary, "summary_hash": gr.SummaryHash}); err != nil {
 			return nil, err
 		}
-		if trip := s.Br.ObserveCheck(gr.AllPassed); trip != nil {
-			s.pendingTrip = trip.Reason
-		}
+		c.observeCheck(s, gr.AllPassed)
 		if !gr.AllPassed {
 			if s.pendingTrip != "" {
 				_, _ = s.J.Append(ctx, state.KBreakerTripped, map[string]any{"kind": "failing_check_streak", "reason": s.pendingTrip})
@@ -1360,7 +1578,7 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		files = append(files, f.Path)
 	}
 	compID := c.recordEvidence(ctx, s, "harness_completion", map[string]any{"summary": claim.Summary, "changed_files": files, "base_commit": df.BaseCommit,
-		"workspace_fingerprint": fp, "attestation_digest": s.Attestation.Digest, "model": st.Routing.Model, "turns": st.Turn, "attempts": st.Attempt, "agent_evidence_refs": claim.EvidenceRefs})
+		"workspace_fingerprint": fp, "attestation_digest": s.Attestation.Digest, "model": st.Routing.Model, "turns": st.Turn, "attempts": st.Attempt, "agent_evidence_refs": claim.EvidenceRefs, "warnings": dc.Warnings})
 	// Code & Reviews: the workspace diff itself (the platform stores it as a CAS artifact → change set + review evidence)
 	unified, truncated := capWorkspaceDiff(df.Unified, maxWorkspaceDiffBytes)
 	diffID := c.recordEvidence(ctx, s, "workspace_diff", map[string]any{"base_commit": df.BaseCommit, "unified_diff": unified, "changed_files": files, "truncated": truncated})
@@ -1442,19 +1660,28 @@ func (c *Controller) handleFailure(ctx context.Context, s *Session, fp, prevFP s
 	if f.err != nil {
 		areq.ErrorText, areq.ErrorCode = f.err.Message, f.err.Code
 	}
-	if d.Svc.Attribution == nil {
-		r, err := c.escalate(ctx, s, "unknown", "no failure attribution available: no retry without attribution", "", "")
-		return &r, err
+	var a Attribution
+	deterministic := false
+	if c.nativeTools() {
+		// blockers whose cause and fix the harness knows exactly (manifest missing, claim JSON, TODO/stub/residue) are
+		// CODE repairs: an attributor guessing SPEC / UNKNOWN on them escalated tasks the agent can fix itself
+		a, deterministic = HarnessAttribution(f, c.D.IDs)
 	}
-	pa, err := d.Svc.Attribution.Attribute(ctx, areq)
-	if err != nil {
-		// Invariant: no retry without attribution.
-		_, _ = s.J.Append(ctx, state.KFailureAttributed, map[string]any{"error": err.Error()})
-		r, err := c.escalate(ctx, s, "unknown", "failure attribution unavailable ("+err.Error()+"): no retry without attribution", "", "")
-		return &r, err
+	if !deterministic {
+		if d.Svc.Attribution == nil {
+			r, err := c.escalate(ctx, s, "unknown", "no failure attribution available: no retry without attribution", "", "")
+			return &r, err
+		}
+		pa, err := d.Svc.Attribution.Attribute(ctx, areq)
+		if err != nil {
+			// Invariant: no retry without attribution.
+			_, _ = s.J.Append(ctx, state.KFailureAttributed, map[string]any{"error": err.Error()})
+			r, err := c.escalate(ctx, s, "unknown", "failure attribution unavailable ("+err.Error()+"): no retry without attribution", "", "")
+			return &r, err
+		}
+		a = Attribution{ID: pa.AttributionId, Class: strings.ToUpper(pa.FailureClass), Confidence: pa.Confidence, DecidedBy: pa.DecidedBy.String(), RootCause: pa.RootCause,
+			RootCauseKey: pa.RootCauseKey, Signals: pa.Signals, RecoveryKind: pa.RecoveryKind, Instructions: pa.RecoveryInstructions, Refs: pa.Refs, Escalate: pa.Escalate, SimilarMem: pa.SimilarMemoryIds}
 	}
-	a := Attribution{ID: pa.AttributionId, Class: strings.ToUpper(pa.FailureClass), Confidence: pa.Confidence, DecidedBy: pa.DecidedBy.String(), RootCause: pa.RootCause,
-		RootCauseKey: pa.RootCauseKey, Signals: pa.Signals, RecoveryKind: pa.RecoveryKind, Instructions: pa.RecoveryInstructions, Refs: pa.Refs, Escalate: pa.Escalate, SimilarMem: pa.SimilarMemoryIds}
 	if a.Class == "" {
 		a.Class = "UNKNOWN"
 	}
@@ -1560,13 +1787,20 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 			return nil, err
 		}
 		preface = "Session restarted on model " + rd.Model + " after a MODEL failure."
+		if c.nativeTools() {
+			// a fresh vendor CLI session has no transcript: it needs the task brief again (the workspace is kept)
+			if pkg, err := d.Svc.Context.Assemble(ctx, &aiv1.AssembleRequest{Contract: ct, Profile: ct.ContextProfile, TokenBudget: c.contextTokens(), InstructionDelivery: d.Executor.Capabilities().InstructionDelivery}); err == nil {
+				_, brief := c.renderContext(ct, pkg, nil)
+				preface += " Your earlier work is in the workspace; review it before continuing.\n" + brief
+			}
+		}
 	case RebuildContext:
 		pkg, err := d.Svc.Context.Assemble(ctx, &aiv1.AssembleRequest{Contract: ct, Profile: ct.ContextProfile, TokenBudget: c.contextTokens(), InstructionDelivery: d.Executor.Capabilities().InstructionDelivery})
 		if err != nil {
 			return escalate("context rebuild failed: " + err.Error())
 		}
 		st.ContextDigest, st.ContextRef = pkg.Digest, pkg.PackageId
-		_, brief := renderContext(ct, pkg, nil)
+		_, brief := c.renderContext(ct, pkg, nil)
 		preface = "Context was rebuilt.\n" + brief
 	case FallbackBackend:
 		preface = "A tool backend failed transiently; the Tool Gateway will select a fallback backend. Retry the failed action."
@@ -1588,7 +1822,10 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 		failing = append(failing, map[string]any{"message": f.err.Code + ": " + f.err.Message})
 	}
 	fi := FeedbackInput{Attempt: st.Attempt, RepairLoops: int(ct.GetBudget().GetRepairLoops()), Attribution: a, Decision: dec, FailingChecks: failing,
-		EntropyBlocking: f.entropy, InjectedContext: injected, ProtectedPaths: ct.ProtectedPaths, OwnershipPaths: ct.OwnershipPaths}
+		EntropyBlocking: f.entropy, InjectedContext: injected, ProtectedPaths: s.Protected(), OwnershipPaths: ct.OwnershipPaths}
+	if c.nativeTools() && len(ct.RequiredChecks) > 0 {
+		fi.ExtraRules = append(fi.ExtraRules, manifestRule(ct))
+	}
 	if f.guard != nil {
 		fi.GuardBlockers = f.guard.Blockers
 	}
@@ -1620,12 +1857,19 @@ func (c *Controller) checkBudget(ctx context.Context, s *Session) (*Result, erro
 	}
 	pct := int(bs.Pct * 100)
 	c.emit(ctx, s, "budget.threshold_reached", map[string]any{"dimension": bs.Dimension, "pct": pct, "kind": bs.Kind})
+	if bs.Kind == BudgetExhausted && c.nativeTools() && (!s.Budget.Raised(bs.Dimension) || st.PendingApprovals["budget:"+bs.Dimension] != "") {
+		// one vendor CLI turn can run dozens of tool calls: usage jumps past 100% without ever stopping at the ask
+		// threshold. Exhaustion therefore goes through the extension request once (and re-evaluates a pending one)
+		// before it escalates.
+		bs.Kind = BudgetAsk
+	}
 	if bs.Kind == BudgetExhausted {
 		r, err := c.escalate(ctx, s, "budget", fmt.Sprintf("budget exhausted on %s (%d%%)", bs.Dimension, pct), "", herr.BudgetExhausted)
 		return &r, err
 	}
 	key := "budget:" + bs.Dimension
 	pending := st.PendingApprovals[key]
+	s.Budget.MarkRaised(bs.Dimension)
 	args := map[string]any{"dimension": bs.Dimension, "pct": pct, "usage": s.Budget.State.Usage, "limits": s.Budget.State.Limits}
 	if pending != "" {
 		args["__msn_approval"] = map[string]any{"inbox_item_id": pending, "approval_key": key}

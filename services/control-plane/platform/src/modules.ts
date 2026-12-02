@@ -45,8 +45,9 @@ import { LifecycleService, OrchestrationStore } from './lifecycle/lifecycle.serv
 import { ApiFacade } from './api/facade.js';
 import { DeploymentService } from './deployments/deployments.service.js';
 import { PlatformGrpcServer } from './grpc/server.js';
-import { InboxSweeper, LeaseReaper, OutboxRelay } from './workers.js';
+import { AutopilotFastLoop, InboxSweeper, LeaseReaper, OutboxRelay } from './workers.js';
 import { AutopilotDecider } from './inbox/autopilot.js';
+import { reviewReadiness } from './reviews/readiness.js';
 import { BLOB_STORE, CLOCK, GUARD_CLIENT, JWKS_PROVIDER, LOGGER, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
 
 // ------------------------------------------------------------------ config / infra
@@ -221,20 +222,24 @@ export class KpiModule {}
 export class WorkersHost implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly sweeper: InboxSweeper;
   private readonly reaper: LeaseReaper;
+  private readonly fast?: AutopilotFastLoop;
   constructor(@Inject(Db) db: Db, @Inject(InboxService) inbox: InboxService, @Inject(WorkflowService) wf: WorkflowService, @Inject(PLATFORM_CONFIG) cfg: PlatformConfig, @Inject(LOGGER) log: pino.Logger,
     @Inject(LifecycleService) lifecycle: LifecycleService, @Inject(WorkItemService) workItems: WorkItemService, @Inject(PgEventSink) events: PgEventSink, @Inject(CLOCK) clock: Clock) {
     const iv = cfg.MSN_ENV === 'test' ? 0 : cfg.MSN_INBOX_SWEEP_INTERVAL_MS;
     // autopilot (console Autonomous mode) runs inside the inbox sweep: decides Inbox items of autopilot work items (inbox/autopilot.ts)
     const autopilot = cfg.MSN_AUTOPILOT_ENABLED ? new AutopilotDecider({
-      inbox, workItems, lifecycle, events, clock, graceSec: cfg.MSN_AUTOPILOT_GRACE_SEC, maxRetries: cfg.MSN_AUTOPILOT_MAX_RETRIES,
+      inbox, workItems, lifecycle, events, clock, graceSec: cfg.MSN_AUTOPILOT_GRACE_SEC, sandboxGraceSec: cfg.MSN_AUTOPILOT_SANDBOX_GRACE_SEC, maxRetries: cfg.MSN_AUTOPILOT_MAX_RETRIES,
+      maxBudgetExtensions: cfg.MSN_AUTOPILOT_MAX_BUDGET_EXTENSIONS, selfApproval: { independentFromTier: cfg.MSN_SPEC_APPROVAL_INDEPENDENT_FROM },
       workItemOfTask: async (t, taskId) => (await wf.getTask(t, taskId)).workItemId,
       logger: { info: (m, d) => log.info(d ?? {}, m), warn: (m, d) => log.warn(d ?? {}, m) },
     }) : undefined;
-    this.sweeper = new InboxSweeper(db, inbox, iv, log, autopilot);
+    this.sweeper = new InboxSweeper(db, inbox, iv, log, autopilot, lifecycle);
+    // SE0–SE1 approvals (in-sandbox tool calls) are decided by a fast loop: the agent's hook waits on them inline
+    this.fast = autopilot && iv ? new AutopilotFastLoop(db, autopilot, cfg.MSN_AUTOPILOT_FAST_INTERVAL_MS, log) : undefined;
     this.reaper = new LeaseReaper(db, wf, iv ? 15_000 : 0, log);
   }
-  onApplicationBootstrap() { this.sweeper.start(); this.reaper.start(); }
-  async onApplicationShutdown() { await this.sweeper.stop(); await this.reaper.stop(); }
+  onApplicationBootstrap() { this.sweeper.start(); this.fast?.start(); this.reaper.start(); }
+  async onApplicationShutdown() { await this.sweeper.stop(); await this.fast?.stop(); await this.reaper.stop(); }
 }
 @Module({
   imports: [WorkModule, InboxModule, EvidenceModule, PolicyModule],
@@ -263,12 +268,13 @@ export class GrpcHost implements OnModuleInit, OnApplicationBootstrap, OnApplica
     @Inject(InterventionLogger) interventions: InterventionLogger, @Inject(LifecycleService) lifecycle: LifecycleService, @Inject(PgEventStore) events: PgEventStore, @Inject(Metrics) metrics: Metrics,
     // deployments (global DeploymentsModule): serves ReleaseService when the module is part of the app
     @Optional() @Inject(DeploymentService) deployments?: DeploymentService,
-    @Inject(Db) db?: Db, @Inject(BudgetManager) budgets?: BudgetManager, @Inject(PgEventSink) sink?: PgEventSink,
+    @Inject(Db) db?: Db, @Inject(BudgetManager) budgets?: BudgetManager, @Inject(PgEventSink) sink?: PgEventSink, @Optional() @Inject(LOGGER) log?: pino.Logger,
   ) {
     // cost accounting: harness `usage.recorded` → event + budget charge in one transaction (harness-ops/usage.ts)
     const usage = db && budgets && sink ? new UsageAccrual({ db, events, budgets: new HarnessBudgetService({ budgets, requests: new PgBudgetRequestStore(db),
       resolver: new WorkScopeResolver(db, workflows, workItems), inbox, interventions, events: sink }) }) : undefined;
-    this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}), ...(usage ? { usage } : {}) }, cfg.MSN_PROTO_DIR);
+    this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}), ...(usage ? { usage } : {}),
+      reviewReadiness, reviewWaitMs: cfg.MSN_GATES_REVIEW_WAIT_MS, ...(log ? { logger: { warn: (m: string, d?: Record<string, unknown>) => log.warn(d ?? {}, m) } } : {}) }, cfg.MSN_PROTO_DIR);
   }
   onModuleInit() { /* protos are loaded on start */ }
   async onApplicationBootstrap() { await this.server.start(this.cfg.MSN_PLATFORM_GRPC_HOST, this.cfg.MSN_PLATFORM_GRPC_PORT); }

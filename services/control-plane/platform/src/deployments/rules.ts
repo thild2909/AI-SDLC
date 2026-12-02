@@ -83,7 +83,7 @@ export function previousStage(envs: Pick<EnvironmentRecord, 'environmentId' | 'p
 // ------------------------------------------------------------------ readiness (pre-checks)
 export interface ItemFacts {
   workItemId: string; title: string; tier: RiskTier; status: string;
-  tasks: Array<{ taskId: string; status: string; latestGates: Partial<Record<Gate, Pick<GateResult, 'status' | 'waiverApprovalId'>>> }>;
+  tasks: Array<{ taskId: string; status: string; role?: string; latestGates: Partial<Record<Gate, Pick<GateResult, 'status' | 'waiverApprovalId'>>> }>;
 }
 /** A work item passed its gates when every non-cancelled task completed with every tier task gate passed (or waived with an approval). */
 export function itemReadiness(it: ItemFacts): { gatesPassed: boolean; reasons: string[] } {
@@ -93,7 +93,7 @@ export function itemReadiness(it: ItemFacts): { gatesPassed: boolean; reasons: s
   if (!tasks.length) reasons.push(`work item ${it.workItemId} has no executed plan tasks`);
   for (const t of tasks) {
     if (t.status !== 'completed') { reasons.push(`task ${t.taskId} is ${t.status}`); continue; }
-    for (const g of taskGates(it.tier)) {
+    for (const g of taskGates(it.tier, t.role)) {
       const r = t.latestGates[g];
       if (!r) reasons.push(`task ${t.taskId} gate ${g} not evaluated`);
       else if (r.status === 'waived' ? !r.waiverApprovalId : r.status !== 'passed') reasons.push(`task ${t.taskId} gate ${g} is ${r.status}`);

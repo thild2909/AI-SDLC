@@ -22,18 +22,18 @@ export function statusTone(status: string | null | undefined): Tone {
 
 /** Badge classes per tone (light + dark). */
 export const TONE_BADGE: Readonly<Record<Tone, string>> = {
-  ok: 'bg-emerald-100 text-emerald-900 ring-emerald-600/30 dark:bg-emerald-950 dark:text-emerald-200 dark:ring-emerald-400/30',
-  bad: 'bg-red-100 text-red-900 ring-red-600/30 dark:bg-red-950 dark:text-red-200 dark:ring-red-400/30',
-  warn: 'bg-amber-100 text-amber-900 ring-amber-600/30 dark:bg-amber-950 dark:text-amber-200 dark:ring-amber-400/30',
-  info: 'bg-sky-100 text-sky-900 ring-sky-600/30 dark:bg-sky-950 dark:text-sky-200 dark:ring-sky-400/30',
-  muted: 'bg-zinc-100 text-zinc-700 ring-zinc-500/30 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-400/30',
+  ok: 'bg-emerald-50 text-emerald-800 ring-emerald-600/25 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-400/25',
+  bad: 'bg-red-50 text-red-800 ring-red-600/25 dark:bg-red-950/60 dark:text-red-300 dark:ring-red-400/25',
+  warn: 'bg-amber-50 text-amber-900 ring-amber-600/30 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-400/25',
+  info: 'bg-brand-50 text-brand-800 ring-brand-600/25 dark:bg-brand-950/70 dark:text-brand-300 dark:ring-brand-400/25',
+  muted: 'bg-zinc-100 text-zinc-600 ring-zinc-500/20 dark:bg-zinc-800/60 dark:text-zinc-300 dark:ring-zinc-400/20',
 };
 /** SVG fill/stroke classes per tone (DAG nodes, matrix cells). */
 export const TONE_SVG: Readonly<Record<Tone, { fill: string; stroke: string; text: string }>> = {
   ok: { fill: 'fill-emerald-100 dark:fill-emerald-950', stroke: 'stroke-emerald-600 dark:stroke-emerald-400', text: 'fill-emerald-900 dark:fill-emerald-100' },
   bad: { fill: 'fill-red-100 dark:fill-red-950', stroke: 'stroke-red-600 dark:stroke-red-400', text: 'fill-red-900 dark:fill-red-100' },
   warn: { fill: 'fill-amber-100 dark:fill-amber-950', stroke: 'stroke-amber-600 dark:stroke-amber-400', text: 'fill-amber-900 dark:fill-amber-100' },
-  info: { fill: 'fill-sky-100 dark:fill-sky-950', stroke: 'stroke-sky-600 dark:stroke-sky-400', text: 'fill-sky-900 dark:fill-sky-100' },
+  info: { fill: 'fill-brand-50 dark:fill-brand-950', stroke: 'stroke-brand-600 dark:stroke-brand-400', text: 'fill-brand-900 dark:fill-brand-100' },
   muted: { fill: 'fill-zinc-100 dark:fill-zinc-800', stroke: 'stroke-zinc-400 dark:stroke-zinc-500', text: 'fill-zinc-700 dark:fill-zinc-200' },
 };
 /** Text glyph per tone so status is never conveyed by colour alone (WCAG 1.4.1). */

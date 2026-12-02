@@ -196,10 +196,16 @@ export class PolicyService {
     if (!req.tenantId) throw new PlatformError('BAD_INPUT', 'tenant required', 'INVALID_INPUT');
     const { engine } = await this.engineFor(req.tenantId);
     const approval = req.args?.__msn_approval as { inbox_item_id?: unknown; approval_key?: unknown } | undefined;
-    if (!approval || typeof approval !== 'object') return engine.evaluate(phase.data, await this.toContext(req));
-    const { __msn_approval: _a, ...args } = req.args ?? {};
-    const ev = await engine.evaluate(phase.data, await this.toContext({ ...req, args }));
-    if (ev.verdict !== 'ask') return ev; // allow stays allow; a fresh deny always wins
+    // `__msn_guard_ask`: the harness shell analyzer demanded an approval although the bundle may allow the call — the
+    // Inbox approval then decides (pending ⇒ ask, rejected ⇒ deny); without this, a guard-ask call presenting a pending
+    // or rejected approval was allowed by the bundle's own verdict.
+    const guardAsk = req.args?.__msn_guard_ask === true;
+    const { __msn_approval: _a, __msn_guard_ask: _g, ...args } = req.args ?? {};
+    if (!approval || typeof approval !== 'object') return engine.evaluate(phase.data, await this.toContext({ ...req, args }));
+    // re-evaluation of a call that already went to the Inbox: the first ask holds the session-state updates (resolved on
+    // the decision via the package's policyDecisionId); polling must not hold them again
+    const ev = await engine.evaluate(phase.data, await this.toContext({ ...req, args }), { hold: false });
+    if (ev.verdict !== 'ask' && !(guardAsk && ev.verdict === 'allow')) return ev; // a fresh deny always wins
     const itemId = typeof approval.inbox_item_id === 'string' ? approval.inbox_item_id : '';
     let verdict: 'allow' | 'deny' | 'ask' = 'deny'; let why = 'no approval lookup configured (fail-closed)';
     if (this.d.approvalLookup && itemId) {
@@ -218,7 +224,7 @@ export class PolicyService {
       }
       else why = `approval ${itemId} ${st.decision ?? st.itemStatus}`;
     } else if (!itemId) why = '__msn_approval without inbox_item_id';
-    if (verdict === 'ask') return ev;
+    if (verdict === 'ask') return guardAsk && ev.verdict !== 'ask' ? { ...ev, verdict: 'ask' } : ev; // still pending
     const dec = ev.decision;
     const rec = { ...dec, decisionId: newId('pd'), verdict, decidedBy: 'human' as const, decidingPolicies: [`ask:${dec.decisionId}`, `inbox:${itemId}`],
       reason: `${why} (re-evaluation of ${dec.decisionId})`, labels: [...dec.labels.filter((l) => l !== 'ask:resolution'), 'ask:resolution', 'approval:inbox'], createdAt: this.clock.now().toISOString() };

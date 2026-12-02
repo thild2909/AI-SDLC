@@ -179,6 +179,40 @@ func TaskGates(t Tier) []string {
 	return out
 }
 
+// readOnlyRoles cannot run checks (agents/roles/*.json: no test.run / lint.run / shell.exec), so they can never produce
+// G2 (lint/typecheck) or G3 (per-AC proof) evidence; their output is proven by the implementing and verifier tasks.
+var readOnlyRoles = map[string]bool{"architect": true, "ba": true, "planner": true, "product": true}
+
+// TaskGatesFor is TaskGates for one task: G2/G3 are dropped for read-only roles (else their completion blocks forever).
+// Kept for workflow histories recorded before wil-read-only-task-gates v2; new runs use ReadOnlyTaskGatesFor.
+func TaskGatesFor(t Tier, role string) []string {
+	return dropGates(t, role, map[string]bool{"G2": true, "G3": true})
+}
+
+// readOnlyDropped: gates a read-only task cannot produce evidence for — G2 (lint/typecheck), G3 (per-AC proof), G4
+// (review of a code diff it does not have) and GD (diff/entropy audit of a diff it does not have).
+var readOnlyDropped = map[string]bool{"G2": true, "G3": true, "G4": true, "GD": true}
+
+// ReadOnlyTaskGatesFor is TaskGates for one task with G2/G3/G4/GD dropped for read-only roles (architect, ba,
+// planner, product): only G1 (the spec is current) still binds their completion.
+func ReadOnlyTaskGatesFor(t Tier, role string) []string {
+	return dropGates(t, role, readOnlyDropped)
+}
+
+func dropGates(t Tier, role string, drop map[string]bool) []string {
+	gates := TaskGates(t)
+	if !readOnlyRoles[role] {
+		return gates
+	}
+	out := gates[:0:0]
+	for _, g := range gates {
+		if !drop[g] {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
 // ReleaseGates returns the work-item level release-verification gates. G6 is always required for Done
 // (the work-item state machine guards releasing → done with G6), G5 for tiers that require it.
 func ReleaseGates(t Tier) []string {

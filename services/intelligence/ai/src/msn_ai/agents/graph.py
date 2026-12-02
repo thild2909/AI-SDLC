@@ -24,6 +24,7 @@ Verifier tasks in the plan (role verifier) run on a different adapter/vendor tha
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, TypedDict
@@ -48,7 +49,35 @@ CANCELLED = "cancelled"
 INTERRUPT_STATUSES = frozenset({LEASE_REQUESTED, AWAITING_VERIFICATION, NEEDS_INPUT})
 TERMINAL = frozenset({COMPLETED, FAILED, CANCELLED})
 VERDICTS = frozenset({"passed", "needs_fix", "rejected"})
-_REJECT_ANSWERS = frozenset({"reject", "rejected", "no", "deny", "denied", "abort", "cancel"})
+_REJECT_ANSWERS = frozenset({"reject", "rejected", "no", "deny", "denied", "abort", "cancel", "cancelled"})
+#: answers that carry no guidance of their own ("retry" on an escalation, "approved", autopilot defaults)
+_PLAIN_ANSWERS = frozenset({"retry", "approve", "approved", "yes", "ok", "resume", "continue", "answer in free text"})
+_MARKER = re.compile(r"^\s*\[autopilot[^\]]*\]\s*", re.IGNORECASE)
+
+
+def _decision_word(ans: dict[str, Any]) -> str:
+    """The decision of a resume answer: explicit `decision` (escalation / approval items), else the answer text, with
+    an `[autopilot …]` marker and any trailing ` — rationale` removed; lower-cased."""
+    raw = str(ans.get("decision") or ans.get("answer") or "")
+    word = _MARKER.sub("", raw).strip()
+    word = re.split(r"\s+[—-]\s+", word, maxsplit=1)[0].strip().lower()
+    return word
+
+
+def _guidance(ans: dict[str, Any]) -> str:
+    """Repair guidance from an escalation answer: the human's comment / free text — never a bare decision word or an
+    autopilot placeholder or rationale (those used to be fed to the agent as if they were requirements)."""
+    if str(ans.get("by") or "").lower().startswith("autopilot"):
+        return ""
+    for key in ("comment", "answer"):
+        text = str(ans.get(key) or "").strip()
+        if (not text or re.match(r"^\[?autopilot\b", text, re.IGNORECASE)
+                or _decision_word({"answer": text}) in _PLAIN_ANSWERS | _REJECT_ANSWERS):
+            continue
+        return text
+    return ""
+
+
 _OUTCOME_STATUS = {
     hpb.OUTCOME_READY_FOR_VERIFICATION: AWAITING_VERIFICATION, hpb.OUTCOME_ESCALATED: NEEDS_INPUT,
     hpb.OUTCOME_PAUSED: NEEDS_INPUT, hpb.OUTCOME_REFUSED: FAILED, hpb.OUTCOME_FAILED: FAILED,
@@ -197,7 +226,7 @@ def make_gate_node(task: PlannedTask, deps: GraphDeps) -> NodeFn:
             state["tenant_id"], subject_kind="task", subject_id=tid)
         if nh.decision:
             q = f"Approve running {tid} ({task.role.value}, {task.side_effect_class.value}): " + "; ".join(nh.reasons)
-            return _set(tid, rec, status=NEEDS_INPUT, question=q, input_kind="approval")
+            return _set(tid, rec, status=NEEDS_INPUT, question=q, input_kind="approval", inbox_item_id="")
         return _set(tid, rec, status=LEASE_REQUESTED)
 
     return gate
@@ -215,6 +244,8 @@ def make_wait_node(task: PlannedTask, deps: GraphDeps | None = None) -> NodeFn:
         payload = {"task_id": tid, "kind": status, "question": rec.get("question", ""),
                    "evidence_ids": rec.get("evidence_ids", []), "attempt": rec.get("attempt", 0),
                    "session_id": rec.get("session_id", "")}
+        if status == NEEDS_INPUT:
+            payload.update(input_kind=rec.get("input_kind", ""), inbox_item_id=rec.get("inbox_item_id", ""))
         inp = interrupt(payload)
         inp = inp if isinstance(inp, dict) else {}
         verdict = (inp.get("verdicts") or {}).get(tid) if status == AWAITING_VERIFICATION else None
@@ -263,7 +294,8 @@ def apply_input(tid: str, rec: dict[str, Any], inp: dict[str, Any]) -> dict[str,
         return _set(tid, rec, status=CANCELLED, reason="cancelled by orchestrator")
     nxt: dict[str, Any] | None = None
     revoked = inp.get("revoked") or {}
-    if tid in revoked:
+    answered = status == NEEDS_INPUT and tid in (inp.get("answers") or {})
+    if tid in revoked and not answered:  # an answer to this node wins (it re-requests a lease anyway)
         nxt = {**rec, "status": LEASE_REQUESTED, "fencing_token": 0, "reason": f"lease revoked: {revoked[tid]}"}
     elif status == LEASE_REQUESTED:
         denied = inp.get("denied") or {}
@@ -286,17 +318,28 @@ def apply_input(tid: str, rec: dict[str, Any], inp: dict[str, Any]) -> dict[str,
         a = (inp.get("answers") or {}).get(tid)
         if a is not None:
             ans = a if isinstance(a, dict) else {"answer": str(a)}
-            text = str(ans.get("answer", "")).strip()
-            if rec.get("input_kind") == "approval":
-                if text.lower() in _REJECT_ANSWERS:
-                    return _set(tid, rec, status=FAILED, reason=f"approval refused by {ans.get('by', 'human')}")
-                nxt = {**rec, "status": LEASE_REQUESTED, "approved_by": str(ans.get("by", "")), "input_kind": "",
-                       "question": ""}
-            else:
-                nxt = {**rec, "status": LEASE_REQUESTED, "guidance": text, "input_kind": "", "question": "",
+            word = _decision_word(ans)
+            by = str(ans.get("by", "") or "human")
+            if rec.get("input_kind") == "session_approval":
+                # the harness owns that approval and reads its decision on resume: just resume the session
+                nxt = {**rec, "status": LEASE_REQUESTED, "input_kind": "", "question": "", "inbox_item_id": "",
                        "answered_by": str(ans.get("by", ""))}
+            elif rec.get("input_kind") == "approval":
+                if word in _REJECT_ANSWERS:
+                    return _set(tid, rec, status=FAILED, reason=f"approval refused by {by}", inbox_item_id="")
+                nxt = {**rec, "status": LEASE_REQUESTED, "approved_by": str(ans.get("by", "")), "input_kind": "",
+                       "question": "", "inbox_item_id": ""}
+            else:
+                if word in _REJECT_ANSWERS:
+                    # "cancel" on a harness escalation ends the task (it used to be fed back as repair guidance)
+                    return _set(tid, rec, status=CANCELLED, reason=f"escalation cancelled by {by}", input_kind="",
+                                question="", inbox_item_id="")
+                nxt = {**rec, "status": LEASE_REQUESTED, "guidance": _guidance(ans), "input_kind": "", "question": "",
+                       "answered_by": str(ans.get("by", "")), "inbox_item_id": ""}
     if nxt is None:
         return {}  # input did not address this node: it stays where it is (wait loops and interrupts again)
+    if nxt["status"] == LEASE_REQUESTED and tid in revoked:
+        nxt = {**nxt, "fencing_token": 0}  # the lease died while the node waited: never reuse its token
     if nxt["status"] == LEASE_REQUESTED:
         granted = _grant(tid, nxt, inp)
         if granted is not None:
@@ -368,7 +411,10 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
             # the orchestrator retires the old token and the session resumes from its checkpoint under the new one
             upd["status"] = LEASE_REQUESTED
         elif status == NEEDS_INPUT:
-            upd.update(input_kind="escalation", question=reason or f"{tid} needs human input")
+            # PAUSED with an Inbox item = the session waits on an in-session approval the harness requested (it reads
+            # the decision itself on resume); ESCALATED = the harness gave up and opened an escalation (retry | cancel)
+            kind = "session_approval" if outcome.outcome == hpb.OUTCOME_PAUSED else "escalation"
+            upd.update(input_kind=kind, question=reason or f"{tid} needs human input")
         return _set(tid, rec, **upd)
 
     return execute

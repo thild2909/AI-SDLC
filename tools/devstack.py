@@ -68,9 +68,14 @@ GATEWAY_MOCK_CONFIG = {
             "model": f"anthropic/{m}", "api_base": "https://api.deepseek.com/anthropic"}}]}
            for m in ("deepseek-flash", "deepseek-v4-pro")},
     },
-    "tiers": {"msn-fast": ["mock-chat"], "msn-balanced": ["mock-chat"], "msn-frontier": ["mock-chat"],
-              "msn-local": ["mock-chat"], "msn-embed": ["mock-embed"]},
-    "model_aliases": {"claude-*": "msn-balanced", "gpt-*": "msn-balanced"},
+    # AI-service tiers (spec drafting, architecture, planning, verification) use the tenant's DeepSeek key when it has
+    # one (Settings → AI providers); the offline mock is only the last resort for tenants without a key — it answers
+    # `{"note": …}`, which is why drafts came back empty ("missing_kind …") while routing was mock-only.
+    "tiers": {"msn-fast": ["deepseek-flash", "mock-chat"], "msn-balanced": ["deepseek-flash", "mock-chat"],
+              "msn-frontier": ["deepseek-v4-pro", "deepseek-flash", "mock-chat"],
+              "msn-local": ["deepseek-flash", "mock-chat"], "msn-embed": ["mock-embed"]},
+    # agent CLIs in the sandbox ask for claude-* names (harness router); the tier decides the real model
+    "model_aliases": {"claude-opus-*": "msn-frontier", "claude-haiku-*": "msn-fast", "claude-*": "msn-balanced", "gpt-*": "msn-balanced"},
     "allow_unknown_tenants": True,
 }
 
@@ -86,8 +91,25 @@ class Svc:
     timeout: float = 120.0
 
 
+AGENT_ADAPTER = "mock"
+AGENT_IMAGE_FILE = STATE / "agent-image.txt"   # written by `devstack.py sandbox` (registry ref@sha256 digest)
+SANDBOX_NETWORK, EGRESS_CONTAINER, REGISTRY_CONTAINER, REGISTRY_PORT = "msn-sandbox", "msn-egress", "msn-registry", "5005"
+
+
+def _agent_image() -> str:
+    """The real agent sandbox image (Claude Code CLI + toolchains + hook shim), when `devstack.py sandbox` built it."""
+    if AGENT_IMAGE_FILE.exists():
+        ref = AGENT_IMAGE_FILE.read_text(encoding="utf-8").strip()
+        if "@sha256:" in ref:
+            return ref
+    return ""
+
+
 def _sandbox_image() -> str:
-    """alpine/git pinned by digest: the harness needs `git` in the sandbox for the workspace diff."""
+    """Agent image when built (real execution); else alpine/git pinned by digest (mock adapter: the harness only needs
+    `git` in the sandbox for the workspace diff)."""
+    if _agent_image():
+        return _agent_image()
     try:
         out = subprocess.run(["docker", "inspect", "--format", "{{index .RepoDigests 0}}", "alpine/git:latest"],
                              capture_output=True, text=True, timeout=20)
@@ -117,6 +139,8 @@ def harness_port() -> str:
 
 
 def services() -> dict[str, Svc]:
+    global AGENT_ADAPTER
+    AGENT_ADAPTER = os.environ.get("MSN_DEVSTACK_ADAPTER") or ("claude-code" if _agent_image() and os.environ.get("MSN_DEVSTACK_SANDBOX", "docker") == "docker" else "mock")
     common = {"MSN_ENV": "local", "MSN_DATABASE_URL": DB_URL, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
     sandbox = os.environ.get("MSN_DEVSTACK_SANDBOX", "docker")
     # override when 50061 is taken (on Windows an editor/IDE can hold it as an ephemeral port); remembered while running
@@ -125,7 +149,10 @@ def services() -> dict[str, Svc]:
         **common, "MSN_HARNESS_PORT": hport, "MSN_HARNESS_METRICS_PORT": "9465", "MSN_HARNESS_HOOK_PORT": "8461",
         "MSN_PLATFORM_GRPC_ADDR": "localhost:50071", "MSN_TOOL_GATEWAY_GRPC_ADDR": "localhost:50081",
         "MSN_GUARD_GRPC_ADDR": "localhost:50091", "MSN_AI_GRPC_ADDR": "localhost:50051",
-        "MSN_HARNESS_ALLOW_MOCK": "true", "MSN_HARNESS_MOCK_SCRIPT": "contract", "MSN_HARNESS_DEFAULT_ADAPTER": "mock",
+        "MSN_HARNESS_ALLOW_MOCK": "true", "MSN_HARNESS_MOCK_SCRIPT": "contract",
+        # real agents (Claude Code in the sandbox, models through the gateway relay) once the agent image exists;
+        # MSN_DEVSTACK_ADAPTER=mock forces the offline contract mock
+        "MSN_HARNESS_DEFAULT_ADAPTER": AGENT_ADAPTER,
         "MSN_HARNESS_SANDBOX_DRIVER": sandbox, "MSN_HARNESS_ALLOW_WEAKER_ISOLATION": "true",
         "MSN_HARNESS_WORKSPACE_ROOT": str(WS), "MSN_HARNESS_WORKSPACE_GIT_INIT": "true",
         # per-work-item integration repo: dependants/verifier start from upstream results (no repo_ref clone locally)
@@ -133,6 +160,22 @@ def services() -> dict[str, Svc]:
         "MSN_HARNESS_ATTESTATION_KEY": "devstack-attestation-key-0001",
         "MSN_HARNESS_MAX_SESSIONS": "8", "MSN_HARNESS_SHUTDOWN_GRACE": "20s", "MSN_HARNESS_INTERRUPT_GRACE": "5s",
     }
+    if _agent_image() and sandbox == "docker":
+        harness_env.update({
+            # sandboxes sit on an internal network; the egress proxy is the only way out (allowlist: gateway, hooks,
+            # package registries — tools/sandbox/allowlist)
+            "MSN_HARNESS_PROXY_NETWORK": SANDBOX_NETWORK, "MSN_HARNESS_EGRESS_PROXY_URL": f"http://{EGRESS_CONTAINER}:3128",
+            "MSN_HARNESS_HOOK_PUBLIC_URL": "http://host.docker.internal:8461", "MSN_HARNESS_PULL_IMAGES": "false",
+            # model relay: short-lived gateway session tokens per session (no provider key in the sandbox)
+            "MSN_HARNESS_MODEL_GATEWAY_URL": "http://localhost:4000", "MSN_HARNESS_MODEL_GATEWAY_TOKEN": "dev-token-harness",
+            "MSN_HARNESS_MODEL_RELAY_URL": "http://host.docker.internal:4000",
+            # relayed turns are priced at the provider behind the gateway (DeepSeek v4-pro list price, USD / 1M tokens:
+            # input, cached input, output) — not at the Anthropic price Claude Code reports
+            "MSN_HARNESS_CLAUDE_PRICE": "0.66,0.022,1.98",
+            # a pre-tool hook that needs an approval waits inline (autopilot decides SE0–SE1 within seconds) instead of
+            # pausing the session; the image's PreToolUse hook timeout (660s) outlasts this wait
+            "MSN_HARNESS_NATIVE_APPROVAL_WAIT": "10m",
+        })
     img = _sandbox_image() if sandbox == "docker" else ""
     if img:
         for prof in ("READONLY_ANALYSIS", "DEV_BUILD", "BROWSER_QA", "DEPLOY_RUNNER"):
@@ -167,7 +210,7 @@ def services() -> dict[str, Svc]:
                    "MSN_PLATFORM_ADDR": "localhost:50071", "MSN_GUARD_ADDR": "localhost:50091",
                    # console sessions / API tokens on the AI admin API are resolved by the platform (/v1/auth/me)
                    "MSN_PLATFORM_URL": "http://localhost:8080",
-                   "MSN_AGENT_BUILDER_ADAPTER": "mock", "MSN_AGENT_VERIFIER_ADAPTER": "mock",
+                   "MSN_AGENT_BUILDER_ADAPTER": AGENT_ADAPTER, "MSN_AGENT_VERIFIER_ADAPTER": AGENT_ADAPTER,  # one vendor in the dev stack
                    "MSN_AUTH_DEV_TOKENS": DEV_TOKENS, "MSN_SERVICE_TOKEN": SERVICE_TOKEN},
                   ["http://localhost:8090/healthz", "grpc://localhost:50051/msn.ai.v1.AgentGraphService"],
                   ["model-gateway"], timeout=180),
@@ -178,7 +221,9 @@ def services() -> dict[str, Svc]:
                             {**common, "MSN_ORCHESTRATOR_PORT": "50101", "MSN_ORCHESTRATOR_METRICS_PORT": "9464",
                              "MSN_TEMPORAL_ADDRESS": "localhost:7233", "MSN_AI_ADDR": "localhost:50051",
                              "MSN_PLATFORM_ADDR": "localhost:50071", "MSN_WI_GRAPH_POLL_INTERVAL": "2s",
-                             "MSN_ORCHESTRATOR_CALL_TIMEOUT": "60s"},
+                             "MSN_ORCHESTRATOR_CALL_TIMEOUT": "600s",  # LLM-backed AI calls (PlanWork, DraftSpec) take minutes on a real model
+                             # publishes a finished work item's result (harness PublishResult → wi/<id> branch + diff)
+                             "MSN_HARNESS_ADDR": f"localhost:{harness_port()}"},
                             ["http://localhost:9464/readyz", "grpc://localhost:50101"], ["platform", "ai"]),
     }
 
@@ -384,11 +429,52 @@ def cmd_kill(a: argparse.Namespace) -> None:
 
 
 def cmd_restart(a: argparse.Namespace) -> None:
+    ensure_dirs()  # rewrites the gateway config, so `restart model-gateway` picks up routing changes
     svcs = services()
     for n in _selected(a.services):
         stop_one(n, hard=a.hard)
         if not start_one(svcs[n]):
             raise SystemExit(f"{n} did not become healthy")
+
+
+def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    r = subprocess.run(["docker", *args], capture_output=True, text=True)
+    if check and r.returncode != 0:
+        raise SystemExit(f"docker {' '.join(args[:3])}: {r.stderr.strip()[-500:]}")
+    return r
+
+
+def cmd_sandbox(_: argparse.Namespace) -> None:
+    """Build the real agent sandbox (idempotent): hook shim (linux), agent image (Claude Code CLI + toolchains), egress
+    proxy, internal sandbox network and a local registry (images must be pinned by sha256 repo digest)."""
+    ensure_dirs()
+    sb = ROOT / "tools" / "sandbox"
+    hr = ROOT / "services/execution-plane/harness-runner"
+    go = shutil.which("go") or str(Path.home() / "sdk/go/bin" / f"go{EXE}")
+    env = {**os.environ, "GOOS": "linux", "GOARCH": "amd64", "CGO_ENABLED": "0"}
+    run([go, "build", "-o", str(sb / "hook-shim"), "./cmd/hook-shim"], hr, env)
+    out = subprocess.run([go, "run", "./cmd/hook-shim", "--print-settings", "--profile", "standard", "--pre-tool-timeout", "660"], cwd=hr, capture_output=True, text=True, check=True)
+    (sb / "managed-settings.json").write_text(out.stdout, encoding="utf-8")
+    print("building images ...", flush=True)
+    _docker("build", "-q", "-f", str(sb / "Dockerfile.agent"), "-t", "msn/agent-sandbox:dev", str(sb))
+    _docker("build", "-q", "-f", str(sb / "Dockerfile.egress"), "-t", "msn/egress-proxy:dev", str(sb))
+    if _docker("network", "inspect", SANDBOX_NETWORK, check=False).returncode != 0:
+        _docker("network", "create", "--internal", SANDBOX_NETWORK)
+    if _docker("inspect", REGISTRY_CONTAINER, check=False).returncode != 0:
+        _docker("run", "-d", "--name", REGISTRY_CONTAINER, "--restart", "unless-stopped", "-p", f"127.0.0.1:{REGISTRY_PORT}:5000", "registry:2")
+    _docker("rm", "-f", EGRESS_CONTAINER, check=False)
+    _docker("run", "-d", "--name", EGRESS_CONTAINER, "--restart", "unless-stopped", "--network", "bridge", "msn/egress-proxy:dev")
+    _docker("network", "connect", SANDBOX_NETWORK, EGRESS_CONTAINER)
+    tag = f"localhost:{REGISTRY_PORT}/msn/agent-sandbox:dev"
+    _docker("tag", "msn/agent-sandbox:dev", tag)
+    _docker("push", tag)
+    digests = json.loads(_docker("inspect", "--format", "{{json .RepoDigests}}", tag).stdout)
+    ref = next((d for d in digests if d.startswith(f"localhost:{REGISTRY_PORT}/")), "")
+    if not ref:
+        raise SystemExit("agent image has no registry digest")
+    AGENT_IMAGE_FILE.write_text(ref, encoding="utf-8")
+    print(f"agent sandbox image: {ref}")
+    print("restart harness-runner to use it (adapter claude-code, model relay via the gateway)")
 
 
 def cmd_status(_: argparse.Namespace) -> None:
@@ -428,6 +514,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("services", nargs="+")
     p.set_defaults(fn=cmd_kill)
     sub.add_parser("status").set_defaults(fn=cmd_status)
+    sub.add_parser("sandbox", help="build the real agent sandbox (image, egress proxy, network, registry)").set_defaults(fn=cmd_sandbox)
     p = sub.add_parser("logs")
     p.add_argument("service", choices=ORDER)
     p.add_argument("-n", type=int, default=80)

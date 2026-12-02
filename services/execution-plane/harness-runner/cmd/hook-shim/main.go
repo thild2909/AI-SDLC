@@ -28,9 +28,10 @@ func main() {
 	printSettings := flag.Bool("print-settings", false, "print .claude/settings.json hooks and exit")
 	profile := flag.String("profile", "standard", "minimal | standard | strict (with --print-settings)")
 	command := flag.String("command", "/opt/msn/bin/hook-shim", "shim path inside the image (with --print-settings)")
+	preToolTimeout := flag.Int("pre-tool-timeout", 0, "PreToolUse hook timeout in seconds (with --print-settings; approvals may be awaited inline)")
 	flag.Parse()
 	if *printSettings {
-		s, err := hooks.GenerateClaudeSettings(hooks.SettingsOptions{ShimCommand: *command, Events: hooks.ClaudeEventsForProfile(hooks.Profile(*profile))})
+		s, err := hooks.GenerateClaudeSettings(hooks.SettingsOptions{ShimCommand: *command, Events: hooks.ClaudeEventsForProfile(hooks.Profile(*profile)), PreToolUseTimeoutSec: *preToolTimeout})
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)

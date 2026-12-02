@@ -234,6 +234,11 @@ const (
 	NodeNeedsInput           = "needs_input"
 	NodeCompleted            = "completed"
 	NodeFailed               = "failed"
+
+	// needs_input kinds (GraphNode.InputKind)
+	InputKindApproval        = "approval"         // graph gate: needs_human before the task runs
+	InputKindEscalation      = "escalation"       // harness ESCALATED (Inbox escalation item: retry | cancel)
+	InputKindSessionApproval = "session_approval" // harness PAUSED on an in-session approval (Inbox approval item)
 )
 
 type GraphNode struct {
@@ -242,6 +247,13 @@ type GraphNode struct {
 	Outcome     string   `json:"outcome,omitempty"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty"`
 	SessionID   string   `json:"session_id,omitempty"`
+	// InboxItemID (needs_input only): the Inbox item the harness already opened for this node (escalation or in-session
+	// approval) — the orchestrator waits on it instead of asking a second question. InputKind: approval | escalation.
+	InboxItemID string `json:"inbox_item_id,omitempty"`
+	InputKind   string `json:"input_kind,omitempty"`
+	// HeadCommit / DiffRef: the task's sealed result in the work item's integration repository.
+	HeadCommit string `json:"head_commit,omitempty"`
+	DiffRef    string `json:"diff_ref,omitempty"`
 }
 
 type GraphSnapshot struct {
@@ -312,4 +324,39 @@ type EventIn struct {
 type SweepOut struct {
 	Workflows int `json:"workflows"`
 	Expired   int `json:"expired"`
+}
+
+// ---- Work item result publishing (wil-publish-result)
+
+// ResultHead is one task's sealed result in the work item's integration repository (refs/heads/task/<task>).
+type ResultHead struct {
+	TaskID     string `json:"task_id"`     // plan task id
+	PlatformID string `json:"platform_id"` // platform task id
+	Role       string `json:"role,omitempty"`
+	HeadCommit string `json:"head_commit"`
+}
+
+// PublishResultIn: merge the task heads (plan order) into refs/heads/wi/<work item> of the work item's integration
+// repository, then record the work-item workspace_diff (base_commit..merged head) and its change set.
+type PublishResultIn struct {
+	Scope      Scope        `json:"scope"`
+	WorkItemID string       `json:"work_item_id"`
+	Title      string       `json:"title"`
+	RepoRef    string       `json:"repo_ref,omitempty"`
+	BaseCommit string       `json:"base_commit,omitempty"`
+	Tier       domain.Tier  `json:"tier,omitempty"`
+	Heads      []ResultHead `json:"heads"`
+}
+
+type PublishResultOut struct {
+	Published   bool   `json:"published"`
+	Branch      string `json:"branch,omitempty"`      // refs/heads/wi/<work item>
+	HeadCommit  string `json:"head_commit,omitempty"` // merged head
+	BaseCommit  string `json:"base_commit,omitempty"`
+	EvidenceID  string `json:"evidence_id,omitempty"`   // work-item workspace_diff evidence
+	ChangeSetID string `json:"change_set_id,omitempty"` // reviews change set of the result
+	Files       int32  `json:"files,omitempty"`
+	Additions   int32  `json:"additions,omitempty"`
+	Deletions   int32  `json:"deletions,omitempty"`
+	Reason      string `json:"reason,omitempty"` // why nothing was published (not configured, no changes, …)
 }

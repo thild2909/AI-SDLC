@@ -15,6 +15,14 @@ import { requesterMayApprove } from '@/lib/approval-rules';
 import { proposalRecovery } from '@/lib/chat-recovery';
 import type { AskCard, DecisionInput, Proposal } from './types';
 
+/** Left rule of an in-chat card by state: amber while it waits on you, then green / red / grey once settled. */
+export const cardRail = (state: Proposal['state'] | 'answered'): string =>
+  state === 'pending' ? 'border-l-amber-500 dark:border-l-amber-400'
+    : state === 'running' ? 'border-l-brand-500 dark:border-l-brand-400'
+      : state === 'done' || state === 'answered' ? 'border-l-emerald-500 dark:border-l-emerald-400'
+        : state === 'failed' ? 'border-l-red-500 dark:border-l-red-400'
+          : 'border-l-zinc-300 dark:border-l-zinc-600';
+
 const stateBadge = (p: Proposal) => (p.state === 'pending' ? 'awaiting_approval' : p.state === 'done' ? 'completed' : p.state === 'running' ? 'running' : p.state);
 
 /**
@@ -40,10 +48,10 @@ export function DecisionCard({ p, onDecide, onRetry, onAskAgain }: { p: Proposal
   const a = p.action;
   const pending = p.state === 'pending';
   return (
-    <div className="space-y-2 rounded-xl border border-sky-300 bg-sky-50/70 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/40">
+    <div className={`space-y-2.5 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(19_28_43/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(p.state)}`}>
       <div className="flex items-center gap-2">
-        <CircleDashed className="size-4 text-sky-600" aria-hidden />
-        <p className="flex-1 font-semibold">{a.kind === 'decide_approval' ? `Your decision: ${a.input.action.startsWith('spec:') ? 'approve the spec' : a.input.action.startsWith('plan:') ? 'approve the plan' : a.input.action}` : 'Your decision: escalation'}</p>
+        <CircleDashed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+        <p className="min-w-0 flex-1 font-semibold">{a.kind === 'decide_approval' ? `Your decision: ${a.input.action.startsWith('spec:') ? 'approve the spec' : a.input.action.startsWith('plan:') ? 'approve the plan' : a.input.action}` : 'Your decision: escalation'}</p>
         <Badge value={stateBadge(p)} />
       </div>
       {p.rationale ? <p className="muted text-xs">{p.rationale}</p> : null}
@@ -102,23 +110,23 @@ export function AskCardView({ ask, onAnswer }: { ask: AskCard; onAnswer: (answer
   const set = (id: string, v: string) => setValues((cur) => ({ ...cur, [id]: v }));
   const complete = ask.questions.every((q) => (values[q.id] ?? '').trim());
   return (
-    <form className="space-y-3 rounded-xl border border-violet-300 bg-violet-50/70 p-3 text-sm dark:border-violet-800 dark:bg-violet-950/40"
+    <form className={`space-y-3 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(19_28_43/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(ask.state === 'answered' ? 'answered' : 'pending')}`}
       onSubmit={(e) => { e.preventDefault(); if (complete) onAnswer(values); }} aria-label="Questions from the assistant">
-      <p className="flex items-center gap-2 font-semibold"><HelpCircle className="size-4 text-violet-600" aria-hidden />{answered ? 'You answered' : 'The assistant needs your input'}</p>
+      <p className="flex items-center gap-2 font-semibold"><HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />{answered ? 'You answered' : 'The assistant needs your input'}</p>
       {ask.context ? <p className="muted text-xs">{ask.context}</p> : null}
       <ol className="space-y-3">
         {ask.questions.map((q, i) => (
           <li key={q.id} className="space-y-1">
             <p className="font-medium">{i + 1}. {q.text}</p>
             {answered ? <p className="text-xs">→ {ask.answers?.[q.id] ?? '(no answer)'}</p> : q.options?.length ? (
-              <div className="flex flex-col gap-1 text-xs">
+              <div className="flex flex-col gap-0.5 text-xs">
                 {q.options.map((o) => (
-                  <label key={o} className="flex items-center gap-2">
+                  <label key={o} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-zinc-50 dark:hover:bg-white/[0.03]">
                     <input type="radio" name={`${ask.id}-${q.id}`} checked={!other[q.id] && values[q.id] === o} onChange={() => { setOther((c) => ({ ...c, [q.id]: false })); set(q.id, o); }} />{o}
                   </label>
                 ))}
                 {q.allowOther !== false ? (
-                  <label className="flex items-center gap-2">
+                  <label className="flex items-center gap-2 rounded-md px-2 py-1.5">
                     <input type="radio" name={`${ask.id}-${q.id}`} checked={!!other[q.id]} onChange={() => { setOther((c) => ({ ...c, [q.id]: true })); set(q.id, ''); }} />Other:
                     <input className="min-w-0 flex-1" disabled={!other[q.id]} value={other[q.id] ? values[q.id] ?? '' : ''} onChange={(e) => set(q.id, e.target.value)} />
                   </label>

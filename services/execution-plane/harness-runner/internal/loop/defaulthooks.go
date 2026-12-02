@@ -17,6 +17,19 @@ import (
 type FileWritePayload struct {
 	Contract *commonv1.TaskContract
 	Path     string
+	// Protected: the effective protected paths (protected globs ∩ files existing at the base commit); nil ⇒ the
+	// contract's protected globs (fail-closed default).
+	Protected []string
+}
+
+// HarnessMetaDir holds harness metadata the builder agent writes itself (the declared-checks manifests). It is
+// always writable by a writing role (outside its ownership paths) and never part of the task diff.
+const HarnessMetaDir = ".msn/"
+
+// IsHarnessMeta reports a path under HarnessMetaDir.
+func IsHarnessMeta(path string) bool {
+	p := glob.NormalizePath(path)
+	return strings.HasPrefix(p, HarnessMetaDir) && !strings.Contains(p, "..")
 }
 
 // ToolBeforePayload for tool.before.
@@ -178,9 +191,16 @@ func RegisterDefaultHooks(r *hooks.Registry) {
 			if !ok || p.Contract == nil {
 				return hooks.Outcome{}, fmt.Errorf("unexpected payload %T", hc.Payload)
 			}
-			if glob.MatchAny(p.Path, p.Contract.ProtectedPaths) {
+			protected := p.Protected
+			if protected == nil {
+				protected = p.Contract.ProtectedPaths
+			}
+			if glob.MatchAny(p.Path, protected) {
 				return hooks.Outcome{Verdict: hooks.Deny, Reason: "protected path: " + p.Path,
 					Feedback: "Writing " + p.Path + " is not allowed: it is a protected configuration/evaluator file. Fix the code instead of changing the rules."}, nil
+			}
+			if IsHarnessMeta(p.Path) {
+				return hooks.Outcome{Verdict: hooks.Allow}, nil // .msn/checks/<task>.json etc. — harness metadata
 			}
 			if own := p.Contract.OwnershipPaths; len(own) > 0 && !glob.MatchAny(p.Path, own) {
 				return hooks.Outcome{Verdict: hooks.Deny, Reason: "outside ownership paths: " + p.Path,

@@ -353,6 +353,31 @@ func TestLeaseExpiredSignalRecoversWithNewToken(t *testing.T) {
 	require.Greater(t, t1[1].Token, t1[0].Token, "recovery must issue a NEW fencing token")
 }
 
+// wil-lease-recovery-stale: the platform refuses the recovery transition (the old lease was superseded / is gone);
+// the workflow must still treat the task as recovering and continue under a NEW token instead of keeping the dead one.
+func TestLeaseRecoveryRefusedAsStaleStillRecovers(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
+	h.world.Plan.Tasks = append(h.world.Plan.Tasks, &aiv1.PlannedTask{Id: "T-3", Role: commonv1.AgentRole_AGENT_ROLE_DOCS, Title: "Docs", SideEffectClass: commonv1.SideEffectClass_SIDE_EFFECT_CLASS_SE1, OwnershipPaths: []string{"docs/**"}})
+	h.world.NeedsInput["T-3"] = "Which docs site?"
+	h.world.HoldUntil["T-3"] = 2
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	h.env.RegisterDelayedCallback(func() {
+		leases := h.queryLeases()
+		require.Len(t, leases, 1)
+		h.world.ExpireLease("task-T-1")
+		h.world.StaleOnRecover["task-T-1"] = true
+		h.env.SignalWorkflow(model.SignalLeaseExpired, model.LeaseExpiredSignal{TaskID: "T-1", FencingToken: leases[0].FencingToken})
+		h.env.SignalWorkflow(model.SignalAnswer, model.SignalPayload{Actor: "user:dev", Data: map[string]any{"answer": "mkdocs"}})
+	}, 3*time.Hour)
+	res := h.run(input(model.Options{}))
+
+	require.Equal(t, model.StatusDone, res.Status, res.Reason)
+	_, tasks, _, _ := h.world.Snapshot()
+	t1 := transitionsOf(tasks, "task-T-1")
+	require.Equal(t, []string{"recovering", "completed"}, tos(t1))
+	require.Greater(t, t1[1].Token, t1[0].Token, "after a refused recovery the task must continue under a NEW fencing token")
+}
+
 func TestPausedHarnessSessionResumesUnderNewToken(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
 	h.world.PauseOnce["T-1"] = true // the runner executing T-1 is lost mid-task: the graph re-requests the lease

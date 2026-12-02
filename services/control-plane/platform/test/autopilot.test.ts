@@ -91,6 +91,17 @@ describe('AutopilotDecider', () => {
     expect(await w.decider.sweep(w.tenantId)).toEqual([]); // nothing left open
   });
 
+  it('a free-text placeholder option ("Answer in free text") is not an answer: the default instruction is given instead', async () => {
+    const w = await world();
+    const q = await w.inbox.askQuestion(w.tenantId, { ...w.common, question: { question: 'What are the acceptance criteria?', options: [{ id: 'free_text', label: 'Answer in free text' }], recommendedOptionId: 'free_text' } });
+    w.clock.advance(46_000);
+    const [r] = await w.decider.sweep(w.tenantId);
+    expect(r).toMatchObject({ itemId: q.itemId, outcome: 'decided', decision: 'free_text' });
+    const after = await w.inbox.getItem(w.tenantId, q.itemId);
+    expect(after.response!.text).not.toMatch(/Answer in free text/);
+    expect(after.response!.text).toMatch(/^\[autopilot assumption\] No additional input from the requester/);
+  });
+
   it('leaves work items without autopilot and items answered by a human alone', async () => {
     const w = await world({ autopilot: false });
     await w.inbox.askQuestion(w.tenantId, { ...w.common, question });
@@ -101,8 +112,9 @@ describe('AutopilotDecider', () => {
 
   it('approves spec:/plan: and single-approver release approvals with the approved_* signals; approver ≠ requester', async () => {
     const w = await world({ graceSec: 0 });
-    const spec = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`spec:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T3' } }) });
-    const plan = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`plan:${w.wi.workItemId}`, 'SE0') });
+    // spec/plan of the submitter below the segregation-of-duties tier (T3 by default); T3 is covered below
+    const spec = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`spec:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T2' } }) });
+    const plan = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`plan:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T1' } }) });
     const rel = await w.inbox.requestApproval(w.tenantId, { ...w.common, requestedBy: 'orchestrator', package: pkg(`release:${w.wi.workItemId}`, 'SE3') });
     const r = await w.decider.sweep(w.tenantId);
     expect(r.map((x) => x.outcome)).toEqual(['decided', 'decided', 'decided']);

@@ -51,7 +51,14 @@ service AgentGraphService {
 message RunGraphRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; WorkPlan plan = 3; string spec_id = 4; int32 spec_version = 5; repeated msn.common.v1.AcceptanceCriterion acceptance = 6; string repo_ref = 7; string base_commit = 8; }
 message GraphRunRef { string tenant_id = 1; string thread_id = 2; }
 message ResumeGraphRequest { GraphRunRef ref = 1; google.protobuf.Struct input = 2; }
-message GraphNodeResult { string task_id = 1; string status = 2; string outcome = 3; repeated string evidence_ids = 4; string session_id = 5; }
+// inbox_item_id: the Inbox item the harness already opened for a needs_input node (escalation / in-session approval),
+// so the orchestrator waits on that item instead of asking a second question. input_kind: approval (graph gate:
+// needs_human) | escalation (harness ESCALATED/PAUSED) | "" . head_commit / diff_ref: the task's sealed result in the
+// work item's integration repository (refs/heads/task/<task>), used to publish the work item result.
+message GraphNodeResult {
+  string task_id = 1; string status = 2; string outcome = 3; repeated string evidence_ids = 4; string session_id = 5;
+  string inbox_item_id = 6; string input_kind = 7; string head_commit = 8; string diff_ref = 9;
+}
 message GraphRun { string thread_id = 1; string status = 2; repeated GraphNodeResult nodes = 3; string interrupt_reason = 4; }
 
 // ---- Memory Engine (docs/07) ----

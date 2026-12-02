@@ -76,7 +76,7 @@ export function PlusMenu(p: PlusMenuProps) {
       <button
         ref={btn} type="button" disabled={p.disabled} onClick={() => (open ? close() : setOpen(true))}
         aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined} aria-label="Add files, project and options"
-        className={`inline-flex size-8 items-center justify-center rounded-full border border-line text-zinc-600 transition hover:bg-hover disabled:opacity-40 dark:border-line-dark dark:text-zinc-300 dark:hover:bg-hover-dark ${open ? 'bg-hover dark:bg-hover-dark' : ''}`}
+        className={`inline-flex size-8 items-center justify-center rounded-lg border border-zinc-300 text-zinc-600 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-line-dark dark:text-zinc-300 dark:hover:bg-hover-dark ${open ? 'bg-hover dark:bg-hover-dark' : ''}`}
       >
         <Plus className={`size-4 transition-transform ${open ? 'rotate-45' : ''}`} aria-hidden />
       </button>
@@ -111,8 +111,8 @@ export function PlusMenu(p: PlusMenuProps) {
   );
 }
 
-const MENU_BASE = 'absolute left-0 z-30 w-64 rounded-2xl border border-line bg-white p-1.5 text-sm shadow-[0_8px_30px_rgba(0,0,0,0.12)] dark:border-line-dark dark:bg-bubble-dark';
-const ITEM = 'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-ink outline-none hover:bg-hover focus-visible:bg-hover disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-100 dark:hover:bg-hover-dark dark:focus-visible:bg-hover-dark';
+const MENU_BASE = 'absolute left-0 z-30 w-64 rounded-xl border border-line bg-canvas p-1.5 text-sm shadow-float dark:border-line-dark dark:bg-canvas-dark';
+const ITEM = 'flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-ink outline-none hover:bg-sidebar focus-visible:bg-sidebar disabled:cursor-not-allowed disabled:opacity-40 dark:text-zinc-100 dark:hover:bg-hover-dark dark:focus-visible:bg-hover-dark';
 type IconT = typeof Plus;
 
 function Sep() { return <div role="separator" className="my-1 border-t border-line dark:border-line-dark" />; }
@@ -156,7 +156,7 @@ function Check_({ icon: Icon, label, description, checked, disabled, title, onCl
         <span className="block truncate">{label}</span>
         {description ? <span className="muted block text-xs">{description}</span> : null}
       </span>
-      {checked ? <Check className="size-4 shrink-0 text-sky-600" aria-hidden /> : <span className="size-4 shrink-0" aria-hidden />}
+      {checked ? <Check className="size-4 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden /> : <span className="size-4 shrink-0" aria-hidden />}
     </button>
   );
 }

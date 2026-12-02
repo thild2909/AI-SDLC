@@ -67,3 +67,39 @@ _ORDER = {
 def at_least(value: StrEnum, minimum: StrEnum) -> bool:
     order = _ORDER[type(value)]
     return order.index(value) >= order.index(minimum)  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------- tolerant parsing of model output
+_ROLE_SYNONYMS = {"engineer": "developer", "dev": "developer", "backend": "developer", "frontend": "developer",
+                  "fullstack": "developer", "programmer": "developer", "coder": "developer", "implementer": "developer",
+                  "tester": "qa", "test": "qa", "quality": "qa", "ops": "devops", "infra": "devops", "sre": "devops",
+                  "writer": "docs", "documentation": "docs", "review": "reviewer", "verify": "verifier",
+                  "business_analyst": "ba", "analyst": "ba", "product_manager": "product", "pm": "product",
+                  "designer": "architect", "architecture": "architect", "planning": "planner", "secops": "security"}
+
+
+def coerce_role(value: object, default: "AgentRole | None" = None) -> "AgentRole":
+    """Model output → AgentRole ("Developer", "backend engineer", "QA Engineer" …); unknown ⇒ default, or ValueError
+    without one (a plan naming an unknown role is invalid and falls back to the rule planner)."""
+    s = str(value or "").strip().lower().replace("-", "_").replace(" ", "_")
+    for r in AgentRole:
+        if s == r.value:
+            return r
+    for key, role in _ROLE_SYNONYMS.items():
+        if s == key or s.startswith(key + "_") or s.endswith("_" + key) or f"_{key}_" in f"_{s}_":
+            return AgentRole(role)
+    for r in AgentRole:
+        if r is not AgentRole.ORCHESTRATOR and r.value in s:
+            return r
+    if default is None:
+        raise ValueError(f"unknown agent role {value!r}")
+    return default
+
+
+def coerce_level(enum: type, value: object, default: object) -> object:
+    """"P2 (unit tests)" → ProofLevel.P2, "se1" → SideEffect.SE1; unknown ⇒ default."""
+    s = str(value or "").strip().upper()
+    for m in enum:  # type: ignore[attr-defined]
+        if s == m.value or s.startswith(m.value):
+            return m
+    return default

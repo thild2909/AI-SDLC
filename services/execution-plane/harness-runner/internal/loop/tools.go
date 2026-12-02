@@ -76,8 +76,17 @@ func (t *CompositeTools) Describe(capability string, args map[string]any) (ToolD
 	}
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	d, ok := t.remote[capability]
+	if d, ok := t.remote[capability]; ok {
+		return d, true
+	}
+	d, ok := NativeOnlyTools[capability]
 	return d, ok
+}
+
+// NativeOnlyTools are capabilities only vendor CLIs exercise with their own built-in tools (never invoked by the
+// harness): they need a descriptor so the pre-tool hook can decide them instead of denying an unknown capability.
+var NativeOnlyTools = map[string]ToolDescriptor{
+	"todo.write": {ToolID: "native.todo.write", Capability: "todo.write", SideEffectClass: "SE0", Effects: []string{"none"}},
 }
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

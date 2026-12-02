@@ -1,0 +1,8 @@
+^host\.docker\.internal$
+^registry\.npmjs\.org$
+^registry\.yarnpkg\.com$
+^pypi\.org$
+^files\.pythonhosted\.org$
+^github\.com$
+^codeload\.github\.com$
+^objects\.githubusercontent\.com$

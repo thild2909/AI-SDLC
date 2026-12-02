@@ -79,6 +79,9 @@ RISK_KEYWORDS: tuple[RiskKeyword, ...] = (
                 RiskTier.T3, "secrets"),
     RiskKeyword(re.compile(r"\b(pii|gdpr|personal data|personally identifiable|ccpa)\b", re.IGNORECASE), RiskTier.T3, "pii"),
 )
+#: Greenfield builds ("from scratch", "new application", "initial schema"): data-loss keywords are capped.
+GREENFIELD = re.compile(r"\b(from scratch|greenfield|brand[- ]new|new (?:web )?(?:app|application|project|service|system)|"
+                        r"initial schema|bootstrap(?:ping)? (?:a|the) (?:project|app))\b", re.IGNORECASE)
 DOC_PATH = re.compile(r"(\.(md|mdx|txt|rst|adoc)$)|(^|/)docs?/", re.IGNORECASE)
 _MODULE_ROOTS = {"packages", "apps", "services", "libs", "modules", "src", "cmd", "internal"}
 
@@ -145,7 +148,12 @@ def risk_rule(s: RiskSignals) -> Outcome[RiskTier]:
     for c in sorted(cats):
         bump(CATEGORY_TIER[c], f"sensitive path ({c})")
     kw_hits = [k for k in RISK_KEYWORDS if k.pattern.search(text)]
+    greenfield = bool(GREENFIELD.search(text)) and not paths and not s.flags.production_data
     for k in kw_hits:
+        if k.label == "migration" and greenfield:
+            # a schema migration of a NEW application runs on an empty database: no existing data can be lost
+            bump(RiskTier.T2, "keyword (migration) in a greenfield build")
+            continue
         bump(k.tier, f"keyword ({k.label})")
     code_paths = [p for p in paths if not DOC_PATH.search(_norm(p))]
     modules = s.modules_affected if s.modules_affected is not None else derive_modules(code_paths)

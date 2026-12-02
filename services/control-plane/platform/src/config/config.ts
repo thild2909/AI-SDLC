@@ -55,8 +55,15 @@ export const EnvSchema = z.object({
   MSN_AUTOPILOT_ENABLED: bool(true),
   /** Minimum age of an Inbox item before autopilot decides it (time for an assistant / human to answer with real context first). */
   MSN_AUTOPILOT_GRACE_SEC: int(45),
+  MSN_AUTOPILOT_SANDBOX_GRACE_SEC: int(5), // SE0–SE1 approvals (in-sandbox tool calls): the agent waits inline
   /** Autopilot escalation decisions (retry/replan/…) per work item before it gives up (picks `cancel` when offered). */
   MSN_AUTOPILOT_MAX_RETRIES: int(3),
+  /** Fast autopilot loop for SE0–SE1 approvals (in-sandbox tool calls the agent waits on inline); 0 = off. */
+  MSN_AUTOPILOT_FAST_INTERVAL_MS: int(3000),
+  /** In-session budget extensions (`budget.extend`) autopilot approves per task before leaving the next one to a human. */
+  MSN_AUTOPILOT_MAX_BUDGET_EXTENSIONS: int(2),
+  /** EvaluateGates waits this long for the in-flight change review of a task's workspace diff (G2/G4/GD evidence). */
+  MSN_GATES_REVIEW_WAIT_MS: int(25_000),
 
   MSN_PROTO_DIR: z.string().default(defaultProtoDir()),
   MSN_GUARD_ADDR: z.string().default('localhost:50091'),
@@ -68,7 +75,7 @@ export const EnvSchema = z.object({
   MSN_REVIEW_DEADLINE_MS: int(120_000),
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),
-  MSN_ARCH_AI_DEADLINE_MS: int(30_000),
+  MSN_ARCH_AI_DEADLINE_MS: int(180_000), // real frontier models drafting ~8k tokens take 1–2 min
   /** harness-ops: harness-runner (HarnessAdminService + HarnessService control RPCs) address and per-call deadline. */
   MSN_HARNESS_ADDR: z.string().default('localhost:50061'),
   MSN_HARNESS_DEADLINE_MS: int(5000),

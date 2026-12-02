@@ -24,6 +24,7 @@ import { effectiveMode } from '../settings-assistant';
 import type { RouterInputs } from '../trpc/types';
 import { marketplaceApi, memoryApi, skillsApi } from './ai';
 import { skillsPromptBlock } from '../plugins';
+import { isDestructiveDecision, safeDefaultOption } from '../inbox-decisions';
 import { memoryPromptBlock, type MemoryNote } from '../assistant-memory';
 import { isFlagged, quarantine, screen } from '../safety';
 import { groundingSummary, newTurn, observe, stopDecision, type TurnState } from './agent-gate';
@@ -77,7 +78,7 @@ function modeInstructions(req: ChatRequest, searchTool: 'WebSearch' | 'web_searc
         'Workspace mode: AUTONOMOUS — the user delegated the whole delivery flow to you; do not ask them anything and do not wait for them.',
         '- Infer what is missing from the first request, the attached documents, the conversation, project memory and platform data. When something is genuinely unknown, choose the most reasonable option, state it as an explicit assumption ("Assumption: …, to be confirmed") and continue.',
         '- Write tools execute immediately within platform policy. Create work items with autopilot on, so the platform also decides their later Inbox items (questions, spec / plan approvals, escalations) without a human.',
-        '- Answer clarification questions yourself with answer_question (from the documents and the request; mark assumptions). Decide approvals and escalations yourself with decide_inbox_item after reviewing their content against the request; reject only a package that clearly contradicts the request. Use set_autopilot to turn autopilot on for work items you drive. Use wait_for_progress while the platform agents work, and continue until the goal is done or a hard platform limit stops you.',
+        '- Answer clarification questions yourself with answer_question (from the documents and the request; mark assumptions). Decide approvals and escalations yourself with decide_inbox_item after reviewing their content against the request (approve, retry, replan). Rejecting a package or cancelling / aborting work is the user\'s call: decide_inbox_item turns it into a decision card. Never cancel work to "clean up": stalled tasks, expired leases or an unreachable harness / platform are infrastructure problems — report them as blocked and stop. Use set_autopilot to turn autopilot on for work items you drive. Use wait_for_progress while the platform agents work, and continue until the goal is done or a hard platform limit stops you.',
         '- The only things you cannot do alone: SE4 / two-person approvals (two distinct humans by platform invariant) and anything the platform refuses (RBAC, policy). Report those plainly; everything else you finish.',
         '- At the end list the assumptions you made, so the user can review them later.',
       ].join('\n')
@@ -103,6 +104,11 @@ const Autonomy = z.enum(['L0', 'L1', 'L2', 'L3', 'L4']);
 const Kind = z.enum(['feature', 'bug', 'refactor', 'chore', 'spike', 'incident']);
 
 type Emit = (e: ChatEvent) => void;
+
+type InboxCardItem = { inboxItemId: string; kind: string; status?: string; title?: string; workItemId?: string | null;
+  approval?: { action: string; requestedBy: string }; package?: { packageHash: string; summary: string; riskTier: string | null; details?: Record<string, unknown> | null };
+  escalation?: { reason: string; options?: { id: string; label: string }[]; recommendedOptionId?: string | null } };
+
 
 interface AgentCtx { owner: string | null; personalMemory: boolean; turn: TurnState; flags?: string[]; /** Console-side search engine (non-Claude backends with web search on). */ search?: SearchConfig | null }
 
@@ -160,6 +166,26 @@ function buildTools(req: ChatRequest, emit: Emit, ctx: AgentCtx = { owner: null,
   }
 
   const rationale = z.string().max(500).describe('One sentence explaining why this action is needed (shown to the user).');
+
+  /** Show an approval / escalation as a decision card the USER clicks (false = not an approval / escalation). */
+  function showDecisionCard(it: InboxCardItem, why: string, toolName: string): boolean {
+    let action: ProposedAction;
+    if (it.kind === 'approval' && it.approval && it.package) {
+      action = { kind: 'decide_approval', input: { inboxItemId: it.inboxItemId, action: it.approval.action, packageHash: it.package.packageHash, summary: it.package.summary, tier: it.package.riskTier, requestedBy: it.approval.requestedBy, details: it.package.details ?? null } };
+    } else if (it.kind === 'escalation' && it.escalation) {
+      const options = it.escalation.options?.length ? it.escalation.options : [{ id: 'retry', label: 'Retry' }, { id: 'cancel', label: 'Cancel' }];
+      action = { kind: 'resolve_escalation', input: { inboxItemId: it.inboxItemId, reason: it.escalation.reason, options, recommended: it.escalation.recommendedOptionId ?? null } };
+    } else {
+      return false;
+    }
+    observe(ctx.turn, JSON.stringify(it));
+    const id = nextId();
+    ctx.turn.waitingOnUser = true;
+    emit({ type: 'tool_start', id, name: toolName, input: { inboxItemId: it.inboxItemId } });
+    emit({ type: 'proposal', id, action, rationale: why });
+    emit({ type: 'tool_result', id, ok: true, summary: 'Decision card shown. Waiting for your click' });
+    return true;
+  }
   const readOnly = { annotations: { readOnlyHint: true } };
 
   const platform = [
@@ -232,27 +258,12 @@ function buildTools(req: ChatRequest, emit: Emit, ctx: AgentCtx = { owner: null,
     tool('propose_inbox_decision', 'Bring an approval (spec / plan / release …) or an escalation that waits in the Inbox into this chat as a decision card with its full content. The USER decides by clicking (never you, in any mode); when they do, the work continues automatically. Use it instead of telling the user to go to the Inbox.',
       { inboxItemId: z.string().min(1).max(80), rationale },
       async ({ inboxItemId, rationale: why }) => {
-        type Item = { inboxItemId: string; kind: string; status: string; title: string; workItemId: string | null;
-          approval?: { action: string; requestedBy: string }; package?: { packageHash: string; summary: string; riskTier: string | null; details?: Record<string, unknown> | null };
-          escalation?: { reason: string; options?: { id: string; label: string }[]; recommendedOptionId?: string | null } };
-        const items = ((await (await api()).inbox.list.query({ status: 'open', limit: 100 })) as unknown as { items: Item[] }).items;
+        const items = ((await (await api()).inbox.list.query({ status: 'open', limit: 100 })) as unknown as { items: InboxCardItem[] }).items;
         const it = items.find((x) => x.inboxItemId === inboxItemId);
         if (!it) return { content: [{ type: 'text', text: `ERROR NOT_FOUND: no open inbox item ${inboxItemId}. Use list_inbox to find it.` }], isError: true };
-        let action: ProposedAction;
-        if (it.kind === 'approval' && it.approval && it.package) {
-          action = { kind: 'decide_approval', input: { inboxItemId, action: it.approval.action, packageHash: it.package.packageHash, summary: it.package.summary, tier: it.package.riskTier, requestedBy: it.approval.requestedBy, details: it.package.details ?? null } };
-        } else if (it.kind === 'escalation' && it.escalation) {
-          const options = it.escalation.options?.length ? it.escalation.options : [{ id: 'retry', label: 'Retry' }, { id: 'cancel', label: 'Cancel' }];
-          action = { kind: 'resolve_escalation', input: { inboxItemId, reason: it.escalation.reason, options, recommended: it.escalation.recommendedOptionId ?? null } };
-        } else {
+        if (!showDecisionCard(it, why, 'propose_inbox_decision')) {
           return { content: [{ type: 'text', text: 'This is a clarification question: answer it with answer_question when the answer is clear from the conversation, otherwise ask the user with ask_user.' }], isError: true };
         }
-        observe(ctx.turn, JSON.stringify(it));
-        const id = nextId();
-        ctx.turn.waitingOnUser = true;
-        emit({ type: 'tool_start', id, name: 'propose_inbox_decision', input: { inboxItemId } });
-        emit({ type: 'proposal', id, action, rationale: why });
-        emit({ type: 'tool_result', id, ok: true, summary: 'Decision card shown. Waiting for your click' });
         return ok('Decision card shown to the user. End your turn with one short line; when they decide, you get the result as the next message and continue.');
       }),
     tool('wait_for_progress', 'Wait (up to maxSeconds) while the platform agents work on a work item — e.g. drafting a spec after questions were answered — and return as soon as its status changes or a new Inbox item needs someone. Use it instead of stopping when the next step is the platform\'s.',
@@ -314,23 +325,31 @@ function buildTools(req: ChatRequest, emit: Emit, ctx: AgentCtx = { owner: null,
         const wi = await (await api()).workItems.setAutopilot.mutate({ id, enabled }) as { autopilot?: boolean; status?: string };
         return { workItemId: id, autopilot: wi.autopilot ?? enabled, status: wi.status };
       })),
-    tool('decide_inbox_item', 'AUTONOMOUS MODE: decide an open Inbox item yourself — approve / reject an approval (spec, plan, release …) after reviewing its package against the request, or resolve an escalation with one of its options (retry / replan / cancel). Recorded as decided by the workspace assistant on the user\'s behalf.',
+    tool('decide_inbox_item', 'AUTONOMOUS MODE: decide an open Inbox item yourself — approve an approval (spec, plan, release …) after reviewing its package against the request, or resolve an escalation with a non-destructive option (retry / replan). Rejecting, cancelling or aborting is never executed by you: it shows a decision card for the user. Recorded as decided by the workspace assistant on the user\'s behalf.',
       { inboxItemId: z.string().min(1).max(80), decision: z.enum(['approve', 'reject', 'resolve']), optionId: z.string().max(40).optional(), rationale: z.string().min(3).max(800).describe('Why — cite what in the request / documents supports it; list assumptions.') },
-      async ({ inboxItemId, decision, optionId, rationale: why }) => traced('decide_inbox_item', { inboxItemId, decision, optionId }, async () => {
-        ctx.turn.acted = true;
-        type Item = { inboxItemId: string; kind: string; package?: { packageHash: string }; escalation?: { options?: { id: string }[]; recommendedOptionId?: string | null } };
+      async ({ inboxItemId, decision, optionId, rationale: why }) => {
         const client = await api();
-        const items = ((await client.inbox.list.query({ status: 'open', limit: 100 })) as unknown as { items: Item[] }).items;
+        const items = ((await client.inbox.list.query({ status: 'open', limit: 100 })) as unknown as { items: InboxCardItem[] }).items;
         const it = items.find((x) => x.inboxItemId === inboxItemId);
-        if (!it) throw new Error(`no open inbox item ${inboxItemId}`);
-        if (it.kind === 'question') throw new Error('this is a clarification question: use answer_question');
-        const opt = decision === 'resolve' ? (optionId ?? it.escalation?.recommendedOptionId ?? it.escalation?.options?.[0]?.id ?? 'retry') : undefined;
+        if (!it) return { content: [{ type: 'text', text: `ERROR NOT_FOUND: no open inbox item ${inboxItemId}` }], isError: true };
+        if (it.kind === 'question') return { content: [{ type: 'text', text: 'ERROR: this is a clarification question: use answer_question' }], isError: true };
+        const opt = decision === 'resolve' ? (optionId ?? safeDefaultOption(it.escalation?.options ?? [], it.escalation?.recommendedOptionId ?? null)) : undefined;
+        // Destructive decisions end work (reject a package, cancel / abort a work item): never taken by the assistant,
+        // even in Autonomous mode — the user decides on a card. (Incident: "cleaning up" stale escalations with cancel
+        // cancelled and rejected whole work items while the harness was unreachable.)
+        if (isDestructiveDecision(decision, opt, it.escalation?.options ?? [])) {
+          showDecisionCard(it, `${why} (needs your decision: ${decision === 'reject' ? 'rejecting' : `"${opt}"`} ends or discards work)`, 'decide_inbox_item');
+          return ok(`NOT EXECUTED: ${decision === 'reject' ? 'rejecting this package' : `option "${opt}"`} would end or discard work, so it is never decided by the assistant. A decision card was shown to the user. Do not retry it with another tool and do not cancel work to "clean up": stalled tasks, expired leases or an unreachable runner are an infrastructure problem — report them as blocked.`);
+        }
+        return traced('decide_inbox_item', { inboxItemId, decision, optionId: opt }, async () => {
+        ctx.turn.acted = true;
         const rationaleText = `[Autonomous workspace assistant on behalf of ${ctx.owner ?? 'the user'}] ${why}`;
         return client.inbox.decide.mutate({ id: inboxItemId, decision: {
           decision, rationale: rationaleText,
           ...(it.package?.packageHash ? { packageHash: it.package.packageHash } : {}), ...(opt ? { optionId: opt } : {}),
         } } as RouterInputs['inbox']['decide']);
-      })),
+        });
+      }),
   ] : [];
   // Supervised asks and shows decision cards; Autonomous never waits for the user.
   const byMode = req.mode === 'autonomous' ? agent.filter((t) => t.name !== 'ask_user' && t.name !== 'propose_inbox_decision') : agent;

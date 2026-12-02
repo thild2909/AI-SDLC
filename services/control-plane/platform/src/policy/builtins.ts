@@ -147,7 +147,43 @@ export class ShellSafetyPolicy implements Policy {
 }
 
 // ------------------------------------------------------------------ intent anchoring (OG6)
-export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
+/**
+ * Capabilities granted per role in the harness taxonomy — mirror of agents/roles/*.json `capabilities` (the role
+ * definitions the contract compiler uses). The harness presents these ids (and the native Claude Code tool mapping,
+ * see CAPABILITY_ALIASES), so a role list in another taxonomy (`code.*`, `repo.*`, `package.*`) made every Read of an
+ * architect or every `git.read` / `lint.run` of a developer an `intent:drift` ask → one Inbox approval per call.
+ */
+export const HARNESS_ROLE_CAPABILITIES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  architect: ['fs.read', 'git.read', 'web.search', 'web.fetch', 'todo.write'],
+  ba: ['fs.read', 'todo.write'],
+  developer: ['fs.read', 'fs.write', 'shell.exec', 'git.read', 'git.commit', 'test.run', 'lint.run', 'pkg.install', 'todo.write'],
+  devops: ['fs.read', 'fs.write', 'shell.exec', 'git.read', 'git.commit', 'lint.run', 'test.run', 'todo.write'],
+  docs: ['fs.read', 'fs.write', 'git.read', 'lint.run', 'todo.write'],
+  planner: ['fs.read', 'git.read', 'todo.write'],
+  product: ['fs.read', 'web.search', 'web.fetch', 'todo.write'],
+  qa: ['fs.read', 'fs.write', 'shell.exec', 'git.read', 'test.run', 'lint.run', 'todo.write'],
+  release: ['fs.read', 'fs.write', 'git.read', 'test.run', 'deploy.run', 'todo.write'],
+  reviewer: ['fs.read', 'git.read', 'lint.run', 'test.run'],
+  security: ['fs.read', 'git.read', 'scan.run', 'test.run', 'web.fetch'],
+  verifier: ['fs.read', 'git.read', 'test.run', 'lint.run'],
+});
+/**
+ * A granted capability implies these (harness-local tools and the native Claude Code tool → capability mapping of
+ * adapters/claude.go: Glob → fs.glob, Grep → fs.search, LS → fs.list, BashOutput → shell.read, KillShell →
+ * shell.kill, TodoWrite → plan.update; check.run is the harness's generic check runner behind test/lint).
+ */
+export const CAPABILITY_ALIASES: Readonly<Record<string, readonly string[]>> = Object.freeze({
+  'fs.read': ['fs.list', 'fs.glob', 'fs.search'],
+  'shell.exec': ['shell.read', 'shell.kill'],
+  'todo.write': ['plan.update'],
+  'test.run': ['check.run'],
+  'lint.run': ['check.run'],
+  'scan.run': ['check.run'],
+});
+/** A capability list plus everything its entries imply (CAPABILITY_ALIASES); wildcard patterns are kept as they are. */
+export const expandCapabilities = (list: readonly string[]): string[] => [...new Set(list.flatMap((c) => [c, ...(CAPABILITY_ALIASES[c] ?? [])]))];
+
+const LEGACY_ROLE_CAPABILITIES: Record<string, string[]> = {
   product: ['work.*', 'spec.*', 'docs.read', 'docs.search', 'web.fetch', 'web.search', 'issue.*'],
   ba: ['work.*', 'spec.*', 'docs.*', 'code.read', 'code.search', 'issue.*', 'web.fetch', 'web.search'],
   architect: ['spec.*', 'docs.*', 'code.read', 'code.search', 'kg.*', 'repo.read', 'web.fetch', 'web.search'],
@@ -162,6 +198,11 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = {
   release: ['repo.*', 'pr.*', 'ci.*', 'deploy.*', 'release.*'],
   orchestrator: ['work.*', 'spec.read', 'kg.read'],
 };
+/** Platform taxonomy ∪ harness taxonomy (agents/roles/*.json) ∪ implied native aliases, per role. */
+export const DEFAULT_ROLE_CAPABILITIES: Record<string, string[]> = Object.fromEntries(
+  [...new Set([...Object.keys(LEGACY_ROLE_CAPABILITIES), ...Object.keys(HARNESS_ROLE_CAPABILITIES)])]
+    .map((role) => [role, expandCapabilities([...(LEGACY_ROLE_CAPABILITIES[role] ?? []), ...(HARNESS_ROLE_CAPABILITIES[role] ?? [])])]),
+);
 
 export class IntentAnchoringPolicy implements Policy {
   readonly id = 'builtin.intent-anchoring'; readonly scope = 'role' as const; readonly phases: readonly PolicyPhase[] = ['TOOL_CALL'];
@@ -173,10 +214,14 @@ export class IntentAnchoringPolicy implements Policy {
     const hitForbidden = (ctx.task?.forbiddenActions ?? []).find((f) => f === ctx.action || f === tool.toolId || capabilityMatches(tool.capability, f));
     if (hitForbidden) return { verdict: 'deny', reason: `action '${hitForbidden}' is forbidden by the task contract`, labels: ['intent:forbidden'] };
     const problems: string[] = [];
+    const matches = (list: readonly string[]) => expandCapabilities(list).some((p) => capabilityMatches(tool.capability, p));
     const taskAllowed = ctx.task?.allowedCapabilities;
-    if (taskAllowed && taskAllowed.length && !taskAllowed.some((p) => capabilityMatches(tool.capability, p))) problems.push(`capability '${tool.capability}' is outside the task's approved intent`);
-    const roleAllowed = ctx.role ? this.roleCapabilities[ctx.role] : undefined;
-    if (roleAllowed && !roleAllowed.some((p) => capabilityMatches(tool.capability, p))) problems.push(`capability '${tool.capability}' is not granted to role '${ctx.role}'`);
+    const inTask = !!taskAllowed?.length && matches(taskAllowed);
+    if (taskAllowed && taskAllowed.length && !inTask) problems.push(`capability '${tool.capability}' is outside the task's approved intent`);
+    // the sealed task contract (compiled from the role definition) is the more specific grant: a capability it allows
+    // is not re-checked against the tenant's role list (settings may still carry an older taxonomy)
+    const roleAllowed = !inTask && ctx.role ? this.roleCapabilities[ctx.role] : undefined;
+    if (roleAllowed && !matches([...roleAllowed, ...(HARNESS_ROLE_CAPABILITIES[ctx.role!] ?? [])])) problems.push(`capability '${tool.capability}' is not granted to role '${ctx.role}'`);
     return problems.length ? { verdict: 'ask', reason: problems.join('; '), labels: ['intent:drift'] } : null;
   }
 }
@@ -184,9 +229,9 @@ export class IntentAnchoringPolicy implements Policy {
 // ------------------------------------------------------------------ budget (OG7/AX8)
 export class BudgetPolicy implements Policy {
   readonly id = 'builtin.budget'; readonly scope = 'tenant' as const; readonly phases: readonly PolicyPhase[] = ['LLM_REQUEST', 'TOOL_CALL', 'AGENT_START'];
-  readonly description = 'Deny when the budget would be exceeded; ask once spend crosses the threshold';
+  readonly description = 'Deny when the budget would be exceeded; ask once spend crosses the threshold (LLM requests only)';
   constructor(private readonly askAtFraction = 0.8) {}
-  evaluate({ ctx }: PolicyInput): PolicyOutcome | null {
+  evaluate({ phase, ctx }: PolicyInput): PolicyOutcome | null {
     if (ctx.budgetUnavailable !== undefined) return { verdict: 'deny', reason: `budget unavailable (fail-closed): ${ctx.budgetUnavailable}`, labels: ['budget:unavailable'], decidedBy: 'system' };
     const b = ctx.budget;
     if (!b) return null;
@@ -197,7 +242,24 @@ export class BudgetPolicy implements Policy {
       if (c.spent >= c.limit || projected > c.limit) return { verdict: 'deny', reason: `budget exhausted: ${c.name} ${projected} > limit ${c.limit}`, labels: ['budget:exhausted'] };
       if (projected >= c.limit * this.askAtFraction) ask = `budget threshold: ${c.name} ${projected} ≥ ${Math.round(this.askAtFraction * 100)}% of ${c.limit}`;
     }
+    // AGENT_START / TOOL_CALL only deny on exhaustion: the harness owns the in-session threshold ask (REQUEST
+    // `budget.extend`, BudgetExtensionPolicy). An ask here re-asked on EVERY tool call (one single-use Inbox approval
+    // per call) and, at AGENT_START, refused each new session with an approval nobody could present back.
+    if (phase === 'AGENT_START' || phase === 'TOOL_CALL') return null;
     return ask ? { verdict: 'ask', reason: ask, labels: ['budget:threshold'] } : null;
+  }
+}
+
+/** The harness asks REQUEST `budget.extend` at ≥ 80 % of its in-session budget; this is what the policy matrix promises. */
+export const BUDGET_EXTEND_ACTION = 'budget.extend';
+export class BudgetExtensionPolicy implements Policy {
+  readonly id = 'builtin.budget-extension'; readonly scope = 'tenant' as const; readonly phases: readonly PolicyPhase[] = ['REQUEST'];
+  readonly description = 'In-session budget extensions (harness REQUEST budget.extend) need an approval';
+  constructor(private readonly enabled = true) {}
+  evaluate({ ctx }: PolicyInput): PolicyOutcome | null {
+    if (!this.enabled || ctx.action !== BUDGET_EXTEND_ACTION) return null;
+    // without this the REQUEST phase had no policy: the default verdict (allow) granted ×1.5 extensions without limit
+    return { verdict: 'ask', reason: 'in-session budget extension requires approval', labels: ['budget:extension'] };
   }
 }
 
@@ -221,13 +283,17 @@ export class SessionRiskPolicy implements Policy {
     const paths = [...(ctx.writePaths ?? []), ...(ctx.readPaths ?? []), ...toolArgPaths(ctx), ...(shell?.touchedPaths ?? [])];
     const hosts = new Set<string>();
     if (ctx.egress?.host) hosts.add(ctx.egress.host.toLowerCase());
+    // shell words are NOT paths (`grep -r secret src` is no secret file): files a command touches come from the guard's
+    // AST analysis (shell.touchedPaths, above); words are only scanned for URLs (egress hosts)
     for (const seg of shell?.segments ?? []) for (const a of seg.argv.slice(1)) {
       if (a.startsWith('-')) continue;
       const m = URL_HOST.exec(a);
-      if (m) hosts.add(m[1]!.toLowerCase()); else paths.push(a);
+      if (m) hosts.add(m[1]!.toLowerCase());
     }
+    // risk once per distinct sensitive path per session (re-reading the same file is not new exposure)
     for (const p of [...new Set(paths.filter((p) => matchesAny(p, this.patterns)))]) {
-      updates.push({ op: 'risk', delta: this.w.sensitiveFile, reason: `sensitive file ${p}` }, { op: 'addLabel', label: 'touched_sensitive_file' });
+      if (state.labels.includes(`sensitive:${p}`)) continue;
+      updates.push({ op: 'risk', delta: this.w.sensitiveFile, reason: `sensitive file ${p}` }, { op: 'addLabel', label: 'touched_sensitive_file' }, { op: 'addLabel', label: `sensitive:${p}` });
       reasons.push(`sensitive file ${p} (+${this.w.sensitiveFile})`);
     }
     for (const h of hosts) if (!state.labels.includes(`egress:${h}`)) {
@@ -238,7 +304,9 @@ export class SessionRiskPolicy implements Policy {
     if (se && SE_ORDER.indexOf(se) >= SE_ORDER.indexOf('SE3')) { updates.push({ op: 'risk', delta: this.w.highSideEffect, reason: `blast radius ${se}` }); reasons.push(`blast radius ${se} (+${this.w.highSideEffect})`); }
     const delta = updates.reduce((s, u) => s + (u.op === 'risk' ? u.delta : 0), 0);
     const projected = state.riskScore + delta;
-    if (projected >= this.askThreshold && (delta > 0 || (!!se && se !== 'SE0'))) {
+    // only the call that ADDS risk is asked about: a session above the threshold no longer turns every later SE1
+    // workspace write / shell call into an approval (the risk score — incl. denials — stays recorded in the decision)
+    if (projected >= this.askThreshold && delta > 0) {
       return { verdict: 'ask', reason: `session risk ${projected} ≥ threshold ${this.askThreshold}${reasons.length ? ` (${reasons.join(', ')})` : ''}`, labels: ['risk:threshold'], stateUpdates: updates };
     }
     if (!updates.length) return null;

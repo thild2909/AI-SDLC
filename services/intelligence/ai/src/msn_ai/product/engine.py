@@ -6,6 +6,7 @@ output is validated by code; any exception or invalid output falls back to the r
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import logging
 from collections import deque
@@ -16,7 +17,7 @@ from typing import Any, TypeVar
 import dspy
 
 from msn_ai.core.safety import scan as safety_scan
-from msn_ai.core.vocabulary import AgentRole, RiskTier, SideEffect
+from msn_ai.core.vocabulary import AgentRole, RiskTier, SideEffect, coerce_level, coerce_role
 from msn_ai.decision import AmbiguityThresholdInput, DecisionPlane, JudgmentRecord, RiskSignals, default_plane
 from msn_ai.decision.points import Intent, IntentInput, RiskFlags, kind_for
 
@@ -45,11 +46,35 @@ log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
+#: Clarification "questions" that are really consistency findings of the previous draft (spec replay gaps,
+#: blocking open questions fed back by the orchestrator): they go to the drafter as revision notes, not as answers.
+_REVISION_MARKERS = ("cannot be reconstructed", "is not implied by any acceptance criterion", "not covered by",
+                     "replay gap", "contradict")
+
+
+def is_revision_note(qa: QA) -> bool:
+    q = (qa.question or "").lower()
+    return qa.question_id.startswith("g1-") or "replay_gap" in qa.question_id or any(m in q for m in _REVISION_MARKERS)
+
+
 def _qa_lines(answered: Sequence[QA]) -> list[str]:
-    return [f"{qa.question or qa.question_id} => {qa.answer}" for qa in answered]
+    return [f"{qa.question or qa.question_id} => {qa.answer}" for qa in answered if not is_revision_note(qa)]
+
+
+def revision_notes(answered: Sequence[QA]) -> str:
+    notes = list(dict.fromkeys(qa.question or qa.question_id for qa in answered if is_revision_note(qa)))[-30:]
+    if not notes:
+        return ""
+    return ("\n\nRevision notes - consistency findings on your previous draft. Fix every one IN THE SPEC: each "
+            "acceptance criterion must follow from a behaviour (WHEN ... THE SYSTEM SHALL ...) or rule, and every "
+            "behaviour must be covered by an acceptance criterion; reword, add or merge items. These are not new user "
+            "requirements:\n- " + "\n- ".join(notes))
 
 
 FALLBACK_HISTORY = 100
+#: Mirrors the orchestrator's domain.SpecReplayThreshold (G1 Spec Ready).
+SPEC_REPLAY_THRESHOLD = 0.8
+SPEC_SELF_REVISIONS = 2
 
 
 @dataclass(frozen=True)
@@ -73,6 +98,12 @@ class IntakeResult:
         return out
 
 
+#: Tenant of the gRPC request being served. DSPy programs call the Model Gateway under THIS tenant, so its stored
+#: provider credentials / routing apply (under the service tenant they had no provider key and the gateway fell back to
+#: the offline mock — every program then failed and the rule twins ran instead).
+CURRENT_TENANT: contextvars.ContextVar[str] = contextvars.ContextVar("msn_product_tenant", default="")
+
+
 @dataclass
 class ProductIntelligence:
     plane: DecisionPlane = field(default_factory=default_plane)
@@ -84,8 +115,12 @@ class ProductIntelligence:
     def _program(self, name: str, fn: Callable[[], T]) -> T | None:
         if self.lm is None:
             return None
+        lm = self.lm
+        tenant = CURRENT_TENANT.get()
+        if tenant and hasattr(lm, "copy") and isinstance(getattr(lm, "kwargs", None), dict):
+            lm = lm.copy(extra_headers={**(lm.kwargs.get("extra_headers") or {}), "x-msn-tenant-id": tenant})
         try:
-            with dspy.context(lm=self.lm):
+            with dspy.context(lm=lm):
                 return fn()
         except Exception as exc:  # noqa: BLE001 - invalid/failed program output ⇒ rule twin
             log.warning("dspy program %s failed; using rule twin: %s", name, exc)
@@ -179,11 +214,33 @@ class ProductIntelligence:
 
     # ------------------------------------------------------------------ spec
     def draft_spec(self, request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraft:
-        def run() -> SpecDraft:
-            pred = SpecProgram()(request=request, answered=_qa_lines(answered), risk_tier=tier.value,
+        def draft(notes: Sequence[QA]) -> SpecDraft:
+            all_qa = [*answered, *notes]
+            pred = SpecProgram()(request=request + revision_notes(all_qa), answered=_qa_lines(answered), risk_tier=tier.value,
                                  min_proof_level=min_proof(tier).value, allowed_methods=list(VERIFICATION_METHODS))
             spec = normalize_draft(pred.spec.model_dump(), tier)
             return merge_open_questions(spec, request, answered, tier)
+
+        def run() -> SpecDraft:
+            # Self-consistency: the drafter checks its own draft with the same replay the G1 gate uses and revises it
+            # (gaps fed back as revision notes) up to SPEC_SELF_REVISIONS times, returning the best-scoring draft.
+            # Without this the orchestrator's outer loop (clarify → draft → replay, minutes per round) chased a noisy
+            # score across rounds and kept escalating.
+            best = draft([])
+            best_score, gaps = self._safe_replay_score(best)
+            notes: list[QA] = []
+            for i in range(SPEC_SELF_REVISIONS):
+                if best_score >= SPEC_REPLAY_THRESHOLD:
+                    break
+                notes = [*notes, *(QA(question_id=f"g1-self-{i}-{n}", question=g, answer="revise") for n, g in enumerate(gaps))]
+                try:
+                    cand = draft(notes)
+                except Exception:  # noqa: BLE001 - a failed revision keeps the best draft so far
+                    break
+                score, cand_gaps = self._safe_replay_score(cand)
+                if score > best_score:
+                    best, best_score, gaps = cand, score, cand_gaps
+            return best
 
         spec = self._program("DraftSpec", run) or rule_draft(request, answered, tier)
         # discovery is carried into every draft (rule or model): unvalidated assumptions / missing discovery topics
@@ -199,10 +256,11 @@ class ProductIntelligence:
             prog = PlanProgram()
             pred = prog(spec=spec.model_dump_json(), risk_tier=tier.value, acceptance_ids=ac_ids,
                         roles=[r.value for r in AgentRole if r is not AgentRole.ORCHESTRATOR])
-            tasks = [PlannedTask(id=t.id, role=AgentRole(t.role), title=t.title, depends_on=t.depends_on,
-                                 side_effect_class=SideEffect(t.side_effect_class), acceptance_refs=t.acceptance_refs,
+            tasks = [PlannedTask(id=t.id, role=coerce_role(t.role), title=t.title, depends_on=t.depends_on,
+                                 side_effect_class=coerce_level(SideEffect, t.side_effect_class, SideEffect.SE1),  # type: ignore[arg-type]
+                                 acceptance_refs=t.acceptance_refs,
                                  ownership_paths=t.ownership_paths, output_contract=t.output_contract,
-                                 budget=tier_budget(tier, AgentRole(t.role)))
+                                 budget=tier_budget(tier, coerce_role(t.role)))
                      for t in pred.tasks]
             plan = WorkPlan(tasks=tasks, risk_tier=tier)  # validates DAG
             notes: list[str] = []
@@ -216,8 +274,13 @@ class ProductIntelligence:
         if proposed is None:
             return consensus(rule_plan(spec, tier, work_item_id, touched_paths), spec, tier, work_item_id)
         plan, notes = proposed
-        plan = with_devops(plan, spec, tier, touched_paths)  # infra change ⇒ DevOps role, also for model plans
-        out = consensus(plan, spec, tier, work_item_id, planner_label="model planner")
+        try:
+            plan = with_devops(plan, spec, tier, touched_paths)  # infra change ⇒ DevOps role, also for model plans
+            out = consensus(plan, spec, tier, work_item_id, planner_label="model planner")
+        except ValueError as exc:  # repaired model plan invalid (e.g. a dependency cycle) ⇒ rule plan, never a failure
+            log.warning("model plan rejected after repair; using the rule plan: %s", str(exc)[:200])
+            self.fallbacks.append(f"PlanWork: repair {type(exc).__name__}")
+            return consensus(rule_plan(spec, tier, work_item_id, touched_paths), spec, tier, work_item_id)
         return out.model_copy(update={"consensus_notes": [*out.consensus_notes, *notes]})
 
     # ------------------------------------------------------------------ replay
@@ -226,7 +289,20 @@ class ProductIntelligence:
             pred = ReplayProgram()(without_acs=spec_without_acs(spec), without_behaviours=spec_without_behaviours(spec))
             return score_replay(spec, list(pred.acceptance_checks), list(pred.behaviours), source="model")
 
-        return self._program("ReplaySpec", run) or rule_replay(spec)
+        rule = rule_replay(spec)
+        model = self._program("ReplaySpec", run)
+        # Two independent reconstructions (model sample + deterministic rule twin): the spec is self-consistent when
+        # either reproduces its intent. A single model sample alone swung 0.66-0.95 for the same spec, so G1 flipped
+        # between rounds and the clarify -> draft -> replay loop never converged.
+        return model if model is not None and model.score >= rule.score else rule
+
+    def _safe_replay_score(self, spec: SpecDraft) -> tuple[float, list[str]]:
+        try:
+            r = self.replay_spec(spec)
+            return r.score, list(r.gaps)
+        except Exception:  # noqa: BLE001 - the self-check must never break drafting
+            r = rule_replay(spec)
+            return r.score, list(r.gaps)
 
 
 def plan_to_json(plan: WorkPlan) -> str:

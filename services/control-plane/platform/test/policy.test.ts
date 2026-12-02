@@ -188,6 +188,22 @@ describe('approval re-evaluation convention (args.__msn_approval, harness contra
     expect((await svc.evaluate(req({ inbox_item_id: 'missing', approval_key: 'k1' }))).verdict).toBe('deny');
   });
 
+  it('guard-ask (__msn_guard_ask): a bundle-allowed call still needs its Inbox approval — pending ask, rejected deny', async () => {
+    const { svc } = mk({
+      open: { itemStatus: 'open', kind: 'approval', action: 'fs.read' },
+      no: { itemStatus: 'decided', kind: 'approval', decision: 'rejected', action: 'fs.read' },
+      ok: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'fs.read' },
+    });
+    const r = (approval?: Record<string, unknown>, guardAsk = true) => ({ phase: 'TOOL_CALL', tenantId: 't1', principal: 'agent:developer', sessionId: 's-g', action: 'fs.read',
+      resource: 'capability:fs.read', capability: 'fs.read', sideEffectClass: 'SE0' as const, autonomy: 'L2' as const,
+      args: { call: 'k2', args: { path: 'a' }, ...(guardAsk ? { __msn_guard_ask: true } : {}), ...(approval ? { __msn_approval: approval } : {}) } });
+    expect((await svc.evaluate(r())).verdict).toBe('allow'); // the harness turns allow + guard ask into ask
+    expect((await svc.evaluate(r({ inbox_item_id: 'open', approval_key: 'k2' }))).verdict).toBe('ask');
+    expect((await svc.evaluate(r({ inbox_item_id: 'no', approval_key: 'k2' }))).verdict).toBe('deny');
+    expect((await svc.evaluate(r({ inbox_item_id: 'ok', approval_key: 'k2' }))).verdict).toBe('allow');
+    expect((await svc.evaluate(r({ inbox_item_id: 'no', approval_key: 'k2' }, false))).verdict).toBe('allow'); // without the flag: bundle verdict
+  });
+
   it('an approval bound to arguments fails closed when the call presents none, and is single use', async () => {
     const argsHash = hashObject({ title: 'x' });
     const { svc } = mk({ ok: { itemStatus: 'decided', kind: 'approval', decision: 'approved', action: 'pr.open', packageArgsHash: argsHash } });

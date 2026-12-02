@@ -95,7 +95,7 @@ def failure_input_from_request(req: ai_pb2.AttributionRequest) -> tuple[FailureI
         tenant_id=tenant, task_id=c.task_id, attempt=req.attempt, source=src,  # type: ignore[arg-type]
         exit_code=int(exit_code) if exit_code is not None else None, error_code=code,
         message=req.error_text or None, stdout=texts("stdout"),
-        stderr="\n".join(p for p in (texts("stderr"), texts("output")) if p) or None,
+        stderr="\n".join(p for p in (texts("stderr"), texts("output"), texts("detail")) if p) or None,
         stop_reason=first.get("stop_reason"),
         token_count=int(first["token_count"]) if first.get("token_count") is not None else None,
         max_context_tokens=int(first["max_context_tokens"]) if first.get("max_context_tokens") is not None else None,

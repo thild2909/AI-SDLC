@@ -60,10 +60,16 @@ func trim120(s string) string {
 
 // ScanDiff is the deterministic local diff scan (defense in depth next to guard.AuditEntropy).
 func ScanDiff(c *commonv1.TaskContract, d diff.Diff) []Blocker {
+	return ScanDiffProtected(c, c.ProtectedPaths, d)
+}
+
+// ScanDiffProtected is ScanDiff with the effective protected paths. A protected file the task CREATED (it did not
+// exist at the base commit: greenfield scaffolding such as package.json / tsconfig / pyproject) is not tampering.
+func ScanDiffProtected(c *commonv1.TaskContract, protected []string, d diff.Diff) []Blocker {
 	var out []Blocker
 	for _, f := range d.Files {
 		isTest := testFileRe.MatchString(glob.NormalizePath(f.Path))
-		if glob.MatchAny(f.Path, c.ProtectedPaths) {
+		if f.Status != "added" && glob.MatchAny(f.Path, protected) {
 			out = append(out, Blocker{"protected_path", "protected file modified: " + f.Path, f.Path})
 		}
 		if f.Status == "deleted" && isTest {
@@ -121,7 +127,7 @@ type CompletionGuard struct {
 // Check runs the guard. The entropy report (if obtained) is returned for the entropy gate.
 func (g *CompletionGuard) Check(ctx context.Context, s *Session, d diff.Diff) GuardResult {
 	c := s.Contract
-	blockers := ScanDiff(c, d)
+	blockers := ScanDiffProtected(c, s.Protected(), d)
 	req := g.RequireChange == nil || *g.RequireChange
 	if req && len(d.Files) == 0 && c.Role == commonv1.AgentRole_AGENT_ROLE_DEVELOPER {
 		blockers = append(blockers, Blocker{Kind: "no_change", Detail: "completion claimed but the workspace has no changes"})
@@ -131,7 +137,7 @@ func (g *CompletionGuard) Check(ctx context.Context, s *Session, d diff.Diff) Gu
 		blockers = append(blockers, Blocker{Kind: "entropy", Detail: "entropy auditor not wired: TODO/stub/test-weakening cannot be audited (fail-closed)"})
 	} else {
 		th := contract.Thresholds(c)
-		r, err := g.Guard.AuditEntropy(ctx, &guardv1.EntropyRequest{UnifiedDiff: d.Unified, ProtectedPaths: c.ProtectedPaths, OwnershipPaths: c.OwnershipPaths,
+		r, err := g.Guard.AuditEntropy(ctx, &guardv1.EntropyRequest{UnifiedDiff: d.Unified, ProtectedPaths: s.Protected(), OwnershipPaths: c.OwnershipPaths,
 			Thresholds: &guardv1.EntropyThresholds{MaxDuplicationPct: th.MaxDuplicationPct, MaxNewDependencies: th.MaxNewDependencies, MaxComplexityDelta: th.MaxComplexityDelta,
 				BlockSuppressions: th.BlockSuppressions, BlockDocsDrift: th.BlockDocsDrift}})
 		if err != nil {

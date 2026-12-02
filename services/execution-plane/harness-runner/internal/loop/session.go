@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
@@ -35,27 +36,34 @@ type PendingTurn struct {
 
 // LoopState is the serializable loop state stored in checkpoints.
 type LoopState struct {
-	SessionID        string                  `json:"session_id"`
-	AgentRunID       string                  `json:"agent_run_id"`
-	Turn             int                     `json:"turn"`
-	Attempt          int                     `json:"attempt"`
-	History          []HistoryItem           `json:"history"`
-	Attributions     []Attribution           `json:"attributions"`
-	NextInput        adapters.TurnInput      `json:"next_input"`
-	Breaker          BreakerState            `json:"breaker"`
-	Budget           BudgetState             `json:"budget"`
-	Routing          router.Decision         `json:"routing"`
-	ContextDigest    string                  `json:"context_digest"`
-	ContextRef       string                  `json:"context_ref"`
-	ExecutorRef      *adapters.CheckpointRef `json:"executor_ref,omitempty"`
-	PendingTurn      *PendingTurn            `json:"pending_turn,omitempty"`
-	DeniedNative     []string                `json:"denied_native"`
-	EvidenceRefs     []string                `json:"evidence_refs"`
-	PendingApprovals map[string]string       `json:"pending_approvals"` // approval key → inbox item id
-	PendingInbox     string                  `json:"pending_inbox,omitempty"`
-	Checks           map[string]string       `json:"checks"` // check id → passed | failed
-	LastFingerprint  string                  `json:"last_fingerprint,omitempty"`
-	StartedAt        time.Time               `json:"started_at"`
+	SessionID     string                  `json:"session_id"`
+	AgentRunID    string                  `json:"agent_run_id"`
+	Turn          int                     `json:"turn"`
+	Attempt       int                     `json:"attempt"`
+	History       []HistoryItem           `json:"history"`
+	Attributions  []Attribution           `json:"attributions"`
+	NextInput     adapters.TurnInput      `json:"next_input"`
+	Breaker       BreakerState            `json:"breaker"`
+	Budget        BudgetState             `json:"budget"`
+	Routing       router.Decision         `json:"routing"`
+	ContextDigest string                  `json:"context_digest"`
+	ContextRef    string                  `json:"context_ref"`
+	ExecutorRef   *adapters.CheckpointRef `json:"executor_ref,omitempty"`
+	PendingTurn   *PendingTurn            `json:"pending_turn,omitempty"`
+	DeniedNative  []string                `json:"denied_native"`
+	// ApprovedNative: native calls (key "native:<hash(cap,args)>") the pre-tool hook allowed after an Inbox approval —
+	// the post-hoc audit re-decides them as "ask" and must not report them as a hook coverage gap. Value = uses left.
+	ApprovedNative map[string]int `json:"approved_native,omitempty"`
+	// AskedNative: native call id → approval key of calls the audit decided "ask" (checked when the call completes).
+	AskedNative      map[string]string `json:"asked_native,omitempty"`
+	EvidenceRefs     []string          `json:"evidence_refs"`
+	PendingApprovals map[string]string `json:"pending_approvals"` // approval key → inbox item id
+	PendingInbox     string            `json:"pending_inbox,omitempty"`
+	Checks           map[string]string `json:"checks"` // check id → passed | failed
+	LastFingerprint  string            `json:"last_fingerprint,omitempty"`
+	StartedAt        time.Time         `json:"started_at"`
+	// TransientRetries: consecutive transient executor errors retried without attribution (reset by a clean turn).
+	TransientRetries int `json:"transient_retries,omitempty"`
 }
 
 // Steer is a queued steering message.
@@ -161,6 +169,29 @@ type Session struct {
 	pendingTrip   string
 	nativeBreach  string
 	mu            sync.Mutex // guards DeniedNative (native hook endpoint runs concurrently)
+
+	// protected: effective protected paths = the contract's protected globs restricted to files that exist at the
+	// base commit (greenfield scaffolding is allowed); nil until computed (protectedPaths), guarded by mu.
+	protected []string
+	// inDeclaredChecks: the harness is running the declared required checks of a claim (one breaker observation
+	// for the whole claim instead of one per check).
+	inDeclaredChecks bool
+	// hookCallsLeft: SE1+ native tool calls the pre-tool hook may still allow in the running turn (tool_calls
+	// budget enforced mid-turn; a vendor CLI turn can make dozens of calls); hookBudgetOn ⇒ limited.
+	hookCallsLeft atomic.Int64
+	hookBudgetOn  atomic.Bool
+	// lastInput: the input of the last vendor turn (re-sent when a transient executor error is retried).
+	lastInput adapters.TurnInput
+}
+
+// Protected returns the effective protected paths (the contract's until the session computed them).
+func (s *Session) Protected() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.protected != nil {
+		return s.protected
+	}
+	return s.Contract.GetProtectedPaths()
 }
 
 // Result of RunTask / ResumeTask.

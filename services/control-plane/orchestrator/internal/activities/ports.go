@@ -6,6 +6,7 @@ import (
 	aiv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1"
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	platformv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/model"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/structpb"
 )
@@ -54,6 +55,14 @@ type Events interface {
 	Append(ctx context.Context, in *commonv1.EventEnvelope, opts ...grpc.CallOption) (*commonv1.EventEnvelope, error)
 }
 
+// ResultPublisher publishes a work item's result: merges the task heads into refs/heads/wi/<work item> of the work
+// item's integration repository (owned by the harness: <root>/<tenant>/_wi/<work item>.git), records the work-item
+// workspace_diff evidence and upserts its change set. To be backed by HarnessService.PublishResult (see
+// orchestrator README "Result publishing"); nil ⇒ the PublishResult activity reports "not configured".
+type ResultPublisher interface {
+	PublishResult(ctx context.Context, in model.PublishResultIn) (model.PublishResultOut, error)
+}
+
 // Clients bundles every port.
 type Clients struct {
 	Intelligence Intelligence
@@ -65,6 +74,8 @@ type Clients struct {
 	Events       Events
 	// Release is the platform ReleaseService (deployments); nil when not wired.
 	Release platformv1.ReleaseServiceClient
+	// Results publishes the work item result (harness); nil when not wired.
+	Results ResultPublisher
 }
 
 // NewGRPCClients wires the generated clients on the given connections (ai = Python service, platform = TS).

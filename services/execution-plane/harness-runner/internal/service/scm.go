@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 )
 
 // SCM provisions task workspaces from a per-work-item INTEGRATION repository on the runner host and publishes each
@@ -37,7 +38,46 @@ var safeRefPart = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 func refPart(s string) string { return strings.Trim(safeRefPart.ReplaceAllString(s, "_"), "._") }
 
+// ensureHostExcludes appends sandbox.WorkspaceExcludes to the workspace's info/exclude (best effort) so the seal
+// never publishes generated output (node_modules, coverage, logs, caches) or harness metadata.
+func ensureHostExcludes(ctx context.Context, m *SCM, ws string) {
+	p, err := m.git(ctx, ws, nil, "rev-parse", "--git-path", "info/exclude")
+	if err != nil || p == "" {
+		return
+	}
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(ws, filepath.FromSlash(p))
+	}
+	have := map[string]bool{}
+	if b, err := os.ReadFile(p); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			have[strings.TrimSpace(l)] = true
+		}
+	}
+	var add []string
+	for _, x := range sandbox.WorkspaceExcludes {
+		if !have[x] {
+			add = append(add, x)
+		}
+	}
+	if len(add) == 0 {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(p), 0o755)
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString("\n" + strings.Join(add, "\n") + "\n")
+}
+
 func (m *SCM) git(ctx context.Context, dir string, stdin []byte, args ...string) (string, error) {
+	return m.gitEnv(ctx, dir, stdin, nil, args...)
+}
+
+// gitEnv is git with extra environment (e.g. fixed author/committer dates for reproducible commits).
+func (m *SCM) gitEnv(ctx context.Context, dir string, stdin []byte, env []string, args ...string) (string, error) {
 	bin := m.GitBin
 	if bin == "" {
 		bin = "git"
@@ -54,7 +94,7 @@ func (m *SCM) git(ctx context.Context, dir string, stdin []byte, args ...string)
 		full = append(full, "-C", dir)
 	}
 	cmd := exec.CommandContext(cctx, bin, append(full, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(append(os.Environ(), "GIT_TERMINAL_PROMPT=0"), env...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -178,8 +218,18 @@ func (m *SCM) Seal(ctx context.Context, ws, tenant, workItem, task string) (stri
 	}
 	// The result commit is built from the index WITHOUT moving HEAD (write-tree + commit-tree): the workspace keeps
 	// its base, so a rerun of the same task (needs_fix) still diffs/audits the WHOLE task change, not just the delta.
+	ensureHostExcludes(ctx, m, ws)
 	if _, err := m.git(ctx, ws, nil, "add", "-A"); err != nil {
 		return "", herr.Wrap(herr.UpstreamBroken, err, "seal: stage")
+	}
+	// the declared-checks manifests are excluded from the task diff but published with the result: dependants and
+	// the verifier run them (one file per task under .msn/checks/ never conflicts between parallel slices)
+	for _, p := range []string{".msn/checks.json", ".msn/checks"} {
+		if _, err := os.Stat(filepath.Join(ws, filepath.FromSlash(p))); err == nil {
+			if _, err := m.git(ctx, ws, nil, "add", "-f", "--", p); err != nil {
+				return "", herr.Wrap(herr.UpstreamBroken, err, "seal: stage %s", p)
+			}
+		}
 	}
 	defer func() { _, _ = m.git(context.WithoutCancel(ctx), ws, nil, "reset", "-q") }() // unstage, keep the files
 	tree, err := m.git(ctx, ws, nil, "write-tree")

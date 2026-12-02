@@ -41,7 +41,7 @@ export function InboxList({ kind, status, canWrite, canApprove, principal }: { k
   const selected = pickSelected(items, sp.get('item'));
   if (!items.length) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-12 text-center dark:border-line-dark">
+      <div className="rounded-xl border border-dashed border-zinc-300 bg-canvas px-6 py-14 text-center dark:border-line-dark dark:bg-canvas-dark">
         <p className="text-[15px] font-medium">{status === 'open' ? 'Nothing is waiting on you' : `No ${STATUS_LABEL[status].toLowerCase()} items`}</p>
         {status === 'open' ? <p className="muted mx-auto mt-1 max-w-md text-sm">When an agent needs an answer, an approval or help after a failure, it shows up here.</p> : null}
       </div>
@@ -49,36 +49,36 @@ export function InboxList({ kind, status, canWrite, canApprove, principal }: { k
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-0">
-      <nav aria-label="Inbox items" className="min-w-0 lg:border-r lg:border-line lg:pr-4 dark:lg:border-line-dark">
-        <ul className="space-y-0.5">
+    <div className="grid items-start gap-4 lg:grid-cols-[22rem_minmax(0,1fr)] lg:gap-6">
+      <nav aria-label="Inbox items" className="panel min-w-0 p-1.5 lg:sticky lg:top-8 lg:max-h-[calc(100dvh-4rem)] lg:overflow-y-auto">
+        <ul className="space-y-px">
           {items.map((i) => {
             const on = selected?.inboxItemId === i.inboxItemId;
             const sla = i.status === 'open' ? slaState(i.slaDueAt) : null;
             return (
               <li key={i.inboxItemId}>
                 <button type="button" onClick={() => select(i.inboxItemId)} aria-current={on ? 'true' : undefined}
-                  className={`w-full rounded-lg px-3 py-2.5 text-left transition-colors ${on ? 'bg-hover dark:bg-hover-dark' : 'hover:bg-sidebar dark:hover:bg-sidebar-dark'}`}>
+                  className={`relative w-full rounded-lg px-3 py-2.5 text-left transition-colors ${on ? 'bg-brand-50/70 before:absolute before:top-2 before:bottom-2 before:left-0 before:w-[3px] before:rounded-r-full before:bg-brand-600 dark:bg-brand-950/40 dark:before:bg-brand-400' : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'}`}>
                   <span className="flex items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
-                    <span aria-hidden className={`size-1.5 rounded-full ${KIND_DOT[i.kind as InboxKind] ?? 'bg-zinc-400'}`} />
+                    <span aria-hidden className={`size-2 rounded-full ${KIND_DOT[i.kind as InboxKind] ?? 'bg-zinc-400'}`} />
                     {KIND_LABEL[i.kind as InboxKind] ?? humanize(i.kind)}
-                    {i.escalationLevel > 0 ? <span className="text-red-700 dark:text-red-400">escalated {i.escalationLevel > 1 ? `×${i.escalationLevel}` : ''}</span> : null}
+                    {i.escalationLevel > 0 ? <span className="font-medium text-red-700 dark:text-red-400">escalated {i.escalationLevel > 1 ? `×${i.escalationLevel}` : ''}</span> : null}
                     <span className={`ml-auto tabular-nums ${sla ? SLA_TEXT[sla.tone] : ''}`}>{sla ? sla.label : STATUS_LABEL[i.status as InboxStatus] ?? i.status}</span>
                   </span>
-                  <span className={`mt-1 line-clamp-2 block text-sm ${on ? 'font-medium' : ''}`}>{i.title}</span>
+                  <span className={`mt-1 line-clamp-2 block text-sm leading-5 ${on ? 'font-medium text-ink dark:text-white' : ''}`}>{i.title}</span>
                 </button>
               </li>
             );
           })}
         </ul>
-        <div className="mt-3 flex gap-2 px-3 text-sm">
+        <div className="flex gap-2 px-3 text-sm empty:hidden [&:has(button)]:mt-2 [&:has(button)]:border-t [&:has(button)]:border-line [&:has(button)]:pt-2 dark:[&:has(button)]:border-line-dark">
           {cursor ? <button type="button" className="text-brand-700 hover:underline dark:text-brand-400" onClick={() => setCursor(undefined)}>First page</button> : null}
           {q.data?.nextCursor ? <button type="button" className="text-brand-700 hover:underline dark:text-brand-400" onClick={() => setCursor(q.data!.nextCursor ?? undefined)}>More items</button> : null}
         </div>
       </nav>
 
       {selected ? (
-        <article aria-labelledby="inbox-item-title" className="min-w-0 lg:pl-8" key={selected.inboxItemId}>
+        <article aria-labelledby="inbox-item-title" className="panel min-w-0 p-5 sm:p-6" key={selected.inboxItemId}>
           <ItemHeader item={selected} />
           {selected.kind === 'question' ? <QuestionBody item={selected} canWrite={canWrite} />
             : selected.kind === 'approval' ? <ApprovalBody item={selected} canApprove={canApprove} principal={principal} />
@@ -92,15 +92,16 @@ export function InboxList({ kind, status, canWrite, canApprove, principal }: { k
 function ItemHeader({ item }: { item: InboxItem }) {
   const sla = item.status === 'open' ? slaState(item.slaDueAt) : null;
   return (
-    <header className="mb-6">
-      <p className="text-sm text-zinc-500 dark:text-zinc-400">
+    <header className="mb-6 border-b border-line pb-5 dark:border-line-dark">
+      <p className="flex flex-wrap items-center gap-x-1 text-sm text-zinc-500 dark:text-zinc-400">
+        <span aria-hidden className={`mr-1 size-2 rounded-full ${KIND_DOT[item.kind as InboxKind] ?? 'bg-zinc-400'}`} />
         {KIND_LABEL[item.kind as InboxKind] ?? humanize(item.kind)}
         {item.workItemId ? <> for <Link href={`/work/${encodeURIComponent(item.workItemId)}`}>the work item</Link></> : null}
         {item.taskId && !item.taskId.startsWith('wi:') ? <>, <Link href={`/tasks/${encodeURIComponent(item.taskId)}`}>task</Link></> : null}
       </p>
-      <h2 id="inbox-item-title" className="mt-1 text-xl leading-snug font-semibold text-balance">{item.title}</h2>
+      <h2 id="inbox-item-title" className="mt-1.5 text-[20px] leading-7 text-balance">{item.title}</h2>
       <p className="mt-2 text-sm">
-        {sla ? <span className={SLA_TEXT[sla.tone]} title={`Deadline ${formatDateTime(item.slaDueAt)}`}>{sla.label}</span> : <span className="muted">{STATUS_LABEL[item.status as InboxStatus] ?? item.status}</span>}
+        {sla ? <span className={`font-medium ${SLA_TEXT[sla.tone]}`} title={`Deadline ${formatDateTime(item.slaDueAt)}`}>{sla.label}</span> : <span className="muted">{STATUS_LABEL[item.status as InboxStatus] ?? item.status}</span>}
         <span className="muted">. Raised <Time iso={item.createdAt} />.</span>
         {item.escalationLevel > 0 ? <span className="text-red-700 dark:text-red-400"> Escalated {item.escalationLevel} time{item.escalationLevel === 1 ? '' : 's'} because nobody decided in time.</span> : null}
       </p>
@@ -124,11 +125,11 @@ function Options({ name, options, recommended, rationale, value, onChange, disab
       <legend className="mb-2 text-sm font-medium">Choose an option</legend>
       <div className="divide-y divide-line overflow-hidden rounded-xl border border-line dark:divide-line-dark dark:border-line-dark">
         {options.map((o) => (
-          <label key={o.id} className={`flex cursor-pointer items-start gap-3 px-4 py-3 text-sm transition-colors has-[:disabled]:cursor-not-allowed ${value === o.id ? 'bg-sidebar dark:bg-sidebar-dark' : 'hover:bg-sidebar/60 dark:hover:bg-sidebar-dark/60'}`}>
+          <label key={o.id} className={`flex cursor-pointer items-start gap-3 px-4 py-3 text-sm transition-colors has-[:disabled]:cursor-not-allowed ${value === o.id ? 'bg-brand-50/60 shadow-[inset_3px_0_0_var(--color-brand-600)] dark:bg-brand-950/30' : 'hover:bg-zinc-50 dark:hover:bg-white/[0.03]'}`}>
             <input type="radio" name={name} value={o.id} checked={value === o.id} onChange={() => onChange(o.id)} disabled={disabled} className="mt-1" />
             <span className="min-w-0">
               <span className="font-medium">{o.label}</span>
-              {o.id === recommended ? <span className="ml-2 text-xs text-brand-700 dark:text-brand-400">Recommended</span> : null}
+              {o.id === recommended ? <span className="ml-2 rounded bg-brand-100 px-1.5 py-px text-[11px] font-medium text-brand-800 dark:bg-brand-950 dark:text-brand-300">Recommended</span> : null}
               {o.description ? <span className="muted mt-0.5 block text-[13px]">{o.description}</span> : null}
               {o.id === recommended && rationale ? <span className="mt-1 block text-[13px] text-zinc-600 dark:text-zinc-400">Why: {rationale}</span> : null}
             </span>
@@ -140,7 +141,7 @@ function Options({ name, options, recommended, rationale, value, onChange, disab
 }
 
 function Closed({ children }: { children: ReactNode }) {
-  return <div className="border-l-[3px] border-zinc-300 pl-4 text-sm dark:border-zinc-600">{children}</div>;
+  return <div className="rounded-r-lg border-l-[3px] border-zinc-300 bg-zinc-50 py-2.5 pr-3 pl-4 text-sm dark:border-zinc-600 dark:bg-white/[0.02]">{children}</div>;
 }
 
 function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'question' }>; canWrite: boolean }) {

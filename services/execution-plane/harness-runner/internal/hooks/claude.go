@@ -146,7 +146,9 @@ type SettingsOptions struct {
 	ShimCommand string // e.g. "/opt/msn/bin/hook-shim"
 	Events      []ClaudeEvent
 	TimeoutSec  int
-	Matcher     string
+	// PreToolUseTimeoutSec (default TimeoutSec): the pre-tool hook may wait for an Inbox approval decision.
+	PreToolUseTimeoutSec int
+	Matcher              string
 }
 
 var safeCmd = regexp.MustCompile(`^[A-Za-z0-9_./:@=-]+$`)
@@ -171,7 +173,14 @@ func GenerateClaudeSettings(o SettingsOptions) (map[string]any, error) {
 		if !IsClaudeEvent(string(e)) {
 			return nil, fmt.Errorf("unknown event %s", e)
 		}
-		grp := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": o.ShimCommand + " " + string(e), "timeout": o.TimeoutSec}}}
+		to := o.TimeoutSec
+		if e == "PreToolUse" && o.PreToolUseTimeoutSec > 0 {
+			if o.PreToolUseTimeoutSec > 3600 {
+				return nil, fmt.Errorf("pre-tool timeout must be ≤ 3600")
+			}
+			to = o.PreToolUseTimeoutSec
+		}
+		grp := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": o.ShimCommand + " " + string(e), "timeout": to}}}
 		if e == "PreToolUse" || e == "PostToolUse" {
 			m := o.Matcher
 			if m == "" {

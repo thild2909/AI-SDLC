@@ -64,6 +64,14 @@ type lifecycle struct {
 
 	releaseVerified []model.SignalPayload
 
+	inboxV      workflow.Version        // wil-graph-inbox-items marker, read when execution starts
+	renewV      workflow.Version        // wil-wait-lease-renewal marker, read when execution starts
+	resultNodes []model.GraphNode       // node results of the completed graph run (task head commits → result publishing)
+	published   *model.PublishResultOut // outcome of the result publishing (wil-publish-result)
+	// waitingInput: plan task ids whose needs_input decision the workflow is waiting for (their idle leases are not
+	// renewed during the wait, see waitRenewals)
+	waitingInput map[string]bool
+
 	replanV     workflow.Version // wil-replan marker, read when execution starts
 	replans     int
 	replanNotes []string

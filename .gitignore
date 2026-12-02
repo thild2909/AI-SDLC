@@ -14,3 +14,4 @@ target/
 coverage/
 .devstack/
 *.tsbuildinfo
+tools/sandbox/hook-shim

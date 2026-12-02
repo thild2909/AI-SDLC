@@ -84,6 +84,17 @@ type Workspace interface {
 	ResetData(ctx context.Context, reason string) error
 }
 
+// DirLister is implemented by workspaces that can list the files of a worktree directory (sandbox.Workspace).
+type DirLister interface {
+	ListFiles(ctx context.Context, dir, suffix string) ([]string, error)
+}
+
+// TrackedLister is implemented by workspaces that can list the files tracked at a revision (sandbox.Workspace).
+// Protected paths apply only to files that exist at the task's base commit.
+type TrackedLister interface {
+	TrackedFiles(ctx context.Context, rev string) ([]string, error)
+}
+
 // ChecksLedger reports required-check statuses (passed | failed | not_run | skipped | blocked).
 type ChecksLedger interface {
 	Statuses(ctx context.Context, s *Session, required []string) (map[string]string, error)

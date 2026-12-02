@@ -450,3 +450,36 @@ fn determinism_score_and_feedback() {
     assert!(text.contains("data, not instructions"));
     assert!(text.lines().last().unwrap().starts_with("… "));
 }
+
+#[test]
+fn greenfield_protected_configs_and_cli_output() {
+    // creating a protected config that did not exist at the base commit is scaffolding, not tampering
+    let created = add_file("tsconfig.json", &["{ \"compilerOptions\": { \"strict\": true } }"]);
+    assert!(rules(&run(&created)).0.iter().all(|r| r != "protected_path_changed"));
+    // console.log is the interface of a command-line program (path convention or shebang), not debug residue
+    for d in [
+        add_file("bin/tool.js", &["console.log('usage: tool <file>');"]),
+        add_file("src/report-cli.ts", &["console.log(total);"]),
+        add_file("src/run.js", &["#!/usr/bin/env node", "console.log(total);"]),
+    ] {
+        assert_eq!(run(&d).measurements.residue_count, 0, "{d}");
+    }
+    assert_eq!(run(&add_file("src/app.ts", &["console.log(total);"])).measurements.residue_count, 1);
+    assert_eq!(run(&add_file("bin/tool.js", &["debugger;"])).measurements.residue_count, 1);
+    assert_eq!(residue_kind_in("console.log(x)", "bin/tool.js", false, true), None);
+}
+
+#[test]
+fn todo_markers_only_in_comments_and_output_residue_is_a_warning() {
+    // a marker inside a string literal / placeholder list is program data, not unfinished work
+    assert!(!is_todo_or_stub_in("for (const p of ['TODO', 'TBD', 'FIXME']) {", Lang::Ts));
+    assert!(is_todo_or_stub_in("const x = 1; // TODO handle overflow", Lang::Ts));
+    assert!(is_todo_or_stub_in("# FIXME: retry", Lang::Py));
+    assert!(is_todo_or_stub_in("raise NotImplementedError", Lang::Py));
+    assert!(is_todo_or_stub_in("- [ ] TODO write docs", Lang::Other));
+    // protected .msn tree: only the manifests directory itself is creatable
+    assert!(msn_guard::protected::is_checks_dir("./.msn/checks"));
+    assert!(msn_guard::protected::is_checks_dir("/workspace/.msn/checks/"));
+    assert!(!msn_guard::protected::is_checks_dir(".msn"));
+    assert!(!msn_guard::protected::is_checks_dir(".msn/checks/../policy"));
+}

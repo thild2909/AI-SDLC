@@ -82,13 +82,45 @@ impl Protected {
 
     /// Direct match on a workspace-relative path (used for diffs).
     pub fn matches(&self, path: &str) -> Option<&str> {
+        if is_writable_exception(path) {
+            return None;
+        }
         self.sets.iter().find_map(|s| s.matches(path))
     }
 
     /// See [`ProtectedSet::check`].
     pub fn check(&self, raw: &str, container: bool, anchored: bool) -> Option<Hit> {
+        if !container && is_writable_exception(raw) {
+            return None;
+        }
+        // `mkdir -p .msn/checks` (the manifests directory itself) — agents create it before writing their manifest
+        if is_checks_dir(raw) {
+            return None;
+        }
         self.sets.iter().find_map(|s| s.check(raw, container, anchored))
     }
+}
+
+/// The declared-checks manifests (`.msn/checks.json`, `.msn/checks/<task>.json`) live under the protected `.msn/`
+/// tree but are written by the builder agent itself: the harness reads them and runs the declared commands itself
+/// at completion. Only single-file writes are exempt (a recursive operation on `.msn` stays protected).
+static WRITABLE_EXCEPTION: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)(^|/)\.msn/checks(\.json|/[^/*?\[{]+\.json)$").expect("static regex"));
+
+static CHECKS_DIR: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)^(?:\./|/workspace/)?\.msn/checks/?$").expect("static regex"));
+
+/// Exactly the `.msn/checks` directory (no wildcard, no traversal): only the agents' own manifests live there.
+pub fn is_checks_dir(raw: &str) -> bool {
+    CHECKS_DIR.is_match(&raw.replace('\\', "/"))
+}
+
+pub fn is_writable_exception(raw: &str) -> bool {
+    let p = raw.replace('\\', "/");
+    if p.split('/').any(|s| s == "..") {
+        return false;
+    }
+    WRITABLE_EXCEPTION.is_match(&p)
 }
 
 #[derive(Debug, Clone)]
@@ -216,5 +248,19 @@ mod tests {
         assert!(matches!(p.check(".github", true, true), Some(Hit::Parent(_))));
         assert!(p.check("/abs/repo/tools/evaluator/x", false, false).is_some());
         assert!(p.check("dist", true, true).is_none());
+    }
+
+    #[test]
+    fn checks_manifests_are_writable() {
+        let p = Protected::with_defaults::<&str>(&[]);
+        for path in [".msn/checks.json", ".msn/checks/t_1.json", "/workspace/.msn/checks/t_1.json", "./.msn/checks.json"] {
+            assert!(p.check(path, false, path.starts_with('/') == false).is_none(), "{path}");
+            assert!(p.matches(path).is_none(), "{path}");
+        }
+        // the rest of .msn stays protected, and so does a recursive operation on the manifests directory
+        assert!(p.check(".msn/policy.json", false, true).is_some());
+        assert!(p.check(".msn/checks/../policy.json", false, true).is_some());
+        assert!(p.check(".msn/checks", true, true).is_some());
+        assert!(p.check(".msn/checks/*.json", false, true).is_some());
     }
 }

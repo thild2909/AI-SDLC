@@ -4,7 +4,7 @@
  * escalations. SLA: past `slaDueAt` an open item escalates once per level; past `expiresAt` it expires.
  */
 import type { RiskTier } from '../common/contracts.js';
-import { requesterMayApprove, selfApprovalMessage, type SelfApprovalPolicy } from './self-approval.js';
+import { AI_AUTHORED_ACTION, requesterMayApprove, selfApprovalMessage, type SelfApprovalPolicy } from './self-approval.js';
 import { Approval } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import type { Principal, TxContext } from '../common/tx.js';
@@ -198,6 +198,12 @@ export class InboxService {
       const tier = (a.package as { risk?: { tier?: RiskTier } } | undefined)?.risk?.tier;
       if ((who === a.requestedBy || input.approver.id === a.requestedBy) && !requesterMayApprove(a.action, tier, this.opts.selfApproval)) {
         throw new PlatformError('PERMISSION_DENIED', selfApprovalMessage(a.action, tier, this.opts.selfApproval), 'SELF_APPROVAL');
+      }
+      // segregation of duties also binds autopilot: deciding ON BEHALF of the submitter is the submitter deciding
+      // (`autopilot:user:ann` ≠ `user:ann` textually, which let T3+ AI-drafted specs / plans through unreviewed)
+      const onBehalfOf = autopilotOnBehalfOf(input.approver);
+      if (onBehalfOf !== undefined && onBehalfOf === a.requestedBy && AI_AUTHORED_ACTION.test(a.action) && !requesterMayApprove(a.action, tier, this.opts.selfApproval)) {
+        throw new PlatformError('PERMISSION_DENIED', `${selfApprovalMessage(a.action, tier, this.opts.selfApproval)} (autopilot acts on behalf of the submitter)`, 'SELF_APPROVAL');
       }
       if (a.approver === who) throw new PlatformError('PERMISSION_DENIED', `${who} already approved; SE4 requires a second, different approver`, 'DUPLICATE_APPROVER');
       const authorizer = this.opts.authorizer ?? roleAuthorizer;

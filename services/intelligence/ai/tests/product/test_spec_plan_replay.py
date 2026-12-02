@@ -10,7 +10,7 @@ from msn_ai.product import QA, AcceptanceCriterion, Behaviour, ProductIntelligen
 from msn_ai.product.convert import plan_from_pb, plan_tier_from_pb, plan_to_pb
 from msn_ai.product.models import PlannedTask, TaskBudget
 from msn_ai.product.planning import consensus, critique, ownership_conflict, rule_plan
-from msn_ai.product.replay import rule_replay
+from msn_ai.product.replay import rule_replay, score_replay
 from msn_ai.product.spec import SpecBlocked, normalize_draft, rule_draft
 from pydantic import ValidationError
 
@@ -83,7 +83,9 @@ def _spec(tier: RiskTier = RiskTier.T2) -> SpecDraft:
 
 
 def test_plan_is_dag_and_contract_first() -> None:
-    plan = ProductIntelligence().plan_work(_spec(), RiskTier.T2, "WI-1")
+    # an existing codebase (touched paths known): vertical slices fan out; a greenfield plan builds slices on the
+    # scaffold of the first one (test_greenfield_slices_build_on_the_scaffold)
+    plan = ProductIntelligence().plan_work(_spec(), RiskTier.T2, "WI-1", touched_paths=["src/auth/login.ts"])
     order = plan.topological_order()
     assert order[0] == "T-contract" and plan.plan_hash == plan.compute_hash()
     contract = plan.task("T-contract")
@@ -199,5 +201,11 @@ def test_replay_with_dummy_lm_uses_independent_reconstruction(clear_request: str
     bhs = [b.ears for b in s.behaviours]
     lm = DummyLM([{"reconstructed": json.dumps(acs)}, {"reconstructed": json.dumps(bhs)}])
     res = ProductIntelligence(lm=lm).replay_spec(s)
-    assert res.source == "model" and res.ac_recall == 0.5 and res.behaviour_recall == 1.0
-    assert res.score == 0.75
+    # the model sample reconstructs half the ACs (0.75); the deterministic twin reconstructs the spec fully, and the
+    # better of the two independent reconstructions decides (a single noisy sample no longer flips G1)
+    rule = rule_replay(s)
+    assert rule.score > 0.75 and res.source == "rule" and res.score == rule.score
+    lm2 = DummyLM([{"reconstructed": json.dumps(acs)}, {"reconstructed": json.dumps(bhs)}])
+    model_only = score_replay(s, acs, bhs, source="model")
+    assert model_only.ac_recall == 0.5 and model_only.behaviour_recall == 1.0 and model_only.score == 0.75
+    assert ProductIntelligence(lm=lm2).replay_spec(s).score == max(0.75, rule.score)

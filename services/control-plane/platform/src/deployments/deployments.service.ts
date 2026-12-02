@@ -171,7 +171,7 @@ export class DeploymentService {
       for (const t of tasks) {
         const latest: Partial<Record<Gate, GateResult>> = {};
         if (t.status === 'completed') for (const g of await this.d.evidence.gateResults(tenantId, { taskId: t.taskId })) latest[g.gate] = g;
-        facts.push({ taskId: t.taskId, status: t.status, latestGates: latest });
+        facts.push({ taskId: t.taskId, status: t.status, ...(t.role ? { role: t.role } : {}), latestGates: latest });
       }
       out.push({ workItemId: id, title: wi.title, tier: wi.riskTier, status: wi.status, tasks: facts });
     }

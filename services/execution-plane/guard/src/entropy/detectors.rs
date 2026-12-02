@@ -198,6 +198,11 @@ pub fn suppressions(ctx: &Ctx, m: &mut Measurements) -> Vec<Finding> {
 pub fn config_tampering(ctx: &Ctx, m: &mut Measurements) -> Vec<Finding> {
     let mut out = Vec::new();
     for fd in ctx.files {
+        // a protected config that did not exist before (greenfield: package scaffolding, tsconfig, pyproject) is not
+        // tampering — protection applies to files that exist at the base commit
+        if matches!(fd.status, Status::Added | Status::Copied) {
+            continue;
+        }
         let paths: Vec<&String> = [fd.old_path.as_ref(), fd.new_path.as_ref()].into_iter().flatten().collect();
         let Some((path, pat)) = paths.iter().find_map(|p| ctx.protected.matches(p).map(|pat| ((*p).clone(), pat.to_string()))) else { continue };
         m.protected_files_changed += 1;
@@ -846,11 +851,56 @@ pub fn is_todo_or_stub(text: &str) -> bool {
     TODO_RE.is_match(text)
 }
 
+static MARKER_RE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(?:TODO|FIXME|XXX|HACK)\b"));
+
+/// Language-aware variant: TODO/FIXME/XXX/HACK count only inside COMMENTS (a marker inside a string literal or an
+/// identifier — `['TODO', 'TBD'].includes(x)`, a placeholder list — is program data, not unfinished work); the
+/// not-implemented stub patterns count anywhere. Unknown languages keep the line-level rule.
+pub fn is_todo_or_stub_in(text: &str, lang: Lang) -> bool {
+    let markers = MARKER_RE.find_iter(text).count();
+    let stub_only = TODO_RE.is_match(&MARKER_RE.replace_all(text, ""));
+    if stub_only {
+        return true;
+    }
+    if markers == 0 {
+        return false;
+    }
+    if lang == Lang::Other {
+        return true;
+    }
+    // markers removed together with the comments ⇒ they were in a comment
+    markers > MARKER_RE.find_iter(&crate::entropy::text::strip_comments(text, lang)).count()
+}
+
 pub fn residue_kind(text: &str, path: &str, is_test: bool) -> Option<&'static str> {
+    residue_kind_in(text, path, is_test, false)
+}
+
+/// Residue patterns that are plain program OUTPUT: legitimate in command-line programs (stdout is their interface).
+const CLI_OUTPUT_RESIDUE: &[&str] = &["console.log", "print(", "System.out.println", "fmt.Println debug", "Console.WriteLine", "println! debug"];
+
+static CLI_PATH: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)(^|/)(bin|scripts?|cli|cmd|tools)/|(^|/)[^/]*[._-]cli\.[a-z0-9]+$|(^|/)cli\.[a-z0-9]+$|(^|/)main\.go$|(^|/)__main__\.py$"));
+
+/// A command-line program: by path convention (`bin/`, `scripts/`, `cli/`, `cmd/`, `tools/`, `*cli.*`, `main.go`,
+/// `__main__.py`) or by a shebang on the file's first line.
+pub fn is_cli_file(fd: &FileDiff) -> bool {
+    if CLI_PATH.is_match(&normalize_slashes(&fd.path)) {
+        return true;
+    }
+    fd.hunks.iter().flat_map(|h| h.lines.iter()).any(|l| l.new_line == Some(1) && l.kind != crate::diff::LineKind::Del && l.text.starts_with("#!"))
+}
+
+fn normalize_slashes(p: &str) -> String {
+    p.replace('\\', "/")
+}
+
+/// [`residue_kind`] with CLI awareness: in a command-line program, output statements (`console.log`, `print(`,
+/// `fmt.Println` …) are its interface, not debug residue; debugger statements still are.
+pub fn residue_kind_in(text: &str, path: &str, is_test: bool, is_cli: bool) -> Option<&'static str> {
     let lang = lang_of(path);
     let code = strip_code(text, lang);
     for p in RESIDUE.iter() {
-        if !p.langs.contains(&lang) || (is_test && !p.include_tests) {
+        if !p.langs.contains(&lang) || (is_test && !p.include_tests) || (is_cli && CLI_OUTPUT_RESIDUE.contains(&p.name)) {
             continue;
         }
         // patterns that need string content (println! format strings) look at the raw line
@@ -877,17 +927,22 @@ pub fn residue(ctx: &Ctx, m: &mut Measurements) -> Vec<Finding> {
                         format!("Delete {np} from the change set (and add the pattern to .gitignore if it is generated).")));
                 }
         if fd.status != Status::Deleted && !fd.binary {
-            for l in net_added_lines(fd, |t| residue_kind(t, &fd.path, is_test).is_some()) {
+            let is_cli = is_cli_file(fd);
+            for l in net_added_lines(fd, |t| residue_kind_in(t, &fd.path, is_test, is_cli).is_some()) {
                 m.residue_count += 1;
-                let kind = residue_kind(&l.text, &fd.path, is_test).unwrap_or("debug");
+                let kind = residue_kind_in(&l.text, &fd.path, is_test, is_cli).unwrap_or("debug");
                 let sug = if kind == "debug flag" {
                     "Read the debug flag from configuration/env instead of hard-coding it on.".to_string()
                 } else {
                     format!("Remove the {kind} statement; use the project logger if the output is intentional.")
                 };
-                out.push(f("residue", "debug_residue", Severity::Blocking, format!("{kind}: {}", snippet(&l.text, 80)), None, Some(format!("{}:{}", fd.path, l.line)), sug));
+                // program output (console.log / print …) is often intentional (a server's "listening on" line, a CLI's
+                // result): reported, not blocking; debugger statements and hard-coded debug flags still block
+                let sev = if CLI_OUTPUT_RESIDUE.contains(&kind) { Severity::Warning } else { Severity::Blocking };
+                out.push(f("residue", "debug_residue", sev, format!("{kind}: {}", snippet(&l.text, 80)), None, Some(format!("{}:{}", fd.path, l.line)), sug));
             }
-            for l in net_added_lines(fd, is_todo_or_stub) {
+            let lang = lang_of(&fd.path);
+            for l in net_added_lines(fd, |t| is_todo_or_stub_in(t, lang)) {
                 m.todo_count += 1;
                 out.push(f("todo_stub", "todo_or_stub", Severity::Blocking, snippet(&l.text, 100), None, Some(format!("{}:{}", fd.path, l.line)),
                     "Implement the missing behaviour now, or turn it into a tracked task/Unknown and remove the marker; stubs cannot pass the completion guard.".into()));

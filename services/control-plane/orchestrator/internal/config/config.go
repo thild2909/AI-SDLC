@@ -19,6 +19,8 @@ type Config struct {
 	TaskQueue         string               // MSN_ORCHESTRATOR_TASK_QUEUE (msn-orchestration)
 	AIAddr            string               // MSN_AI_ADDR (localhost:50051) — IntelligenceService, AgentGraphService, MemoryService
 	PlatformAddr      string               // MSN_PLATFORM_ADDR (localhost:50071) — Work/Evidence/Inbox/EventService
+	HarnessAddr       string               // MSN_HARNESS_ADDR — HarnessService.PublishResult (work item result); empty disables publishing
+	PublishTimeout    time.Duration        // MSN_ORCHESTRATOR_PUBLISH_TIMEOUT (2m) per PublishResult call (git merges + diff)
 	LeaseRecoveryCron string               // MSN_LEASE_RECOVERY_CRON ("* * * * *"); empty disables
 	CallTimeout       time.Duration        // MSN_ORCHESTRATOR_CALL_TIMEOUT (25s) per gRPC call inside activities
 	Lifecycle         model.Options        // MSN_WI_* timeouts and bounds (defaults in model.Options.WithDefaults)
@@ -33,6 +35,7 @@ func Load() (Config, error) {
 		TaskQueue:         str("MSN_ORCHESTRATOR_TASK_QUEUE", model.TaskQueue),
 		AIAddr:            str("MSN_AI_ADDR", "localhost:50051"),
 		PlatformAddr:      str("MSN_PLATFORM_ADDR", "localhost:50071"),
+		HarnessAddr:       str("MSN_HARNESS_ADDR", ""),
 		LeaseRecoveryCron: str("MSN_LEASE_RECOVERY_CRON", "* * * * *"),
 	}
 	var err error
@@ -43,6 +46,9 @@ func Load() (Config, error) {
 		return c, err
 	}
 	if c.CallTimeout, err = duration("MSN_ORCHESTRATOR_CALL_TIMEOUT", 25*time.Second); err != nil {
+		return c, err
+	}
+	if c.PublishTimeout, err = duration("MSN_ORCHESTRATOR_PUBLISH_TIMEOUT", 2*time.Minute); err != nil {
 		return c, err
 	}
 	o := model.Options{}

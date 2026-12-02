@@ -37,6 +37,27 @@ def needs_contract_first(spec: SpecDraft, tier: RiskTier, slices: int) -> bool:
     return at_least(tier, RiskTier.T3) or slices > 1 or (at_least(tier, RiskTier.T2) and api_like)
 
 
+#: File paths named in requirement text ("Create hello.py at the repo root", "update src/app/main.ts"): explicit
+#: extensions only, so prose like "e.g." or "Hello, MSN." never matches.
+NAMED_PATH = re.compile(r"(?<![\w@/:])((?:[\w.-]+/)*[\w-]+\.(?:py|pyi|js|mjs|cjs|ts|tsx|jsx|json|md|txt|toml|ya?ml|html?|css|"
+                        r"scss|sql|sh|go|rs|java|kt|rb|php|cs|ini|cfg|env|lock|xml|vue|svelte))\b")
+#: Project files a greenfield implementation needs (manifests, configs, the checks manifest, docs). Owned by the
+#: first builder of the plan so later slices do not race on them.
+PROJECT_ROOT_FILES = ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "tsconfig.json",
+                      "tsconfig.app.json", "tsconfig.node.json", "pyproject.toml", "requirements.txt", "requirements-dev.txt", "setup.cfg",
+                      "pytest.ini", "README.md", ".gitignore", ".env.example", ".eslintrc.json", "eslint.config.js",
+                      "eslint.config.mjs", "vite.config.ts", "vite.config.js", "index.html", ".msn/**"]
+
+
+def named_paths(text: str) -> list[str]:
+    out: list[str] = []
+    for m in NAMED_PATH.finditer(text):
+        path = m.group(1).lstrip("./")
+        if path and path not in out:
+            out.append(path)
+    return out
+
+
 def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str, touched_paths: Sequence[str] = ()) -> WorkPlan:
     acs = spec.acceptance
     groups = [acs[i:i + SLICE_SIZE] for i in range(0, len(acs), SLICE_SIZE)]
@@ -59,15 +80,18 @@ def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str, touched_paths:
     builders: list[str] = []
     used_slugs: set[str] = set()
     for i, g in enumerate(groups, start=1):
-        s = slug(g[0].statement)
+        named = named_paths(" ".join(f"{a.statement} {a.then}" for a in g))
+        s = slug(named[0].rsplit("/", 1)[-1].rsplit(".", 1)[0]) if named else slug(g[0].statement)
         s = s if s not in used_slugs else f"{s}-{i}"
         used_slugs.add(s)
         refs = [a.ac_id for a in g]
         dev_id = f"T-{i:02d}-dev"
+        owned = [f"src/{s}/**", f"tests/unit/{s}/**", *named, *(PROJECT_ROOT_FILES if i == 1 else [])]
         tasks.append(PlannedTask(id=dev_id, role=AgentRole.DEVELOPER, side_effect_class=SideEffect.SE1,
                                  title=f"Implement slice '{s}' ({', '.join(refs)}) end-to-end with unit tests",
-                                 depends_on=list(gate), acceptance_refs=refs,
-                                 ownership_paths=[f"src/{s}/**", f"tests/unit/{s}/**"],
+                                 # later slices build on the project scaffold (manifests, configs) the first one creates
+                                 depends_on=[*gate, *(["T-01-dev"] if i > 1 and not touched_paths and not contract_first else [])],  # greenfield without a contract
+                                 acceptance_refs=refs, ownership_paths=list(dict.fromkeys(owned)),
                                  budget=tier_budget(tier, AgentRole.DEVELOPER)))
         builders.append(dev_id)
         if at_least(tier, RiskTier.T2):
@@ -343,6 +367,10 @@ def repair(plan: WorkPlan, findings: Sequence[str], ac_ids: Sequence[str], tier:
         tasks.insert(1 if contract else 0, threat)
         by_id[threat.id] = threat
     gates = [t.id for t in tasks if t.output_contract or (t.role is AgentRole.SECURITY and t.id == "T-threat")]
+    for g in gates:
+        # a gate (contract / threat model) runs BEFORE the builders: a model plan making it depend on a builder would
+        # form a cycle once every builder is made to depend on the gate below
+        by_id[g].depends_on = [d for d in by_id[g].depends_on if d in by_id and by_id[d].role not in BUILDER_ROLES]
     for t in tasks:
         if t.role in BUILDER_ROLES:
             t.depends_on = list(dict.fromkeys([*t.depends_on, *[g for g in gates if g != t.id]]))

@@ -221,18 +221,26 @@ class ResumeGraphRequest(_message.Message):
     def __init__(self, ref: _Optional[_Union[GraphRunRef, _Mapping]] = ..., input: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ...) -> None: ...
 
 class GraphNodeResult(_message.Message):
-    __slots__ = ("task_id", "status", "outcome", "evidence_ids", "session_id")
+    __slots__ = ("task_id", "status", "outcome", "evidence_ids", "session_id", "inbox_item_id", "input_kind", "head_commit", "diff_ref")
     TASK_ID_FIELD_NUMBER: _ClassVar[int]
     STATUS_FIELD_NUMBER: _ClassVar[int]
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
     EVIDENCE_IDS_FIELD_NUMBER: _ClassVar[int]
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
+    INBOX_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    INPUT_KIND_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    DIFF_REF_FIELD_NUMBER: _ClassVar[int]
     task_id: str
     status: str
     outcome: str
     evidence_ids: _containers.RepeatedScalarFieldContainer[str]
     session_id: str
-    def __init__(self, task_id: _Optional[str] = ..., status: _Optional[str] = ..., outcome: _Optional[str] = ..., evidence_ids: _Optional[_Iterable[str]] = ..., session_id: _Optional[str] = ...) -> None: ...
+    inbox_item_id: str
+    input_kind: str
+    head_commit: str
+    diff_ref: str
+    def __init__(self, task_id: _Optional[str] = ..., status: _Optional[str] = ..., outcome: _Optional[str] = ..., evidence_ids: _Optional[_Iterable[str]] = ..., session_id: _Optional[str] = ..., inbox_item_id: _Optional[str] = ..., input_kind: _Optional[str] = ..., head_commit: _Optional[str] = ..., diff_ref: _Optional[str] = ...) -> None: ...
 
 class GraphRun(_message.Message):
     __slots__ = ("thread_id", "status", "nodes", "interrupt_reason")

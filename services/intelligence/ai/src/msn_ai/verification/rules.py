@@ -62,6 +62,7 @@ def parse_locations(text: str, limit: int = 20) -> list[SourceLocation]:
 
 _I = re.IGNORECASE
 RE = {
+    "checks_not_run": re.compile(r"required check (\S+) (?:is not_run|has no command|declares a command that proves nothing|could not run)|no \.msn/checks\.json", _I),
     "policy_text": re.compile(r"\bPOLICY_DENY\b|denied by policy|policy (?:violation|denied)|blocked by policy", _I),
     "budget": re.compile(r"\bBUDGET_EXHAUSTED\b|budget (?:exhausted|exceeded)|token budget|(?:usd|cost|spend) "
                          r"(?:limit|budget) (?:reached|exceeded)|wall[- ]?clock (?:limit|budget) (?:reached|exceeded)|"
@@ -326,6 +327,12 @@ def run_rules(i: FailureInput) -> RuleOutput:
         facts.is_test_timeout = True
         # ambiguous (hung promise vs slow sandbox): low confidence, resolved by the differential re-run
         add(FC.CODE_LOGIC, 0.45, "test_timeout", "test exceeded its timeout", "test_timeout")
+    # ---- completion rejected because required checks were not run / not declared (agent process, fixable by the agent)
+    nr = RE["checks_not_run"].findall(text)
+    if nr and not c:
+        add(FC.CODE_LOGIC, 0.8, "required_checks_not_run",
+            "required checks were not run by the harness: declare a real command for each in .msn/checks.json "
+            "and make them pass (" + "; ".join(sorted(set(nr))[:6]) + ")", "checks_not_run")
     return RuleOutput(c, facts, text)
 
 

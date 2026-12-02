@@ -1191,6 +1191,10 @@ func (x *ResumeGraphRequest) GetInput() *structpb.Struct {
 	return nil
 }
 
+// inbox_item_id: the Inbox item the harness already opened for a needs_input node (escalation / in-session approval),
+// so the orchestrator waits on that item instead of asking a second question. input_kind: approval (graph gate:
+// needs_human) | escalation (harness ESCALATED/PAUSED) | "" . head_commit / diff_ref: the task's sealed result in the
+// work item's integration repository (refs/heads/task/<task>), used to publish the work item result.
 type GraphNodeResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -1198,6 +1202,10 @@ type GraphNodeResult struct {
 	Outcome       string                 `protobuf:"bytes,3,opt,name=outcome,proto3" json:"outcome,omitempty"`
 	EvidenceIds   []string               `protobuf:"bytes,4,rep,name=evidence_ids,json=evidenceIds,proto3" json:"evidence_ids,omitempty"`
 	SessionId     string                 `protobuf:"bytes,5,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	InboxItemId   string                 `protobuf:"bytes,6,opt,name=inbox_item_id,json=inboxItemId,proto3" json:"inbox_item_id,omitempty"`
+	InputKind     string                 `protobuf:"bytes,7,opt,name=input_kind,json=inputKind,proto3" json:"input_kind,omitempty"`
+	HeadCommit    string                 `protobuf:"bytes,8,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	DiffRef       string                 `protobuf:"bytes,9,opt,name=diff_ref,json=diffRef,proto3" json:"diff_ref,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1263,6 +1271,34 @@ func (x *GraphNodeResult) GetEvidenceIds() []string {
 func (x *GraphNodeResult) GetSessionId() string {
 	if x != nil {
 		return x.SessionId
+	}
+	return ""
+}
+
+func (x *GraphNodeResult) GetInboxItemId() string {
+	if x != nil {
+		return x.InboxItemId
+	}
+	return ""
+}
+
+func (x *GraphNodeResult) GetInputKind() string {
+	if x != nil {
+		return x.InputKind
+	}
+	return ""
+}
+
+func (x *GraphNodeResult) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+func (x *GraphNodeResult) GetDiffRef() string {
+	if x != nil {
+		return x.DiffRef
 	}
 	return ""
 }
@@ -3626,14 +3662,20 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\tthread_id\x18\x02 \x01(\tR\bthreadId\"m\n" +
 	"\x12ResumeGraphRequest\x12(\n" +
 	"\x03ref\x18\x01 \x01(\v2\x16.msn.ai.v1.GraphRunRefR\x03ref\x12-\n" +
-	"\x05input\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x05input\"\x9e\x01\n" +
+	"\x05input\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x05input\"\x9d\x02\n" +
 	"\x0fGraphNodeResult\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
 	"\aoutcome\x18\x03 \x01(\tR\aoutcome\x12!\n" +
 	"\fevidence_ids\x18\x04 \x03(\tR\vevidenceIds\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x05 \x01(\tR\tsessionId\"\x9c\x01\n" +
+	"session_id\x18\x05 \x01(\tR\tsessionId\x12\"\n" +
+	"\rinbox_item_id\x18\x06 \x01(\tR\vinboxItemId\x12\x1d\n" +
+	"\n" +
+	"input_kind\x18\a \x01(\tR\tinputKind\x12\x1f\n" +
+	"\vhead_commit\x18\b \x01(\tR\n" +
+	"headCommit\x12\x19\n" +
+	"\bdiff_ref\x18\t \x01(\tR\adiffRef\"\x9c\x01\n" +
 	"\bGraphRun\x12\x1b\n" +
 	"\tthread_id\x18\x01 \x01(\tR\bthreadId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x120\n" +

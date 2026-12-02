@@ -18,7 +18,7 @@ import { TargetKind } from '../evidence/core.js';
 import type { EvidenceService } from '../evidence/evidence.service.js';
 import { principalRef, type InboxService } from '../inbox/inbox.service.js';
 import type { InterventionLogger } from '../inbox/interventions.js';
-import type { ApprovalPackage, ApprovalRow } from '../inbox/types.js';
+import type { ApprovalPackage, ApprovalRow, EscalationPayload, InboxItem } from '../inbox/types.js';
 import type { PolicyService } from '../policy/policy.service.js';
 import { evaluateGateSummary, gateSummaryHash } from '../work/gate-summary.js';
 import type { ProjectService } from '../work/projects.service.js';
@@ -27,6 +27,13 @@ import type { WorkItemService } from '../work/work-items.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
 import type { TaskTransitionContext, WorkItemTransitionContext } from '../work/state-machines.js';
 import { annotateActiveSpan, withSpan } from '../common/telemetry.js';
+
+/** Approval actions the harness requests for its own session (re-evaluated through the PDP; no workflow waits on them). */
+const HARNESS_SESSION_ACTIONS: ReadonlySet<string> = new Set(['budget.extend', 'agent.start']);
+/** Signals an escalation's `diagnosis.signal` may name (the wait the orchestrator escalated after its approval timeout). */
+const ESCALATION_SIGNALS = ['approval_decided', 'spec_approved', 'plan_approved'] as const;
+const MAX_SIGNAL_ATTEMPTS = 30;
+interface PendingSignal { tenantId: string; workItemId: string; name: SignalName; payload: Record<string, unknown>; actor: string; attempts: number }
 
 export interface Orchestration { workItemId: string; workflowId?: string; runId?: string; status: 'submitted' | 'pending_submit'; lastError?: string; submittedAt?: string }
 
@@ -97,16 +104,103 @@ export class LifecycleService {
     }
   }
 
-  /** Best-effort signal; returns whether it was delivered (the orchestrator also consumes the NATS events). */
+  /**
+   * Best-effort signal; returns whether it was delivered. The orchestrator consumes no NATS events for decisions, so a
+   * failed delivery is queued (in memory) and re-sent by retryFailedSignals (inbox sweep). Minimal recovery: a restart
+   * loses the queue — the orchestrator's approval timeout then escalates, and autopilot / resignal re-delivers the
+   * original decision (see resignal).
+   */
   async signal(tenantId: string, workItemId: string | undefined, name: SignalName, payload: Record<string, unknown>, actor: string): Promise<boolean> {
     if (!workItemId) return false;
-    const o = await this.d.orchestrations.get(tenantId, workItemId);
+    const ok = await this.deliver(tenantId, workItemId, name, payload, actor);
+    if (!ok) this.queueRetry({ tenantId, workItemId, name, payload, actor, attempts: 1 });
+    return ok;
+  }
+
+  private async deliver(tenantId: string, workItemId: string, name: SignalName, payload: Record<string, unknown>, actor: string): Promise<boolean> {
+    const o = await this.d.orchestrations.get(tenantId, workItemId).catch(() => null);
     if (!o?.workflowId) return false;
     const ref: WorkflowRef = { tenantId, workflowId: o.workflowId, runId: o.runId ?? '' };
     try { await this.d.orchestrator.signal(ref, name, payload, actor); return true; } catch (e) {
       this.d.logger?.warn('orchestrator signal failed', { tenantId, workItemId, name, error: e instanceof Error ? e.message : String(e) });
       return false;
     }
+  }
+
+  private readonly failedSignals: PendingSignal[] = [];
+  private queueRetry(s: PendingSignal) {
+    if (s.attempts > MAX_SIGNAL_ATTEMPTS) {
+      this.d.logger?.warn('orchestrator signal dropped after retries', { tenantId: s.tenantId, workItemId: s.workItemId, name: s.name, inboxItemId: s.payload.inbox_item_id });
+      return;
+    }
+    if (this.failedSignals.length >= 1000) this.failedSignals.shift();
+    this.failedSignals.push(s);
+  }
+  /** Re-sends signals whose delivery failed (called from the inbox sweep). Returns how many were delivered now. */
+  async retryFailedSignals(): Promise<number> {
+    const batch = this.failedSignals.splice(0, this.failedSignals.length);
+    let delivered = 0;
+    for (const s of batch) {
+      if (await this.deliver(s.tenantId, s.workItemId, s.name, s.payload, s.actor)) delivered++;
+      else this.queueRetry({ ...s, attempts: s.attempts + 1 });
+    }
+    return delivered;
+  }
+  /** Pending re-deliveries (diagnostics / tests). */
+  get pendingSignalCount() { return this.failedSignals.length; }
+
+  /**
+   * Re-sends the orchestrator signal of an already decided / answered Inbox item (a lost delivery). Idempotent on the
+   * orchestrator side: signals are keyed by inbox_item_id and consumed once. Returns whether it was delivered.
+   */
+  async resignal(tenantId: string, itemId: string, actor = 'system:lifecycle'): Promise<boolean> {
+    const item = await this.d.inbox.getItem(tenantId, itemId);
+    if (item.status === 'open' || item.status === 'expired' || item.status === 'cancelled' || !item.response) return false;
+    if (item.kind === 'approval') {
+      const a = item.approvalId ? await this.d.inbox.getApproval(tenantId, item.approvalId) : null;
+      if (!a?.decision || (a.decision !== 'approved' && a.decision !== 'rejected')) return false;
+      const out = this.approvalSignal(item, a, item.response.text ?? '');
+      if (!out) return false;
+      return this.deliver(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)) ?? '', out.name, out.payload, item.response.by || actor);
+    }
+    const out = this.answerSignal(item, { ...(item.response.optionId ? { optionId: item.response.optionId } : {}), ...(item.response.text ? { answer: item.response.text } : {}) });
+    if (!out) return false;
+    return this.deliver(tenantId, item.workItemId ?? (await this.workItemOfTask(tenantId, item.taskId)) ?? '', out.name, out.payload, item.response.by || actor);
+  }
+
+  /**
+   * The orchestrator waits on `spec_approved` (spec:), `plan_approved` (plan:) or `approval_decided` (release / other
+   * orchestrator approvals). Approvals the HARNESS requested for one tool call / budget extension / agent start are
+   * re-evaluated by the harness itself (PolicyService __msn_approval): no workflow waits on them, so no signal
+   * (they only piled up unconsumed in the workflow's signal buffer and history).
+   */
+  private approvalSignal(item: InboxItem, a: ApprovalRow, comment: string): { name: SignalName; payload: Record<string, unknown> } | undefined {
+    const details = ((a.package as ApprovalPackage).details ?? {}) as Record<string, unknown>;
+    if (details.call_id !== undefined || details.native === true || HARNESS_SESSION_ACTIONS.has(a.action)) return undefined;
+    const name: SignalName = a.action.startsWith('spec:') ? 'spec_approved' : a.action.startsWith('plan:') ? 'plan_approved' : 'approval_decided';
+    return { name, payload: {
+      inbox_item_id: item.itemId, approved: a.decision === 'approved', decision: a.decision, comment,
+      approvalId: a.approvalId, action: a.action, packageHash: a.packageHash, recordHash: a.recordHash ?? null, taskId: a.taskId ?? null,
+    } };
+  }
+
+  /**
+   * Questions resume with `answer`; escalations with `approval_decided` — or with the signal the escalated wait is
+   * blocked on (`diagnosis.signal` of the orchestrator's approval-timeout escalation: spec_approved / plan_approved),
+   * else the decision never matched that wait. Harness escalations (origin `harness`) are signalled too: the
+   * orchestrator waits on the harness's own Inbox item (`approval_decided` keyed by inbox_item_id, wil-graph-inbox-items)
+   * instead of asking a second question — suppressing this signal deadlocked every escalated task.
+   */
+  private answerSignal(item: InboxItem, body: { optionId?: string; answer?: string; rationale?: string }): { name: SignalName; payload: Record<string, unknown> } | undefined {
+    const esc = item.kind === 'escalation';
+    const p = esc ? (item.payload as EscalationPayload) : undefined;
+    const waited = String(p?.diagnosis?.signal ?? '');
+    const name: SignalName = !esc ? 'answer' : (ESCALATION_SIGNALS as readonly string[]).includes(waited) ? (waited as SignalName) : 'approval_decided';
+    const decision = body.optionId ?? body.answer ?? 'retry';
+    return { name, payload: {
+      inbox_item_id: item.itemId, answer: body.answer ?? body.optionId ?? '', itemId: item.itemId, kind: item.kind, optionId: body.optionId ?? null, text: body.answer ?? null, taskId: item.taskId ?? null,
+      ...(esc ? { decision, comment: body.rationale ?? body.answer ?? '', ...(p?.diagnosis?.inbox_item_id ? { escalated_inbox_item_id: String(p.diagnosis.inbox_item_id) } : {}) } : {}),
+    } };
   }
 
   // ------------------------------------------------------------------ task transitions (WorkService.TransitionTask)
@@ -283,20 +377,13 @@ export class LifecycleService {
         // modules owning an approval action (deployments: `deploy:`) route the decision to their own workflow
         let routed = false;
         for (const l of this.approvalListeners) if (await l(tenantId, r.approval, itemId, principalRef(by), body.rationale ?? '')) routed = true;
-        const name: SignalName = a.action.startsWith('spec:') ? 'spec_approved' : a.action.startsWith('plan:') ? 'plan_approved' : 'approval_decided';
-        if (!routed) await this.signal(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)), name, {
-          inbox_item_id: itemId, approved: r.approval.decision === 'approved', decision: r.approval.decision, comment: body.rationale ?? '',
-          approvalId: a.approvalId, action: a.action, packageHash: a.packageHash, recordHash: r.record?.recordHash ?? null, taskId: a.taskId ?? null,
-        }, principalRef(by));
+        const out = routed ? undefined : this.approvalSignal(item, { ...r.approval, ...(r.record ? { recordHash: r.record.recordHash } : {}) }, body.rationale ?? '');
+        if (out) await this.signal(tenantId, a.workItemId ?? item.workItemId ?? (await this.workItemOfTask(tenantId, a.taskId)), out.name, out.payload, principalRef(by));
       }
     } else {
       await this.d.inbox.answerQuestion(tenantId, itemId, { by, ...(body.optionId ? { optionId: body.optionId } : {}), ...(body.answer ? { text: body.answer } : {}), ...(body.reasonCode ? { reasonCode: body.reasonCode } : {}) });
-      // escalations are resumed by `approval_decided` (decision retry|cancel|approved…); questions by `answer`
-      const esc = item.kind === 'escalation';
-      await this.signal(tenantId, item.workItemId ?? (await this.workItemOfTask(tenantId, item.taskId)), esc ? 'approval_decided' : 'answer', {
-        inbox_item_id: itemId, answer: body.answer ?? body.optionId ?? '', itemId, kind: item.kind, optionId: body.optionId ?? null, text: body.answer ?? null, taskId: item.taskId ?? null,
-        ...(esc ? { decision: body.optionId ?? body.answer ?? 'retry', comment: body.rationale ?? body.answer ?? '' } : {}),
-      }, principalRef(by));
+      const out = this.answerSignal(item, body);
+      if (out) await this.signal(tenantId, item.workItemId ?? (await this.workItemOfTask(tenantId, item.taskId)), out.name, out.payload, principalRef(by));
     }
     const after = await this.d.inbox.getItem(tenantId, itemId);
     return { inboxItemId: itemId, status: after.status === 'open' ? ('open' as const) : after.status === 'expired' ? ('expired' as const) : ('decided' as const), awaitingSecondApprover };

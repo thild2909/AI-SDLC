@@ -25,7 +25,7 @@ export function primaryRole(roles: string[]): string {
 
 export function UserAvatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' | 'xl' }) {
   const cls = size === 'xl' ? 'size-28 text-4xl' : size === 'md' ? 'size-8 text-xs' : 'size-7 text-[11px]';
-  return <span className={`grid shrink-0 place-items-center rounded-full bg-pink-400 font-semibold text-white ${cls}`} aria-hidden>{initials(name)}</span>;
+  return <span className={`grid shrink-0 place-items-center rounded-full bg-brand-600 font-semibold text-white ring-1 ring-white/15 ${cls}`} aria-hidden>{initials(name)}</span>;
 }
 
 const HELP: { href: string; label: string }[] = [
@@ -55,8 +55,8 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
 
   if (!subject) {
     return (
-      <div className="m-2 shrink-0 border-t border-line pt-2 dark:border-line-dark">
-        <Link href="/login" className={`flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm text-ink no-underline hover:bg-hover hover:no-underline dark:text-zinc-100 dark:hover:bg-hover-dark ${collapsed ? 'md:justify-center' : ''}`}>
+      <div className="shrink-0 border-t border-rail-line p-2">
+        <Link href="/login" className={`rail-link ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
           <LogIn className="size-[18px]" aria-hidden /><span className={collapsed ? 'md:sr-only' : ''}>Sign in</span>
         </Link>
       </div>
@@ -75,10 +75,10 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
 
   const dev = mode === 'dev';
   return (
-    <div ref={root} className="relative m-2 shrink-0 border-t border-line pt-2 dark:border-line-dark">
+    <div ref={root} className="relative shrink-0 border-t border-rail-line p-2">
       {open ? (
         <div ref={menu} role="menu" aria-label="Account" onKeyDown={onKey} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setOpen(false); }}
-          className="absolute bottom-full left-0 z-50 mb-2 w-[244px] rounded-2xl border border-line bg-canvas p-1.5 text-sm shadow-lg dark:border-line-dark dark:bg-[#2f2f2f]">
+          className="absolute bottom-full left-2 z-50 mb-1 w-[244px] rounded-xl border border-line bg-canvas p-1.5 text-sm text-ink shadow-float dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
           <Item href="/profile" icon={null} trailing={<ChevronRight className="size-4 text-zinc-400" aria-hidden />}>
             <UserAvatar name={name} />
             <span className="min-w-0 flex-1 leading-tight"><span className="block truncate font-medium">{name}</span><span className="block truncate text-xs text-zinc-500">{primaryRole(roles)}</span></span>
@@ -95,7 +95,7 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
               <LifeBuoy className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden /><span className="flex-1 text-left">Help</span><ChevronRight className="size-4 text-zinc-400" aria-hidden />
             </button>
             {help ? (
-              <div role="menu" aria-label="Help" className="absolute bottom-0 left-full z-50 ml-1 w-56 rounded-2xl border border-line bg-canvas p-1.5 shadow-lg dark:border-line-dark dark:bg-[#2f2f2f]">
+              <div role="menu" aria-label="Help" className="absolute bottom-0 left-full z-50 ml-1 w-56 rounded-xl border border-line bg-canvas p-1.5 shadow-float dark:border-line-dark dark:bg-canvas-dark">
                 {HELP.filter((h) => canAccessRoute({ roles }, h.href.split('#')[0]!)).map((h) => <Item key={h.href} href={h.href} icon={null}>{h.label}</Item>)}
               </div>
             ) : null}
@@ -113,18 +113,18 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
       ) : null}
 
       <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} title={collapsed ? name : undefined}
-        className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-hover dark:hover:bg-hover-dark ${open ? 'bg-hover dark:bg-hover-dark' : ''} ${collapsed ? 'md:justify-center' : ''}`}>
+        className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-white/[0.06] ${open ? 'bg-white/[0.09]' : ''} ${collapsed ? 'md:justify-center' : ''}`}>
         <UserAvatar name={name} />
         <span className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
-          <span className="block truncate text-sm font-medium text-ink dark:text-zinc-100">{name}</span>
-          <span className="block truncate text-xs text-zinc-500">{dev ? `dev token · ${primaryRole(roles)}` : primaryRole(roles)}</span>
+          <span className="block truncate text-[13.5px] font-medium text-white">{name}</span>
+          <span className="block truncate text-xs text-rail-muted">{dev ? `dev token · ${primaryRole(roles)}` : primaryRole(roles)}</span>
         </span>
       </button>
     </div>
   );
 }
 
-const ITEM = 'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-ink no-underline outline-none hover:bg-hover hover:no-underline focus-visible:bg-hover dark:text-zinc-100 dark:hover:bg-hover-dark dark:focus-visible:bg-hover-dark';
+const ITEM = 'flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-ink no-underline outline-none hover:bg-hover hover:no-underline focus-visible:bg-hover dark:text-zinc-100 dark:hover:bg-hover-dark dark:focus-visible:bg-hover-dark';
 
 function Item({ href, icon: Icon, trailing, children }: { href: string; icon: LucideIcon | null; trailing?: ReactNode; children: ReactNode }) {
   return (

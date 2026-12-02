@@ -18,6 +18,22 @@ service HarnessService {
   rpc GetStatus(SessionRef) returns (TaskSessionStatus);
   rpc StreamEvents(SessionRef) returns (stream HarnessEvent);
   rpc AwaitOutcome(SessionRef) returns (TaskOutcome);           // blocks until terminal or paused
+  // Publish a finished work item's result: merge the task heads (in order) into refs/heads/wi/<work item> of the work
+  // item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
+  // Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
+  rpc PublishResult(PublishResultRequest) returns (PublishResultResponse);
+}
+
+message ResultHead { string task_id = 1; string platform_task_id = 2; string role = 3; string head_commit = 4; }
+message PublishResultRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string title = 3; string repo_ref = 4;
+  string base_commit = 5;           // empty ⇒ refs/heads/main of the integration repository
+  repeated ResultHead heads = 6;    // merged in this order
+}
+message PublishResultResponse {
+  bool published = 1; string branch = 2; string head_commit = 3; string base_commit = 4;
+  string evidence_id = 5; string change_set_id = 6; repeated string files = 7; int32 additions = 8; int32 deletions = 9;
+  string reason = 10;               // why nothing was published (conflict, no changes, …)
 }
 
 message StartTaskRequest {

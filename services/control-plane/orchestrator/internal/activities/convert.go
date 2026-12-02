@@ -117,7 +117,8 @@ func budgetPB(b *domain.Budget) *commonv1.Budget {
 func snapshotFromPB(r *aiv1.GraphRun) model.GraphSnapshot {
 	s := model.GraphSnapshot{ThreadID: r.GetThreadId(), Status: r.GetStatus(), InterruptReason: r.GetInterruptReason()}
 	for _, n := range r.GetNodes() {
-		s.Nodes = append(s.Nodes, model.GraphNode{TaskID: n.GetTaskId(), Status: n.GetStatus(), Outcome: n.GetOutcome(), EvidenceIDs: n.GetEvidenceIds(), SessionID: n.GetSessionId()})
+		s.Nodes = append(s.Nodes, model.GraphNode{TaskID: n.GetTaskId(), Status: n.GetStatus(), Outcome: n.GetOutcome(), EvidenceIDs: n.GetEvidenceIds(), SessionID: n.GetSessionId(),
+			InboxItemID: n.GetInboxItemId(), InputKind: n.GetInputKind(), HeadCommit: n.GetHeadCommit(), DiffRef: n.GetDiffRef()})
 	}
 	return s
 }

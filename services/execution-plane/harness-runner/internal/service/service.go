@@ -30,6 +30,7 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/hooks"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/loop"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/relay"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/router"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/state"
@@ -61,6 +62,10 @@ type ExecutorFactory func(adapter string, sp adapters.Spawner) (adapters.Executo
 
 // Options configure the service.
 type Options struct {
+	// Relay mints gateway session tokens for agent CLIs (nil/disabled ⇒ the CLI uses its own environment).
+	Relay *relay.Minter
+	// NativeApprovalWait: inline wait of native pre-tool hooks for Inbox approvals (loop.Config).
+	NativeApprovalWait   time.Duration
 	RunnerID             string
 	HarnessVersion       string
 	MaxSessions          int
@@ -157,7 +162,7 @@ type rec struct {
 	bus         *bus
 	createdAt   time.Time
 	cancelCause *loop.Steer
-	endedAt     time.Time // set when the session reached a terminal state (eviction clock)
+	endedAt     time.Time         // set when the session reached a terminal state (eviction clock)
 	traceParent trace.SpanContext // span of the StartTask/Resume RPC: the detached session run continues its trace
 }
 
@@ -605,7 +610,22 @@ func (s *Service) controller(ctx context.Context, r *rec) (*loop.Controller, err
 		return s.Sandbox.Exec(ctx, sid, argv, o)
 	}
 	sp := &sandbox.ProcessSpawner{M: s.Sandbox, SandboxID: func() string { return sid }, ExtraEnv: func() map[string]string {
-		return map[string]string{"MSN_HOOK_ENDPOINT": strings.TrimRight(s.O.HookPublicURL, "/") + "/v1/hooks/claude-code", "MSN_HOOK_TOKEN": r.hookToken, "MSN_HARNESS_SESSION_ID": r.id}
+		env := map[string]string{"MSN_HOOK_ENDPOINT": strings.TrimRight(s.O.HookPublicURL, "/") + "/v1/hooks/claude-code", "MSN_HOOK_TOKEN": r.hookToken, "MSN_HARNESS_SESSION_ID": r.id}
+		if s.O.NativeApprovalWait > 0 { // the shim must outwait an inline approval wait
+			env["MSN_HOOK_TIMEOUT"] = (s.O.NativeApprovalWait + 30*time.Second).String()
+		}
+		if s.O.Relay.Enabled() {
+			rctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			renv, err := s.O.Relay.Env(rctx, r.tenant, r.task, r.id)
+			if err != nil {
+				s.Log.Error("model relay unavailable: the agent CLI cannot reach a model", "session", r.id, "err", err)
+			}
+			for k, v := range renv {
+				env[k] = v
+			}
+		}
+		return env
 	}}
 	var ex adapters.Executor
 	var err error
@@ -628,7 +648,7 @@ func (s *Service) controller(ctx context.Context, r *rec) (*loop.Controller, err
 	}
 	cfg := loop.Config{HarnessVersion: s.O.HarnessVersion, AdapterID: r.adapter, PolicyBundleHash: s.O.PolicyBundleHash, Breakers: s.O.Breakers, PermissionMode: permissionMode,
 		CheckpointEveryTurns: s.O.CheckpointEveryTurns, CheckpointAtStart: true, AllowedIsolation: s.Sandbox.AllowedIsolation(), Signer: s.Sandbox.Signer(), Gates: s.O.Gates,
-		RoleOutputSchemas: s.O.RoleOutputSchemas}
+		RoleOutputSchemas: s.O.RoleOutputSchemas, NativeApprovalWait: s.O.NativeApprovalWait}
 	return loop.New(loop.Deps{Executor: ex, Tools: tools, Workspace: &sandbox.Workspace{M: s.Sandbox, SandboxID: func() string { return sid }},
 		State: s.State, Hooks: s.Hooks, Router: s.Router, Guard: &loop.CompletionGuard{Guard: s.Svc.Guard, Ledger: ledger}, Svc: s.Svc,
 		SandboxLive: func() error { return s.Sandbox.Verify(sid) }, Now: s.Now, IDs: func(p string) string { return p + "_" + randHex(8) }, Log: s.Log,
@@ -1097,7 +1117,11 @@ func DefaultExecutorFactory(claudeBin, codexBin string, allowMock bool, prices m
 	return func(adapter string, sp adapters.Spawner) (adapters.Executor, error) {
 		switch adapter {
 		case "claude-code":
-			return adapters.NewClaudeCode(sp, claudeBin, "", nil), nil
+			cc := adapters.NewClaudeCode(sp, claudeBin, "", nil)
+			if p, ok := prices["claude-code"]; ok {
+				cc.Price = &p
+			}
+			return cc, nil
 		case "codex":
 			return adapters.NewCodex(sp, codexBin, "", prices, nil), nil
 		case "mock":

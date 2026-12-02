@@ -1,9 +1,12 @@
 package loop
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -167,6 +170,52 @@ func PlanRecovery(in PlanInput) RecoveryDecision {
 	return RecoveryDecision{Kind: kind, Reason: reason, Instructions: a.Instructions, Refs: a.Refs}
 }
 
+// deterministicKinds are completion-guard blocker kinds whose root cause and fix are known to the harness.
+var deterministicKinds = map[string]bool{"not_run": true, "claim_schema": true, "unknown_evidence": true, "todo": true, "stub": true, "skip": true,
+	"no_change": true, "entropy": true}
+
+// HarnessAttribution attributes a rejected completion whose blockers are all deterministic (deterministicKinds) as a
+// CODE_LOGIC repair without asking the attributor. ok=false ⇒ ask the attributor (gates, executor errors, failed
+// checks, protected paths, entropy thresholds …).
+func HarnessAttribution(f failure, ids func(string) string) (Attribution, bool) {
+	if f.guard == nil || len(f.guard.Blockers) == 0 || len(f.gates) > 0 || len(f.entropy) > 0 || f.err != nil {
+		return Attribution{}, false
+	}
+	var kinds, details []string
+	for _, b := range f.guard.Blockers {
+		if !deterministicKinds[b.Kind] {
+			return Attribution{}, false
+		}
+		kinds = append(kinds, b.Kind)
+		details = append(details, b.Kind+":"+b.Location+":"+b.Detail)
+	}
+	sort.Strings(kinds)
+	sort.Strings(details)
+	id := "attr_harness"
+	if ids != nil {
+		id = ids("attr")
+	}
+	rc := "completion rejected by the harness: " + strings.Join(uniqStrings(kinds), ", ")
+	return Attribution{ID: id, Class: "CODE_LOGIC", Confidence: 1, DecidedBy: "harness", RootCause: rc,
+		RootCauseKey: "harness:" + canonKey(details), RecoveryKind: RepairCode, Signals: uniqStrings(kinds),
+		Instructions: "Fix every completion blocker listed below, then claim completion again."}, true
+}
+
+func uniqStrings(l []string) []string {
+	var out []string
+	for i, x := range l {
+		if i == 0 || x != l[i-1] {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+func canonKey(l []string) string {
+	h := sha256.Sum256([]byte(strings.Join(l, "\n")))
+	return hex.EncodeToString(h[:8])
+}
+
 // FeedbackInput for BuildRepairFeedback.
 type FeedbackInput struct {
 	Attempt         int
@@ -179,6 +228,8 @@ type FeedbackInput struct {
 	InjectedContext string
 	ProtectedPaths  []string
 	OwnershipPaths  []string
+	// ExtraRules are appended to the standard rules (e.g. how native CLIs declare their required checks).
+	ExtraRules []string
 }
 
 // BuildRepairFeedback produces structured feedback — never a bare "please fix" (docs/06 §5.2).
@@ -200,12 +251,12 @@ func BuildRepairFeedback(in FeedbackInput) string {
 		"failure":        map[string]any{"class": in.Attribution.Class, "root_cause": in.Attribution.RootCause, "confidence": in.Attribution.Confidence, "signals": in.Attribution.Signals},
 		"recovery":       map[string]any{"kind": in.Decision.Kind, "instructions": in.Decision.Instructions, "refs": in.Decision.Refs},
 		"failing_checks": checks, "completion_blockers": nonNil(in.GuardBlockers), "entropy_blocking": nonNilM(in.EntropyBlocking),
-		"rules": []string{
+		"rules": append([]string{
 			"Fix the root cause stated above; do not weaken, skip or delete tests.",
 			"Do not modify protected paths (lint/CI/test-runner configs, evaluators).",
 			"Stay within ownership paths.",
 			"Run the required checks before claiming completion again.",
-		},
+		}, in.ExtraRules...),
 		"constraints": map[string]any{"protected_paths": in.ProtectedPaths, "ownership_paths": in.OwnershipPaths},
 	}
 	b, _ := json.MarshalIndent(payload, "", "  ")

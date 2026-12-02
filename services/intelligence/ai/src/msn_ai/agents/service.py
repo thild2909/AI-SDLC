@@ -26,7 +26,8 @@ def _abort(context: grpc.ServicerContext, code: grpc.StatusCode, msg: str) -> No
 def view_to_pb(v: RunView) -> ai_pb2.GraphRun:
     return ai_pb2.GraphRun(thread_id=v.thread_id, status=v.status, interrupt_reason=v.interrupt_reason, nodes=[
         ai_pb2.GraphNodeResult(task_id=n.task_id, status=n.status, outcome=n.outcome, evidence_ids=list(n.evidence_ids),
-                               session_id=n.session_id) for n in v.nodes])
+                               session_id=n.session_id, inbox_item_id=n.inbox_item_id, input_kind=n.input_kind,
+                               head_commit=n.head_commit, diff_ref=n.diff_ref) for n in v.nodes])
 
 
 class AgentGraphServicer(ai_pb2_grpc.AgentGraphServiceServicer):

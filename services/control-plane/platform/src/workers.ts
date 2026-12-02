@@ -72,9 +72,19 @@ export async function forEachTenant(tenants: readonly string[], fn: (tenantId: s
 export const AUTOPILOT_TENANTS_SQL = `SELECT DISTINCT i.tenant_id FROM exec.inbox_items i JOIN work.work_items w ON w.work_item_id = i.work_item_id AND w.tenant_id = i.tenant_id
   WHERE i.status = 'open' AND w.autopilot`;
 
+/** Open SE0–SE1 approvals of autopilot work items (the fast autopilot loop). */
+export const AUTOPILOT_SANDBOX_TENANTS_SQL = `SELECT DISTINCT i.tenant_id FROM exec.inbox_items i JOIN work.work_items w ON w.work_item_id = i.work_item_id AND w.tenant_id = i.tenant_id
+  WHERE i.status = 'open' AND i.kind = 'approval' AND i.payload->>'sideEffectClass' IN ('SE0', 'SE1') AND w.autopilot`;
+
 export class InboxSweeper extends Loop {
-  constructor(private readonly db: Db, private readonly inbox: InboxService, intervalMs: number, log?: pino.Logger, private readonly autopilot?: AutopilotDecider) { super(intervalMs, log); }
+  constructor(private readonly db: Db, private readonly inbox: InboxService, intervalMs: number, log?: pino.Logger, private readonly autopilot?: AutopilotDecider,
+    private readonly signals?: { retryFailedSignals(): Promise<number> }) { super(intervalMs, log); }
   protected async tick() {
+    // orchestrator signals whose delivery failed (LifecycleService.signal) are re-sent first
+    if (this.signals) {
+      const n = await this.signals.retryFailedSignals().catch((e: unknown) => { this.log?.warn({ err: e instanceof Error ? e.message : String(e) }, 'signal retry failed'); return 0; });
+      if (n) this.log?.info({ delivered: n }, 're-delivered orchestrator signals');
+    }
     await forEachTenant(await activeTenants(this.db, `SELECT DISTINCT tenant_id FROM exec.inbox_items WHERE status = 'open'`), (t) => this.inbox.sweep(t), this.log, 'inbox SLA sweep');
     // autopilot (console Autonomous mode): decide open items of autopilot work items — per tenant, isolated, logged
     if (this.autopilot) {
@@ -84,6 +94,20 @@ export class InboxSweeper extends Loop {
         if (r.length) this.log?.info({ tenantId: t, decided: r.filter((x) => x.outcome === 'decided').length, outcomes: r }, 'autopilot sweep');
       }, this.log, 'autopilot sweep');
     }
+  }
+}
+
+/**
+ * Fast autopilot loop for SE0–SE1 approvals (in-sandbox tool calls the agent's pre-tool hook waits on inline): the
+ * regular inbox sweep runs every MSN_INBOX_SWEEP_INTERVAL_MS (60 s), which swamped MSN_AUTOPILOT_SANDBOX_GRACE_SEC.
+ */
+export class AutopilotFastLoop extends Loop {
+  constructor(private readonly db: Db, private readonly autopilot: AutopilotDecider, intervalMs: number, log?: pino.Logger) { super(intervalMs, log); }
+  protected async tick() {
+    await forEachTenant(await activeTenants(this.db, AUTOPILOT_SANDBOX_TENANTS_SQL), async (t) => {
+      const r = await this.autopilot.sweep(t, { sandboxOnly: true });
+      if (r.length) this.log?.info({ tenantId: t, decided: r.filter((x) => x.outcome === 'decided').length, outcomes: r }, 'autopilot sandbox sweep');
+    }, this.log, 'autopilot sandbox sweep');
   }
 }
 

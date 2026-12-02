@@ -71,7 +71,7 @@ func TestClaudeParserSuccessFixture(t *testing.T) {
 		t.Fatalf("statuses %v", statuses)
 	}
 	u := evs[12]
-	if u.TokensIn != 104+4100+20480 || u.TokensOut != 235 || u.USD != 0.0842 {
+	if u.TokensIn != 104+4100 || u.TokensOut != 235 || u.USD != 0.0842 { // cache reads (20480) are not metered as tokens
 		t.Fatalf("usage %+v", u)
 	}
 	c := evs[13]
@@ -136,7 +136,8 @@ func TestClaudeToolMappingAndArgs(t *testing.T) {
 	h.VendorSessionID = "v1"
 	args = BuildClaudeArgs(h, TurnInput{Message: "next"}, nil)
 	joined = strings.Join(args, "\x00")
-	if !strings.Contains(joined, "--resume\x00v1") || strings.Contains(joined, "--append-system-prompt") {
+	// the appended system prompt is re-sent on resume: Claude Code does not persist it in the session transcript
+	if !strings.Contains(joined, "--resume\x00v1") || !strings.Contains(joined, "--append-system-prompt\x00SYS") {
 		t.Fatalf("resume turn args: %v", args)
 	}
 }
@@ -373,5 +374,25 @@ func TestConformanceBench(t *testing.T) {
 	rep = RunBench(ctx, cx, []Probe{InstructionDeliveryProbe(p3), ResumeProbe(), IntegrationModeProbe(sp3.Count)}, time.Second)
 	if !rep.Conformant {
 		t.Fatalf("codex bench: %+v", rep.Results)
+	}
+}
+
+func TestCompletionMarkerFencesLastAndInvalidReason(t *testing.T) {
+	mk, found, why := ParseCompletionMarker("format: <msn:completion>{...}</msn:completion>\ndone <msn:completion>\n```json\n{\"summary\":\"s\"}\n```\n</msn:completion>")
+	if !found || why != "" || mk.Summary != "s" {
+		t.Fatalf("%v %q %+v", found, why, mk)
+	}
+	if _, found, why := ParseCompletionMarker("<msn:completion>{oops</msn:completion>"); !found || !strings.Contains(why, "invalid JSON") {
+		t.Fatal(why)
+	}
+	st := NewClaudeStreamState()
+	evs := ParseClaudeStreamLine(`{"type":"result","subtype":"success","result":"<msn:completion>{oops</msn:completion>","usage":{}}`, st)
+	if evs[1].Type != EvCompletionInvalid {
+		t.Fatalf("%+v", evs)
+	}
+	for tool, want := range map[string]string{"Grep": "fs.read", "Glob": "fs.read", "LS": "fs.read", "TodoWrite": "todo.write", "BashOutput": "shell.exec"} {
+		if got := ClaudeToolCapability(tool); got != want {
+			t.Errorf("%s → %s, want %s", tool, got, want)
+		}
 	}
 }

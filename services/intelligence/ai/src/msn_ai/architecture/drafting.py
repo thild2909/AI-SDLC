@@ -252,6 +252,25 @@ def draft_from_spec(llm: LLMClient | None, *, tenant_id: str, title: str, spec_t
             warnings.append(f"llm_output_invalid: {str(exc)[:300]}")
     else:
         warnings.append("llm_unavailable: no model client configured")
+    if out is not None and llm is not None:
+        missing = [k for k in want if k not in {d.kind for d in out.diagrams}]
+        if missing and out.diagrams:
+            # one focused re-ask for the kinds the model skipped (models often drop the container view)
+            again = build_messages(title, spec_text, missing, context, False, nonce or secrets.token_hex(8),
+                                   role_prose if role_prose is not None else load_role_prose())
+            again.append(Message("user", f"Return ONLY these diagram kinds: {', '.join(missing)} (each one is "
+                                         "required; infer containers from the spec: UI, API, database, workers)."))
+            try:
+                extra = structured(llm, LLMRequest(messages=again, model_tier="frontier", tenant_id=tenant_id,
+                                                   task_id=work_item_id, max_tokens=6144), LlmDraft, retries=1)
+                out = out.model_copy(update={"diagrams": [*out.diagrams, *(d for d in extra.diagrams if d.kind in missing)]})
+            except Exception as exc:  # noqa: BLE001 - keep the first answer
+                warnings.append(f"llm_reask_failed: {str(exc)[:200]}")
+    if out is not None and not out.diagrams and not out.adrs:
+        # A schema-valid but empty answer (e.g. an offline/mock deployment returning `{"note": …}`) is not a draft:
+        # use the rule twin instead of returning nothing, and say why.
+        warnings.append(f"llm_output_empty: the model returned no diagrams or ADRs ({(out.summary or 'no summary')[:200]})")
+        out = None
     if out is not None:
         diagrams: list[Diagram] = []
         counts: dict[str, int] = {}

@@ -11,11 +11,11 @@ import re
 from collections.abc import Sequence
 from typing import Any
 
-from msn_ai.core.vocabulary import ProofLevel, RiskTier, at_least
+from msn_ai.core.vocabulary import ProofLevel, RiskTier, at_least, coerce_level
 from msn_ai.decision.profiles import TIER_PROFILES
 
 from .ambiguity import rule_assessment
-from .clarify import is_blocking, rule_question
+from .clarify import _BANK, is_blocking, rule_question
 from .models import (
     METHOD_PROOF,
     QA,
@@ -116,9 +116,36 @@ def open_questions_for(assessment: AmbiguityAssessment, answered: Sequence[QA], 
     return out
 
 
+_ASSUMED = re.compile(r"^\s*\[autopilot[^\]]*\]", re.IGNORECASE)
+_DEFERRAL = re.compile(r"^\s*(?:i will\b|derive\b|keep the request as written|no additional input|answer in free text|"
+                       r"assumed by autopilot|use the project standard)", re.IGNORECASE)
+_BANK_LABELS = frozenset(o.strip().lower() for _q, opts, _r, _w in _BANK.values() for o in opts)
+_IMPERATIVE = re.compile(r"^\s*(?:please\s+)?(?:create|add|build|implement|print|return|show|display|list|allow|"
+                         r"support|provide|expose|store|save|validate|send|compute|calculate|generate|write|update|delete|"
+                         r"remove|import|export|track|record|log in|sign up|register)\b", re.IGNORECASE)
+_MODAL = re.compile(r"\b(?:must|shall|should)\b", re.IGNORECASE)
+
+
+def user_answer(qa: QA) -> str:
+    """The requirement content of an answer: "" for autopilot/assistant assumptions ("[autopilot assumption] ..."),
+    deferrals ("I will list ...", "Derive ...") and bare option labels of the rule question bank. Those are decisions
+    about HOW to proceed, never requirements (they used to become AC-1 and the slice / ownership path name)."""
+    a = (qa.answer or "").strip()
+    if not a or _ASSUMED.match(a) or _DEFERRAL.match(a) or a.lower() in _BANK_LABELS:
+        return ""
+    return a
+
+
+def request_statements(request: str) -> list[str]:
+    """Acceptance statements implied by a plain request without bullets / GWT: its imperative or must/should
+    sentences ("Create hello.py ... prints exactly: Hello, MSN.", "Add test_hello.py ...")."""
+    out = [x.strip() for x in sentences(request) if _IMPERATIVE.match(x) or _MODAL.search(x)]
+    return [x for x in out if len(x) >= 10]
+
+
 def rule_draft(request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraft:
-    acc_answers = "\n".join(qa.answer for qa in answered if qa.dimension() is Dimension.ACCEPTANCE)
-    statements = extract_ac_statements(request)
+    acc_answers = "\n".join(user_answer(qa) for qa in answered if qa.dimension() is Dimension.ACCEPTANCE)
+    statements = extract_ac_statements(request) or request_statements(request)
     for s in [*extract_ac_statements(acc_answers),
               *(ln for ln in lines(acc_answers) if len(ln) > 10 and not ln.lower().startswith(("i will", "derive")))]:
         s = re.sub(r"^\s*(?:[-*•]|\d+[.)]|AC[-\s]?\d*[:.)])\s*", "", s).strip()
@@ -140,10 +167,10 @@ def rule_draft(request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraf
     sents = [s for s in sentences(request) if s not in ac_set and not any(s in a or a in s for a in ac_set)]
     rules = [s for s in sents if RULE_WORDS.search(s)]
     constraints = [s for s in sents if CONSTRAINT_WORDS.search(s) and s not in rules]
-    constraints += [f"{qa.question or 'constraint'}: {qa.answer}" for qa in answered
-                    if qa.dimension() in (Dimension.CONSTRAINTS, Dimension.SCOPE) and qa.answer.strip()]
+    constraints += [f"{qa.question or 'constraint'}: {user_answer(qa)}" for qa in answered
+                    if qa.dimension() in (Dimension.CONSTRAINTS, Dimension.SCOPE) and user_answer(qa)]
     first = lines(request)[0] if lines(request) else request
-    goal_extra = next((qa.answer for qa in answered if qa.dimension() is Dimension.GOAL and qa.answer.strip()), "")
+    goal_extra = next((user_answer(qa) for qa in answered if qa.dimension() is Dimension.GOAL and user_answer(qa)), "")
     goal = (first if not goal_extra else f"{first} — {goal_extra}")[:400]
     assessment = rule_assessment(request, answered)
     return SpecDraft(goal=goal, non_goals=_non_goals(request), behaviours=behaviours, rules=rules,
@@ -151,12 +178,35 @@ def rule_draft(request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraf
                      constraints=constraints)
 
 
+_EARS_LOOSE = re.compile(r"^\s*(?:[-*\u2022]\s*|BHV-\d+[:.)]\s*)?(when|while|if|where|the)\b(.*?)\bshall\b(.*)$",
+                         re.IGNORECASE | re.DOTALL)
+
+
+def ears_normalize(b: object) -> str:
+    """Model behaviours in natural casing ("When a user ..., the system shall ...") or as {trigger, response} objects
+    become canonical EARS ("WHEN ... THE SYSTEM SHALL ..."); anything without a SHALL stays as is (and is dropped)."""
+    if isinstance(b, dict):
+        text = str(b.get("ears") or "")
+        if not text:
+            trig = str(b.get("trigger") or b.get("when") or b.get("condition") or "").strip()
+            resp = str(b.get("response") or b.get("then") or b.get("shall") or "").strip()
+            text = f"WHEN {trig} THE SYSTEM SHALL {resp}" if trig and resp else (f"THE SYSTEM SHALL {resp}" if resp else "")
+    else:
+        text = str(b)
+    m = _EARS_LOOSE.match(text)
+    if not m:
+        return text.strip()
+    kw, mid, rest = m.group(1).upper(), m.group(2), m.group(3)
+    mid = re.sub(r",?\s*\bthe system\s*$", " THE SYSTEM", mid.rstrip(), flags=re.IGNORECASE)
+    return f"{kw}{mid} SHALL{rest}".strip()
+
+
 def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
     """Validate a model draft with code-owned fix-ups (ids, proof floor, method coverage, EARS filter)."""
     proof = min_proof(tier)
     acs: list[AcceptanceCriterion] = []
     for i, a in enumerate(raw.get("acceptance") or [], start=1):
-        level = ProofLevel(a.get("min_proof_level") or proof.value)
+        level = coerce_level(ProofLevel, a.get("min_proof_level") or proof.value, proof)
         level = level if at_least(level, proof) else proof
         acs.append(AcceptanceCriterion(
             ac_id=f"AC-{i}", statement=str(a.get("statement", "")), given=str(a.get("given", "")),
@@ -165,13 +215,17 @@ def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
             min_proof_level=level))
     behaviours: list[Behaviour] = []
     for b in raw.get("behaviours") or []:
-        text = b if isinstance(b, str) else str(b.get("ears", ""))
+        text = ears_normalize(b)
         try:
             behaviours.append(Behaviour(id=f"BHV-{len(behaviours) + 1}", ears=text))
         except ValueError:
             continue  # non-EARS behaviour is dropped (replay will flag the gap)
+    # Code decides what blocks G1, not the model: below T2 a model question is an assumption to record (the draft
+    # still lists it), from T2 the model's blocking flag is honoured. A model marking every doubt "blocking" otherwise
+    # kept G1 failing forever (16-19 blocking questions per T1 draft).
+    may_block = at_least(tier, RiskTier.T2)
     oqs = [OpenQuestion(id=f"OQ-{i}", text=str(q.get("text", "")), owner=str(q.get("owner") or "product"),
-                        blocking=bool(q.get("blocking", False)))
+                        blocking=may_block and bool(q.get("blocking", False)))
            for i, q in enumerate(raw.get("open_questions") or [], start=1) if isinstance(q, dict) and q.get("text")]
     return SpecDraft(goal=str(raw.get("goal", "")), non_goals=[str(x) for x in raw.get("non_goals") or []],
                      behaviours=behaviours, rules=[str(x) for x in raw.get("rules") or []], acceptance=acs,

@@ -175,6 +175,23 @@ func (a *Activities) RequestApproval(ctx context.Context, in model.ApprovalIn) (
 }
 
 // Escalate → InboxService.Escalate.
+// PublishResult → ResultPublisher (harness): merge the task heads into refs/heads/wi/<work item>, record the
+// work-item workspace_diff evidence + change set. Not configured / nothing to publish ⇒ Published=false with a reason
+// (never an error: result publishing must not block the lifecycle).
+func (a *Activities) PublishResult(ctx context.Context, in model.PublishResultIn) (model.PublishResultOut, error) {
+	if len(in.Heads) == 0 {
+		return model.PublishResultOut{Reason: "no task produced a commit"}, a.done("PublishResult", nil)
+	}
+	if a.C.Results == nil {
+		return model.PublishResultOut{Reason: "result publisher not configured (HarnessService.PublishResult)"}, a.done("PublishResult", nil)
+	}
+	out, err := a.C.Results.PublishResult(ctx, in)
+	if err != nil {
+		return model.PublishResultOut{}, a.done("PublishResult", Classify("PublishResult", err))
+	}
+	return out, a.done("PublishResult", nil)
+}
+
 func (a *Activities) Escalate(ctx context.Context, in model.EscalateIn) (string, error) {
 	diag, err := toStruct(in.Diagnosis)
 	if err != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/adapters"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 )
 
@@ -18,8 +19,17 @@ type Config struct {
 	MetricsPort   int
 	HookPort      int
 	HookPublicURL string // URL of the hook endpoint as seen from inside the sandbox (via the egress proxy)
-	RunnerID      string
-	Version       string
+	// Model relay (internal/relay): gateway URL for minting session tokens (host side), the harness service token, and
+	// the gateway URL as seen from inside the sandbox. All three set ⇒ agent CLIs call models through the gateway.
+	ModelGatewayURL, ModelGatewayToken, ModelRelayPublicURL string
+	// AdapterPrices (MSN_HARNESS_CLAUDE_PRICE="in,cached_in,out" USD per 1M tokens): cost of relayed Claude Code turns
+	// at the real provider's price instead of the CLI's Anthropic list price.
+	AdapterPrices map[string]adapters.ModelPrice
+	// NativeApprovalWait (MSN_HARNESS_NATIVE_APPROVAL_WAIT, e.g. 10m): native pre-tool hooks wait inline this long for
+	// an Inbox approval before pausing the session (the image's PreToolUse hook timeout must be longer).
+	NativeApprovalWait time.Duration
+	RunnerID           string
+	Version            string
 
 	DatabaseURL string // empty or "memory" ⇒ in-memory store (dev/test only)
 
@@ -115,6 +125,9 @@ func ParseImage(s string) (sandbox.ImageRef, error) {
 func Load() (*Config, error) {
 	c := &Config{
 		HookPublicURL:        env("MSN_HARNESS_HOOK_PUBLIC_URL", "http://host.docker.internal:8461"),
+		ModelGatewayURL:      env("MSN_HARNESS_MODEL_GATEWAY_URL", ""),
+		ModelGatewayToken:    env("MSN_HARNESS_MODEL_GATEWAY_TOKEN", ""),
+		ModelRelayPublicURL:  env("MSN_HARNESS_MODEL_RELAY_URL", ""),
 		RunnerID:             env("MSN_HARNESS_RUNNER_ID", hostname()),
 		Version:              env("MSN_HARNESS_VERSION", "0.1.0"),
 		DatabaseURL:          env("MSN_DATABASE_URL", "postgresql://msn:msn_dev_password@localhost:15432/msn"),
@@ -178,6 +191,18 @@ func Load() (*Config, error) {
 		c.AllowedModels = strings.Split(m, ",")
 	}
 	c.DisabledHooks = SplitList(env("MSN_HARNESS_DISABLED_HOOKS", ""))
+	naw, err := envDur("MSN_HARNESS_NATIVE_APPROVAL_WAIT", 0)
+	if err != nil {
+		return nil, err
+	}
+	c.NativeApprovalWait = naw
+	if v := env("MSN_HARNESS_CLAUDE_PRICE", ""); v != "" {
+		var in, cached, out float64
+		if _, err := fmt.Sscanf(strings.ReplaceAll(v, ",", " "), "%g %g %g", &in, &cached, &out); err != nil {
+			return nil, fmt.Errorf("MSN_HARNESS_CLAUDE_PRICE: want \"in,cached_in,out\" USD per 1M tokens: %w", err)
+		}
+		c.AdapterPrices = map[string]adapters.ModelPrice{"claude-code": {InputPer1M: in, CachedInputPer1M: cached, OutputPer1M: out}}
+	}
 	for id := range sandbox.Profiles {
 		k := "MSN_HARNESS_IMAGE_" + strings.ToUpper(strings.ReplaceAll(string(id), "-", "_"))
 		if v := env(k, ""); v != "" {

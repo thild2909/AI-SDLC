@@ -25,29 +25,29 @@ export default async function Inbox({ searchParams }: { searchParams: Promise<Se
 
   return (
     <>
-      <header className="mb-6">
+      <header className="mb-5">
         <h1>Inbox</h1>
-        <p className="muted mt-1 max-w-[68ch] text-sm">
+        <p className="muted mt-1.5 max-w-[68ch] text-sm leading-6">
           {counts === null ? 'Questions, approvals and escalations the agents are waiting on.'
             : counts.total === 0 ? 'Nothing is waiting on people right now.'
-              : <>{counts.total}{more ? '+' : ''} decision{counts.total === 1 ? '' : 's'} waiting on people{counts.overdue ? <>, <span className="text-red-700 dark:text-red-400">{counts.overdue} overdue</span></> : null}. Every decision is recorded in the audit trail.</>}
+              : <>{counts.total}{more ? '+' : ''} decision{counts.total === 1 ? '' : 's'} waiting on people{counts.overdue ? <>, <span className="font-medium text-red-700 dark:text-red-400">{counts.overdue} overdue</span></> : null}. Every decision is recorded in the audit trail.</>}
         </p>
       </header>
 
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-line dark:border-line-dark">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-line dark:border-line-dark">
         <nav aria-label="Kind" className="-mb-px flex gap-1 overflow-x-auto overflow-y-hidden pb-px">
           <Link href={href({ kind: undefined })} aria-current={!kind ? 'page' : undefined} className="tab">All</Link>
           {INBOX_KINDS.map((k) => (
             <Link key={k} href={href({ kind: k })} aria-current={kind === k ? 'page' : undefined} className="tab">
               {KIND_PLURAL[k]}
-              {counts && counts.byKind[k] ? <span className="text-xs text-zinc-400 tabular-nums dark:text-zinc-500">{counts.byKind[k]}</span> : null}
+              {counts && counts.byKind[k] ? <span className="count">{counts.byKind[k]}</span> : null}
             </Link>
           ))}
         </nav>
-        <nav aria-label="Status" className="flex gap-3 pb-2 text-sm">
+        <nav aria-label="Status" className="mb-2 flex max-w-full gap-0.5 overflow-x-auto rounded-lg bg-zinc-100 p-0.5 dark:bg-sidebar-dark">
           {INBOX_STATUSES.map((s) => (
             <Link key={s} href={href({ status: s === 'open' ? undefined : s })} aria-current={status === s ? 'page' : undefined}
-              className={`no-underline hover:underline ${status === s ? 'font-medium text-ink dark:text-white' : 'text-zinc-500 dark:text-zinc-400'}`}>{STATUS_LABEL[s]}</Link>
+              className="pill !rounded-md !px-2.5 !py-1 text-[13px]">{STATUS_LABEL[s]}</Link>
           ))}
         </nav>
       </div>

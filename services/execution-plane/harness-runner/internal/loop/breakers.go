@@ -139,6 +139,9 @@ type BudgetState struct {
 	Limits     BudgetLimits `json:"limits"`
 	Usage      BudgetUsage  `json:"usage"`
 	Asked      []string     `json:"asked"`
+	// Raised: dimensions an extension was requested for since their last extension (an exhausted dimension of a
+	// native CLI is asked once before it escalates).
+	Raised     []string     `json:"raised,omitempty"`
 	PriorWall  int64        `json:"prior_wall"`
 	SegStarted time.Time    `json:"seg_started"`
 }
@@ -174,7 +177,7 @@ func NewBudget(l BudgetLimits, now time.Time, askPct float64) *Budget {
 // RestoreBudget continues a checkpointed budget; wall-clock carries over, the new segment starts now.
 func RestoreBudget(s BudgetState, now time.Time, askPct float64) *Budget {
 	b := NewBudget(s.Limits, now, askPct)
-	b.State.Usage, b.State.Asked = s.Usage, append([]string{}, s.Asked...)
+	b.State.Usage, b.State.Asked, b.State.Raised = s.Usage, append([]string{}, s.Asked...), append([]string(nil), s.Raised...)
 	b.State.PriorWall = s.Usage.WallClockSec
 	return b
 }
@@ -245,6 +248,23 @@ func (b *Budget) Status() BudgetStatus {
 	return ask
 }
 
+// Raised reports whether an extension was requested for d since its last extension.
+func (b *Budget) Raised(d string) bool {
+	for _, x := range b.State.Raised {
+		if x == d {
+			return true
+		}
+	}
+	return false
+}
+
+// MarkRaised records an extension request for d.
+func (b *Budget) MarkRaised(d string) {
+	if !b.Raised(d) {
+		b.State.Raised = append(b.State.Raised, d)
+	}
+}
+
 // MarkAsked records that the dimension was resolved for this threshold.
 func (b *Budget) MarkAsked(d string) {
 	if !b.asked(d) {
@@ -275,4 +295,11 @@ func (b *Budget) Extend(d string, factor float64) {
 		}
 	}
 	b.State.Asked = append([]string{}, keep...)
+	var raised []string
+	for _, x := range b.State.Raised {
+		if x != d {
+			raised = append(raised, x)
+		}
+	}
+	b.State.Raised = raised
 }

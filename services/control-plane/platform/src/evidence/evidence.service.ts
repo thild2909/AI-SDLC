@@ -22,6 +22,8 @@ import type { EvidenceInputLike } from '../common/contracts.js';
 /** What the evidence module needs to know about a task / work item (provided by the work module). */
 export interface EvidenceSubjectContext {
   taskId?: string; workItemId: string; projectId: string; tier: RiskTier;
+  /** Agent role of the task (read-only roles skip G2/G3/G4/GD, gates.ts READ_ONLY_ROLES). */
+  role?: string;
   specId?: string; specVersion?: number; acceptanceCriteria: AcceptanceCriterion[];
   ambiguityScore?: number; blockingOpenQuestions: number;
   /** Spec held by the AI service (Go orchestrator flow); ACs come from the task's acceptance refs. */
@@ -31,7 +33,7 @@ export interface EvidenceContextResolver {
   forTask(tenantId: string, taskId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   forWorkItem(tenantId: string, workItemId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   /** Optional: tasks of the work item's plan (pre-production G6 for tiers that do not require production proof). */
-  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; status: string }[]>;
+  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; status: string; role?: string }[]>;
 }
 
 /** Check ids used by the harness (`lint`, `unit`, `unit:AC-1`, `unit_tests`, …) → evidence method (proof level table). */
@@ -174,7 +176,28 @@ export class EvidenceService {
   unknowns(tenantId: string, q: { taskId?: string; workItemId?: string }) { return this.repo.runInTx(tenantId, (ctx) => this.repo.listUnknowns(ctx, q)); }
 
   // ------------------------------------------------------------ gates
+  /**
+   * Spec held by the AI service and a task planned without `acceptance_refs`: the harness contract then covers ALL
+   * acceptance criteria of the spec (and runs `unit:<AC>` for each), so the task's G3 must as well — otherwise it had
+   * zero ACs ("no acceptance criteria", blocked forever) and no per-AC check could be bound. The ACs come from the work
+   * item's latest `spec_replay` evidence (params.acceptance: AC ids or {ac_id|acId|id} objects).
+   */
+  private async withExternalAcFallback(ctx: TxContext, s: EvidenceSubjectContext): Promise<EvidenceSubjectContext> {
+    if (!s.taskId || !s.externalSpec || s.acceptanceCriteria.length) return s;
+    const b = await this.repo.listBindings(ctx, { targetKind: TargetKind.WORK_ITEM, targetId: s.workItemId });
+    const ev = (await this.repo.getEvidenceMany(ctx, [...new Set(b.map((x) => x.evidenceId))])).filter((e) => e.method === 'spec_replay');
+    if (!ev.length) return s;
+    const latest = await this.repo.latestVersions(ctx, ev.map((e) => e.lineageKey));
+    const replay = ev.filter((e) => e.evidenceVersion >= (latest[e.lineageKey] ?? 0)).sort((a, z) => a.createdAt.localeCompare(z.createdAt)).pop();
+    const raw = Array.isArray(replay?.params.acceptance) ? (replay!.params.acceptance as unknown[]) : [];
+    const ids = [...new Set(raw.map((a) => (typeof a === 'string' ? a : a && typeof a === 'object' ? String((a as Record<string, unknown>).ac_id ?? (a as Record<string, unknown>).acId ?? (a as Record<string, unknown>).id ?? '') : '')).filter(Boolean))];
+    if (!ids.length) return s;
+    s.acceptanceCriteria = ids.map((acId) => ({ acId, statement: acId, verificationMethods: ['unit_test'], minProofLevel: 'P0' }) as AcceptanceCriterion);
+    return s;
+  }
+
   private async loadSubject(ctx: TxContext, s: EvidenceSubjectContext) {
+    await this.withExternalAcFallback(ctx, s);
     const acTargets = s.specId ? s.acceptanceCriteria.map((a) => qualifyAc(s.specId!, a.acId)) : [];
     const subjectB = s.taskId
       ? await this.repo.listBindings(ctx, { targetKind: TargetKind.TASK, targetId: s.taskId, includeWithdrawn: true })
@@ -212,7 +235,7 @@ export class EvidenceService {
       const subject = scope.taskId ? await this.contexts.forTask(tenantId, scope.taskId, ctx) : scope.workItemId ? await this.contexts.forWorkItem(tenantId, scope.workItemId, ctx) : undefined;
       if (!subject) throw new PlatformError('BAD_INPUT', 'task_id or work_item_id required');
       const tier = opts.tier ?? subject.tier;
-      const gates = opts.gates?.length ? [...new Set(opts.gates)] : subject.taskId ? taskGates(tier) : workItemGates(tier);
+      const gates = opts.gates?.length ? [...new Set(opts.gates)] : subject.taskId ? taskGates(tier, subject.role) : workItemGates(tier);
       const loaded = await this.loadSubject(ctx, subject);
       const unknowns = await this.repo.listUnknowns(ctx, subject.taskId ? { taskId: subject.taskId } : { workItemId: subject.workItemId });
       const approvals = await this.repo.listApprovals(ctx, { ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId });
@@ -231,6 +254,12 @@ export class EvidenceService {
         subject.blockingOpenQuestions = Number(replay.params.blocking_open_questions ?? 0);
       }
       const ambiguityScore = subject.ambiguityScore ?? (measured ? Number(measured.params.score) : replay && typeof replay.params.ambiguity_score === 'number' ? replay.params.ambiguity_score : undefined);
+      // Each spec draft records its own spec_replay evidence (params include the spec version, so every draft is its own
+      // lineage and never goes stale): only the LATEST replay speaks for the spec — earlier failed drafts are superseded.
+      // Counting all of them made G1 unpassable after the first failed replay.
+      const replays = loaded.evidence.filter((e) => e.method === 'spec_replay').sort((x, z) => x.createdAt.localeCompare(z.createdAt));
+      const latestReplay = replays[replays.length - 1];
+      const gateEvidence = latestReplay ? loaded.evidence.filter((e) => e.method !== 'spec_replay' || e.evidenceId === latestReplay.evidenceId) : loaded.evidence;
       const results: GateResult[] = [];
       for (const gate of gates) {
         const gateStart = Date.now();
@@ -240,7 +269,7 @@ export class EvidenceService {
         const ev = evaluateGate({
           gateResultId: newId('gr'), tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, gate, tier,
           acceptanceCriteria: subject.acceptanceCriteria, ...(subject.specId ? { acTarget: (a: string) => qualifyAc(subject.specId!, a) } : {}),
-          evidence: loaded.evidence, bindings: loaded.scoped, latestVersions: loaded.latestVersions, unknowns, approvals, now,
+          evidence: gateEvidence, bindings: loaded.scoped, latestVersions: loaded.latestVersions, unknowns, approvals, now,
           ...(securityFindings.length ? { securityFindings } : {}), ...(waiverId ? { waiver: { approvalId: waiverId } } : {}),
           spec: { ...(ambiguityScore !== undefined ? { ambiguityScore } : {}), blockingOpenQuestions: subject.blockingOpenQuestions },
           ...(opts.requirements?.[gate] ? { requirements: opts.requirements[gate] } : external && gate === 'G1' ? { requirements: { requiredMethods: ['spec_replay'] } } : {}),
@@ -275,7 +304,7 @@ export class EvidenceService {
       if (t.status !== 'completed') { blocked = true; reasons.push(`BLOCK task ${t.taskId} is ${t.status}`); continue; }
       const latest = new Map<Gate, GateResult>();
       for (const g of await this.repo.listGateResults(ctx, { taskId: t.taskId })) latest.set(g.gate, g);
-      for (const g of taskGates(tier)) {
+      for (const g of taskGates(tier, t.role)) {
         const r = latest.get(g);
         if (!r) { blocked = true; reasons.push(`BLOCK task ${t.taskId} gate ${g} not evaluated`); continue; }
         if (r.status === 'failed') { failed = true; reasons.push(`FAIL task ${t.taskId} gate ${g} failed`); }
@@ -284,7 +313,7 @@ export class EvidenceService {
       }
     }
     const status = failed ? 'failed' : blocked ? 'blocked' : 'passed';
-    if (status === 'passed') reasons.push(`pre-production done: ${tasks.length} task(s) completed with passing ${taskGates(tier).join('/')} (tier ${tier} does not require production proof)`);
+    if (status === 'passed') reasons.push(`pre-production done: ${tasks.length} task(s) completed with passing ${taskGates(tier).join('/')} (read-only roles: without G2/G3/G4/GD) (tier ${tier} does not require production proof)`);
     return { status, evidenceIds: [...evidenceIds].sort(), reasons };
   }
 
@@ -310,14 +339,17 @@ export class EvidenceService {
   }
 
   /** Task subject (tier, spec id, ACs) — used to bind harness evidence to spec-qualified ACs. */
-  subjectForTask(tenantId: string, taskId: string) { return this.contexts.forTask(tenantId, taskId); }
+  /** Task subject incl. the external-spec AC fallback (withExternalAcFallback): the same ACs G3 evaluates. */
+  subjectForTask(tenantId: string, taskId: string) {
+    return this.repo.runInTx(tenantId, async (ctx) => this.withExternalAcFallback(ctx, await this.contexts.forTask(tenantId, taskId, ctx)));
+  }
 
   /** Latest stored result per tier-required gate (what the orchestrator's completion request must match). */
   private async summaryFrom(ctx: TxContext, subject: EvidenceSubjectContext, tier: RiskTier): Promise<GateSummary> {
     const stored = subject.taskId ? await this.repo.listGateResults(ctx, { taskId: subject.taskId }) : await this.repo.listGateResults(ctx, { workItemId: subject.workItemId, taskless: true });
     const latest = new Map<Gate, GateResult>();
     for (const g of stored) latest.set(g.gate, g);
-    return { requiredGates: subject.taskId ? taskGates(tier) : workItemGates(tier), results: [...latest.values()].map((r) => ({ gate: r.gate, status: r.status, gateResultId: r.gateResultId, ...(r.waiverApprovalId ? { waiverApprovalId: r.waiverApprovalId } : {}) })) };
+    return { requiredGates: subject.taskId ? taskGates(tier, subject.role) : workItemGates(tier), results: [...latest.values()].map((r) => ({ gate: r.gate, status: r.status, gateResultId: r.gateResultId, ...(r.waiverApprovalId ? { waiverApprovalId: r.waiverApprovalId } : {}) })) };
   }
 
   /** Current gate summary for a task (after staleness refresh) — used to justify `completed`. */

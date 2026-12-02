@@ -12,7 +12,7 @@ from msn_ai.core.vocabulary import AUTONOMY_TO_PB, DECIDED_TO_PB, RISK_TO_PB, Au
 from msn_ai.decision.profiles import cap_autonomy
 
 from .convert import plan_to_pb, qa_from_pb, question_to_pb, spec_from_pb, spec_to_pb, tier_from_pb
-from .engine import ProductIntelligence
+from .engine import CURRENT_TENANT, ProductIntelligence
 from .spec import SpecBlocked
 
 
@@ -24,6 +24,7 @@ def _abort(context: grpc.ServicerContext, code: grpc.StatusCode, msg: str) -> No
 def _tenant(scope: common_pb2.TenantScope, context: grpc.ServicerContext) -> str:
     if not scope.tenant_id:
         _abort(context, grpc.StatusCode.INVALID_ARGUMENT, "scope.tenant_id is required")
+    CURRENT_TENANT.set(str(scope.tenant_id))  # every handler calls this first: DSPy programs run under this tenant
     return str(scope.tenant_id)
 
 
@@ -70,6 +71,12 @@ class IntelligenceServicer(ai_pb2_grpc.IntelligenceServiceServicer):
             spec = self.engine.draft_spec(request.request, qa_from_pb(request.answered), tier)
         except SpecBlocked as exc:
             _abort(context, grpc.StatusCode.FAILED_PRECONDITION, f"BLOCKED_SPEC: {exc}")
+        import logging
+        blocking = [q for q in spec.open_questions if q.blocking]
+        logging.getLogger("msn_ai.product").info(
+            "DraftSpec tier=%s answered=%d acs=%d behaviours=%d blocking_oqs=%d %s", tier.value, len(request.answered),
+            len(spec.acceptance), len(spec.behaviours), len(blocking),
+            [(q.dimension.value if q.dimension else None, q.text[:60]) for q in blocking[:6]])
         return spec_to_pb(spec)
 
     def PlanWork(self, request: ai_pb2.PlanWorkRequest, context: grpc.ServicerContext) -> ai_pb2.WorkPlan:

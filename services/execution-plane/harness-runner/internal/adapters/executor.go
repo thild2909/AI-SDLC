@@ -24,6 +24,9 @@ const (
 	EvSubagentCompleted  EventType = "subagent_completed"
 	EvNeedsInput         EventType = "needs_input"
 	EvCompletionClaim    EventType = "completion_claim"
+	// EvCompletionInvalid: a <msn:completion> marker was found but could not be parsed (Message says why). It is
+	// not a claim; the harness tells the agent.
+	EvCompletionInvalid EventType = "completion_invalid"
 	EvUsage              EventType = "usage"
 	EvTurnComplete       EventType = "turn_complete"
 	EvTurnCancelled      EventType = "turn_cancelled"

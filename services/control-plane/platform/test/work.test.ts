@@ -69,6 +69,22 @@ describe('leases + fencing tokens', () => {
     await expect(w.workflows.transitionTask(w.tenantId, w.impl.taskId, 'running', { actor: { kind: 'harness', id: 'h' }, fencingToken: first.lease.fencingToken })).rejects.toMatchObject({ code: 'BAD_INPUT' });
     await w.workflows.transitionTask(w.tenantId, w.impl.taskId, 'running', { actor: { kind: 'harness', id: 'h' }, fencingToken: second.lease.fencingToken });
   });
+  it('after an outage the lease owner can still move its task out of execution with its own expired token', async () => {
+    const w = await workWorld();
+    const first = await w.workflows.claimTask(w.tenantId, w.impl.taskId, 'orch-1', 1000);
+    w.clock.advance(10_000); // lease expired (runner / orchestrator unreachable)
+    const token = first.lease.fencingToken;
+    // results from a dead lease are still refused …
+    await expect(w.workflows.transitionTask(w.tenantId, w.impl.taskId, 'running', { actor: orch, fencingToken: token })).rejects.toMatchObject({ code: 'STALE_FENCING_TOKEN' });
+    await expect(w.workflows.transitionTask(w.tenantId, w.impl.taskId, 'recovering', { actor: { kind: 'harness', id: 'h' }, fencingToken: token, reason: 'lease_expired' })).rejects.toBeDefined();
+    // … but recovery with the current (expired) token works and frees the task for a new lease with a larger token
+    const rec = await w.workflows.transitionTask(w.tenantId, w.impl.taskId, 'recovering', { actor: orch, fencingToken: token, reason: 'lease_expired' });
+    expect(rec.status).toBe('recovering');
+    const again = await w.workflows.claimTask(w.tenantId, w.impl.taskId, 'orch-1');
+    expect(again.lease.fencingToken).toBeGreaterThan(token);
+    // a superseded token stays refused, even for leaving execution
+    await expect(w.workflows.transitionTask(w.tenantId, w.impl.taskId, 'cancelled', { actor: orch, fencingToken: token, reason: 'cancelled' })).rejects.toMatchObject({ code: 'STALE_FENCING_TOKEN' });
+  });
   it('harness writes must carry the current fencing token', async () => {
     const w = await workWorld();
     const lease = await toVerifying(w);
