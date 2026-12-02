@@ -164,7 +164,8 @@ export function useThreads(owner: string) {
 export interface RecentThread { id: string; title: string; updatedAt: number; streaming: boolean; projectId?: string | undefined }
 
 /** Read-only view of the owner's conversations for the sidebar's Recents (same localStorage store as useThreads). */
-export function useRecentThreads(owner: string | null, limit = 50) {
+/** `limit` defaults to everything this browser keeps (MAX_THREADS), so a project's older chats are never cut from its folder / page. */
+export function useRecentThreads(owner: string | null, limit = MAX_THREADS) {
   const [items, setItems] = useState<RecentThread[]>([]);
   useEffect(() => {
     if (!owner) { setItems([]); return; }

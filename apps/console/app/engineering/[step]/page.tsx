@@ -33,7 +33,8 @@ export default async function EngineeringStepPage({ params, searchParams }: { pa
 
   const now = items.filter((w) => { const s = stepState(w.status, step.step); return s === 'current' || s === 'waiting'; });
   const through = items.filter((w) => stepState(w.status, step.step) === 'done');
-  const stopped = items.filter((w) => stepState(w.status, step.step) === 'stopped' && step.step === 7); // rolled back
+  // cancelled / rejected are 'stopped' too, but only a rollback belongs to step 7
+  const stopped = step.step === 7 ? items.filter((w) => w.status === 'rolled_back') : [];
   const lists = { step, now, through, stopped, projectName, showProject: !projectId };
 
   return (

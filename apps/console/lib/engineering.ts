@@ -175,8 +175,9 @@ export function stepState(status: string, step: number): StepState {
 export const currentSteps = (status: string): readonly number[] => (status === 'rejected' || status === 'cancelled' ? [] : CURRENT[status] ?? []);
 
 /** Where a step's records of one work item are read (the platform deliverables view; step 8 lives in Monitoring). */
-export function recordsHref(workItemId: string, step: EngineeringStep, kind?: string): string {
-  if (step.step === 8) return `/monitoring`;
+export function recordsHref(workItemId: string, step: EngineeringStep, kind?: string, projectId?: string): string {
+  // Incidents are per project / environment, not per work item: open Monitoring on the work item's project.
+  if (step.step === 8) return `/monitoring${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`;
   const k = kind ?? step.deliverables[0]?.kind;
   return `/work/${encodeURIComponent(workItemId)}/deliverables${k ? `?kind=${encodeURIComponent(k)}` : ''}`;
 }

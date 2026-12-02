@@ -36,6 +36,7 @@ describe('step state from the work item status', () => {
   it('links a step to its records', () => {
     expect(recordsHref('wi_1', ENGINEERING_STEPS[2]!, 'database_erd')).toBe('/work/wi_1/deliverables?kind=database_erd');
     expect(recordsHref('wi_1', ENGINEERING_STEPS[7]!)).toBe('/monitoring');
+    expect(recordsHref('wi_1', ENGINEERING_STEPS[7]!, undefined, 'p 1')).toBe('/monitoring?projectId=p%201');
   });
 });
 

@@ -10,7 +10,8 @@ export async function loadSdlc(projectId?: string) {
   const client = await api();
   const [projects, work] = await Promise.all([
     settle(client.projects.list.query()),
-    settle(client.workItems.list.query({ limit: SDLC_SAMPLE, ...(projectId ? { projectId } : {}) })),
+    // Stories only: epics / features are backlog containers (their page redirects to /backlog) and would crowd the sample.
+    settle(client.workItems.list.query({ limit: SDLC_SAMPLE, level: 'story', ...(projectId ? { projectId } : {}) })),
   ]);
   const items = work.ok ? [...work.data.items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) : [];
   const counts = new Map<number, { now: number; waiting: number }>(ENGINEERING_STEPS.map((s) => [s.step, { now: 0, waiting: 0 }]));

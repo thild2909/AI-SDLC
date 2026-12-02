@@ -90,7 +90,7 @@ function Matrix({ items, projectId, projectName, readiness }: MatrixProps & { re
                 return (
                   <td key={s.slug} className="px-1 py-2.5 text-center">
                     {st === 'pending' && !r?.ready ? <span className="inline-grid place-items-center p-1.5"><StateGlyph state={st} /></span> : (
-                      <Link href={recordsHref(w.workItemId, s)} title={label} aria-label={label}
+                      <Link href={recordsHref(w.workItemId, s, undefined, w.projectId)} title={label} aria-label={label}
                         className="inline-flex min-h-9 flex-col items-center justify-center gap-0.5 rounded-md px-1.5 py-1 no-underline hover:bg-hover dark:hover:bg-hover-dark">
                         <StateGlyph state={st} />
                         <RecordCount ready={r?.ready} total={r?.total} state={st} loading={loading} />
