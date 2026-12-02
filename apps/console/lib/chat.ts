@@ -147,7 +147,7 @@ export type ProposedAction =
   | { kind: 'resolve_escalation'; input: { inboxItemId: string; reason: string; options: { id: string; label: string }[]; recommended: string | null } };
 
 /** A question the assistant asks the user in the chat; the answers come back as the next message and the turn continues. */
-export interface AskQuestion { id: string; text: string; options?: string[] | undefined; allowOther?: boolean | undefined }
+export interface AskQuestion { id: string; text: string; why?: string | undefined; options?: string[] | undefined; allowOther?: boolean | undefined }
 
 /** Planning: the agent's step list for the user's goal (replaced wholesale on every update_plan call). */
 export type PlanStepStatus = 'pending' | 'in_progress' | 'done' | 'blocked' | 'skipped';

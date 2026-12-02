@@ -48,7 +48,7 @@ def qa_from_pb(items: Iterable[ai_pb2.QA]) -> list[QA]:
 
 def question_to_pb(q: ClarifyQuestion) -> ai_pb2.Question:
     return ai_pb2.Question(question_id=q.question_id, text=q.text, options=list(q.options), recommended=q.recommended,
-                           dimension=q.dimension.value, blocking=q.blocking)
+                           dimension=q.dimension.value, blocking=q.blocking, rationale=q.rationale)
 
 
 def open_question_to_pb(q: OpenQuestion) -> ai_pb2.Question:
@@ -113,7 +113,7 @@ def plan_to_pb(p: WorkPlan) -> ai_pb2.WorkPlan:
         tasks=[ai_pb2.PlannedTask(id=t.id, role=ROLE_TO_PB[t.role], title=t.title, depends_on=t.depends_on,
                                   side_effect_class=SE_TO_PB[t.side_effect_class], acceptance_refs=t.acceptance_refs,
                                   ownership_paths=t.ownership_paths, output_contract=t.output_contract,
-                                  budget=budget_to_pb(t.budget)) for t in p.tasks],
+                                  description=t.description, budget=budget_to_pb(t.budget)) for t in p.tasks],
         consensus_required=p.consensus_required, consensus_notes=notes, plan_hash=p.plan_hash or p.compute_hash(),
     )
 
@@ -138,7 +138,7 @@ def plan_from_pb(p: ai_pb2.WorkPlan) -> WorkPlan:
         id=t.id, role=ROLE_FROM_PB.get(t.role, AgentRole.DEVELOPER), title=t.title or t.id,
         depends_on=list(t.depends_on), side_effect_class=SE_FROM_PB.get(t.side_effect_class, SideEffect.SE1),
         acceptance_refs=list(t.acceptance_refs), ownership_paths=list(t.ownership_paths),
-        output_contract=t.output_contract,
+        output_contract=t.output_contract, description=t.description,
         budget=TaskBudget(tokens=t.budget.tokens, usd=t.budget.usd, wall_clock_sec=t.budget.wall_clock_sec,
                           tool_calls=t.budget.tool_calls, repair_loops=t.budget.repair_loops),
     ) for t in p.tasks]

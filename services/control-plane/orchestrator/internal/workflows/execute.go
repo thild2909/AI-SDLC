@@ -423,6 +423,9 @@ func (s *lifecycle) askAndWait(ctx workflow.Context, taskID, platformID, text st
 	}
 	s.seq++
 	q := model.Question{QuestionID: fmt.Sprintf("graph-%s-%d", taskID, s.seq), Text: text, Blocking: true, Dimension: "graph_interrupt"}
+	if pt, ok := s.plan.Task(taskID); ok && pt.Title != "" {
+		q.Rationale = fmt.Sprintf("The %s agent paused while working on task \"%s\" and needs this answer to continue.", pt.Role, pt.Title)
+	}
 	var asked []model.AskedQuestion
 	if err := workflow.ExecuteActivity(platformCtx(ctx), a.AskQuestions, model.AskIn{Scope: s.in.Scope, WorkItemID: s.in.WorkItemID, TaskID: platformID, Questions: []model.Question{q}, SLAMinutes: domain.Profile(s.tier).InboxSLAMinutes}).Get(ctx, &asked); err != nil {
 		return nil, err
@@ -466,6 +469,7 @@ func (s *lifecycle) decideNeedsInput(ctx workflow.Context, t *domain.TaskState, 
 		}
 		inbox, err = s.requestApproval(ctx, "task:"+t.PlatformID, se, t.PlatformID, map[string]any{
 			"task_id": t.PlatformID, "plan_task_id": t.ID, "role": pt.Role, "title": pt.Title, "reason": question, "tier": string(s.tier),
+			"description": pt.Description,
 		})
 		if err != nil {
 			return nil, err

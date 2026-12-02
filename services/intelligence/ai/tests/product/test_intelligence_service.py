@@ -48,6 +48,7 @@ def test_clarify(stub: ai_pb2_grpc.IntelligenceServiceStub) -> None:
     r = stub.Clarify(ai_pb2.ClarifyRequest(scope=SCOPE, request=VAGUE_REQUEST, tier=cpb.RISK_TIER_T1))
     assert not r.ready_for_spec and 0 < len(r.questions) <= 4 and r.threshold == pytest.approx(0.4)
     assert all(q.recommended in q.options for q in r.questions)
+    assert all(q.rationale for q in r.questions)  # every question says why it is asked (shown to the human)
     ok = stub.Clarify(ai_pb2.ClarifyRequest(scope=SCOPE, request=CLEAR_REQUEST, tier=cpb.RISK_TIER_T2))
     assert ok.ready_for_spec and not ok.questions
 
@@ -60,6 +61,7 @@ def test_draft_plan_replay_pipeline(stub: ai_pb2_grpc.IntelligenceServiceStub) -
     plan = stub.PlanWork(ai_pb2.PlanWorkRequest(scope=SCOPE, work_item_id="WI-1", spec=spec, tier=cpb.RISK_TIER_T3))
     assert plan.consensus_required and plan.plan_hash and plan.consensus_notes[0] == "risk_tier=T3"
     assert plan.tasks[0].role == cpb.AGENT_ROLE_ARCHITECT and plan.tasks[0].output_contract
+    assert all("Done when" in t.description for t in plan.tasks)  # every task carries what / why / done when
     replay = stub.ReplaySpec(ai_pb2.ReplaySpecRequest(scope=SCOPE, spec=spec))
     assert replay.score >= 0.8
 

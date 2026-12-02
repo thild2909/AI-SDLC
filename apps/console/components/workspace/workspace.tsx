@@ -915,7 +915,7 @@ function ProposalCard({ p, onDecide, onRetry, onAskAgain }: { p: Proposal; onDec
       </div>
       {p.rationale ? <p className="muted mb-2 text-xs">{p.rationale}</p> : null}
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg bg-zinc-50 p-2.5 text-xs dark:bg-white/[0.02]">
-        {fields.map(([k, v]) => <div key={k} className="contents"><dt className="muted">{k}</dt><dd className="line-clamp-4 break-words">{v}</dd></div>)}
+        {fields.map(([k, v]) => <div key={k} className="contents"><dt className="muted">{k}</dt><dd className={k === 'Description' ? 'max-h-60 overflow-y-auto whitespace-pre-line break-words' : 'line-clamp-4 break-words'}>{v}</dd></div>)}
       </dl>
       {p.state === 'pending' ? (
         <div className="mt-3 flex flex-wrap gap-2">

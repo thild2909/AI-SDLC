@@ -384,20 +384,22 @@ class MergeResultPullRequestResponse(_message.Message):
     def __init__(self, merged: _Optional[bool] = ..., already_merged: _Optional[bool] = ..., sha: _Optional[str] = ..., merged_at: _Optional[str] = ..., merge_method: _Optional[str] = ..., skipped: _Optional[bool] = ..., reason: _Optional[str] = ..., conflict: _Optional[bool] = ..., number: _Optional[int] = ..., url: _Optional[str] = ..., repo: _Optional[str] = ...) -> None: ...
 
 class AskRequest(_message.Message):
-    __slots__ = ("scope", "task_id", "question", "options", "recommended", "sla_minutes")
+    __slots__ = ("scope", "task_id", "question", "options", "recommended", "sla_minutes", "context")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
     TASK_ID_FIELD_NUMBER: _ClassVar[int]
     QUESTION_FIELD_NUMBER: _ClassVar[int]
     OPTIONS_FIELD_NUMBER: _ClassVar[int]
     RECOMMENDED_FIELD_NUMBER: _ClassVar[int]
     SLA_MINUTES_FIELD_NUMBER: _ClassVar[int]
+    CONTEXT_FIELD_NUMBER: _ClassVar[int]
     scope: _common_pb2.TenantScope
     task_id: str
     question: str
     options: _containers.RepeatedScalarFieldContainer[str]
     recommended: str
     sla_minutes: int
-    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., task_id: _Optional[str] = ..., question: _Optional[str] = ..., options: _Optional[_Iterable[str]] = ..., recommended: _Optional[str] = ..., sla_minutes: _Optional[int] = ...) -> None: ...
+    context: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., task_id: _Optional[str] = ..., question: _Optional[str] = ..., options: _Optional[_Iterable[str]] = ..., recommended: _Optional[str] = ..., sla_minutes: _Optional[int] = ..., context: _Optional[str] = ...) -> None: ...
 
 class ApprovalRequest(_message.Message):
     __slots__ = ("scope", "task_id", "work_item_id", "action", "side_effect_class", "package", "sla_minutes")

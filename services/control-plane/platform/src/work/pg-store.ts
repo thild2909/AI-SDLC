@@ -40,7 +40,7 @@ const toWorkflow = (r: Row): WorkflowRecord => ({
   descriptor: json<WorkflowDescriptor>(r.descriptor), profileHash: String(r.profile_hash), temporalWorkflowId: String(r.temporal_workflow_id), status: r.status as WorkflowStatus,
   createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
 });
-interface ContractJson { contract?: unknown; outputContract?: string; acceptanceRefs?: string[] }
+interface ContractJson { contract?: unknown; outputContract?: string; acceptanceRefs?: string[]; description?: string }
 const toTask = (r: Row, deps: string[]): TaskRecord => {
   const extra = json<ContractJson | null>(r.contract) ?? {};
   const t: TaskRecord = {
@@ -53,6 +53,7 @@ const toTask = (r: Row, deps: string[]): TaskRecord => {
   if (r.role) t.role = String(r.role);
   if (extra.contract !== undefined && extra.contract !== null) t.contract = extra.contract;
   if (extra.outputContract) t.outputContract = extra.outputContract;
+  if (extra.description) t.description = extra.description;
   if (r.contract_hash) t.contractHash = String(r.contract_hash);
   if (r.proof_level) t.proofLevel = r.proof_level as TaskRecord['proofLevel'];
   const ft = optNum(r.fencing_token); if (ft !== undefined) t.fencingToken = ft;
@@ -175,7 +176,7 @@ export class PgWorkStore implements WorkStore {
   async insertTasks(ctx: TxContext, tasks: TaskRecord[]) {
     const t = x(ctx);
     for (const k of tasks) {
-      const contract: ContractJson = { acceptanceRefs: k.acceptanceRefs, ...(k.outputContract ? { outputContract: k.outputContract } : {}), ...(k.contract !== undefined ? { contract: k.contract } : {}) };
+      const contract: ContractJson = { acceptanceRefs: k.acceptanceRefs, ...(k.outputContract ? { outputContract: k.outputContract } : {}), ...(k.description ? { description: k.description } : {}), ...(k.contract !== undefined ? { contract: k.contract } : {}) };
       await t.query(`INSERT INTO work.tasks (task_id, tenant_id, workflow_id, work_item_id, node_id, title, node_kind, role, side_effect_class, effect_policy, contract, contract_hash,
            status, verification_status, proof_level, attempt, max_attempts, budget, spent, ownership_paths, priority, blocked, fencing_token, gate_summary, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,

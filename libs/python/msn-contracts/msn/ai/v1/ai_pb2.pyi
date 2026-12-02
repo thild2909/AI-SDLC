@@ -271,20 +271,22 @@ class QA(_message.Message):
     def __init__(self, question_id: _Optional[str] = ..., question: _Optional[str] = ..., answer: _Optional[str] = ...) -> None: ...
 
 class Question(_message.Message):
-    __slots__ = ("question_id", "text", "options", "recommended", "dimension", "blocking")
+    __slots__ = ("question_id", "text", "options", "recommended", "dimension", "blocking", "rationale")
     QUESTION_ID_FIELD_NUMBER: _ClassVar[int]
     TEXT_FIELD_NUMBER: _ClassVar[int]
     OPTIONS_FIELD_NUMBER: _ClassVar[int]
     RECOMMENDED_FIELD_NUMBER: _ClassVar[int]
     DIMENSION_FIELD_NUMBER: _ClassVar[int]
     BLOCKING_FIELD_NUMBER: _ClassVar[int]
+    RATIONALE_FIELD_NUMBER: _ClassVar[int]
     question_id: str
     text: str
     options: _containers.RepeatedScalarFieldContainer[str]
     recommended: str
     dimension: str
     blocking: bool
-    def __init__(self, question_id: _Optional[str] = ..., text: _Optional[str] = ..., options: _Optional[_Iterable[str]] = ..., recommended: _Optional[str] = ..., dimension: _Optional[str] = ..., blocking: _Optional[bool] = ...) -> None: ...
+    rationale: str
+    def __init__(self, question_id: _Optional[str] = ..., text: _Optional[str] = ..., options: _Optional[_Iterable[str]] = ..., recommended: _Optional[str] = ..., dimension: _Optional[str] = ..., blocking: _Optional[bool] = ..., rationale: _Optional[str] = ...) -> None: ...
 
 class ClarifyResponse(_message.Message):
     __slots__ = ("ambiguity_score", "threshold", "questions", "ready_for_spec")
@@ -393,7 +395,7 @@ class PlanWorkRequest(_message.Message):
     def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., spec_id: _Optional[str] = ..., spec_version: _Optional[int] = ..., spec: _Optional[_Union[SpecDraft, _Mapping]] = ..., tier: _Optional[_Union[_common_pb2.RiskTier, str]] = ...) -> None: ...
 
 class PlannedTask(_message.Message):
-    __slots__ = ("id", "role", "title", "depends_on", "side_effect_class", "acceptance_refs", "ownership_paths", "output_contract", "budget")
+    __slots__ = ("id", "role", "title", "depends_on", "side_effect_class", "acceptance_refs", "ownership_paths", "output_contract", "budget", "description")
     ID_FIELD_NUMBER: _ClassVar[int]
     ROLE_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
@@ -403,6 +405,7 @@ class PlannedTask(_message.Message):
     OWNERSHIP_PATHS_FIELD_NUMBER: _ClassVar[int]
     OUTPUT_CONTRACT_FIELD_NUMBER: _ClassVar[int]
     BUDGET_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
     id: str
     role: _common_pb2.AgentRole
     title: str
@@ -412,7 +415,8 @@ class PlannedTask(_message.Message):
     ownership_paths: _containers.RepeatedScalarFieldContainer[str]
     output_contract: str
     budget: _common_pb2.Budget
-    def __init__(self, id: _Optional[str] = ..., role: _Optional[_Union[_common_pb2.AgentRole, str]] = ..., title: _Optional[str] = ..., depends_on: _Optional[_Iterable[str]] = ..., side_effect_class: _Optional[_Union[_common_pb2.SideEffectClass, str]] = ..., acceptance_refs: _Optional[_Iterable[str]] = ..., ownership_paths: _Optional[_Iterable[str]] = ..., output_contract: _Optional[str] = ..., budget: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ...) -> None: ...
+    description: str
+    def __init__(self, id: _Optional[str] = ..., role: _Optional[_Union[_common_pb2.AgentRole, str]] = ..., title: _Optional[str] = ..., depends_on: _Optional[_Iterable[str]] = ..., side_effect_class: _Optional[_Union[_common_pb2.SideEffectClass, str]] = ..., acceptance_refs: _Optional[_Iterable[str]] = ..., ownership_paths: _Optional[_Iterable[str]] = ..., output_contract: _Optional[str] = ..., budget: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ..., description: _Optional[str] = ...) -> None: ...
 
 class WorkPlan(_message.Message):
     __slots__ = ("tasks", "consensus_required", "consensus_notes", "plan_hash")

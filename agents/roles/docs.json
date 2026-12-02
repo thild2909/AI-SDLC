@@ -26,6 +26,7 @@
   "output_schema": "docs-change@1",
   "skills": [
     "technical-writing",
-    "docs-sync"
+    "docs-sync",
+    "humanizer"
   ]
 }

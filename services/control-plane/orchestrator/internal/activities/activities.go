@@ -127,7 +127,7 @@ func (a *Activities) AskQuestions(ctx context.Context, in model.AskIn) ([]model.
 	}
 	out := make([]model.AskedQuestion, 0, len(in.Questions))
 	for _, q := range in.Questions {
-		ref, err := a.C.Inbox.Ask(ctx, &platformv1.AskRequest{Scope: scopePB(in.Scope), TaskId: target, Question: q.Text, Options: q.Options, Recommended: q.Recommended, SlaMinutes: in.SLAMinutes})
+		ref, err := a.C.Inbox.Ask(ctx, &platformv1.AskRequest{Scope: scopePB(in.Scope), TaskId: target, Question: q.Text, Options: q.Options, Recommended: q.Recommended, SlaMinutes: in.SLAMinutes, Context: questionContext(q)})
 		if err != nil {
 			return nil, a.done("AskQuestions", Classify("AskQuestions", err))
 		}
@@ -245,7 +245,15 @@ func briefTopics(brief map[string]any) []string {
 
 // RequestApproval → InboxService.RequestApproval (2-person rule for SE4 is enforced by the platform).
 func (a *Activities) RequestApproval(ctx context.Context, in model.ApprovalIn) (string, error) {
-	pkg, err := toStruct(in.Package)
+	pkgMap := in.Package
+	if _, ok := pkgMap["summary"]; !ok { // the approver reads a sentence, not the action id ("plan:wi-…")
+		pkgMap = make(map[string]any, len(in.Package)+1)
+		for k, v := range in.Package {
+			pkgMap[k] = v
+		}
+		pkgMap["summary"] = approvalSummary(in.Action, string(in.SideEffect), in.Package)
+	}
+	pkg, err := toStruct(pkgMap)
 	if err != nil {
 		return "", a.done("RequestApproval", AppError("RequestApproval", commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, err.Error(), false, err))
 	}

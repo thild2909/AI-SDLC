@@ -120,7 +120,9 @@ service InboxService {
   rpc Escalate(EscalateRequest) returns (InboxItemRef);
   rpc RecordIntervention(google.protobuf.Struct) returns (msn.common.v1.Error);
 }
-message AskRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string question = 3; repeated string options = 4; string recommended = 5; int32 sla_minutes = 6; }
+message AskRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string question = 3; repeated string options = 4; string recommended = 5; int32 sla_minutes = 6;
+  string context = 7;  // why the question is asked / what the answer changes (shown above the question)
+}
 message ApprovalRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string work_item_id = 3; string action = 4; msn.common.v1.SideEffectClass side_effect_class = 5; google.protobuf.Struct package = 6; int32 sla_minutes = 7; }
 message EscalateRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; string reason = 3; google.protobuf.Struct diagnosis = 4; }
 message InboxItemRef { string inbox_item_id = 1; }

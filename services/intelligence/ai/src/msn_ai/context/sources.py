@@ -46,6 +46,22 @@ _POLICY_LINES: tuple[str, ...] = (
 )
 PLATFORM_POLICY = "\n".join(_POLICY_LINES)
 
+#: How every human-facing text is written (tasks, questions, specs, summaries, escalations). A condensed adaptation of
+#: github.com/blader/humanizer (MIT, vendored in third_party/humanizer; full skill: agents/skills/humanizer.md).
+WRITE_FOR_HUMANS = "\n".join((
+    "Write for the humans who read your output (product owners, engineers, approvers who were not in the room):",
+    "- Lead with what the reader must know or decide, then the background: what triggered it, why it matters, what "
+    "happens next.",
+    "- A task always has a description: what will be done and where, why (the requirement or acceptance criterion it "
+    "serves), and how we know it is done. A title alone is not enough.",
+    "- A question states the situation, why the answer changes the work, what each option means in practice, and "
+    "which option you recommend and why.",
+    "- Be concrete (files, endpoints, screens, numbers); use the reader's terms, never bare internal ids.",
+    "- Plain words, short sentences, active voice. No filler, hype or AI tells (delve, crucial, robust, seamless, "
+    "leverage, pivotal, 'not just X but Y'), no chatbot phrases, no closing recap.",
+    "- State uncertainty once where it applies; never invent facts to sound complete.",
+))
+
 ROLE_BRIEFS: dict[AgentRole, str] = {
     AgentRole.PRODUCT: "You are the Product Agent: clarify intent, scope and value; you do not write code.",
     AgentRole.BA: "You are the BA Agent: turn intent into testable acceptance criteria.",
@@ -80,7 +96,7 @@ class BuiltinContextSources:
 
     def collect(self, *, actor: MemoryActor, role: AgentRole, contract: dict[str, Any]) -> ContextSourceBundle:
         return ContextSourceBundle(
-            policy=[SourceDoc(ref="policy://msn/platform-invariants", text=PLATFORM_POLICY, version=self.policy_version,
+            policy=[SourceDoc(ref="policy://msn/platform-invariants", text=f"{PLATFORM_POLICY}\n\n{WRITE_FOR_HUMANS}", version=self.policy_version,
                               trust=Trust.SYSTEM)],
             role=[SourceDoc(ref=f"role://{role.value}", text=ROLE_BRIEFS.get(role, f"You are the {role.value} agent."),
                             version="1", trust=Trust.APPROVED)])

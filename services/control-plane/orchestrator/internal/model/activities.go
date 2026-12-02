@@ -36,6 +36,8 @@ type Question struct {
 	Recommended string   `json:"recommended,omitempty"`
 	Dimension   string   `json:"dimension,omitempty"`
 	Blocking    bool     `json:"blocking"`
+	// Rationale: why the answer matters (from the AI service, or set by the workflow); shown with the question.
+	Rationale string `json:"rationale,omitempty"`
 }
 
 type ClarifyIn struct {

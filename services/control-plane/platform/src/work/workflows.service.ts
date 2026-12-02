@@ -82,6 +82,7 @@ export class WorkflowService {
       };
       if (n.role) t.role = n.role;
       if (n.outputContract) t.outputContract = n.outputContract;
+      if (n.description) t.description = n.description;
       return t;
     });
   }

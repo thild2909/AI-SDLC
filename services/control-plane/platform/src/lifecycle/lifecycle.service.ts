@@ -574,6 +574,7 @@ export function orchestratorPlanToDescriptor(tenantId: string, workItemId: strin
         acceptanceRefs: strs(t.acceptance_refs), ownershipPaths: strs(t.ownership_paths), maxAttempts: Math.max(1, Math.trunc(num(b.repair_loops, 3))),
         budget: { tokens: Math.trunc(num(b.tokens)), usd: num(b.usd), wallClockSec: Math.trunc(num(b.wall_clock_sec)), toolCalls: Math.trunc(num(b.tool_calls)) },
         ...(typeof t.output_contract === 'string' && t.output_contract ? { outputContract: t.output_contract } : {}),
+        ...(typeof t.description === 'string' && t.description.trim() ? { description: t.description.trim().slice(0, 4000) } : {}),
       };
     }),
     edges: [],

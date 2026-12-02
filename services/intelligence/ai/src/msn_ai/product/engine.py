@@ -262,6 +262,7 @@ class ProductIntelligence:
                                  side_effect_class=coerce_level(SideEffect, t.side_effect_class, SideEffect.SE1),  # type: ignore[arg-type]
                                  acceptance_refs=t.acceptance_refs,
                                  ownership_paths=t.ownership_paths, output_contract=t.output_contract,
+                                 description=t.description,
                                  budget=tier_budget(tier, coerce_role(t.role)))
                      for t in pred.tasks]
             plan = WorkPlan(tasks=tasks, risk_tier=tier)  # validates DAG

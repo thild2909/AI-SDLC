@@ -352,7 +352,9 @@ export class PlatformGrpcServer {
         const rec = str(r.recommended);
         const item = await d.inbox.askQuestion(tenantId, {
           requestedBy: str(scope.principal) || 'orchestrator', ...target, ...(scope.projectId ? { projectId: scope.projectId } : {}), ...(Number(r.slaMinutes) > 0 ? { slaMinutes: Number(r.slaMinutes) } : {}),
-          question: { question: str(r.question), options, recommendedOptionId: options.some((o) => o.id === rec) ? rec : options[0]!.id, allowFreeText: !opts.length || !options.some((o) => o.id === rec), ...(rec && !options.some((o) => o.id === rec) ? { recommendationRationale: rec } : {}) },
+          question: { question: str(r.question), options, recommendedOptionId: options.some((o) => o.id === rec) ? rec : options[0]!.id, allowFreeText: !opts.length || !options.some((o) => o.id === rec), ...(rec && !options.some((o) => o.id === rec) ? { recommendationRationale: rec } : {}),
+            // why the question is asked / what the answer changes: shown above the question (Inbox, work item, workspace)
+            ...(str(r.context).trim() ? { context: str(r.context).trim().slice(0, 2000) } : {}) },
         });
         // the orchestrator asks about a graph node whose harness session escalated: that harness escalation is the same
         // event and nobody waits on it — close it so the Inbox shows ONE actionable item (and autopilot decides one)

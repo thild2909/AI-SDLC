@@ -56,7 +56,7 @@ export interface TaskRecord {
   status: TaskStatus; verificationStatus: VerificationStatus; proofLevel?: ProofLevel;
   attempt: number; maxAttempts: number; budget: Budget; spent: Partial<Budget>;
   ownershipPaths: string[]; priority: number; blocked: boolean;
-  dependsOn: string[]; outputContract?: string; acceptanceRefs: string[];
+  dependsOn: string[]; outputContract?: string; acceptanceRefs: string[]; description?: string;
   fencingToken?: number; gateSummary?: GateSummary; updatedAt: string;
 }
 

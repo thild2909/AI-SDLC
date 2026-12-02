@@ -263,7 +263,9 @@ def persona_for(role: str) -> str:
         goals = list(d.goals)[:5] if d else []
     except Exception:  # noqa: BLE001 - persona without goals is still a persona
         goals = []
-    return brief + ("\nGoals:\n- " + "\n- ".join(goals) if goals else "")
+    from msn_ai.context.sources import WRITE_FOR_HUMANS
+
+    return brief + ("\nGoals:\n- " + "\n- ".join(goals) if goals else "") + "\n" + WRITE_FOR_HUMANS
 
 
 def memory_profile_for(role: str) -> str:

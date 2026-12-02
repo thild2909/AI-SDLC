@@ -28,7 +28,7 @@ func qaPB(xs []model.QA) []*aiv1.QA {
 }
 
 func questionFromPB(q *aiv1.Question) model.Question {
-	return model.Question{QuestionID: q.GetQuestionId(), Text: q.GetText(), Options: q.GetOptions(), Recommended: q.GetRecommended(), Dimension: q.GetDimension(), Blocking: q.GetBlocking()}
+	return model.Question{QuestionID: q.GetQuestionId(), Text: q.GetText(), Options: q.GetOptions(), Recommended: q.GetRecommended(), Dimension: q.GetDimension(), Blocking: q.GetBlocking(), Rationale: q.GetRationale()}
 }
 
 func questionPB(q model.Question) *aiv1.Question {
@@ -89,7 +89,7 @@ func planFromPB(p *aiv1.WorkPlan) domain.Plan {
 		out.Tasks = append(out.Tasks, domain.PlannedTask{
 			ID: t.GetId(), Role: roleName(t.GetRole()), Title: t.GetTitle(), DependsOn: t.GetDependsOn(),
 			SideEffect: domain.SideEffectFromProto(t.GetSideEffectClass()), AcceptanceRefs: t.GetAcceptanceRefs(),
-			OwnershipPaths: t.GetOwnershipPaths(), OutputContract: t.GetOutputContract(), Budget: budgetFromPB(t.GetBudget()),
+			OwnershipPaths: t.GetOwnershipPaths(), OutputContract: t.GetOutputContract(), Budget: budgetFromPB(t.GetBudget()), Description: t.GetDescription(),
 		})
 	}
 	return out
@@ -100,7 +100,7 @@ func planPB(p domain.Plan) *aiv1.WorkPlan {
 	for _, t := range p.Tasks {
 		out.Tasks = append(out.Tasks, &aiv1.PlannedTask{
 			Id: t.ID, Role: roleFromName(t.Role), Title: t.Title, DependsOn: t.DependsOn, SideEffectClass: domain.SideEffectProto(t.SideEffect),
-			AcceptanceRefs: t.AcceptanceRefs, OwnershipPaths: t.OwnershipPaths, OutputContract: t.OutputContract, Budget: budgetPB(t.Budget),
+			AcceptanceRefs: t.AcceptanceRefs, OwnershipPaths: t.OwnershipPaths, OutputContract: t.OutputContract, Budget: budgetPB(t.Budget), Description: t.Description,
 		})
 	}
 	return out

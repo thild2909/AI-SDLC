@@ -76,7 +76,9 @@ message RiskAssessment { msn.common.v1.RiskTier tier = 1; msn.common.v1.DecidedB
 
 message ClarifyRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string request = 3; repeated QA answered = 4; msn.common.v1.RiskTier tier = 5; }
 message QA { string question_id = 1; string question = 2; string answer = 3; }
-message Question { string question_id = 1; string text = 2; repeated string options = 3; string recommended = 4; string dimension = 5; bool blocking = 6; }
+message Question { string question_id = 1; string text = 2; repeated string options = 3; string recommended = 4; string dimension = 5; bool blocking = 6;
+  string rationale = 7;  // why the answer matters / what it changes (shown to the human with the question)
+}
 message ClarifyResponse { double ambiguity_score = 1; double threshold = 2; repeated Question questions = 3; bool ready_for_spec = 4; }
 
 // Discovery (SDLC stage 1): problem, jobs-to-be-done, stakeholders, current workflow, data sources, decisions, success
@@ -97,6 +99,7 @@ message PlannedTask {
   string id = 1; msn.common.v1.AgentRole role = 2; string title = 3; repeated string depends_on = 4;
   msn.common.v1.SideEffectClass side_effect_class = 5; repeated string acceptance_refs = 6;
   repeated string ownership_paths = 7; string output_contract = 8; msn.common.v1.Budget budget = 9;
+  string description = 10;  // for humans: what the task does, why (which AC), done when; not part of the plan hash
 }
 message WorkPlan { repeated PlannedTask tasks = 1; bool consensus_required = 2; repeated string consensus_notes = 3; string plan_hash = 4; }
 

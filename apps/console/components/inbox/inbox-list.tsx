@@ -157,6 +157,7 @@ function QuestionBody({ item, canWrite }: { item: Extract<InboxItem, { kind: 'qu
   return (
     <div className="max-w-2xl space-y-5">
       <p className="text-[17px] leading-8">{q.text}</p>
+      {q.context ? <p className="text-sm leading-6 text-zinc-600 dark:text-zinc-300"><span className="font-medium">Why we ask: </span>{q.context}</p> : null}
       {q.blocking ? <p className="text-sm text-amber-700 dark:text-amber-400">The agents cannot finish the specification until this is answered.</p> : null}
       {!open ? <Closed><p className="muted">Answer</p><p className="mt-0.5">{q.answer ?? 'No answer recorded.'}</p></Closed> : (
         <form onSubmit={submit} className="space-y-4">

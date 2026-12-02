@@ -1381,6 +1381,7 @@ type Question struct {
 	Recommended   string                 `protobuf:"bytes,4,opt,name=recommended,proto3" json:"recommended,omitempty"`
 	Dimension     string                 `protobuf:"bytes,5,opt,name=dimension,proto3" json:"dimension,omitempty"`
 	Blocking      bool                   `protobuf:"varint,6,opt,name=blocking,proto3" json:"blocking,omitempty"`
+	Rationale     string                 `protobuf:"bytes,7,opt,name=rationale,proto3" json:"rationale,omitempty"` // why the answer matters / what it changes (shown to the human with the question)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1455,6 +1456,13 @@ func (x *Question) GetBlocking() bool {
 		return x.Blocking
 	}
 	return false
+}
+
+func (x *Question) GetRationale() string {
+	if x != nil {
+		return x.Rationale
+	}
+	return ""
 }
 
 type ClarifyResponse struct {
@@ -2035,6 +2043,7 @@ type PlannedTask struct {
 	OwnershipPaths  []string               `protobuf:"bytes,7,rep,name=ownership_paths,json=ownershipPaths,proto3" json:"ownership_paths,omitempty"`
 	OutputContract  string                 `protobuf:"bytes,8,opt,name=output_contract,json=outputContract,proto3" json:"output_contract,omitempty"`
 	Budget          *v1.Budget             `protobuf:"bytes,9,opt,name=budget,proto3" json:"budget,omitempty"`
+	Description     string                 `protobuf:"bytes,10,opt,name=description,proto3" json:"description,omitempty"` // for humans: what the task does, why (which AC), done when; not part of the plan hash
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2130,6 +2139,13 @@ func (x *PlannedTask) GetBudget() *v1.Budget {
 		return x.Budget
 	}
 	return nil
+}
+
+func (x *PlannedTask) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
 }
 
 type WorkPlan struct {
@@ -7055,7 +7071,7 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x1a\n" +
 	"\bquestion\x18\x02 \x01(\tR\bquestion\x12\x16\n" +
-	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xb5\x01\n" +
+	"\x06answer\x18\x03 \x01(\tR\x06answer\"\xd3\x01\n" +
 	"\bQuestion\x12\x1f\n" +
 	"\vquestion_id\x18\x01 \x01(\tR\n" +
 	"questionId\x12\x12\n" +
@@ -7063,7 +7079,8 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\aoptions\x18\x03 \x03(\tR\aoptions\x12 \n" +
 	"\vrecommended\x18\x04 \x01(\tR\vrecommended\x12\x1c\n" +
 	"\tdimension\x18\x05 \x01(\tR\tdimension\x12\x1a\n" +
-	"\bblocking\x18\x06 \x01(\bR\bblocking\"\xb1\x01\n" +
+	"\bblocking\x18\x06 \x01(\bR\bblocking\x12\x1c\n" +
+	"\trationale\x18\a \x01(\tR\trationale\"\xb1\x01\n" +
 	"\x0fClarifyResponse\x12'\n" +
 	"\x0fambiguity_score\x18\x01 \x01(\x01R\x0eambiguityScore\x12\x1c\n" +
 	"\tthreshold\x18\x02 \x01(\x01R\tthreshold\x121\n" +
@@ -7114,7 +7131,7 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\aspec_id\x18\x03 \x01(\tR\x06specId\x12!\n" +
 	"\fspec_version\x18\x04 \x01(\x05R\vspecVersion\x12(\n" +
 	"\x04spec\x18\x05 \x01(\v2\x14.msn.ai.v1.SpecDraftR\x04spec\x12+\n" +
-	"\x04tier\x18\x06 \x01(\x0e2\x17.msn.common.v1.RiskTierR\x04tier\"\xf6\x02\n" +
+	"\x04tier\x18\x06 \x01(\x0e2\x17.msn.common.v1.RiskTierR\x04tier\"\x98\x03\n" +
 	"\vPlannedTask\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x04role\x18\x02 \x01(\x0e2\x18.msn.common.v1.AgentRoleR\x04role\x12\x14\n" +
@@ -7125,7 +7142,9 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\x0facceptance_refs\x18\x06 \x03(\tR\x0eacceptanceRefs\x12'\n" +
 	"\x0fownership_paths\x18\a \x03(\tR\x0eownershipPaths\x12'\n" +
 	"\x0foutput_contract\x18\b \x01(\tR\x0eoutputContract\x12-\n" +
-	"\x06budget\x18\t \x01(\v2\x15.msn.common.v1.BudgetR\x06budget\"\xad\x01\n" +
+	"\x06budget\x18\t \x01(\v2\x15.msn.common.v1.BudgetR\x06budget\x12 \n" +
+	"\vdescription\x18\n" +
+	" \x01(\tR\vdescription\"\xad\x01\n" +
 	"\bWorkPlan\x12,\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x16.msn.ai.v1.PlannedTaskR\x05tasks\x12-\n" +
 	"\x12consensus_required\x18\x02 \x01(\bR\x11consensusRequired\x12'\n" +

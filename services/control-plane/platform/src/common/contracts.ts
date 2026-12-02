@@ -169,6 +169,8 @@ export const TaskNode = z.object({
   ownershipPaths: z.array(z.string()).default([]),
   outputContract: z.string().optional(),
   command: z.string().optional(),
+  /** For humans: what the task does, why (which acceptance criteria), done when. Not part of the profile hash. */
+  description: z.string().max(4000).optional(),
 });
 export type TaskNode = z.infer<typeof TaskNode>;
 export const EdgeKind = z.enum(['fixed', 'conditional', 'fan_out']);

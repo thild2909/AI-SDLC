@@ -29,7 +29,7 @@ export function DagView({ nodes, edges, nodeStatus, linkTasks = true }: {
             const c = TONE_SVG[tone];
             const body = (
               <g>
-                <title>{`${n.title} · ${n.status} / ${n.verificationStatus}${n.role ? ` · ${n.role}` : ''}${n.sideEffectClass ? ` · ${n.sideEffectClass}` : ''}`}</title>
+                <title>{`${n.title} · ${n.status} / ${n.verificationStatus}${n.role ? ` · ${n.role}` : ''}${n.sideEffectClass ? ` · ${n.sideEffectClass}` : ''}${n.description ? `\n\n${n.description}` : ''}`}</title>
                 <rect x={n.x} y={n.y} width={NW} height={NH} rx={8} strokeWidth={1.5} className={`${c.fill} ${c.stroke}`} />
                 <text x={n.x + 10} y={n.y + 20} className={`${c.text} text-[12px] font-semibold`}>{fitLabel(n.title, 24)}</text>
                 <text x={n.x + 10} y={n.y + 39} className={`${c.text} text-[10px]`}>{TONE_GLYPH[tone]} {humanize(n.status)} · {n.role ?? n.kind}{n.sideEffectClass ? ` · ${n.sideEffectClass}` : ''}</text>

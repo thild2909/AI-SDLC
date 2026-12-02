@@ -16,6 +16,8 @@ type PlannedTask struct {
 	OwnershipPaths []string   `json:"ownership_paths,omitempty"`
 	OutputContract string     `json:"output_contract,omitempty"`
 	Budget         *Budget    `json:"budget,omitempty"`
+	// Description: for humans (what the task does, why, done when); presentation only, not part of the plan hash.
+	Description string `json:"description,omitempty"`
 }
 
 // Budget is the per-task budget planned by PlanWork; enforced downstream by the graph/harness (docs/03 §5.1 AX8).

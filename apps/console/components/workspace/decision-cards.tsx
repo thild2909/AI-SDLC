@@ -113,11 +113,12 @@ export function AskCardView({ ask, onAnswer }: { ask: AskCard; onAnswer: (answer
     <form className={`space-y-3 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(31_30_29/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(ask.state === 'answered' ? 'answered' : 'pending')}`}
       onSubmit={(e) => { e.preventDefault(); if (complete) onAnswer(values); }} aria-label="Questions from the assistant">
       <p className="flex items-center gap-2 font-semibold"><HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />{answered ? 'You answered' : 'The assistant needs your input'}</p>
-      {ask.context ? <p className="muted text-xs">{ask.context}</p> : null}
+      {ask.context ? <p className="text-[13px] leading-5 text-zinc-600 dark:text-zinc-300">{ask.context}</p> : null}
       <ol className="space-y-3">
         {ask.questions.map((q, i) => (
           <li key={q.id} className="space-y-1">
             <p className="font-medium">{i + 1}. {q.text}</p>
+            {q.why ? <p className="muted text-xs">{q.why}</p> : null}
             {answered ? <p className="text-xs">→ {ask.answers?.[q.id] ?? '(no answer)'}</p> : q.options?.length ? (
               <div className="flex flex-col gap-0.5 text-xs">
                 {q.options.map((o) => (

@@ -2023,6 +2023,7 @@ type AskRequest struct {
 	Options       []string               `protobuf:"bytes,4,rep,name=options,proto3" json:"options,omitempty"`
 	Recommended   string                 `protobuf:"bytes,5,opt,name=recommended,proto3" json:"recommended,omitempty"`
 	SlaMinutes    int32                  `protobuf:"varint,6,opt,name=sla_minutes,json=slaMinutes,proto3" json:"sla_minutes,omitempty"`
+	Context       string                 `protobuf:"bytes,7,opt,name=context,proto3" json:"context,omitempty"` // why the question is asked / what the answer changes (shown above the question)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2097,6 +2098,13 @@ func (x *AskRequest) GetSlaMinutes() int32 {
 		return x.SlaMinutes
 	}
 	return 0
+}
+
+func (x *AskRequest) GetContext() string {
+	if x != nil {
+		return x.Context
+	}
+	return ""
 }
 
 type ApprovalRequest struct {
@@ -3964,7 +3972,7 @@ const file_msn_platform_v1_platform_proto_rawDesc = "" +
 	"\x06number\x18\t \x01(\x05R\x06number\x12\x10\n" +
 	"\x03url\x18\n" +
 	" \x01(\tR\x03url\x12\x12\n" +
-	"\x04repo\x18\v \x01(\tR\x04repo\"\xd0\x01\n" +
+	"\x04repo\x18\v \x01(\tR\x04repo\"\xea\x01\n" +
 	"\n" +
 	"AskRequest\x120\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x17\n" +
@@ -3973,7 +3981,8 @@ const file_msn_platform_v1_platform_proto_rawDesc = "" +
 	"\aoptions\x18\x04 \x03(\tR\aoptions\x12 \n" +
 	"\vrecommended\x18\x05 \x01(\tR\vrecommended\x12\x1f\n" +
 	"\vsla_minutes\x18\x06 \x01(\x05R\n" +
-	"slaMinutes\"\xb6\x02\n" +
+	"slaMinutes\x12\x18\n" +
+	"\acontext\x18\a \x01(\tR\acontext\"\xb6\x02\n" +
 	"\x0fApprovalRequest\x120\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12 \n" +

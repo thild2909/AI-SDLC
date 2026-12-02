@@ -75,7 +75,8 @@ export function topologicalOrder(ids: string[], preds: Map<string, string[]>): {
 
 export function computeProfileHash(desc: WorkflowDescriptor): string {
   const { profileHash: _ignored, ...rest } = desc;
-  return hashObject(rest);
+  // the human description is presentation only: adding or rewording it never changes the sealed plan
+  return hashObject({ ...rest, nodes: rest.nodes.map(({ description: _d, ...n }) => n) });
 }
 
 export type SealedDescriptor = Readonly<WorkflowDescriptor & { profileHash: string }>;

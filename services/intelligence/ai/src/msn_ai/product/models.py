@@ -202,6 +202,9 @@ class PlannedTask(BaseModel):
     ownership_paths: list[str] = Field(default_factory=list)
     output_contract: str = ""
     budget: TaskBudget
+    # For humans (console): what the task does, why (which acceptance criteria), done when. Presentation only: excluded
+    # from the plan hash (HASH_EXCLUDED_FIELDS), filled by describe.describe_tasks when the planner left it empty.
+    description: str = ""
     # Ordering hints (planning.prioritize). Internal only: the proto PlannedTask has no such fields, so they travel as
     # `priority=` / `critical_path=` consensus notes (like `risk_tier=`) and are excluded from the plan hash.
     priority: int = 0  # 1 = schedule first (longest remaining path to a sink); 0 = not computed
@@ -209,6 +212,8 @@ class PlannedTask(BaseModel):
 
 
 ORDERING_FIELDS = frozenset({"priority", "on_critical_path"})
+#: Task fields that never change the sealed plan hash (ordering hints + the human description).
+HASH_EXCLUDED_FIELDS = ORDERING_FIELDS | {"description"}
 
 
 class ConsensusRound(BaseModel):
@@ -289,7 +294,7 @@ class WorkPlan(BaseModel):
 
     def compute_hash(self) -> str:
         body = {"tier": self.risk_tier.value,
-                "tasks": [t.model_dump(mode="json", exclude=set(ORDERING_FIELDS))
+                "tasks": [t.model_dump(mode="json", exclude=set(HASH_EXCLUDED_FIELDS))
                           for t in sorted(self.tasks, key=lambda t: t.id)]}
         return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 

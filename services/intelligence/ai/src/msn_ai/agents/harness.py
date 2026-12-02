@@ -201,7 +201,7 @@ def build_contract(*, tenant_id: str, project_id: str, work_item_id: str, task: 
     role = ROLES.get(task.role)
     profile = TIER_PROFILES[tier]
     acs = [a for a in acceptance if a.ac_id in set(task.acceptance_refs)] or list(acceptance)
-    goal = task.title
+    goal = task.title + (f"\n{task.description}" if task.description else "")
     if upstream_contracts:
         goal += "\nImplement strictly against the approved interface contract(s): " + ", ".join(
             f"{k}={v}" for k, v in sorted(upstream_contracts.items()))

@@ -41,6 +41,12 @@ export default async function TaskPage({ params }: { params: Promise<{ id: strin
       <BackLink href={`/work/${encodeURIComponent(t.workItemId)}`} label="Work item" />
       <PageHeader title={t.title} subtitle={<><Mono>{t.taskId}</Mono> · node <Mono>{t.nodeId}</Mono> · work item <Link href={`/work/${encodeURIComponent(t.workItemId)}`} className="mono">{t.workItemId}</Link></>} />
       <div className="space-y-6">
+        <Section id="h-about" title="What this task does">
+          {t.description
+            ? <p className="max-w-3xl whitespace-pre-line text-sm leading-relaxed">{t.description}</p>
+            : <p className="muted text-sm">No description was recorded for this task (it was planned before task descriptions existed). See its acceptance criteria on the work item.</p>}
+          {t.outputContract ? <p className="muted mt-2 text-xs">Produces <Mono>{t.outputContract}</Mono>, which later tasks build against.</p> : null}
+        </Section>
         <div className="grid gap-6 lg:grid-cols-2">
           <Section id="h-t" title="Task">
             <KeyValues items={[

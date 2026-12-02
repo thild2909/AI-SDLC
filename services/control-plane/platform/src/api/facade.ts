@@ -41,7 +41,7 @@ export interface FacadeDeps {
 }
 export interface Caller { tenantId: string; principal: Principal; roles: string[] }
 
-const taskSummary = (t: TaskRecord) => ({ taskId: t.taskId, nodeId: t.nodeId, title: t.title, role: t.role ?? null, status: t.status, verificationStatus: t.verificationStatus, proofLevel: t.proofLevel ?? null, sideEffectClass: t.sideEffectClass });
+const taskSummary = (t: TaskRecord) => ({ taskId: t.taskId, nodeId: t.nodeId, title: t.title, description: t.description ?? null, role: t.role ?? null, status: t.status, verificationStatus: t.verificationStatus, proofLevel: t.proofLevel ?? null, sideEffectClass: t.sideEffectClass });
 const workItemView = (w: WorkItemRecord) => ({ ...w, ambiguityScore: w.ambiguityScore ?? null, autopilot: w.autopilot === true, autopilotBy: w.autopilotBy ?? null, autopilotSince: w.autopilotSince ?? null,
   level: w.level ?? ('story' as const), parentWorkItemId: w.parentWorkItemId ?? null, priority: w.priority ?? null, valueScore: w.valueScore ?? null });
 const decompositionView = (r: DecompositionRecord) => ({
@@ -256,7 +256,7 @@ export class ApiFacade {
     const label = q.options?.find((o) => o.id === i.response?.optionId)?.label;
     return {
       questionId: i.itemId, workItemId: i.workItemId ?? null, taskId: i.taskId ?? null, text: q.question, options: q.options ?? [], recommendedOptionId: q.recommendedOptionId ?? null,
-      recommendationRationale: q.recommendationRationale ?? null, blocking: q.blocking ?? true, status: i.status === 'open' ? ('open' as const) : i.status === 'expired' ? ('expired' as const) : i.status === 'cancelled' ? ('cancelled' as const) : ('answered' as const),
+      recommendationRationale: q.recommendationRationale ?? null, context: q.context ?? null, blocking: q.blocking ?? true, status: i.status === 'open' ? ('open' as const) : i.status === 'expired' ? ('expired' as const) : i.status === 'cancelled' ? ('cancelled' as const) : ('answered' as const),
       answer: i.response ? [label, i.response.text].filter(Boolean).join(': ') || null : null, createdAt: i.createdAt,
     };
   }
@@ -313,7 +313,7 @@ export class ApiFacade {
     const t = await this.d.workflows.getTask(c.tenantId, taskId);
     const lease = await this.d.workflows.lease(c.tenantId, taskId);
     return {
-      taskId: t.taskId, workflowId: t.workflowId, workItemId: t.workItemId, nodeId: t.nodeId, nodeKind: t.nodeKind, role: t.role ?? null, title: t.title, sideEffectClass: t.sideEffectClass,
+      taskId: t.taskId, workflowId: t.workflowId, workItemId: t.workItemId, nodeId: t.nodeId, nodeKind: t.nodeKind, role: t.role ?? null, title: t.title, description: t.description ?? null, outputContract: t.outputContract ?? null, sideEffectClass: t.sideEffectClass,
       status: t.status, verificationStatus: t.verificationStatus, proofLevel: t.proofLevel ?? null, attempt: t.attempt, maxAttempts: t.maxAttempts, budget: t.budget, spent: t.spent,
       ownershipPaths: t.ownershipPaths, acceptanceRefs: t.acceptanceRefs, dependsOn: t.dependsOn, updatedAt: t.updatedAt, fencingToken: t.fencingToken ?? null, gateSummary: t.gateSummary ?? null,
       contract: t.contract ?? null, lease: lease ? { holder: lease.holder, fencingToken: lease.fencingToken, expiresAt: lease.expiresAt } : null,

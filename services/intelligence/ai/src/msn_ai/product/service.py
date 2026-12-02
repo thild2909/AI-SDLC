@@ -18,6 +18,7 @@ from msn_ai.decision.profiles import cap_autonomy
 from .agent_run import CURRENT_SCOPE, AgentRunner, RoleMemory, RunScope, default_run_recorder
 from .convert import plan_to_pb, qa_from_pb, question_to_pb, spec_from_pb, spec_to_pb, tier_from_pb
 from .decompose import DecomposeInput
+from .describe import describe_tasks
 from .engine import CURRENT_TENANT, ProductIntelligence
 from .incident import Change, DeterministicRca, EvidenceRef, IncidentInput, Signal
 from .spec import SpecBlocked
@@ -115,7 +116,7 @@ class IntelligenceServicer(ai_pb2_grpc.IntelligenceServiceServicer):
             spec, _ = spec_from_pb(request.spec, tier)
         except ValueError as exc:
             _abort(context, grpc.StatusCode.INVALID_ARGUMENT, f"invalid spec: {exc}")
-        plan = self.engine.plan_work(spec, tier, request.work_item_id or "wi")
+        plan = describe_tasks(self.engine.plan_work(spec, tier, request.work_item_id or "wi"), spec)
         return plan_to_pb(plan)
 
     def ReplaySpec(self, request: ai_pb2.ReplaySpecRequest, context: grpc.ServicerContext) -> ai_pb2.ReplayResult:

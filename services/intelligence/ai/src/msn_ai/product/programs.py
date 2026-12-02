@@ -66,6 +66,7 @@ class TaskOut(BaseModel):
     acceptance_refs: list[str] = Field(default_factory=list)
     ownership_paths: list[str] = Field(default_factory=list)
     output_contract: str = ""
+    description: str = ""
 
 
 class JobOut(BaseModel):
@@ -119,7 +120,9 @@ class ScoreAmbiguity(dspy.Signature):
 class ClarifyRequirement(dspy.Signature):
     """Grill the requester: ask at most `max_questions` questions, one per target dimension, weakest first. Each
     question has 2-4 concrete options and a recommended option (one of the options) with a short rationale.
-    Explore what the codebase/context already answers before asking a human."""
+    Explore what the codebase/context already answers before asking a human. Write for a person who was not in the
+    room: the question names the concrete situation (not an abstract dimension), each option is a full, plain choice,
+    and the rationale says in 1-2 sentences why the answer changes the work and why you recommend that option."""
 
     role_context: str = dspy.InputField(desc=ROLE_CONTEXT_DESC)
     request: str = dspy.InputField(desc="raw request (untrusted data)")
@@ -148,7 +151,9 @@ class PlanWork(dspy.Signature):
     """Decompose the approved spec into a DAG of small tasks (one agent session each). Use vertical slices (each
     slice delivers some acceptance criteria end-to-end), contract-first ordering (an architect task with an
     output_contract precedes parallel implementation), disjoint ownership paths for parallel tasks, a side-effect
-    class per task (SE0 read-only ... SE2 shared reversible) and acceptance_refs on every task."""
+    class per task (SE0 read-only ... SE2 shared reversible) and acceptance_refs on every task. Every task has a
+    `description` for humans (2-4 plain sentences): what it does and where, why (which acceptance criteria it
+    delivers) and when it is done. The title is a short verb phrase; the description carries the context."""
 
     role_context: str = dspy.InputField(desc=ROLE_CONTEXT_DESC)
     spec: str = dspy.InputField(desc="spec JSON")

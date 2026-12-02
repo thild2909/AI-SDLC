@@ -89,9 +89,9 @@ export function layoutDag(nodes: readonly DagInputNode[], edges: readonly DagInp
 }
 
 /** Plan view-model: descriptor nodes + per-node live status (from `plans.get().nodeStatus`). */
-export interface PlanNodeLike { id: string; title: string; kind?: string; role?: string | undefined; sideEffectClass?: string; dependsOn?: readonly string[] }
+export interface PlanNodeLike { id: string; title: string; description?: string | null | undefined; kind?: string; role?: string | undefined; sideEffectClass?: string; dependsOn?: readonly string[] }
 export interface PlanNodeStatus { taskId: string; status: string; verificationStatus: string }
-export interface PlanGraphNode extends LaidNode { title: string; kind: string; role: string | null; sideEffectClass: string | null; taskId: string | null; status: string; verificationStatus: string }
+export interface PlanGraphNode extends LaidNode { title: string; description: string | null; kind: string; role: string | null; sideEffectClass: string | null; taskId: string | null; status: string; verificationStatus: string }
 export interface PlanGraph extends Omit<DagLayout, 'nodes'> { nodes: PlanGraphNode[]; counts: Record<string, number> }
 
 /** Lays out the plan and joins node status; nodes without a task yet are `planned` (never shown as done). */
@@ -106,7 +106,7 @@ export function buildPlanGraph(
     const st = nodeStatus[n.id];
     const status = st?.status ?? 'planned';
     counts[status] = (counts[status] ?? 0) + 1;
-    return { ...n, title: src.title, kind: src.kind ?? 'agent', role: src.role ?? null, sideEffectClass: src.sideEffectClass ?? null, taskId: st?.taskId ?? null, status, verificationStatus: st?.verificationStatus ?? 'unverified' };
+    return { ...n, title: src.title, description: src.description ?? null, kind: src.kind ?? 'agent', role: src.role ?? null, sideEffectClass: src.sideEffectClass ?? null, taskId: st?.taskId ?? null, status, verificationStatus: st?.verificationStatus ?? 'unverified' };
   });
   return { ...layout, nodes: laid, counts };
 }
