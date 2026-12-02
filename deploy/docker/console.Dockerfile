@@ -23,6 +23,15 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 COPY services/control-plane/platform/ services/control-plane/platform/
 COPY apps/console/ apps/console/
 RUN pnpm --filter @msn/console build
+# The Workspace assistant (@anthropic-ai/claude-agent-sdk) spawns the native Claude Code binary shipped in a
+# platform-specific optional package that the SDK resolves at runtime; Next's standalone file tracing cannot see it,
+# so copy the one for this platform (glibc) next to the traced node_modules, where Node's resolution finds it.
+RUN set -e; arch=$(node -p process.arch); \
+    pkg=$(find node_modules/.pnpm -maxdepth 1 -name "@anthropic-ai+claude-agent-sdk-linux-${arch}@*" | head -1); \
+    test -n "$pkg" || { echo "claude-agent-sdk-linux-${arch} not installed" >&2; exit 1; }; \
+    mkdir -p apps/console/.next/standalone/node_modules/@anthropic-ai; \
+    cp -rL "$pkg/node_modules/@anthropic-ai/claude-agent-sdk-linux-${arch}" apps/console/.next/standalone/node_modules/@anthropic-ai/; \
+    ls -la apps/console/.next/standalone/node_modules/@anthropic-ai/claude-agent-sdk-linux-${arch}
 
 FROM node:${NODE_VERSION}-bookworm-slim
 ARG VERSION=dev
