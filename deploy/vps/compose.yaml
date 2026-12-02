@@ -234,9 +234,9 @@ services:
       MSN_SEARXNG_URL: http://searxng:8080
       # no Anthropic key on this server: the assistant defaults to DeepSeek (tenant key via the model gateway)
       MSN_ASSISTANT_PROVIDER: deepseek
+      MSN_BUILD_STAMP: "${REVISION}"
     # settings, assistant memory and audit log are files: keep them across deploys
     volumes: ["console-data:/app/apps/console/.data"]
-      MSN_BUILD_STAMP: "${REVISION}"
 
   # Egress proxy: the ONLY way out of the internal sandbox network (allowlist: harness hook, model relay, package
   # registries). Sandboxes never reach the app network directly.
