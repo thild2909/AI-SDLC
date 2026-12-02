@@ -139,7 +139,7 @@ async fn every_rpc_over_the_wire() {
     assert_eq!(err.code(), Code::InvalidArgument);
 
     // ---- AuditEntropy
-    let bad = "diff --git a/src/x.ts b/src/x.ts\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1 +1,3 @@\n a();\n+// @ts-ignore\n+console.log(1);\n";
+    let bad = "diff --git a/src/x.ts b/src/x.ts\n--- a/src/x.ts\n+++ b/src/x.ts\n@@ -1 +1,3 @@\n a();\n+// @ts-ignore\n+debugger;\n"; // console.log is program output (warning); debugger is blocking residue
     let r = c
         .audit_entropy(EntropyRequest {
             unified_diff: bad.into(),

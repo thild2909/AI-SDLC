@@ -29,7 +29,8 @@ READY = hpb.OUTCOME_READY_FOR_VERIFICATION
 class FakeHarness(hgrpc.HarnessServiceServicer):
     # task_id → outcomes per attempt (1-based list index); default READY
     script: dict[str, list[int]] = field(default_factory=dict)
-    crash_once: set[str] = field(default_factory=set)  # AwaitOutcome fails with UNAVAILABLE once for these tasks
+    crash_once: set[str] = field(default_factory=set)  # AwaitOutcome fails with INTERNAL once (graph process failure)
+    unavailable_once: set[str] = field(default_factory=set)  # AwaitOutcome fails with UNAVAILABLE once (harness restart)
     delay: float = 0.0
     heads: dict[str, str] = field(default_factory=dict)  # task → head_commit reported when READY (SCM chaining)
     starts: list[hpb.StartTaskRequest] = field(default_factory=list)
@@ -61,12 +62,16 @@ class FakeHarness(hgrpc.HarnessServiceServicer):
         with self.lock:
             crash = task in self.crash_once
             self.crash_once.discard(task)
+            down = task in self.unavailable_once
+            self.unavailable_once.discard(task)
             self.inflight += 1
             self.max_inflight = max(self.max_inflight, self.inflight)
         try:
             if self.delay:
                 time.sleep(self.delay)
             if crash:
+                context.abort(grpc.StatusCode.INTERNAL, "graph worker crashed")
+            if down:
                 context.abort(grpc.StatusCode.UNAVAILABLE, "harness restarted")
             outcomes = self.script.get(task, [])
             outcome = outcomes[attempt - 1] if 0 < attempt <= len(outcomes) else READY

@@ -37,7 +37,10 @@ class LocalFs:
         return out
 
     def read_bytes(self, rel_path: str) -> bytes:
-        return self._p(rel_path).read_bytes()
+        data = self._p(rel_path).read_bytes()
+        # text files are indexed with LF line endings: a CRLF checkout (Windows, core.autocrlf) of the same content must
+        # not change file / chunk hashes (it re-indexed every chunk on the next incremental run)
+        return data if b"\x00" in data[:8192] else data.replace(b"\r\n", b"\n")
 
     def size(self, rel_path: str) -> int:
         return self._p(rel_path).stat().st_size

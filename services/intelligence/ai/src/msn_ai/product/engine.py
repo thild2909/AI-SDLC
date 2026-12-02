@@ -37,7 +37,7 @@ from .models import (
     SpecDraft,
     WorkPlan,
 )
-from .planning import consensus, rule_plan, tier_budget, with_devops
+from .planning import consensus, qa_after_builders, rule_plan, tier_budget, with_devops
 from .programs import AmbiguityProgram, ClarifyProgram, DiscoveryProgram, PlanProgram, ReplayProgram, SpecProgram
 from .replay import rule_replay, score_replay, spec_without_acs, spec_without_behaviours
 from .spec import merge_open_questions, min_proof, normalize_draft, rule_draft
@@ -276,6 +276,8 @@ class ProductIntelligence:
         plan, notes = proposed
         try:
             plan = with_devops(plan, spec, tier, touched_paths)  # infra change ⇒ DevOps role, also for model plans
+            if not touched_paths:
+                plan = qa_after_builders(plan)  # greenfield: QA tests code that exists
             out = consensus(plan, spec, tier, work_item_id, planner_label="model planner")
         except ValueError as exc:  # repaired model plan invalid (e.g. a dependency cycle) ⇒ rule plan, never a failure
             log.warning("model plan rejected after repair; using the rule plan: %s", str(exc)[:200])

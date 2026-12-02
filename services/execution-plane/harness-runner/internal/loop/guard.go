@@ -58,6 +58,23 @@ func trim120(s string) string {
 	return s
 }
 
+var (
+	stringLitRe    = regexp.MustCompile("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'|`[^`]*`")
+	commentStartRe = regexp.MustCompile(`//|#|/\*|^\s*\*|--|<!--`)
+)
+
+// todoInComment reports a TODO/FIXME/XXX/HACK marker only when it sits in a COMMENT: string literals are blanked
+// first (a placeholder list such as ['TODO', 'TBD'] is program data, not unfinished work), then the marker must come
+// after a comment opener.
+func todoInComment(line string) []string {
+	code := stringLitRe.ReplaceAllString(line, `""`)
+	loc := commentStartRe.FindStringIndex(code)
+	if loc == nil {
+		return nil
+	}
+	return todoLineRe.FindStringSubmatch(code[loc[0]:])
+}
+
 // ScanDiff is the deterministic local diff scan (defense in depth next to guard.AuditEntropy).
 func ScanDiff(c *commonv1.TaskContract, d diff.Diff) []Blocker {
 	return ScanDiffProtected(c, c.ProtectedPaths, d)
@@ -77,7 +94,7 @@ func ScanDiffProtected(c *commonv1.TaskContract, protected []string, d diff.Diff
 		}
 		for i, line := range f.AddedLines {
 			loc := fmt.Sprintf("%s:+%d", f.Path, i+1)
-			if m := todoLineRe.FindStringSubmatch(line); m != nil {
+			if m := todoInComment(line); m != nil {
 				out = append(out, Blocker{"todo", fmt.Sprintf("new %s marker: %s", m[1], trim120(line)), loc})
 			}
 			for _, r := range stubRes {

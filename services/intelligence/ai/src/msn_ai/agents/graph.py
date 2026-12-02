@@ -384,6 +384,7 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
             platform_task_id=str(rec.get("platform_task_id") or tid))
         if deps.on_running:
             deps.on_running(state["thread_id"], tid, True)
+        started: Any = None
         try:
             if rec.get("resume_session") and rec.get("session_id"):
                 session = deps.harness.resume(hpb.ResumeRequest(
@@ -394,8 +395,18 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
                     idempotency_key=idempotency_key(state["thread_id"], tid, attempt), fencing_token=token,
                     contract=contract, adapter_hint=adapter_for(task, tier, deps.config),
                     sandbox_profile=role.sandbox_profile if role else "readonly-analysis"))
+            started = session
             outcome = deps.harness.await_outcome(hpb.SessionRef(tenant_id=state["tenant_id"],
                                                                 session_id=session.session_id))
+        except Exception as exc:  # noqa: BLE001 - classified below; anything else still fails the graph
+            if not _needs_new_lease(exc):
+                raise
+            # The harness restarted / lost the session, or refused this (now stale) fencing token: never fail the whole
+            # graph for it — request a fresh lease; the orchestrator retires the old token (OUTCOME_ prefix) and the
+            # session resumes from its last checkpoint under the new one.
+            sid = started.session_id if started is not None else str(rec.get("session_id") or "")
+            return _set(tid, rec, status=LEASE_REQUESTED, outcome="OUTCOME_PAUSED", session_id=sid,
+                        reason=f"harness session needs a new lease: {str(exc)[:200]}", resume_session=bool(sid))
         finally:
             if deps.on_running:
                 deps.on_running(state["thread_id"], tid, False)
@@ -418,6 +429,16 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
         return _set(tid, rec, **upd)
 
     return execute
+
+
+def _needs_new_lease(exc: Exception) -> bool:
+    """Harness errors a fresh lease recovers from: a stale fencing token (the session moved on, e.g. after a runner
+    restart) or the harness being unavailable (restarting). Detected by gRPC code + details, never by type alone."""
+    code = getattr(exc, "code", None)
+    name = getattr(code(), "name", "") if callable(code) else ""
+    details = str(getattr(exc, "details", lambda: "")() if callable(getattr(exc, "details", None)) else exc)
+    return name == "UNAVAILABLE" or (name in ("ABORTED", "FAILED_PRECONDITION") and "STALE_FENCING_TOKEN" in details) \
+        or "STALE_FENCING_TOKEN" in str(exc)
 
 
 # ------------------------------------------------------------------ routing + build

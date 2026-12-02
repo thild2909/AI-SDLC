@@ -172,22 +172,43 @@ func PlanRecovery(in PlanInput) RecoveryDecision {
 
 // deterministicKinds are completion-guard blocker kinds whose root cause and fix are known to the harness.
 var deterministicKinds = map[string]bool{"not_run": true, "claim_schema": true, "unknown_evidence": true, "todo": true, "stub": true, "skip": true,
-	"no_change": true, "entropy": true}
+	"no_change": true, "entropy": true, "check_failed": true}
+
+// deterministicEntropyDims: entropy dimensions whose blocking findings the agent can always fix in its own diff.
+var deterministicEntropyDims = map[string]bool{"residue": true, "todo_stub": true, "suppression": true, "ownership": true,
+	"config_tampering": true, "test_weakening": true, "duplication": true, "complexity": true}
 
 // HarnessAttribution attributes a rejected completion whose blockers are all deterministic (deterministicKinds) as a
 // CODE_LOGIC repair without asking the attributor. ok=false ⇒ ask the attributor (gates, executor errors, failed
 // checks, protected paths, entropy thresholds …).
 func HarnessAttribution(f failure, ids func(string) string) (Attribution, bool) {
-	if f.guard == nil || len(f.guard.Blockers) == 0 || len(f.gates) > 0 || len(f.entropy) > 0 || f.err != nil {
+	if len(f.gates) > 0 || f.err != nil {
 		return Attribution{}, false
 	}
 	var kinds, details []string
-	for _, b := range f.guard.Blockers {
-		if !deterministicKinds[b.Kind] {
+	if f.guard != nil {
+		for _, b := range f.guard.Blockers {
+			if !deterministicKinds[b.Kind] {
+				return Attribution{}, false
+			}
+			kinds = append(kinds, b.Kind)
+			details = append(details, b.Kind+":"+b.Location+":"+b.Detail)
+		}
+	}
+	// entropy-audit blockers (residue, TODO/stub, ownership, protected paths …) are deterministic findings on the
+	// agent's own diff with an exact location and suggestion: repair, never an UNKNOWN escalation
+	for _, e := range f.entropy {
+		dim, _ := e["dimension"].(string)
+		if !deterministicEntropyDims[dim] {
 			return Attribution{}, false
 		}
-		kinds = append(kinds, b.Kind)
-		details = append(details, b.Kind+":"+b.Location+":"+b.Detail)
+		loc, _ := e["location"].(string)
+		val, _ := e["value"].(string)
+		kinds = append(kinds, "entropy:"+dim)
+		details = append(details, dim+":"+loc+":"+val)
+	}
+	if len(kinds) == 0 {
+		return Attribution{}, false
 	}
 	sort.Strings(kinds)
 	sort.Strings(details)

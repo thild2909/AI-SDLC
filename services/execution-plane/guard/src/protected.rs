@@ -94,7 +94,7 @@ impl Protected {
             return None;
         }
         // `mkdir -p .msn/checks` (the manifests directory itself) — agents create it before writing their manifest
-        if is_checks_dir(raw) {
+        if !container && is_checks_dir(raw) {
             return None;
         }
         self.sets.iter().find_map(|s| s.check(raw, container, anchored))

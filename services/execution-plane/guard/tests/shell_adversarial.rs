@@ -176,7 +176,7 @@ fn compound_takes_strictest_part() {
     // single allowed part
     assert_eq!(verdict("git status", "L1"), Verdict::Allow);
     // ask + allow ⇒ ask
-    let a = analyze("git status && rm -rf dist", "L2", &[]);
+    let a = analyze("git status && rm -rf /opt/dist", "L2", &[]); // rm outside the workspace still asks at L2
     assert_eq!(a.verdict, Verdict::Ask);
     assert!(a.compound);
     assert!(a.reasons[0].contains("strictest"));
