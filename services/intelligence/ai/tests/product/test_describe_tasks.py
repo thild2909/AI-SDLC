@@ -49,3 +49,10 @@ def test_question_rationale_reaches_the_wire() -> None:
     q = ClarifyQuestion(question_id="Q-1", text="Who can reset a password?", options=["Users", "Admins"],
                         recommended="Users", dimension="users", rationale="Decides whether the reset needs an admin.")
     assert question_to_pb(q).rationale == "Decides whether the reset needs an admin."
+
+
+def test_model_description_keeps_its_line_breaks() -> None:
+    spec, plan = _plan()
+    t0 = plan.tasks[0].model_copy(update={"description": "What: the contract.\n\n- Why:   AC-1\n- Done when: approved"})
+    out = describe_tasks(plan.model_copy(update={"tasks": [t0, *plan.tasks[1:]]}), spec)
+    assert out.tasks[0].description == "What: the contract.\n\n- Why: AC-1\n- Done when: approved"

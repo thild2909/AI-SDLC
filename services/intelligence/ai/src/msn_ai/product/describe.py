@@ -66,8 +66,11 @@ _ROLE_TEXT: dict[AgentRole, tuple[str, str]] = {
 _GENERIC = ("Carries out this step of the plan.", "its output is recorded with evidence.")
 
 
-def _clip(text: str, n: int) -> str:
-    text = " ".join(text.split())
+def _clip(text: str, n: int, keep_lines: bool = False) -> str:
+    if keep_lines:  # the model's own paragraphs / bullets stay (the console renders line breaks)
+        text = "\n".join(" ".join(line.split()) for line in text.strip().splitlines())
+    else:
+        text = " ".join(text.split())
     return text if len(text) <= n else text[: n - 1].rstrip() + "…"
 
 
@@ -96,6 +99,6 @@ def describe_tasks(plan: WorkPlan, spec: SpecDraft | None = None) -> WorkPlan:
     """Every task gets a description: the model's (trimmed) when it wrote one, otherwise the rule text."""
     tasks = []
     for t in plan.tasks:
-        desc = _clip(t.description, MAX_DESCRIPTION_CHARS) if t.description.strip() else rule_description(t, spec)
+        desc = _clip(t.description, MAX_DESCRIPTION_CHARS, keep_lines=True) if t.description.strip() else rule_description(t, spec)
         tasks.append(t if desc == t.description else t.model_copy(update={"description": desc}))
     return plan.model_copy(update={"tasks": tasks})
