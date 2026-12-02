@@ -1,13 +1,18 @@
 /**
- * POST /api/chat — streams one assistant turn as NDJSON (`ChatEvent` per line). Same-origin only (CSRF) and
- * requires a session (middleware). The Anthropic key and the platform token stay on the server.
+ * POST /api/chat — starts one assistant turn as a server-side run (lib/server/chat-runs.ts) and streams it as NDJSON
+ * (`WireEvent` per line). The run does NOT depend on this connection: closing the tab, switching page or a dropped
+ * connection only detaches; the browser re-attaches with GET /api/chat/runs/{runId}?after=N and only
+ * DELETE /api/chat/runs/{runId} (Stop) cancels it. Autonomous mode keeps driving an unfinished goal on the server
+ * (up to MAX_AUTO_ROUNDS continuations), so it also goes on while no browser is watching.
+ * Same-origin only (CSRF) and requires a session (middleware). The Anthropic key and the platform token stay on the server.
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { isSameOrigin } from '@/lib/auth';
-import { PLUGIN_IDS, attachmentKind, attachmentsError, normalizeOptions, type ChatEvent } from '@/lib/chat';
-import { runAssistant } from '@/lib/server/assistant';
+import { PLUGIN_IDS, RUN_ID_RE, attachmentKind, attachmentsError, normalizeOptions } from '@/lib/chat';
 import { ownerKey } from '@/lib/server/assistant-memory-store';
+import { NDJSON_HEADERS, startRun, subscribe } from '@/lib/server/chat-runs';
+import { runTurn } from '@/lib/server/chat-turn';
 import { chatHourLimiter, chatMinuteLimiter } from '@/lib/server/rate-limit';
 import { getVerifiedSession } from '@/lib/server/session';
 
@@ -25,6 +30,7 @@ const Attachment = z.object({
 });
 
 const Body = z.object({
+  runId: z.string().regex(RUN_ID_RE).optional(),
   messages: z.array(z.object({
     role: z.enum(['user', 'assistant']), text: z.string().max(40_000), attachments: z.array(Attachment).max(50).optional(),
   })).min(1).max(200),
@@ -72,16 +78,11 @@ export async function POST(req: NextRequest) {
   if (attErr) return NextResponse.json({ error: attErr }, { status: 400 });
   const request = { ...parsed.data, options: normalizeOptions(parsed.data.options as Parameters<typeof normalizeOptions>[0]) };
 
-  const encoder = new TextEncoder();
-  const abort = new AbortController();
-  req.signal.addEventListener('abort', () => abort.abort());
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const emit = (e: ChatEvent) => { try { controller.enqueue(encoder.encode(`${JSON.stringify(e)}\n`)); } catch { /* client gone */ } };
-      await runAssistant(request, emit, abort.signal, ownerKey(session), session.tenant);
-      try { controller.close(); } catch { /* already closed */ }
-    },
-    cancel() { abort.abort(); },
-  });
-  return new Response(stream, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no', 'x-msn-build': process.env.MSN_BUILD_STAMP ?? '' } });
+  const runId = parsed.data.runId ?? crypto.randomUUID();
+  const owner = who;
+  const tenant = session.tenant;
+  const started = startRun(runId, owner, (emit, signal) => runTurn(request, emit, signal, { owner, tenant }));
+  if (!started.ok) return NextResponse.json({ error: started.error }, { status: started.status });
+  // A closed connection ends only this subscription (req.signal), never the run.
+  return new Response(subscribe(started.run, 0, req.signal), { headers: { ...NDJSON_HEADERS, 'x-msn-run-id': runId, 'x-msn-build': process.env.MSN_BUILD_STAMP ?? '' } });
 }

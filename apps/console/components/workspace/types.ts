@@ -35,6 +35,10 @@ export interface UiMessage {
   errorCode?: string | undefined;
   streaming?: boolean;
   model?: string | null;
+  /** Server-side run producing this answer (lib/server/chat-runs.ts): the page re-attaches to it after a reload. */
+  runId?: string | undefined;
+  /** Index of the next run event to apply (events below it are already in this message). */
+  cursor?: number | undefined;
 }
 
 export interface Thread {

@@ -3,6 +3,10 @@
  * AI Workspace — the core product experience. Conversations are listed under "Recents" in the app sidebar
  * (components/nav.tsx) and selected with `?t=`. Center: conversation with Claude, tool activity, proposals · Right:
  * activity log, pending approvals, context and work in flight. Talks to `/api/chat` (NDJSON stream) and executes confirmed proposals via tRPC.
+ *
+ * An answer runs on the server (lib/server/chat-runs.ts), not in this page: leaving the page, switching conversation,
+ * a hidden / suspended tab or a dropped connection only detaches the reader, and the page re-attaches from the last
+ * event it applied (`runId` + `cursor` on the message). Only the Stop button cancels the run (DELETE on the server).
  */
 import {
   AlertTriangle, Brain, Check, ChevronRight, CircleDashed, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
@@ -12,7 +16,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
-import { ACTION_TITLES, PLUGINS, TOOL_LABELS, parseNdjson, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction } from '@/lib/chat';
+import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
 import { CONTINUE_PROMPT, codeForHttp, describeTurnFailure, proposalRecovery, retryHistory, toTurns, type TurnErrorCode } from '@/lib/chat-recovery';
 import { describeError } from '@/lib/errors';
 import { humanize } from '@/lib/format';
@@ -47,7 +51,10 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const [rightTab, setRightTab] = useState<'activity' | 'approvals' | 'context'>('activity');
   const files = useAttachments();
   const { options, update: updateOptions } = useChatOptions();
-  const abortRef = useRef<AbortController | null>(null);
+  /** Live readers by assistant message id. Aborting one only detaches this page; the run goes on on the server. */
+  const readers = useRef(new Map<string, AbortController>());
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
   const endRef = useRef<HTMLDivElement>(null);
   const bootstrapped = useRef(false);
 
@@ -67,7 +74,10 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     const t = params.get('t');
     const q = params.get('q');
     const handed = params.get('files') ? takeHandoff() : [];
-    if (q || handed.length) { void send(q ?? '', true, handed); router.replace('/workspace'); return; }
+    // The new conversation's own URL (/workspace?t=<id>) replaces the hand-off one in the activeId effect below; a
+    // blanket replace('/workspace') here raced it and left the open chat without its ?t= link.
+    if (q?.trim() || handed.length) { void send(q ?? '', true, handed); return; }
+    if (q !== null) router.replace('/workspace');
     if (t && threads.some((x) => x.id === t)) setActiveId(t);
     else if (threads[0]) setActiveId(threads[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -97,16 +107,15 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     upsert(threadId, (t) => ({ ...t, updatedAt: Date.now(), messages: t.messages.map((m) => (m.id === msgId ? fn(m) : m)) }));
   }, [upsert]);
 
-  async function send(text: string, fresh = false, attached?: PendingAttachment[], auto = false) {
+  async function send(text: string, fresh = false, attached?: PendingAttachment[]) {
     const content = text.trim();
-    if (!auto) autoRounds.current = 0; // a message from the user resets the autonomous continuation budget
     if (busy || (!content && !attached?.length && !files.files.length)) return;
     const sending = attached ?? files.take();
     const wire = sending.map(toWire);
     sending.forEach(releaseAttachment);
     let thread = fresh ? null : active;
     const userMsg: UiMessage = { id: uid(), role: 'user', text: content, tools: [], proposals: [], ...(wire.length ? { attachments: wire.map(toMeta) } : {}) };
-    const asstMsg: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true, status: 'Connecting…' };
+    const asstMsg: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true, status: 'Connecting…', runId: newRunId(), cursor: 0 };
     if (!thread) {
       thread = { id: uid(), title: (content || wire.map((a) => a.name).join(', ')).slice(0, 80), createdAt: Date.now(), updatedAt: Date.now(), mode, projectId: projectId || undefined, messages: [userMsg, asstMsg] };
       create(thread);
@@ -121,67 +130,158 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       ...toTurns(fresh ? [] : thread.messages),
       { role: 'user', text: content, ...(wire.length ? { attachments: wire } : {}) },
     ];
-    await streamTurn(threadId, asstMsg.id, history);
+    await streamTurn(threadId, asstMsg.id, asstMsg.runId!, history);
+  }
+
+  /** Apply streamed run events to a message, exactly once each (a reconnect may replay events already applied). */
+  const applyWire = useCallback((threadId: string, msgId: string, events: WireEvent[]) => {
+    patchMessage(threadId, msgId, (m) => events.reduce<UiMessage>((acc, ev) => {
+      if (ev.type === 'ping') return acc;
+      if (typeof ev.seq === 'number') {
+        if (ev.seq < (acc.cursor ?? 0)) return acc;
+        return { ...applyEvent(acc, ev), cursor: ev.seq + 1 };
+      }
+      return applyEvent(acc, ev);
+    }, m));
+  }, [patchMessage]);
+
+  const fail = useCallback((threadId: string, msgId: string, code: TurnErrorCode, message: string) => {
+    patchMessage(threadId, msgId, (m) => ({ ...m, streaming: false, status: undefined, error: message, errorCode: code }));
+  }, [patchMessage]);
+
+  /** Read one NDJSON response into the message. Throws when the connection breaks (or the reader is detached). */
+  async function pump(threadId: string, msgId: string, res: Response, after: number): Promise<{ terminal: boolean; after: number }> {
+    const serverBuild = res.headers.get('x-msn-build');
+    if (serverBuild && process.env.MSN_BUILD_STAMP && serverBuild !== process.env.MSN_BUILD_STAMP) setStaleBuild(true);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    let terminal = false;
+    // The server sends a ping every 15 s: a silent connection is dead (suspended tab, network change) → reconnect.
+    let last = Date.now();
+    const watchdog = setInterval(() => { if (Date.now() - last > STALL_MS) void reader.cancel().catch(() => undefined); }, 5_000);
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        last = Date.now();
+        buf += decoder.decode(value, { stream: true });
+        const { events, rest } = parseNdjson(buf);
+        buf = rest;
+        for (const ev of events) {
+          if (typeof ev.seq === 'number') after = Math.max(after, ev.seq + 1);
+          if (isTerminal(ev)) terminal = true;
+        }
+        if (events.length) applyWire(threadId, msgId, events);
+      }
+    } finally { clearInterval(watchdog); }
+    return { terminal, after };
   }
 
   /**
-   * Run one assistant turn into message `msgId` (already in the thread, streaming). Shared by send, Retry and Continue.
-   * Failures are recorded on the message with a code, so the message shows the right recovery actions.
+   * Follow run `runId` from event `after` until it ends: reconnects after a dropped connection (backoff), stops only
+   * when the run finished, the user pressed Stop, the page left (detach) or the server no longer knows the run.
    */
-  async function streamTurn(threadId: string, msgId: string, history: ChatTurn[]) {
-    let outcome: string | null = null;
-    let failed = false;
+  async function follow(threadId: string, msgId: string, runId: string, after: number, ctrl: AbortController) {
+    let delay = 1_000;
+    while (!ctrl.signal.aborted) {
+      let res: Response | null = null;
+      try {
+        res = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}?after=${after}`, { signal: ctrl.signal, cache: 'no-store' });
+      } catch { res = null; }
+      if (ctrl.signal.aborted) return;
+      if (res?.status === 404) {
+        fail(threadId, msgId, after === 0 ? 'NETWORK' : 'INTERRUPTED', after === 0
+          ? 'The console server could not be reached. Check your connection, then retry.'
+          : 'The answer is no longer on the server (the console was restarted, or it finished too long ago to replay).');
+        return;
+      }
+      if (res?.status === 401) { fail(threadId, msgId, 'UNAUTHORIZED', 'Your session ended while the answer was running.'); return; }
+      if (res && res.ok && res.body) {
+        try {
+          const r = await pump(threadId, msgId, res, after);
+          if (r.after > after) delay = 1_000;
+          after = r.after;
+          if (r.terminal) return;
+        } catch { if (ctrl.signal.aborted) return; }
+      }
+      // Connection lost / server busy: the run goes on on the server; try again shortly.
+      patchMessage(threadId, msgId, (m) => (m.streaming ? { ...m, status: 'Connection lost: reconnecting to the running answer…' } : m));
+      await sleep(delay, ctrl.signal);
+      delay = Math.min(delay * 2, 15_000);
+    }
+  }
+
+  /** Re-attach this page to a run already going on on the server (after a reload, a page switch, a hidden tab). */
+  async function attach(threadId: string, msgId: string, runId: string, after: number) {
+    if (readers.current.has(msgId)) return;
     const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    const fail = (code: TurnErrorCode, message: string) => patchMessage(threadId, msgId, (m) => ({ ...m, streaming: false, status: undefined, error: message, errorCode: code }));
+    readers.current.set(msgId, ctrl);
+    try { await follow(threadId, msgId, runId, after, ctrl); } finally { if (readers.current.get(msgId) === ctrl) readers.current.delete(msgId); }
+  }
+
+  /**
+   * Start one assistant turn as server run `runId`, streamed into message `msgId` (already in the thread, streaming).
+   * Shared by send, Retry and Continue. Failures are recorded on the message with a code (→ the right recovery actions).
+   */
+  async function streamTurn(threadId: string, msgId: string, runId: string, history: ChatTurn[]) {
+    const ctrl = new AbortController();
+    readers.current.set(msgId, ctrl);
     try {
       let res: Response;
       try {
         res = await fetch('/api/chat', {
           method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctrl.signal,
-          body: JSON.stringify({ messages: history, mode, context: { projectId: projectId || undefined }, options: { ...options, webSearch: options.webSearch && !webSearchUnavailable } }),
+          body: JSON.stringify({ runId, messages: history, mode, context: { projectId: projectId || undefined }, options: { ...options, webSearch: options.webSearch && !webSearchUnavailable } }),
         });
-      } catch (e) {
-        if (ctrl.signal.aborted) throw e;
-        fail('NETWORK', 'The console server could not be reached. Check your connection, then retry.');
+      } catch {
+        if (ctrl.signal.aborted) return;
+        // The request may have reached the server before the connection broke: follow the run if it exists.
+        await follow(threadId, msgId, runId, 0, ctrl);
         return;
       }
-      const serverBuild = res.headers.get('x-msn-build');
-      if (serverBuild && process.env.MSN_BUILD_STAMP && serverBuild !== process.env.MSN_BUILD_STAMP) setStaleBuild(true);
       if (!res.ok || !res.body) {
         const body = await res.json().catch(() => ({})) as { error?: string; title?: string };
-        fail(codeForHttp(res.status), body.error ?? body.title ?? `The chat request failed (HTTP ${res.status}).`);
+        fail(threadId, msgId, codeForHttp(res.status), body.error ?? body.title ?? `The chat request failed (HTTP ${res.status}).`);
         return;
       }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-        const { events, rest } = parseNdjson(buf);
-        buf = rest;
-        for (const ev of events) { if (ev.type === 'evaluation') outcome = ev.evaluation.outcome; if (ev.type === 'error') failed = true; }
-        if (events.length) patchMessage(threadId, msgId, (m) => events.reduce(applyEvent, m));
-      }
-      // Autonomous: the flow keeps going without the user — an unfinished turn (platform agents still working, a limit
-      // reached) resumes on its own a few times.
-      if (mode === 'autonomous' && !failed && outcome && outcome !== 'achieved' && autoRounds.current < MAX_AUTO_ROUNDS) {
-        autoRounds.current += 1;
-        setContinueWith({ threadId, text: `[Autonomous continuation ${autoRounds.current}/${MAX_AUTO_ROUNDS}] Keep driving the work to done: check progress, decide what is pending yourself, continue.`, auto: true });
-      }
-      // A stream that ends without `done` or `error` (server restarted, proxy timeout) must not look finished.
-      patchMessage(threadId, msgId, (m) => (m.streaming && !m.error
-        ? { ...m, streaming: false, status: undefined, error: 'The connection closed before the answer finished.', errorCode: 'NETWORK' }
-        : { ...m, streaming: false, status: undefined }));
-    } catch (e) {
-      if (ctrl.signal.aborted) patchMessage(threadId, msgId, (m) => ({ ...m, streaming: false, status: undefined, text: m.text || '_Stopped._' }));
-      else fail('NETWORK', `The answer stream broke off (${e instanceof Error ? e.message : String(e)}).`);
+      let after = 0;
+      try {
+        const r = await pump(threadId, msgId, res, 0);
+        if (r.terminal) return;
+        after = r.after;
+      } catch { if (ctrl.signal.aborted) return; }
+      // The stream ended without a final event (proxy timeout, network change): the run goes on, re-attach.
+      await follow(threadId, msgId, runId, after, ctrl);
     } finally {
-      abortRef.current = null;
+      if (readers.current.get(msgId) === ctrl) readers.current.delete(msgId);
     }
   }
+
+  // Re-attach every answer still running on the server (all conversations, not only the open one): after a reload or
+  // coming back to this page, when the tab becomes visible again, when the network comes back.
+  const resumeAll = useRef(() => {});
+  resumeAll.current = () => {
+    for (const t of threadsRef.current) for (const m of t.messages) {
+      if (m.role === 'assistant' && m.streaming && m.runId && !readers.current.has(m.id)) void attach(t.id, m.id, m.runId, m.cursor ?? 0);
+    }
+  };
+  useEffect(() => { if (ready) resumeAll.current(); }, [ready]);
+  useEffect(() => {
+    const wake = () => { if (document.visibilityState === 'visible') resumeAll.current(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('focus', wake);
+    const all = readers.current;
+    return () => {
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('focus', wake);
+      // Leaving the page: detach only. The answers keep running on the server; coming back re-attaches.
+      for (const c of all.values()) c.abort();
+      all.clear();
+    };
+  }, []);
 
   /** Retry: replace the failed answer at `msgId` with a fresh one for the same question. */
   async function retryTurn(msgId: string) {
@@ -190,17 +290,29 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     const plan = retryHistory(active.messages, idx);
     if (!plan) return;
     const threadId = active.id;
-    const fresh: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true,
+    const runId = newRunId();
+    const fresh: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true, runId, cursor: 0,
       status: plan.hadAttachments ? 'Retrying (attached files are not kept after sending: re-attach them if needed)…' : 'Retrying…' };
     upsert(threadId, (t) => ({ ...t, updatedAt: Date.now(), messages: [...t.messages.slice(0, idx), fresh, ...t.messages.slice(idx + 1)] }));
-    await streamTurn(threadId, fresh.id, plan.history);
+    await streamTurn(threadId, fresh.id, runId, plan.history);
   }
 
   /** Continue: the agent picks up from its partial work (after a step / cost limit or a cut-off answer). */
   const continueTurn = () => { if (!busy) void send(CONTINUE_PROMPT); };
 
-  const stop = () => abortRef.current?.abort();
-  const newThread = () => { stop(); setActiveId(null); setDraft(''); };
+  /** Stop (the only way an answer is cancelled): cancel the run on the server, then stop reading it. */
+  const stop = () => {
+    if (!active) return;
+    for (const m of active.messages) {
+      if (!m.streaming) continue;
+      readers.current.get(m.id)?.abort();
+      readers.current.delete(m.id);
+      if (m.runId) void cancelRun(m.runId);
+      patchMessage(active.id, m.id, (x) => ({ ...x, streaming: false, status: undefined, text: x.text || '_Stopped._' }));
+    }
+  };
+  // A new conversation does not stop the current answer: it keeps running (and shows up again in Recents).
+  const newThread = () => { setActiveId(null); setDraft(''); };
 
   // ── proposals (Supervised mode) ──
   const createWi = trpc.workItems.create.useMutation();
@@ -254,8 +366,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const askAgain = (p: Proposal) => { if (!busy) void send(`Please check the current state and propose this again if it is still needed: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}.`); };
 
   // ── auto-continue: once every card of an assistant message is settled, the agent resumes on its own ──
-  const [continueWith, setContinueWith] = useState<{ threadId: string; text: string; auto?: boolean } | null>(null);
-  const autoRounds = useRef(0);
+  const [continueWith, setContinueWith] = useState<{ threadId: string; text: string } | null>(null);
   function scheduleContinue(threadId: string, msgId: string, settledId: string) {
     const msg = threads.find((t) => t.id === threadId)?.messages.find((x) => x.id === msgId);
     if (!msg) return;
@@ -264,9 +375,9 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   }
   useEffect(() => {
     if (!continueWith || busy || active?.id !== continueWith.threadId) return;
-    const { text, auto } = continueWith;
+    const { text } = continueWith;
     setContinueWith(null);
-    void send(text, false, undefined, auto);
+    void send(text);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [continueWith, busy, active?.id, active?.messages]);
 
@@ -316,15 +427,24 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const allTools = useMemo(() => (active?.messages ?? []).flatMap((m) => m.tools), [active?.messages]);
   const pending = useMemo(() => (active?.messages ?? []).flatMap((m) => m.proposals.filter((p) => p.state === 'pending').map((p) => ({ msgId: m.id, p }))), [active?.messages]);
   const projectList = projects.data?.items ?? [];
+  const activeProjectName = active?.projectId ? projectList.find((p) => p.projectId === active.projectId)?.name : undefined;
+  /** Re-scoping the open conversation moves it into (or out of) that project's folder in the sidebar right away. */
+  const changeProject = (v: string) => {
+    setProjectId(v);
+    if (active && (active.projectId ?? '') !== v) upsert(active.id, (t) => ({ ...t, projectId: v || undefined }));
+  };
 
   return (
     <div className="flex h-[calc(100dvh-3rem)] bg-page md:h-dvh dark:bg-page-dark">
       {/* ── Center: conversation ── */}
       <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
         <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-4">
-          <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">{active?.title ?? 'New conversation'}</h1>
+          <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">
+            {activeProjectName ? <><span className="text-zinc-500 dark:text-zinc-400">{activeProjectName}</span><span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
+            {active?.title ?? 'New conversation'}
+          </h1>
           {active ? <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button> : null}
-          <ProjectSelect projects={projectList} value={projectId} onChange={setProjectId} loading={projects.isLoading} />
+          <ProjectSelect projects={projectList} value={projectId} onChange={changeProject} loading={projects.isLoading} />
           <ModeToggle mode={mode} onChange={setMode} compact autonomousDisabled={!allowAutonomous} />
           <button type="button" className="btn-ghost hidden xl:inline-flex" onClick={() => setRightOpen((v) => !v)} aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}>
             {rightOpen ? <PanelRightClose className="size-4" aria-hidden /> : <PanelRightOpen className="size-4" aria-hidden />}
@@ -359,7 +479,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
               value={draft} onChange={setDraft} onSubmit={() => void send(draft)} onStop={stop} busy={busy} autoFocus
               attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
               plus={{
-                direction: 'up', projects: projectList, projectsLoading: projects.isLoading, projectId, onProject: setProjectId,
+                direction: 'up', projects: projectList, projectsLoading: projects.isLoading, projectId, onProject: changeProject,
                 options, onOptions: updateOptions, webSearchUnavailable, ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
               }}
               placeholder={mode === 'supervised' ? 'Give the AI a task or ask about your delivery… (changes need your confirmation)' : 'Give the AI a task… (autonomous: it will act within policy)'}
@@ -452,8 +572,31 @@ class StaleClientError extends Error {
   }
 }
 
-/** Autonomous mode: how many times an unfinished turn resumes on its own before waiting for the user. */
-const MAX_AUTO_ROUNDS = 3;
+/** No byte (not even the 15 s ping) for this long: the connection is dead, re-attach. */
+const STALL_MS = 45_000;
+
+/** Run id chosen here, so Stop can cancel the run even before the server answered the request. */
+function newRunId(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${uid()}${uid()}`;
+}
+
+/** Cancel a run on the server (retried: a lost Stop would leave the agent working). */
+async function cancelRun(runId: string) {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}`, { method: 'DELETE', keepalive: true });
+      if (r.ok || r.status === 401 || r.status === 403) return;
+    } catch { /* retry */ }
+    await sleep(1_000 * (i + 1));
+  }
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+  });
+}
 
 function applyEvent(m: UiMessage, e: ChatEvent): UiMessage {
   switch (e.type) {
@@ -468,6 +611,9 @@ function applyEvent(m: UiMessage, e: ChatEvent): UiMessage {
     case 'proposal': return { ...m, proposals: [...m.proposals, { id: e.id, action: e.action, rationale: e.rationale, state: 'pending', at: Date.now() }] };
     case 'error': return { ...m, error: e.message, errorCode: e.code, streaming: false, status: undefined };
     case 'done': return { ...m, streaming: false, status: undefined, model: e.model };
+    case 'continuation': return { ...m, status: `Autonomous continuation ${e.round}/${e.max}: the goal is not done yet, continuing…` };
+    case 'stopped': return { ...m, streaming: false, status: undefined, text: m.text || '_Stopped._' };
+    case 'ping': return m;
   }
 }
 

@@ -33,4 +33,12 @@ describe('recoverThreads', () => {
       messages: [{ id: 'm', role: 'assistant', text: '', tools: [], proposals: [], error: 'Interrupted (page reloaded).' }] };
     expect(recoverThreads([old])[0]!.messages[0]!.errorCode).toBe('INTERRUPTED');
   });
+  it('keeps an answer that runs on the server live (re-attached, not cut off)', () => {
+    const live: Thread = { id: 't', title: 't', createdAt: 0, updatedAt: 1, mode: 'autonomous',
+      messages: [{ id: 'm', role: 'assistant', text: 'partial', tools: [], proposals: [], streaming: true, runId: 'run-12345678', cursor: 7 }] };
+    const m = recoverThreads([live])[0]!.messages[0]!;
+    expect(m.streaming).toBe(true);
+    expect(m.error).toBeUndefined();
+    expect(m).toMatchObject({ runId: 'run-12345678', cursor: 7, status: expect.stringMatching(/Reconnecting/) });
+  });
 });

@@ -16,14 +16,20 @@ const THREAD_REMOVE_EVENT = 'msn:thread-remove';
 /** A proposal not confirmed within this window is expired: the platform state it was based on may have changed. */
 export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** A reload interrupts any stream or confirmation in flight: never leave a spinner forever, never confirm stale proposals. */
+/**
+ * After a reload: an answer that runs on the server (runId) stays live and is re-attached; an older answer without a run
+ * and any confirmation in flight were interrupted: never leave a spinner forever, never confirm stale proposals.
+ */
 export function recoverThreads(threads: Thread[], now = Date.now()): Thread[] {
   return threads.map((t) => ({
     ...t,
     messages: t.messages.map((m) => {
       // Threads saved before error codes existed: the old interruption text gets its code (→ Retry / Continue).
       const legacy = !m.streaming && !m.errorCode && /^Interrupted \(page reloaded\)/.test(m.error ?? '') ? { ...m, errorCode: 'INTERRUPTED' } : m;
-      const msg = legacy.streaming ? { ...legacy, streaming: false, status: undefined, error: legacy.error ?? 'The page was reloaded before the answer finished.', errorCode: legacy.errorCode ?? 'INTERRUPTED' } : legacy;
+      // An answer with a server-side run keeps running without this page: it is re-attached (Workspace), not cut off.
+      const msg = legacy.streaming && legacy.runId
+        ? { ...legacy, status: 'Reconnecting to the running answer…' }
+        : legacy.streaming ? { ...legacy, streaming: false, status: undefined, error: legacy.error ?? 'The page was reloaded before the answer finished.', errorCode: legacy.errorCode ?? 'INTERRUPTED' } : legacy;
       if (!msg.proposals.some((p) => p.state === 'running' || p.state === 'pending')) return msg;
       return {
         ...msg,
@@ -77,10 +83,10 @@ export function useThreads(owner: string) {
   return { threads, ready, upsert, create, remove };
 }
 
-export interface RecentThread { id: string; title: string; updatedAt: number; streaming: boolean }
+export interface RecentThread { id: string; title: string; updatedAt: number; streaming: boolean; projectId?: string | undefined }
 
 /** Read-only view of the owner's conversations for the sidebar's Recents (same localStorage store as useThreads). */
-export function useRecentThreads(owner: string | null, limit = 30) {
+export function useRecentThreads(owner: string | null, limit = 50) {
   const [items, setItems] = useState<RecentThread[]>([]);
   useEffect(() => {
     if (!owner) { setItems([]); return; }
@@ -88,7 +94,7 @@ export function useRecentThreads(owner: string | null, limit = 30) {
       try {
         const raw = localStorage.getItem(keyFor(owner));
         const all = raw ? (JSON.parse(raw) as Thread[]) : [];
-        setItems(all.slice(0, limit).map((t) => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt, streaming: t.messages.some((m) => m.streaming) })));
+        setItems(all.slice(0, limit).map((t) => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt, streaming: t.messages.some((m) => m.streaming), projectId: t.projectId || undefined })));
       } catch { setItems([]); }
     };
     read();

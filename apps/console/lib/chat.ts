@@ -172,7 +172,21 @@ export type ChatEvent =
   | { type: 'tool_result'; id: string; ok: boolean; summary: string }
   | { type: 'proposal'; id: string; action: ProposedAction; rationale: string }
   | { type: 'error'; message: string; code?: string | undefined }
-  | { type: 'done'; stopReason: string | null; model: string | null; usage?: { input: number; output: number } | undefined };
+  | { type: 'done'; stopReason: string | null; model: string | null; usage?: { input: number; output: number } | undefined }
+  // ── run-level events (lib/server/chat-runs.ts): a turn runs on the server independently of the browser ──
+  /** Autonomous mode: the unfinished goal resumes on its own (round `round` of `max`), in the same answer. */
+  | { type: 'continuation'; round: number; max: number }
+  /** The user pressed Stop: the run was cancelled on the server. Terminal. */
+  | { type: 'stopped' }
+  /** Keep-alive on the wire only (never stored, carries no `seq`). */
+  | { type: 'ping' };
+
+/** A streamed line: run events carry their position in the run (`seq`) so a reconnect resumes exactly after it. */
+export type WireEvent = ChatEvent & { seq?: number | undefined };
+/** Events after which a run produces nothing more. */
+export const isTerminal = (e: ChatEvent): boolean => e.type === 'done' || e.type === 'error' || e.type === 'stopped';
+/** Client-chosen run id (lets Stop work even before the first byte of the answer arrived). */
+export const RUN_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 export const TOOL_LABELS: Readonly<Record<string, string>> = {
   list_projects: 'List projects',
@@ -210,14 +224,14 @@ export const ACTION_TITLES: Readonly<Record<ProposedAction['kind'], string>> = {
 };
 
 /** Parse an NDJSON chunk stream into events; returns the unconsumed tail. Tolerates partial lines. */
-export function parseNdjson(buffer: string): { events: ChatEvent[]; rest: string } {
+export function parseNdjson(buffer: string): { events: WireEvent[]; rest: string } {
   const lines = buffer.split('\n');
   const rest = lines.pop() ?? '';
-  const events: ChatEvent[] = [];
+  const events: WireEvent[] = [];
   for (const line of lines) {
     const t = line.trim();
     if (!t) continue;
-    try { events.push(JSON.parse(t) as ChatEvent); } catch { /* skip malformed line */ }
+    try { events.push(JSON.parse(t) as WireEvent); } catch { /* skip malformed line */ }
   }
   return { events, rest };
 }
