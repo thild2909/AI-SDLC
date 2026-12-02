@@ -1,6 +1,6 @@
 /** Complete an admin-issued password reset link (form POST from /login/reset): new password → fresh session. */
 import { NextResponse, type NextRequest } from 'next/server';
-import { completePasswordReset, cookieBase, PlatformAuthError, sessionMaxAge } from '@/lib/admin-flows';
+import { completePasswordReset, cookieBase, PlatformAuthError, sessionMaxAge, consoleOrigin } from '@/lib/admin-flows';
 import { isSameOrigin, SESSION_COOKIE } from '@/lib/auth';
 import { clientKey, signInLimiter } from '@/lib/server/rate-limit';
 
@@ -11,12 +11,12 @@ export async function POST(req: NextRequest) {
   const f = await req.formData();
   const token = String(f.get('token') ?? '');
   const password = String(f.get('password') ?? '');
-  const back = (error: string) => NextResponse.redirect(new URL(`/login/reset?${new URLSearchParams({ token, error })}`, req.url), 303);
+  const back = (error: string) => NextResponse.redirect(new URL(`/login/reset?${new URLSearchParams({ token, error })}`, consoleOrigin(req.url)), 303);
   if (password !== String(f.get('confirm') ?? '')) return back('The two passwords do not match.');
   if (!signInLimiter.hit(`reset:${clientKey(req.headers)}`)) return back('Too many attempts. Wait a minute and try again.');
   try {
     const s = await completePasswordReset(token, password, req.headers.get('user-agent') ?? undefined);
-    const res = NextResponse.redirect(new URL('/account?reset=1', req.url), 303);
+    const res = NextResponse.redirect(new URL('/account?reset=1', consoleOrigin(req.url)), 303);
     const maxAge = sessionMaxAge(s.expiresAt);
     res.cookies.set(SESSION_COOKIE, s.sessionToken, { ...cookieBase(req.url), ...(maxAge !== undefined ? { maxAge } : {}) });
     return res;

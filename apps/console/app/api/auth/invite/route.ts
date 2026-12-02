@@ -3,7 +3,7 @@
  * invited user; e-mails must match). Tenants without SSO: the single-use token activates the account and opens a session.
  */
 import { NextResponse, type NextRequest } from 'next/server';
-import { acceptInvitation, callbackUri, cookieBase, invitationInfo, PlatformAuthError, sessionMaxAge, ssoStart } from '@/lib/admin-flows';
+import { acceptInvitation, callbackUri, cookieBase, invitationInfo, PlatformAuthError, sessionMaxAge, ssoStart, consoleOrigin } from '@/lib/admin-flows';
 import { isSameOrigin, OIDC_STATE_COOKIE, SESSION_COOKIE } from '@/lib/auth';
 import { clientKey, signInLimiter } from '@/lib/server/rate-limit';
 
@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   // method=password: set a password while accepting (tenant policy permitting); method=sso / default: as before
   const method = String(f.get('method') ?? '');
   const password = String(f.get('password') ?? '');
-  const back = (error: string) => NextResponse.redirect(new URL(`/login/invite?${new URLSearchParams({ error, token })}`, req.url), 303);
+  const back = (error: string) => NextResponse.redirect(new URL(`/login/invite?${new URLSearchParams({ error, token })}`, consoleOrigin(req.url)), 303);
   if (method === 'password') {
     if (!password) return back('Choose a password.');
     if (password !== String(f.get('confirm') ?? '')) return back('The two passwords do not match.');
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const info = await invitationInfo(token);
     if (method === 'password') {
       const a = await acceptInvitation(token, req.headers.get('user-agent') ?? undefined, password);
-      const res = NextResponse.redirect(new URL('/', req.url), 303);
+      const res = NextResponse.redirect(new URL('/', consoleOrigin(req.url)), 303);
       const maxAge = sessionMaxAge(a.expiresAt);
       res.cookies.set(SESSION_COOKIE, a.sessionToken, { ...cookieBase(req.url), ...(maxAge !== undefined ? { maxAge } : {}) });
       return res;
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       return res;
     }
     const a = await acceptInvitation(token, req.headers.get('user-agent') ?? undefined);
-    const res = NextResponse.redirect(new URL('/', req.url), 303);
+    const res = NextResponse.redirect(new URL('/', consoleOrigin(req.url)), 303);
     const maxAge = sessionMaxAge(a.expiresAt);
     res.cookies.set(SESSION_COOKIE, a.sessionToken, { ...cookieBase(req.url), ...(maxAge !== undefined ? { maxAge } : {}) });
     return res;

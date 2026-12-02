@@ -5,7 +5,7 @@
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { safeReturnTo } from '@/lib/admin';
-import { cookieBase, passwordLogin, PlatformAuthError, sessionMaxAge } from '@/lib/admin-flows';
+import { cookieBase, passwordLogin, PlatformAuthError, sessionMaxAge, consoleOrigin } from '@/lib/admin-flows';
 import { isSameOrigin, SESSION_COOKIE } from '@/lib/auth';
 import { clientKey, signInLimiter } from '@/lib/server/rate-limit';
 
@@ -33,12 +33,12 @@ export async function POST(req: NextRequest) {
   const next = safeReturnTo(String(f.get('next') ?? '/'));
   // the e-mail is echoed back to the form; the password never is
   const back = (error: string, extra: Record<string, string> = {}) =>
-    NextResponse.redirect(new URL(`/login?${new URLSearchParams({ email, next, ...(error ? { error } : {}), ...extra })}`, req.url), 303);
+    NextResponse.redirect(new URL(`/login?${new URLSearchParams({ email, next, ...(error ? { error } : {}), ...extra })}`, consoleOrigin(req.url)), 303);
   if (!email || !password) return back('Enter your e-mail and password.');
   if (!signInLimiter.hit(`login:${clientKey(req.headers)}`)) return back('Too many sign-in attempts. Wait a minute and try again.');
   try {
     const s = await passwordLogin({ ...(tenant ? { tenant } : {}), email, password }, req.headers.get('user-agent') ?? undefined);
-    const res = NextResponse.redirect(new URL(next, req.url), 303);
+    const res = NextResponse.redirect(new URL(next, consoleOrigin(req.url)), 303);
     const maxAge = sessionMaxAge(s.expiresAt);
     res.cookies.set(SESSION_COOKIE, s.sessionToken, { ...cookieBase(req.url), ...(maxAge !== undefined ? { maxAge } : {}) });
     return res;

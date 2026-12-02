@@ -1,7 +1,7 @@
 /** Begin SSO: platform creates state + nonce + PKCE; the state is bound to this browser (httpOnly cookie), then → IdP. */
 import { NextResponse, type NextRequest } from 'next/server';
 import { safeReturnTo } from '@/lib/admin';
-import { callbackUri, cookieBase, PlatformAuthError, ssoStart } from '@/lib/admin-flows';
+import { callbackUri, cookieBase, PlatformAuthError, ssoStart, consoleOrigin } from '@/lib/admin-flows';
 import { isSameOrigin, OIDC_STATE_COOKIE } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   const tenant = String(f.get('tenant') ?? '').trim();
   const next = safeReturnTo(String(f.get('next') ?? '/'));
   const invitation = String(f.get('invitation') ?? '') || undefined;
-  const back = (error: string) => NextResponse.redirect(new URL(`/login?${new URLSearchParams({ error, tenant, next })}`, req.url), 303);
+  const back = (error: string) => NextResponse.redirect(new URL(`/login?${new URLSearchParams({ error, tenant, next })}`, consoleOrigin(req.url)), 303);
   if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(tenant)) return back('Enter your organization (tenant) id.');
   try {
     const s = await ssoStart({ tenant, redirectUri: callbackUri(req.url), returnTo: next, ...(invitation ? { invitationToken: invitation } : {}) });
