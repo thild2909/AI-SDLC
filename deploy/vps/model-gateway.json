@@ -1,0 +1,58 @@
+{
+  "providers": [
+    {
+      "id": "deepseek",
+      "kind": "deepseek",
+      "api_base": "https://api.deepseek.com",
+      "api_key_env": "DEEPSEEK_API_KEY"
+    }
+  ],
+  "models": {
+    "deepseek-flash": {
+      "deployments": [
+        {
+          "provider": "deepseek",
+          "model": "deepseek-flash",
+          "litellm_params": {
+            "model": "anthropic/deepseek-flash",
+            "api_base": "https://api.deepseek.com/anthropic"
+          }
+        }
+      ]
+    },
+    "deepseek-v4-pro": {
+      "deployments": [
+        {
+          "provider": "deepseek",
+          "model": "deepseek-v4-pro",
+          "litellm_params": {
+            "model": "anthropic/deepseek-v4-pro",
+            "api_base": "https://api.deepseek.com/anthropic"
+          }
+        }
+      ]
+    }
+  },
+  "tiers": {
+    "msn-fast": [
+      "deepseek-flash"
+    ],
+    "msn-balanced": [
+      "deepseek-flash"
+    ],
+    "msn-frontier": [
+      "deepseek-v4-pro",
+      "deepseek-flash"
+    ],
+    "msn-local": [
+      "deepseek-flash"
+    ]
+  },
+  "model_aliases": {
+    "claude-opus-*": "msn-frontier",
+    "claude-haiku-*": "msn-fast",
+    "claude-*": "msn-balanced",
+    "gpt-*": "msn-balanced"
+  },
+  "allow_unknown_tenants": true
+}

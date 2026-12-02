@@ -1,0 +1,231 @@
+# MSN AI-SDLC on the shared VPS (sdlc.mindsupernova.dev). Images are built locally by ../build.sh.
+# Everything runs on the private `app` network; only the console is published, on 127.0.0.1:${CONSOLE_PORT}
+# (nginx terminates TLS in front of it). Secrets come from .env (chmod 600).
+name: msn-aisdlc
+
+x-common-env: &common
+  MSN_ENV: dev
+  MSN_DATABASE_URL: postgresql://msn:${PG_PASSWORD}@postgres:5432/msn
+  PYTHONUNBUFFERED: "1"
+  NO_COLOR: "1"
+
+x-svc: &svc
+  restart: unless-stopped
+  networks: [app]
+  logging: { driver: json-file, options: { max-size: "20m", max-file: "3" } }
+
+services:
+  # ------------------------------------------------------------------ infrastructure
+  postgres:
+    <<: *svc
+    image: pgvector/pgvector:pg16
+    environment: { POSTGRES_USER: msn, POSTGRES_PASSWORD: "${PG_PASSWORD}", POSTGRES_DB: msn }
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U msn -d msn"], interval: 5s, retries: 30 }
+
+  nats:
+    <<: *svc
+    image: nats:2-alpine
+    command: ["-js", "-sd", "/data"]
+    volumes: ["nats-data:/data"]
+
+  temporal-db:
+    <<: *svc
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: temporal, POSTGRES_PASSWORD: "${TEMPORAL_DB_PASSWORD}" }
+    volumes: ["temporal-db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U temporal"], interval: 5s, retries: 30 }
+
+  temporal:
+    <<: *svc
+    image: temporalio/auto-setup:1.28
+    depends_on: { temporal-db: { condition: service_healthy } }
+    environment: { DB: postgres12, DB_PORT: "5432", POSTGRES_USER: temporal, POSTGRES_PWD: "${TEMPORAL_DB_PASSWORD}", POSTGRES_SEEDS: temporal-db }
+
+  s3:
+    <<: *svc
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-s3", "-s3.port=8333", "-dir=/data", "-volume.max=10"]
+    volumes: ["s3-data:/data"]
+
+  migrate:
+    image: msn-aisdlc/ai:current
+    networks: [app]
+    depends_on: { postgres: { condition: service_healthy } }
+    environment: { MSN_DATABASE_URL: "postgresql://msn:${PG_PASSWORD}@postgres:5432/msn" }
+    volumes: ["${SRC_DIR}/tools:/src/tools:ro", "${SRC_DIR}/db:/src/db:ro"]
+    command: ["python", "/src/tools/migrate.py"]
+    restart: "no"
+
+  # ------------------------------------------------------------------ services
+  guard:
+    <<: *svc
+    image: msn-aisdlc/guard:current
+    environment: { <<: *common, MSN_GUARD_PORT: "50091", MSN_GUARD_HOST: "0.0.0.0" }
+
+  model-gateway:
+    <<: *svc
+    image: msn-aisdlc/model-gateway:current
+    depends_on: [guard]
+    environment:
+      <<: *common
+      MSN_MODEL_GATEWAY_CONFIG_FILE: /config/model-gateway.json
+      MSN_MODEL_GATEWAY_SERVICE_TOKENS: "ai:${GW_TOKEN_AI},harness:${GW_TOKEN_HARNESS},console:${GW_TOKEN_CONSOLE}"
+      MSN_GUARD_ADDR: guard:50091
+    volumes: ["./model-gateway.json:/config/model-gateway.json:ro"]
+
+
+  platform:
+    <<: *svc
+    image: msn-aisdlc/platform:current
+    depends_on: { migrate: { condition: service_completed_successfully }, guard: { condition: service_started } }
+    environment:
+      <<: *common
+      MSN_PLATFORM_HTTP_PORT: "8080"
+      MSN_PLATFORM_GRPC_PORT: "50071"
+      MSN_AUTH_DEV_TOKENS: "${DEV_TOKENS}"
+      MSN_SERVICE_TOKEN: "${SERVICE_TOKEN}"
+      MSN_ADMIN_KEK: "${ADMIN_KEK}"
+      MSN_GUARD_ADDR: guard:50091
+      MSN_ORCHESTRATOR_ADDR: orchestrator:50101
+      MSN_HARNESS_ADDR: harness-runner:50061
+      MSN_TOOL_GATEWAY_ADDR: tool-gateway:50081
+      MSN_INTELLIGENCE_AI_ADDR: ai:50051
+      MSN_MODEL_GATEWAY_URL: http://model-gateway:4000
+      MSN_MODEL_GATEWAY_TOKEN: "${GW_TOKEN_AI}"
+      MSN_KNOWLEDGE_AI_URL: http://ai:8090
+      MSN_NATS_URL: nats://nats:4222
+      MSN_S3_ENDPOINT: http://s3:8333
+      MSN_GRPC_CLIENT_DEADLINE_MS: "10000"
+      MSN_INBOX_SWEEP_INTERVAL_MS: "15000"
+      MSN_SHUTDOWN_DRAIN_MS: "1000"
+
+  tool-gateway:
+    <<: *svc
+    image: msn-aisdlc/tool-gateway:current
+    depends_on: [platform, guard]
+    environment:
+      <<: *common
+      MSN_TOOL_GATEWAY_PORT: "50081"
+      MSN_TOOL_GATEWAY_HTTP_PORT: "8081"
+      MSN_POLICY_ADDR: platform:50071
+      MSN_GUARD_ADDR: guard:50091
+      MSN_GH_CLI_ENABLED: "false"
+
+  ai:
+    <<: *svc
+    image: msn-aisdlc/ai:current
+    depends_on: [model-gateway, platform]
+    environment:
+      <<: *common
+      MSN_GRPC_PORT: "50051"
+      MSN_HTTP_PORT: "8090"
+      MSN_LLM_MODE: gateway
+      MSN_MODEL_GATEWAY_URL: http://model-gateway:4000
+      MSN_MODEL_GATEWAY_TOKEN: "${GW_TOKEN_AI}"
+      MSN_EMBEDDING_MODE: hashing
+      MSN_HARNESS_ADDR: harness-runner:50061
+      MSN_PLATFORM_ADDR: platform:50071
+      MSN_GUARD_ADDR: guard:50091
+      MSN_PLATFORM_URL: http://platform:8080
+      MSN_NATS_URL: nats://nats:4222
+      MSN_AGENT_BUILDER_ADAPTER: claude-code
+      MSN_AGENT_VERIFIER_ADAPTER: claude-code
+      MSN_AUTH_DEV_TOKENS: "${DEV_TOKENS}"
+      MSN_SERVICE_TOKEN: "${SERVICE_TOKEN}"
+
+  harness-runner:
+    <<: *svc
+    image: msn-aisdlc/harness-runner:current
+    depends_on: [platform, tool-gateway, guard, ai, egress]
+    user: "10001:10001"            # same uid as the sandbox containers (shared bind-mounted workspaces)
+    group_add: ["${DOCKER_GID}"]   # docker.sock: the docker sandbox driver starts sandbox containers on this host
+
+    environment:
+      <<: *common
+      HOME: /tmp
+      MSN_HARNESS_PORT: "50061"
+      MSN_HARNESS_METRICS_PORT: "9465"
+      MSN_HARNESS_HOOK_PORT: "8461"
+      MSN_PLATFORM_GRPC_ADDR: platform:50071
+      MSN_TOOL_GATEWAY_GRPC_ADDR: tool-gateway:50081
+      MSN_GUARD_GRPC_ADDR: guard:50091
+      MSN_AI_GRPC_ADDR: ai:50051
+      MSN_HARNESS_ALLOW_MOCK: "true"
+      MSN_HARNESS_MOCK_SCRIPT: contract
+      MSN_HARNESS_DEFAULT_ADAPTER: claude-code
+      MSN_HARNESS_SANDBOX_DRIVER: docker
+      MSN_HARNESS_ALLOW_WEAKER_ISOLATION: "true"
+      MSN_HARNESS_WORKSPACE_ROOT: "${WORKSPACE_DIR}"
+      MSN_HARNESS_WORKSPACE_GIT_INIT: "true"
+      MSN_HARNESS_SCM: "true"
+      MSN_HARNESS_ATTESTATION_KEY: "${ATTESTATION_KEY}"
+      MSN_HARNESS_MAX_SESSIONS: "4"
+      MSN_HARNESS_SHUTDOWN_GRACE: 20s
+      MSN_HARNESS_INTERRUPT_GRACE: 5s
+      MSN_HARNESS_PROXY_NETWORK: msn-aisdlc-sandbox
+      MSN_HARNESS_EGRESS_PROXY_URL: http://msn-aisdlc-egress:3128
+      MSN_HARNESS_HOOK_PUBLIC_URL: http://harness-runner:8461
+      MSN_HARNESS_PULL_IMAGES: "false"
+      MSN_HARNESS_MODEL_GATEWAY_URL: http://model-gateway:4000
+      MSN_HARNESS_MODEL_GATEWAY_TOKEN: "${GW_TOKEN_HARNESS}"
+      MSN_HARNESS_MODEL_RELAY_URL: http://model-gateway:4000
+      MSN_HARNESS_CLAUDE_PRICE: "0.66,0.022,1.98"
+      MSN_HARNESS_NATIVE_APPROVAL_WAIT: 10m
+      MSN_HARNESS_IMAGE_READONLY_ANALYSIS: "${AGENT_IMAGE}"
+      MSN_HARNESS_IMAGE_DEV_BUILD: "${AGENT_IMAGE}"
+      MSN_HARNESS_IMAGE_DEPLOY_RUNNER: "${AGENT_IMAGE}"
+      MSN_HARNESS_IMAGE_BROWSER_QA: "${BROWSER_QA_IMAGE}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${WORKSPACE_DIR}:${WORKSPACE_DIR}"   # same path inside and outside: sandbox bind mounts use host paths
+
+  orchestrator:
+    <<: *svc
+    image: msn-aisdlc/orchestrator:current
+    depends_on: [platform, ai, temporal]
+    environment:
+      <<: *common
+      MSN_ORCHESTRATOR_PORT: "50101"
+      MSN_ORCHESTRATOR_METRICS_PORT: "9464"
+      MSN_TEMPORAL_ADDRESS: temporal:7233
+      MSN_AI_ADDR: ai:50051
+      MSN_PLATFORM_ADDR: platform:50071
+      MSN_WI_GRAPH_POLL_INTERVAL: 2s
+      MSN_ORCHESTRATOR_CALL_TIMEOUT: 600s
+      MSN_HARNESS_ADDR: harness-runner:50061
+
+  console:
+    <<: *svc
+    image: msn-aisdlc/console:current
+    depends_on: [platform, ai]
+    ports: ["127.0.0.1:${CONSOLE_PORT}:3000"]
+    environment:
+      MSN_ENV: dev
+      MSN_PLATFORM_URL: http://platform:8080
+      MSN_AI_URL: http://ai:8090
+      MSN_MODEL_GATEWAY_URL: http://model-gateway:4000
+      MSN_MODEL_GATEWAY_TOKEN: "${GW_TOKEN_CONSOLE}"
+      MSN_CONSOLE_AUTH_MODE: oidc
+      MSN_CONSOLE_URL: https://sdlc.mindsupernova.dev
+      MSN_TRUST_PROXY: "1"
+      MSN_BUILD_STAMP: "${REVISION}"
+
+  # Egress proxy: the ONLY way out of the internal sandbox network (allowlist: harness hook, model relay, package
+  # registries). Sandboxes never reach the app network directly.
+  egress:
+    <<: *svc
+    image: msn/egress-proxy:current
+    container_name: msn-aisdlc-egress
+    networks: [app, sandbox]
+    volumes: ["./allowlist:/etc/tinyproxy/allowlist:ro"]
+
+networks:
+  app: {}
+  sandbox: { name: msn-aisdlc-sandbox, internal: true }
+
+volumes:
+  pg-data: {}
+  nats-data: {}
+  temporal-db: {}
+  s3-data: {}
