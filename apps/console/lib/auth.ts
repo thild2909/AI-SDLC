@@ -99,7 +99,8 @@ export function buildCsp(nonce: string, dev = false, upgradeInsecure = !dev): st
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    // plugin logos: GitHub avatars (github.com/<owner>.png redirects to avatars.githubusercontent.com) and vendor site icons
+    "img-src 'self' data: blob: https://github.com https://avatars.githubusercontent.com https://www.google.com https://*.gstatic.com",
     "font-src 'self'",
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
     "frame-ancestors 'none'",

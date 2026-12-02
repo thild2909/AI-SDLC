@@ -9,7 +9,8 @@ const L = (kind: 'context' | 'add' | 'del', text: string, oldLine: number | null
 
 describe('Code & Reviews navigation', () => {
   it('is a real module now (no preview badge)', () => {
-    const link = NAV.flatMap((g) => g.links).find((l) => l.href === '/reviews');
+    // Reached from Engineering step 5 (Development), which owns /reviews (lib/engineering.ts).
+    const link = NAV.flatMap((g) => g.links).find((l) => l.href === '/reviews' || l.also?.includes('/reviews'));
     expect(link).toBeDefined();
     expect(link!.status).toBeUndefined();
   });

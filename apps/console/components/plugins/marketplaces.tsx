@@ -11,6 +11,7 @@ import { ChevronDown, ChevronRight, CircleAlert, ExternalLink, RefreshCw, Scroll
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
 import type { Criterion, MarketplaceItemView, MarketplaceView } from '@/lib/server/ai';
+import { repoOfUrl, repoUrl } from '@/lib/plugin-directory';
 import { trpc } from '@/lib/trpc/react';
 import { PLUGINS_QUERY_KEY } from './use-plugins';
 
@@ -23,7 +24,7 @@ async function post(body: unknown): Promise<unknown> {
   return j;
 }
 
-function useMarketplaces() {
+export function useMarketplaces() {
   return useQuery({
     queryKey: KEY, staleTime: 30_000,
     queryFn: async () => {
@@ -286,5 +287,67 @@ function ImportConnectorDialog({ item, onClose, onDone }: { item: MarketplaceIte
         </form>
       ) : <p className="muted text-sm">This item has no remote URL.</p>}
     </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ install from the directory
+/**
+ * Install a directory entry: add its GitHub repository as a marketplace (scan + score), then import its skills and
+ * connectors right here. `plugin` narrows a multi-plugin repository to one plugin's items.
+ */
+export function DirectoryInstall({ repo, plugin, canAuthor, canAdmin, onOpenPlugin }: {
+  repo: string; plugin?: string | undefined; canAuthor: boolean; canAdmin: boolean; onOpenPlugin: (key: string) => void;
+}) {
+  const m = useMarketplaces();
+  const refresh = useRefresh();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const [connector, setConnector] = useState<MarketplaceItemView | null>(null);
+  const mp = (m.data?.marketplaces ?? []).find((x) => repoOfUrl(x.sourceUrl) === repo.toLowerCase()) ?? null;
+  async function act(label: string, body: unknown, success: string) {
+    setBusy(label); setErr(null); setDone(null);
+    try { await post(body); await refresh(); setDone(success); } catch (e) { setErr(e); } finally { setBusy(null); }
+  }
+  if (m.isLoading) return <p className="muted text-sm">Checking your marketplaces…</p>;
+  if (!mp) {
+    return (
+      <div className="space-y-2">
+        <button type="button" className="btn w-full sm:w-auto" disabled={!canAuthor || !!busy}
+          title={canAuthor ? undefined : 'Installing needs the lead or admin role'}
+          onClick={() => void act('add', { op: 'add', url: repoUrl(repo) }, 'Repository scanned. Import the items below.')}>
+          {busy === 'add' ? 'Scanning repository…' : 'Install'}
+        </button>
+        <p className="muted text-xs">{canAuthor
+          ? 'Adds the repository as a marketplace: its skills and MCP connectors are scanned and scored, then you choose what to import. Scripts are never imported or run.'
+          : 'A lead or admin can install it.'}</p>
+        <MutationStatus error={err} pending={false} success={done} />
+      </div>
+    );
+  }
+  const want = plugin?.toLowerCase();
+  const all = (m.data?.items ?? []).filter((i) => i.marketplaceId === mp.marketplaceId);
+  const items = want ? all.filter((i) => (i.plugin ?? '').toLowerCase() === want || i.name.toLowerCase() === want) : all;
+  const shown = items.length ? items : all;
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm"><span className="font-medium text-emerald-700 dark:text-emerald-400">Installed</span><span className="muted"> · score {mp.score}/100 · synced {ago(mp.syncedAt)}</span></p>
+        {canAuthor ? <button type="button" className="btn-ghost text-xs" disabled={!!busy} onClick={() => void act('sync', { op: 'sync', marketplaceId: mp.marketplaceId }, 'Synced.')}><RefreshCw className={`size-3.5 ${busy === 'sync' ? 'animate-spin' : ''}`} aria-hidden />Sync</button> : null}
+      </div>
+      <MutationStatus error={err} pending={!!busy && busy !== 'sync'} success={done} />
+      {shown.length ? (
+        <ul className="divide-y divide-line rounded-xl border border-line dark:divide-line-dark dark:border-line-dark">
+          {shown.map((i) => (
+            <ItemRow key={i.itemId} i={i} canImport={i.kind === 'skill' ? canAuthor : canAdmin} busy={busy === i.itemId}
+              onImport={() => i.kind === 'skill'
+                ? void act(i.itemId, { op: 'importSkill', marketplaceId: mp.marketplaceId, itemId: i.itemId }, `${i.name}: draft created. An admin or approver activates it.`)
+                : setConnector(i)}
+              onOpen={() => i.importedAs && onOpenPlugin(i.kind === 'skill' ? `skill:${i.importedAs}` : `conn:${i.importedAs}`)} />
+          ))}
+        </ul>
+      ) : <p className="muted text-sm">No skills or connectors were found in this repository.</p>}
+      <ImportConnectorDialog item={connector} onClose={() => setConnector(null)} onDone={(id) => { setConnector(null); onOpenPlugin(`conn:${id}`); }} />
+    </div>
   );
 }

@@ -22,14 +22,22 @@ export function CreateProjectForm() {
     create.mutate(input);
   }
   return (
-    <form onSubmit={submit} className="grid max-w-3xl gap-3 sm:grid-cols-2" aria-label="Create project">
-      <label className="flex flex-col gap-1">Name <input name="name" required maxLength={200} /></label>
-      <label className="flex flex-col gap-1">Project id (optional) <input name="projectId" pattern="[A-Za-z0-9_.\-]{1,64}" className="font-mono" title="1–64 of A-Z a-z 0-9 _ . -" /></label>
-      <label className="flex flex-col gap-1">Policy profile <input name="policyProfile" placeholder="standard" /></label>
-      <label className="flex flex-col gap-1">Default risk floor
-        <select name="defaultRiskFloor" defaultValue=""><option value="">T1 (platform default)</option>{TIERS.map((t) => <option key={t}>{t}</option>)}</select>
+    // Claude-style: only the name is asked for; platform settings keep their defaults unless opened under "Advanced".
+    <form onSubmit={submit} className="grid max-w-xl gap-4" aria-label="Create project">
+      <label className="flex flex-col gap-1.5 text-sm font-medium">What are you working on?
+        <input name="name" required maxLength={200} autoFocus placeholder="Name your project" className="font-normal" />
       </label>
-      <div className="flex items-center gap-2 sm:col-span-2"><button className="btn" disabled={create.isPending}>Create project</button><MutationStatus error={create.error} pending={create.isPending} /></div>
+      <details className="text-sm">
+        <summary className="muted cursor-pointer select-none">Advanced settings</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1">Project id (optional) <input name="projectId" pattern="[A-Za-z0-9_.\-]{1,64}" className="font-mono" title="1–64 of A-Z a-z 0-9 _ . -" /></label>
+          <label className="flex flex-col gap-1">Policy profile <input name="policyProfile" placeholder="standard" /></label>
+          <label className="flex flex-col gap-1">Default risk floor
+            <select name="defaultRiskFloor" defaultValue=""><option value="">T1 (platform default)</option>{TIERS.map((t) => <option key={t}>{t}</option>)}</select>
+          </label>
+        </div>
+      </details>
+      <div className="flex items-center gap-2"><button className="btn" disabled={create.isPending}>Create project</button><MutationStatus error={create.error} pending={create.isPending} /></div>
     </form>
   );
 }

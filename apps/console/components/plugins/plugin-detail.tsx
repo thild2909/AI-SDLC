@@ -24,7 +24,7 @@ export function PluginDetail({ p, catalog, onClose, onToggle, toggleDisabled, sw
     <div className="fixed inset-0 z-50 flex justify-end bg-black/20" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <aside role="dialog" aria-modal="true" aria-label={p.name} className="scroll-thin flex h-full w-full max-w-xl flex-col overflow-y-auto bg-canvas shadow-xl dark:bg-canvas-dark">
         <div className="flex items-start gap-4 border-b border-line p-6 dark:border-line-dark">
-          <PluginIcon icon={p.icon} size="lg" />
+          <PluginIcon icon={p.icon} logo={p.logo} size="lg" />
           <div className="min-w-0 flex-1">
             <h2 className="flex items-center gap-1.5 text-xl font-semibold">{p.name}{p.builtin ? <BadgeCheck className="size-5 text-zinc-400" aria-label="Built-in" /> : null}</h2>
             <p className="muted text-sm">{p.category} · By {p.by}</p>

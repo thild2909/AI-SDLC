@@ -8,6 +8,7 @@
  * Pure module: shared by server routes and client components.
  */
 import { PLUGINS as TOOL_PLUGINS, type ChatOptions, type PluginId } from './chat';
+import { githubAvatar, siteIcon } from './plugin-directory';
 
 export type PluginKind = 'tools' | 'connector' | 'skill';
 export type PluginTab = 'all' | 'connectors' | 'skills' | 'marketplaces';
@@ -29,6 +30,8 @@ export interface PluginEntry {
   category: string;
   by: string;
   icon: PluginIconKey;
+  /** Real logo of the product (vendor site icon / GitHub avatar); the glyph tile is the fallback. */
+  logo: string | null;
   builtin: boolean;
   /** On for the current user: tools / skills = enabled in the Workspace assistant; connector = enabled for the tenant. */
   on: boolean;
@@ -65,13 +68,13 @@ export interface PluginCatalog {
   errors: { skills?: string; connectors?: string };
 }
 
-export const CONNECTOR_KINDS: Record<string, { label: string; description: string; icon: PluginIconKey }> = {
-  github_app: { label: 'GitHub', description: 'Repositories, branches and pull requests for agent changes', icon: 'git' },
-  gitlab: { label: 'GitLab', description: 'Repositories and merge requests on GitLab', icon: 'gitlab' },
-  github_actions: { label: 'GitHub Actions', description: 'Run and read CI workflows for verification', icon: 'ci' },
-  jira: { label: 'Jira', description: 'Read and update issues linked to work items', icon: 'jira' },
-  slack_webhook: { label: 'Slack', description: 'Post notifications and approvals to a channel', icon: 'slack' },
-  mcp_server: { label: 'MCP server', description: 'Custom tools from a remote MCP server (HTTP)', icon: 'mcp' },
+export const CONNECTOR_KINDS: Record<string, { label: string; description: string; icon: PluginIconKey; logo: string }> = {
+  github_app: { label: 'GitHub', description: 'Repositories, branches and pull requests for agent changes', icon: 'git', logo: githubAvatar('github') },
+  gitlab: { label: 'GitLab', description: 'Repositories and merge requests on GitLab', icon: 'gitlab', logo: siteIcon('gitlab.com') },
+  github_actions: { label: 'GitHub Actions', description: 'Run and read CI workflows for verification', icon: 'ci', logo: githubAvatar('actions') },
+  jira: { label: 'Jira', description: 'Read and update issues linked to work items', icon: 'jira', logo: siteIcon('atlassian.com') },
+  slack_webhook: { label: 'Slack', description: 'Post notifications and approvals to a channel', icon: 'slack', logo: siteIcon('slack.com') },
+  mcp_server: { label: 'MCP server', description: 'Custom tools from a remote MCP server (HTTP)', icon: 'mcp', logo: githubAvatar('modelcontextprotocol') },
 };
 
 const TOOL_ICONS: Record<PluginId, PluginIconKey> = { work: 'work', agents: 'agents', inbox: 'inbox', kpis: 'kpis' };
@@ -83,13 +86,13 @@ export const SKILL_ID_RE = /^[a-z0-9][a-z0-9._-]{1,62}(?:\/[a-z0-9][a-z0-9._-]{0
 
 export function buildCatalog(c: Pick<PluginCatalog, 'skills' | 'connectors'>, options: ChatOptions): PluginEntry[] {
   const tools: PluginEntry[] = TOOL_PLUGINS.map((p) => ({
-    key: `tools:${p.id}`, kind: 'tools', id: p.id, name: p.label, description: p.description, category: 'Tools', by: 'MSN', icon: TOOL_ICONS[p.id],
+    key: `tools:${p.id}`, kind: 'tools', id: p.id, name: p.label, description: p.description, category: 'Tools', by: 'MSN', icon: TOOL_ICONS[p.id], logo: null,
     builtin: true, on: options.plugins.includes(p.id), attention: null, selfToggle: true, uses: 0, lastUsedAt: null, from: null, meta: { tools: p.tools.join(', ') },
   }));
   const connectors: PluginEntry[] = c.connectors.map((i) => {
-    const k = CONNECTOR_KINDS[i.kind] ?? { label: i.kind, description: 'Integration', icon: 'mcp' as const };
+    const k = CONNECTOR_KINDS[i.kind] ?? { label: i.kind, description: 'Integration', icon: 'mcp' as const, logo: null };
     return {
-      key: `conn:${i.integrationId}`, kind: 'connector', id: i.integrationId, name: i.name, description: k.description, category: 'Connector', by: k.label, icon: k.icon,
+      key: `conn:${i.integrationId}`, kind: 'connector', id: i.integrationId, name: i.name, description: k.description, category: 'Connector', by: k.label, icon: k.icon, logo: k.logo,
       builtin: false, on: i.enabled, attention: i.enabled && i.health === 'unhealthy' ? 'Connection test failing' : null, selfToggle: false,
       uses: i.uses30d ?? 0, lastUsedAt: i.lastUsedAt ?? null, from: null,
       meta: { kind: k.label, health: i.health, updated: i.updatedAt },
@@ -97,7 +100,7 @@ export function buildCatalog(c: Pick<PluginCatalog, 'skills' | 'connectors'>, op
   });
   const skills: PluginEntry[] = c.skills.map((s) => ({
     key: `skill:${s.skillId}`, kind: 'skill', id: s.skillId, name: s.title || s.skillId, description: s.summary, category: 'Skill',
-    by: s.source === 'builtin' ? 'MSN' : 'Your organization', icon: 'skill', builtin: s.source === 'builtin',
+    by: s.source === 'builtin' ? 'MSN' : 'Your organization', icon: 'skill', logo: null, builtin: s.source === 'builtin',
     on: s.status === 'active' && options.skills.includes(s.skillId),
     attention: s.status === null ? 'Draft only: needs activation' : s.status === 'deprecated' ? 'Deprecated' : s.hasDraft ? 'New draft waiting for activation' : null,
     selfToggle: s.status === 'active',

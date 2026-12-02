@@ -19,35 +19,45 @@ const SEVERITY_TEXT: Record<string, string> = {
 const PRE_EXECUTION = new Set(['draft', 'intake', 'discovery', 'clarifying', 'specified', 'planned']);
 
 export async function QaSection({ client, workItemId, status }: { client: ServerApi; workItemId: string; status: string }) {
-  if (PRE_EXECUTION.has(status)) return <p className="muted text-sm">QA starts once the agents have built and verified the change.</p>;
+  if (PRE_EXECUTION.has(status)) return <p className="muted text-sm">QA starts after the agents have built the change.</p>;
   const r = await settle(client.workItems.qaReport.query({ id: workItemId }));
   if (!r.ok) return <ErrorPanel error={r.error} context="workItems.qaReport" />;
   const q = r.data;
   const v = VERDICT[q.verdict] ?? VERDICT.blocked!;
   const problems = [...q.failures, ...q.blockers];
 
+  const signoff = !q.signoff.required ? `not needed at ${q.tier}`
+    : q.signoff.decision === 'approved' ? `approved${q.signoff.by ? ` by ${q.signoff.by}` : ''}`
+      : q.signoff.decision ? humanize(q.signoff.decision).toLowerCase() : 'not requested yet';
+  const stats: Array<{ label: string; value: string; ok: boolean }> = [
+    { label: 'Tasks done', value: `${q.totals.completed} / ${q.totals.tasks}`, ok: q.totals.completed === q.totals.tasks },
+    { label: 'Criteria proven', value: `${q.totals.proven} / ${q.totals.acceptance}`, ok: q.totals.proven === q.totals.acceptance },
+    { label: 'Verifier', value: humanize(q.verifier.status), ok: q.verifier.status === 'passed' },
+    { label: 'Open bugs', value: String(q.totals.openBugs), ok: q.totals.openBugs === 0 },
+  ];
+
   return (
-    <div className="space-y-5">
-      <Notice tone={v.tone}>
-        <span className="font-medium">{v.label}.</span>{' '}
-        {q.totals.completed} of {q.totals.tasks} task{q.totals.tasks === 1 ? '' : 's'} done, {q.totals.proven} of {q.totals.acceptance} acceptance
-        criteria proven, verifier {q.verifier.status === 'passed' ? 'passed on the integrated result' : humanize(q.verifier.status).toLowerCase()},{' '}
-        {q.totals.openBugs} open bug{q.totals.openBugs === 1 ? '' : 's'}.
-        {q.signoff.required ? (
-          <> QA sign-off: {q.signoff.decision === 'approved' ? <>approved{q.signoff.by ? <> by {q.signoff.by}</> : null}</> : q.signoff.decision ? humanize(q.signoff.decision).toLowerCase() : 'not requested yet'}.</>
-        ) : <> No human sign-off needed at {q.tier}.</>}
-      </Notice>
+    <div className="space-y-6">
+      <Notice tone={v.tone}><span className="font-medium">{v.label}</span><span className="muted"> · sign-off {signoff}</span></Notice>
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {stats.map((s) => (
+          <div key={s.label} className="panel px-4 py-3">
+            <dt className="muted text-xs">{s.label}</dt>
+            <dd className={`mt-0.5 text-lg font-semibold tabular-nums ${s.ok ? '' : 'text-amber-700 dark:text-amber-400'}`}>{s.value}</dd>
+          </div>
+        ))}
+      </dl>
 
       {problems.length ? (
         <div>
-          <p className="eyebrow mb-2">What blocks the sign-off</p>
+          <h3 className="mb-2">What blocks the sign-off</h3>
           <ul className="list-disc space-y-1 pl-5 text-sm">{problems.slice(0, 12).map((p) => <li key={p}>{p}</li>)}</ul>
         </div>
       ) : null}
 
       {q.acceptance.length ? (
         <div>
-          <p className="eyebrow mb-2">Acceptance criteria</p>
+          <h3 className="mb-2">Acceptance criteria</h3>
           <ul className="panel divide-y divide-line overflow-hidden text-sm dark:divide-line-dark">
             {q.acceptance.map((a) => (
               <li key={a.acId} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 px-4 py-2">
@@ -60,7 +70,7 @@ export async function QaSection({ client, workItemId, status }: { client: Server
       ) : null}
 
       <div>
-        <p className="eyebrow mb-2">Bug reports</p>
+        <h3 className="mb-2">Bug reports</h3>
         {q.bugs.length === 0 ? <p className="muted text-sm">No open bugs.</p> : (
           <ul className="panel divide-y divide-line overflow-hidden text-sm dark:divide-line-dark">
             {q.bugs.map((b) => (

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { AddRepositoryForm, PROVIDER_LABEL } from '@/components/projects/forms';
+import { ProjectChats } from '@/components/projects/project-chats';
 import { BackLink, ErrorPanel, Mono, PageHeader, Time } from '@/components/ui';
 import { PipelineRail } from '@/components/work/pipeline-rail';
 import { StageTrack } from '@/components/work/stage-track';
@@ -63,12 +64,16 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link href={`/engineering?projectId=${pid}`} className="btn-secondary">SDLC deliverables</Link>
           <Link href={`/analytics?scope=${encodeURIComponent(`project:${proj.projectId}`)}`} className="btn-secondary">Delivery metrics</Link>
           <Link href={`/projects/${pid}/run`} className="btn-secondary">Project run</Link>
           {canFile ? <Link href={`/request?project=${pid}`} className="btn-secondary">Start a project run</Link> : null}
           {canFile ? <Link href={`/work/new?projectId=${pid}`} className="btn">New work item</Link> : null}
         </div>
       </header>
+
+      <ProjectChats owner={`${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`}
+        projectId={proj.projectId} projectName={proj.name} canChat={!!session} />
 
       {counts ? <PipelineRail counts={counts} active={undefined} hrefFor={hrefFor} /> : null}
 

@@ -42,7 +42,7 @@ export async function ResultSection({ client, workItemId, status, tasks, canWrit
   if (!primary && perTask.length === 0 && importable.length === 0) {
     return <p className="muted text-sm">{done
       ? 'No change was recorded for this work item.'
-      : 'Nothing yet. The result appears here once the agents have produced and verified a change.'}</p>;
+      : 'Nothing yet. The result appears once the agents have a verified change.'}</p>;
   }
 
   return (
@@ -58,16 +58,10 @@ export async function ResultSection({ client, workItemId, status, tasks, canWrit
               <Download className="size-3.5" aria-hidden />Download patch
             </a>
           </div>
-          {primary.headCommit ? (
-            <p className="muted text-xs">
-              Branch <Mono>wi/{workItemId}</Mono> of the work item&apos;s integration repository, commit <Mono>{primary.headCommit.slice(0, 12)}</Mono>
-              {primary.baseCommit ? <> on top of <Mono>{primary.baseCommit.slice(0, 12)}</Mono></> : null}.
-            </p>
-          ) : null}
-          {pr ? (
-            <p className="text-sm">
-              <a href={pr.url} target="_blank" rel="noopener noreferrer" className="font-medium">Pull request #{pr.number}</a>
-              <span className="muted"> · opened from branch <Mono>msn/wi-{workItemId}</Mono> against the default branch</span>
+          {pr || primary.headCommit ? (
+            <p className="muted flex flex-wrap gap-x-3 text-xs">
+              {pr ? <a href={pr.url} target="_blank" rel="noopener noreferrer" className="text-sm font-medium">Pull request #{pr.number} ↗</a> : null}
+              {primary.headCommit ? <span title={`Branch wi/${workItemId}`}>commit <Mono>{primary.headCommit.slice(0, 12)}</Mono></span> : null}
             </p>
           ) : null}
           {gate.length ? (
@@ -99,8 +93,7 @@ export async function ResultSection({ client, workItemId, status, tasks, canWrit
         </div>
       ) : done ? (
         <Notice tone="warn">
-          The combined result was not published for this work item. The per-task changes below are what the agents produced;
-          download each patch, or apply them in task order.
+          No combined result was published. Use the per-task changes below, in task order.
         </Notice>
       ) : null}
 
@@ -110,7 +103,7 @@ export async function ResultSection({ client, workItemId, status, tasks, canWrit
           <ul className="panel divide-y divide-line text-sm dark:divide-line-dark">
             {perTask.map((c) => (
               <li key={c.changeSetId} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-2.5">
-                <span className="min-w-0">
+                <span className="min-w-0 break-words">
                   <Link href={`/reviews/${encodeURIComponent(c.changeSetId)}`}>{c.title}</Link>
                   <span className="muted"> · <span className="mono">+{c.stats.additions} −{c.stats.deletions}</span> in {c.stats.files} file{c.stats.files === 1 ? '' : 's'}</span>
                 </span>

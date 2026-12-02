@@ -3,7 +3,7 @@ import {
   ListTodo, type LucideIcon, Network, Rocket, ScrollText, Settings2, ShieldCheck, Sparkles, Brain,
 } from 'lucide-react';
 import { SlidersHorizontal } from 'lucide-react';
-import { Layers, Plug } from 'lucide-react';
+import { FileSearch, GitBranch, Layers, ListTree, Palette, Plug } from 'lucide-react';
 import type { NavIcon } from '@/lib/nav';
 
 export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
@@ -13,6 +13,7 @@ export const NAV_ICONS: Readonly<Record<NavIcon, LucideIcon>> = {
   settings: SlidersHorizontal,
   models: Layers,
   plugins: Plug,
+  sdlc: GitBranch, requirements: FileSearch, planning: ListTree, uiux: Palette, monitoring: Activity,
 };
 
 export { Activity, ClipboardCheck };

@@ -1,5 +1,7 @@
-/** Plugin icon tile: a generic glyph on a soft colour per family (no third-party logos). */
+'use client';
+/** Plugin icon: the product's real logo when known (vendor site icon / GitHub avatar), a glyph tile otherwise or on error. */
 import { Bot, Gauge, GitBranch, GitMerge, Inbox, ListTodo, MessageSquare, Server, SquareKanban, Workflow, ScrollText, type LucideIcon } from 'lucide-react';
+import { useState } from 'react';
 import type { PluginIconKey } from '@/lib/plugins';
 
 const ICONS: Record<PluginIconKey, { Icon: LucideIcon; tone: string }> = {
@@ -16,9 +18,22 @@ const ICONS: Record<PluginIconKey, { Icon: LucideIcon; tone: string }> = {
   skill: { Icon: ScrollText, tone: 'bg-pink-50 text-pink-700 dark:bg-pink-950 dark:text-pink-300' },
 };
 
-export function PluginIcon({ icon, size = 'md' }: { icon: PluginIconKey; size?: 'sm' | 'md' | 'lg' }) {
+const BOX = { sm: 'size-5 rounded-md', md: 'size-8 rounded-lg', lg: 'size-12 rounded-xl' } as const;
+const GLYPH = { sm: 'size-3.5', md: 'size-[18px]', lg: 'size-6' } as const;
+
+export function PluginIcon({ icon, logo, size = 'md' }: { icon: PluginIconKey; logo?: string | null; size?: 'sm' | 'md' | 'lg' }) {
+  const [failed, setFailed] = useState(false);
+  if (logo && !failed) return <LogoImg src={logo} size={size} onError={() => setFailed(true)} />;
   const { Icon, tone } = ICONS[icon];
-  const box = size === 'lg' ? 'size-12 rounded-xl' : size === 'sm' ? 'size-5 rounded-md' : 'size-8 rounded-lg';
-  const glyph = size === 'lg' ? 'size-6' : size === 'sm' ? 'size-3.5' : 'size-[18px]';
-  return <span className={`grid shrink-0 place-items-center ${box} ${tone}`} aria-hidden><Icon className={glyph} strokeWidth={1.75} /></span>;
+  return <span className={`grid shrink-0 place-items-center ${BOX[size]} ${tone}`} aria-hidden><Icon className={GLYPH[size]} strokeWidth={1.75} /></span>;
+}
+
+/** A remote logo in a soft tile (white behind transparent icons, so dark logos stay visible in dark mode). */
+export function LogoImg({ src, size = 'md', onError }: { src: string; size?: 'sm' | 'md' | 'lg'; onError?: () => void }) {
+  return (
+    <span className={`grid shrink-0 place-items-center overflow-hidden bg-white ring-1 ring-line ring-inset dark:ring-line-dark ${BOX[size]}`} aria-hidden>
+      {/* eslint-disable-next-line @next/next/no-img-element -- remote vendor logos, tiny, allowed by the CSP img-src */}
+      <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={onError} className={`size-full object-contain ${src.startsWith('https://github.com/') ? '' : 'p-[14%]'}`} />
+    </span>
+  );
 }

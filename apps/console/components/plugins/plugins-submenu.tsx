@@ -44,7 +44,7 @@ export function PluginsSubmenu({ menuClass, options, onOptions, onNavigate }: { 
       <div className="scroll-thin max-h-80 overflow-y-auto p-1.5">
         {tools.map((p) => (
           <button key={p.key} type="button" role="menuitemcheckbox" aria-checked={p.on} className={ROW} onClick={() => toggle(p)} title={p.description}>
-            <PluginIcon icon={p.icon} size="sm" /><span className="min-w-0 flex-1 truncate">{p.name}</span><Switch on={p.on} />
+            <PluginIcon icon={p.icon} logo={p.logo} size="sm" /><span className="min-w-0 flex-1 truncate">{p.name}</span><Switch on={p.on} />
           </button>
         ))}
         {!q || connectors.some((c) => filterPlugins([c], { q }).length) ? (
