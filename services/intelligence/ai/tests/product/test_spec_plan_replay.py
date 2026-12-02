@@ -102,11 +102,14 @@ def test_plan_is_dag_and_contract_first() -> None:
     assert not plan.consensus_required and not critique(plan, [a.ac_id for a in _spec().acceptance], RiskTier.T2)
 
 
-def test_t1_single_slice_no_contract() -> None:
+def test_t1_single_slice_gets_contract_threat_model_and_test_plan() -> None:
     spec = rule_draft("Fix rounding\n- Given 2.345 when rounded then 2.35 is shown", [], RiskTier.T1)
     plan = ProductIntelligence().plan_work(spec, RiskTier.T1, "WI-2")
-    assert [t.role for t in plan.tasks] == [AgentRole.DEVELOPER, AgentRole.VERIFIER] and not plan.consensus_required
-    assert plan.task("T-verify").depends_on == ["T-01-dev"]
+    assert [t.role for t in plan.tasks] == [AgentRole.ARCHITECT, AgentRole.SECURITY, AgentRole.DEVELOPER,
+                                            AgentRole.TEST_PLANNER, AgentRole.VERIFIER]
+    assert not plan.consensus_required and plan.consensus_agreed
+    assert set(plan.task("T-01-dev").depends_on) == {"T-contract", "T-threat"}
+    assert set(plan.task("T-verify").depends_on) == {"T-01-dev", "T-test-plan"}
 
 
 def test_every_plan_ends_with_verifier_waiting_for_all_builders() -> None:

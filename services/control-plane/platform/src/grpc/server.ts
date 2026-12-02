@@ -36,6 +36,8 @@ import { loadProtos, serviceCtor } from './proto.js';
 import type { ImpactPort } from '../impact/impact.service.js';
 import { maxRadius, packageImpact, reportDigest, type BlastRadius, type ImpactReport } from '../impact/model.js';
 import { toServiceError } from './status.js';
+import { DELIVERABLE_EVENT } from '../deliverables/catalog.js';
+import type { DeliverableRecorder } from '../deliverables/service.js';
 
 export interface GrpcDeps {
   policy: PolicyService; evidence: EvidenceService; workItems: WorkItemService; workflows: WorkflowService; specs: SpecService; inbox: InboxService;
@@ -137,7 +139,32 @@ export class PlatformGrpcServer {
   private server?: grpc.Server;
   private port = 0;
   private readonly extra: Array<{ path: string; make: (wrap: UnaryWrap) => Record<string, unknown> }> = [];
+  /** SDLC deliverables capture (DeliverablesModule): attached after construction, best effort. */
+  private deliverables?: DeliverableRecorder;
   constructor(private readonly d: GrpcDeps, private readonly protoDir: string) {}
+
+  /** Deliverables module: records `deliverable.recorded` events and harness role outputs (idempotent, failures logged). */
+  attachDeliverables(recorder: DeliverableRecorder): void { this.deliverables = recorder; }
+
+  /** Best-effort deliverable capture: a failure is logged, never fails the RPC. */
+  private async captureDeliverable(what: string, tenantId: string, fn: (r: DeliverableRecorder) => Promise<unknown>): Promise<void> {
+    if (!this.deliverables) return;
+    try { await fn(this.deliverables); } catch (e) {
+      this.d.logger?.warn('deliverable capture failed (best effort)', { what, tenantId, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /** Full harness role output of a `harness_completion` (before the evidence summary cut) → deliverable source. */
+  private async captureHarnessOutput(tenantId: string, raw: Record<string, unknown>, evidenceId: string, scope: Scope): Promise<void> {
+    if (!this.deliverables || str(raw.kind) !== 'harness_completion' || !raw.data || typeof raw.data !== 'object') return;
+    const data = raw.data as Record<string, unknown>;
+    if (!str(data.output_schema) || (!data.design_artifact && !data.api_spec)) return;
+    const taskId = str(raw.task_id);
+    await this.captureDeliverable('harness_completion', tenantId, async (rec) => {
+      const workItemId = str(raw.work_item_id) || (await this.d.workflows.getTask(tenantId, taskId)).workItemId;
+      await rec.recordHarness(tenantId, { workItemId, projectId: str(scope.projectId) || null, taskId, evidenceId, data });
+    });
+  }
 
   /** Modules add their own services before start (project-runs: msn.platform.v1.ProjectRunService). Same auth + metrics. */
   register(path: string, make: (wrap: UnaryWrap) => Record<string, unknown>): void { this.extra.push({ path, make }); }
@@ -203,6 +230,7 @@ export class PlatformGrpcServer {
         const { input, bind } = isHarnessEvidence(raw) ? await this.harnessEvidence(tenantId, raw, scope) : this.toEvidenceInput(raw, scope);
         const ev = await d.evidence.record(tenantId, input);
         for (const b of bind) await d.evidence.bind(tenantId, ev.evidenceId, { kind: b.kind, id: b.id }, b.role);
+        if (isHarnessEvidence(raw)) await this.captureHarnessOutput(tenantId, raw, ev.evidenceId, scope);
         return { evidenceId: ev.evidenceId, evidenceVersion: ev.evidenceVersion };
       }),
       Bind: this.wrap('EvidenceService', 'Bind', this.inband(async (r) => {
@@ -442,6 +470,10 @@ export class PlatformGrpcServer {
           const tier = String((event.payload as Record<string, unknown>).tier ?? '');
           if (/^T[0-4]$/.test(tier)) await d.workItems.raiseRiskTier(event.tenantId, event.workItemId, tier as 'T2', 'rule').catch(() => false);
         }
+        if (event.eventType === DELIVERABLE_EVENT && event.workItemId) {
+          // the FULL structured source (spec / discovery brief / plan / PRD) → work.deliverables (idempotent per version)
+          await this.captureDeliverable(DELIVERABLE_EVENT, event.tenantId, (rec) => rec.recordEvent(event.tenantId, { workItemId: event.workItemId, projectId: event.projectId ?? null, payload: event.payload }));
+        }
         const ms = new Date(event.occurredAt).getTime();
         return {
           eventId: event.eventId, eventType: event.eventType, eventVersion: event.eventVersion, tenantId: event.tenantId, projectId: event.projectId ?? '', workItemId: event.workItemId ?? '', taskId: event.taskId ?? '',
@@ -543,7 +575,13 @@ export class PlatformGrpcServer {
     }
     const result = kind === 'entropy_report' ? (data.within_thresholds === false ? 'failed' : 'passed') : 'passed';
     bind.push({ kind: TargetKind.TASK, id: taskId, role: 'supporting' });
-    return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}), summary: JSON.stringify(data).slice(0, 2000) }, bind };
+    const full = JSON.stringify(data);
+    // the summary stays bounded; a cut design / role output is never silent: flagged here, recorded in full as a
+    // deliverable source (work.deliverables) by captureHarnessOutput
+    const cut = full.length > 2000 && kind === 'harness_completion' && !!str(data.output_schema)
+      ? [{ code: 'SUMMARY_TRUNCATED', message: `summary cut at 2000 of ${full.length} chars; the full ${str(data.output_schema)} output is recorded as a work item deliverable` }] : [];
+    return { input: { ...base, operation: kind, method: kind, params: { kind, contract_hash: str(raw.contract_hash) }, result, ...(kind === 'harness_completion' ? { confidence: 'derived' as const } : {}),
+      ...(cut.length ? { limitations: cut } : {}), summary: full.slice(0, 2000) }, bind };
   }
 
   /**

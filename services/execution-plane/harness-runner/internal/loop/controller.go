@@ -1737,7 +1737,8 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 			bm := BreakingMigrations(art)
 			compData["breaking_migrations"], compData["migration_safety_flag"] = bm, len(bm) > 0
 		}
-		if b, err := json.Marshal(art); err == nil && len(b) <= maxDesignArtifactBytes {
+		// reports (ReportSchemas) are recorded only; design artifacts also go to the dependent tasks
+		if b, err := json.Marshal(art); err == nil && len(b) <= maxDesignArtifactBytes && DesignSchemas[schemaID] {
 			designJSON = string(b)
 		}
 	} else if c.Cfg.RoleOutputSchemas[contract.RoleName(ct.Role)] == "completion-claim@1" {

@@ -73,7 +73,8 @@ def test_ai_and_integration_slices_at_any_tier() -> None:
     p = plan(FULL, RiskTier.T1)
     roles = {t.id: t.role for t in p.tasks}
     assert AgentRole.AI_ENGINEER in roles.values() and AgentRole.INTEGRATION in roles.values()
-    assert not any(t.role in (AgentRole.TEST_PLANNER, AgentRole.SUPERVISOR) for t in p.tasks)  # T2+ only
+    assert not any(t.role is AgentRole.SUPERVISOR for t in p.tasks)  # T2+ only
+    assert any(t.role is AgentRole.TEST_PLANNER for t in p.tasks)  # the test plan is planned at every tier
     integ = next(t for t in p.tasks if t.role is AgentRole.INTEGRATION)
     assert "T-contract" in integ.depends_on  # integration builds against the contract when there is one
     # a "data model" is the database's, never the AI engineer's
@@ -155,3 +156,21 @@ def test_team_review_needs_fix(verdicts: dict[str, str], expected: dict[str, str
     tr = TeamReview(team="development", members=[{"task_id": t, "verdict": v, "guidance": "fix it" if v == "needs_fix" else ""}
                                                  for t, v in verdicts.items()])
     assert tr.needs_fix() == expected
+
+
+def test_verifier_never_waits_for_its_own_downstream_tasks() -> None:
+    """A model plan with a task after the verifier (e.g. release) must stay acyclic once the verifier waits for sinks."""
+    from msn_ai.product.models import PlannedTask, TaskBudget, WorkPlan
+    from msn_ai.product.planning import verifier_waits
+
+    b = TaskBudget(tokens=1000, usd=1.0, wall_clock_sec=60, tool_calls=10)
+    plan = WorkPlan(risk_tier=RiskTier.T1, tasks=[
+        PlannedTask(id="T-build", role=AgentRole.DEVELOPER, title="build it", budget=b),
+        PlannedTask(id="T-tests", role=AgentRole.TEST_PLANNER, title="plan tests", budget=b),
+        PlannedTask(id="T-verify", role=AgentRole.VERIFIER, title="verify it", depends_on=["T-build"], budget=b),
+        PlannedTask(id="T-release", role=AgentRole.RELEASE, title="release it", depends_on=["T-verify"], budget=b),
+    ])
+    out = verifier_waits(plan)
+    v = next(t for t in out.tasks if t.id == "T-verify")
+    assert "T-tests" in v.depends_on and "T-release" not in v.depends_on
+    assert len(out.topological_order()) == 4

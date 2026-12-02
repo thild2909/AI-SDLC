@@ -57,7 +57,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
 
       <header className="mb-8 flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
         <div className="min-w-0">
-          <h1 className="text-[28px] leading-tight font-semibold tracking-tight">{proj.name}</h1>
+          <h1 className="text-display-sm font-semibold tracking-tight">{proj.name}</h1>
           <p className="mt-2 max-w-[68ch] text-[15px] text-zinc-600 dark:text-zinc-400">
             Agent tasks here run at risk {proj.defaultRiskFloor} or higher, under the {proj.policyProfile} policy profile.
             {proj.status !== 'active' ? <> This project is <strong className="font-medium">{proj.status}</strong>.</> : null}

@@ -1,17 +1,19 @@
 """Work planning (docs/03 §5.1; Easy-Vibe EV7/EV9; OMC OM4).
 
 - Vertical slices: each slice implements a group of ACs end-to-end, with disjoint ownership paths so slices fan out.
-- Contract-first: when slices run in parallel (or tier ≥ T3, or T2 API work) an architect task produces the
-  interface contract first; every implementation/QA node depends on it (contract gate in the FeatureGraph).
+- Contract-first at every tier (SDLC deliverables: architecture + technical design for every work item): an architect
+  task produces the interface contract first; every implementation/QA node depends on it (contract gate in the
+  FeatureGraph). A threat model (security, STRIDE) runs after it at every tier too.
 - T3+: planner → architect → critic consensus loop (≤3 rounds) with pre-mortem; findings are repaired by the
   planner deterministically; remaining findings mean consensus NOT agreed (plan approval must be refused).
-- Specialists (T2+): a database task models persisted data (T-data, data-model@1) and a designer task the UI (T-design,
-  ui-spec@1); slices split into frontend (UI ACs, after T-design) and backend (API/data/logic ACs, after T-contract /
-  T-data) builders; ambiguous or non-web slices keep the generalist developer.
+- Design specialists (any tier): a database task models persisted data (T-data, data-model@1) whenever the spec has data
+  ACs and a designer task the UI (T-design, ui-spec@1) whenever it has UI ACs. Builder split (T2+): slices split into
+  frontend (UI ACs, after T-design) and backend (API/data/logic ACs, after T-contract / T-data) builders; ambiguous or
+  non-web slices and lower tiers keep the generalist developer.
 - AI / integration slices (any tier): ACs about LLM/RAG/agents go to the ai_engineer, third-party integrations
   (webhooks, OAuth providers, payment gateways, external APIs, SDKs, sync) to the integration builder.
-- Quality specialists (T2+): a test planner (T-test-plan, test-plan@1) before the QA automation tasks; a compliance
-  review (T-compliance, compliance-review@1) when ACs/NFRs touch personal data, consent, retention, permissions or audit.
+- Quality specialists: a test planner (T-test-plan, test-plan@1) at every tier (before the QA automation tasks at T2+);
+  (T2+) a compliance review (T-compliance, compliance-review@1) when ACs/NFRs touch personal data, consent, retention, permissions or audit.
 - Team supervisors (T2+, docs/modules/agent-organization.md): a `T-sup-<team>` task (team-review@1) for every team with
   ≥2 member tasks (always for development when frontend + backend/data are split); dependants of the members wait for
   the supervisor (development: instead of each builder).
@@ -51,11 +53,18 @@ def tier_budget(tier: RiskTier, role: AgentRole) -> TaskBudget:
 
 
 def needs_contract_first(spec: SpecDraft, tier: RiskTier, slices: int) -> bool:
-    """Contract-first (SDLC stage 3): T3+ always (the orchestrator's critic enforces this floor), several parallel
-    slices, or T2 changes that touch an API or persisted data (the contract fixes the interface / schema first)."""
-    api_like = any("api_test" in a.verification_methods or API_WORDS.search(a.statement) or DATA_WORDS.search(a.statement)
-                   for a in spec.acceptance)
-    return at_least(tier, RiskTier.T3) or slices > 1 or (at_least(tier, RiskTier.T2) and api_like)
+    """Contract-first (SDLC stage 3) at every tier: every work item leaves an architecture / technical design record
+    (design-note@1: interface contract, modules, decisions) — T0/T1 included. The orchestrator's critic enforces the
+    floor from T3; below, the contract is planned by policy. (Signature kept for callers.)"""
+    del spec, tier, slices
+    return True
+
+
+def needs_threat_model(tier: RiskTier) -> bool:
+    """A threat model (security, STRIDE; security-report@1) is planned at every tier — the security design deliverable
+    of every work item. The tier profile's `requires_threat_model` (T3+) stays the critic's hard floor."""
+    del tier
+    return True
 
 
 DESIGN_ID = "T-design"
@@ -68,11 +77,11 @@ def ui_acceptance(spec: SpecDraft) -> list[str]:
 
 
 def ui_design_task(spec: SpecDraft, tier: RiskTier, work_item_id: str, depends_on: Sequence[str] = ()) -> PlannedTask | None:
-    """UI/UX design (SDLC stage 4) before any builder: T2+ changes with UI acceptance criteria get a designer task
+    """UI/UX design (SDLC stage 4) before any builder: changes with UI acceptance criteria (any tier) get a designer task
     (user flow, information architecture, wireframes, UI spec against the design system; output ui-spec@1). Its
     output contract makes it a gate every builder depends on; the orchestrator holds it for a design review."""
     refs = ui_acceptance(spec)
-    if not at_least(tier, RiskTier.T2) or not refs:
+    if not refs:
         return None
     return PlannedTask(id=DESIGN_ID, role=AgentRole.DESIGNER, side_effect_class=SideEffect.SE0,
                        title="UI/UX design: user flow, information architecture, wireframes and UI spec",
@@ -89,12 +98,12 @@ def data_acceptance(spec: SpecDraft) -> list[str]:
 
 
 def data_model_task(spec: SpecDraft, tier: RiskTier, work_item_id: str, depends_on: Sequence[str] = ()) -> PlannedTask | None:
-    """Data modelling (SDLC stage 3) before the builders that touch persistence: T2+ changes with data acceptance
+    """Data modelling (SDLC stage 3) before the builders that touch persistence: changes with data acceptance (any tier)
     criteria get a database task (entities, relations/ERD, indexes, migration plan with `backward_compatible` flags and
     rollback steps, retention/PII; output data-model@1). Its output contract makes it a gate every non-frontend builder
     depends on; the orchestrator holds it for a design review."""
     refs = data_acceptance(spec)
-    if not at_least(tier, RiskTier.T2) or not refs:
+    if not refs:
         return None
     return PlannedTask(id=DATA_ID, role=AgentRole.DATABASE, side_effect_class=SideEffect.SE0,
                        title="Data model: entities, relations (ERD), indexes and migration plan with rollback steps",
@@ -234,7 +243,7 @@ def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str, touched_paths:
                                  acceptance_refs=all_ac, output_contract=f"contract://{work_item_id}/interface",
                                  budget=tier_budget(tier, AgentRole.ARCHITECT)))
         gate.append("T-contract")
-    if TIER_PROFILES[tier].requires_threat_model:
+    if needs_threat_model(tier):
         tasks.append(PlannedTask(id="T-threat", role=AgentRole.SECURITY, side_effect_class=SideEffect.SE0,
                                  title="Threat model (STRIDE) of the changed trust boundaries",
                                  depends_on=list(gate), acceptance_refs=all_ac,
@@ -322,16 +331,27 @@ COMPLIANCE_ID = "T-compliance"
 
 
 def with_test_plan(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str) -> WorkPlan:
-    """T2+ plans with QA automation tasks get a test planner first (test-plan@1: scenarios per AC incl. negative / edge
-    / e2e, performance when an NFR names a target; test data; environments). It runs after the design gates and after
-    the builders that publish an api-spec@1 (so it plans against the API actually built); every QA task depends on it
-    and receives it as an upstream artifact. Idempotent."""
-    if not at_least(tier, RiskTier.T2) or any(t.role is AgentRole.TEST_PLANNER for t in plan.tasks):
+    """Every plan gets a test planner (test-plan@1: scenarios per AC incl. negative / edge / e2e, performance when an
+    NFR names a target; test data; environments) — the test-case deliverable of every work item. With QA automation
+    tasks (T2+) it runs after the design gates and after the builders that publish an api-spec@1 (so it plans against
+    the API actually built); every QA task depends on it and receives it as an upstream artifact. Without QA tasks
+    (T0/T1: the builder writes the tests) it runs after the design gates over every AC and gates nothing. Idempotent."""
+    if any(t.role is AgentRole.TEST_PLANNER for t in plan.tasks) or not spec.acceptance:
         return plan
     tasks = [t.model_copy(deep=True) for t in plan.tasks]
     qa = [t for t in tasks if t.role is AgentRole.QA]
     if not qa:
-        return plan
+        perf = bool(PERF_WORDS.search(" ".join([*spec.constraints, *(r.text for r in spec.requirements
+                                                                      if r.id.startswith("NFR"))])))
+        tp = PlannedTask(id=TEST_PLAN_ID, role=AgentRole.TEST_PLANNER, side_effect_class=SideEffect.SE0,
+                         title=("Test plan: scenarios per acceptance criterion (positive, negative/edge"
+                                + (", performance" if perf else "") + "), test data and environments"),
+                         depends_on=[t.id for t in tasks if is_design_gate(t) or t.id == "T-threat"],
+                         acceptance_refs=[a.ac_id for a in spec.acceptance],
+                         output_contract=f"test-plan://{work_item_id}/plan", budget=tier_budget(tier, AgentRole.TEST_PLANNER))
+        if any(t.id == TEST_PLAN_ID for t in tasks):
+            return plan
+        return WorkPlan(tasks=[*tasks, tp], risk_tier=tier)
     by_ac = {a.ac_id: a for a in spec.acceptance}
     api_builders = [t.id for t in tasks if t.role in API_SPEC_ROLES
                     and any(is_api(by_ac[r]) for r in t.acceptance_refs if r in by_ac)]
@@ -453,10 +473,19 @@ def verifier_waits(plan: WorkPlan) -> WorkPlan:
     if not vs:
         return plan
     tasks = [t.model_copy(deep=True) for t in plan.tasks]
-    rest = WorkPlan(tasks=[t for t in tasks if t.role is not AgentRole.VERIFIER], risk_tier=plan.risk_tier)
+    # sinks among the non-verifier tasks (no WorkPlan here: a task depending on the verifier would fail its validation)
+    others = [t for t in tasks if t.role is not AgentRole.VERIFIER]
+    needed = {d for t in others for d in t.depends_on}
+    sinks = [t.id for t in others if t.id not in needed]
     for v in (t for t in tasks if t.role is AgentRole.VERIFIER):
         anc = WorkPlan(tasks=tasks, risk_tier=plan.risk_tier).ancestors(v.id)
-        v.depends_on = list(dict.fromkeys([*v.depends_on, *(s for s in rest.sinks() if s not in anc)]))
+        # tasks downstream of the verifier (e.g. a model plan's release task) must not become its dependencies: cycle
+        down: set[str] = set()
+        frontier = {v.id}
+        while frontier:
+            frontier = {t.id for t in tasks if t.id not in down and any(d in frontier for d in t.depends_on)}
+            down |= frontier
+        v.depends_on = list(dict.fromkeys([*v.depends_on, *(s for s in sinks if s not in anc and s not in down)]))
     return WorkPlan(tasks=tasks, risk_tier=plan.risk_tier)
 
 
@@ -466,6 +495,7 @@ def with_teams(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: st
     out = with_supervisors(with_compliance(with_test_plan(plan, spec, tier, work_item_id), spec, tier), tier)
     if out is plan:
         return plan
+    out = verifier_waits(out)  # a model plan's verifier also waits for the added tasks (any tier)
     by_id = {t.id: t for t in out.tasks}
     return out.model_copy(update={"tasks": [by_id[i] for i in out.topological_order()]})
 
@@ -788,6 +818,54 @@ def with_specialists(plan: WorkPlan, spec: SpecDraft, tier: RiskTier) -> WorkPla
     return WorkPlan(tasks=tasks, risk_tier=plan.risk_tier) if changed else plan
 
 
+def with_architecture(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str) -> WorkPlan:
+    """Model plans get the architecture deliverables of every tier too: the architect's interface contract (T-contract,
+    design-note@1) and the threat model (T-threat, security-report@1) when the model left them out. The contract gates
+    the builders and the data-model / UI design tasks; the threat model runs after the contract and gates the builders.
+    A builder upstream of an existing contract is never made to wait for it (no cycle). Idempotent."""
+    tasks = [t.model_copy(deep=True) for t in plan.tasks]
+    ids = {t.id for t in tasks}
+    all_ac = [a.ac_id for a in spec.acceptance]
+    changed = False
+
+    def fresh(base: str) -> str:
+        n, out = 2, base
+        while out in ids:
+            out, n = f"{base}-{n}", n + 1
+        ids.add(out)
+        return out
+
+    contract = next((t for t in tasks if t.output_contract and t.role is AgentRole.ARCHITECT), None)
+    if contract is None and needs_contract_first(spec, tier, 1):
+        contract = PlannedTask(id=fresh("T-contract"), role=AgentRole.ARCHITECT, side_effect_class=SideEffect.SE0,
+                               title="Define the interface contract (API/schema/events) for the change",
+                               acceptance_refs=all_ac, output_contract=f"contract://{work_item_id}/interface",
+                               budget=tier_budget(tier, AgentRole.ARCHITECT))
+        for t in tasks:
+            if t.role in BUILDER_ROLES or t.role in (AgentRole.DATABASE, AgentRole.DESIGNER):
+                t.depends_on = list(dict.fromkeys([*t.depends_on, contract.id]))
+        tasks.insert(0, contract)
+        changed = True
+    by_id = {t.id: t for t in tasks}
+    cur = WorkPlan(tasks=tasks, risk_tier=tier)
+    has_threat = any(t.role is AgentRole.SECURITY and not any(by_id[d].role in BUILDER_ROLES for d in cur.ancestors(t.id)
+                                                              if d in by_id)
+                     for t in tasks)
+    if not has_threat and needs_threat_model(tier):
+        upstream = cur.ancestors(contract.id) if contract is not None else set()
+        threat = PlannedTask(id=fresh("T-threat"), role=AgentRole.SECURITY, side_effect_class=SideEffect.SE0,
+                             title="Threat model (STRIDE) of the changed trust boundaries",
+                             depends_on=[contract.id] if contract is not None else [], acceptance_refs=all_ac,
+                             budget=tier_budget(tier, AgentRole.SECURITY))
+        for t in tasks:
+            if t.role in BUILDER_ROLES and t.id not in upstream:
+                t.depends_on = list(dict.fromkeys([*t.depends_on, threat.id]))
+        at = next((i + 1 for i, t in enumerate(tasks) if contract is not None and t.id == contract.id), 0)
+        tasks.insert(at, threat)
+        changed = True
+    return WorkPlan(tasks=tasks, risk_tier=plan.risk_tier) if changed else plan
+
+
 def with_data(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str) -> WorkPlan:
     """Model plans get the data-model task too (data_model_task): after the contract, before every builder it gates."""
     if any(t.role is AgentRole.DATABASE for t in plan.tasks):
@@ -827,7 +905,8 @@ def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str
     ac_ids = [a.ac_id for a in spec.acceptance]
     required = TIER_PROFILES[tier].planning_consensus
     rounds: list[ConsensusRound] = []
-    current = with_design(with_data(with_specialists(plan, spec, tier), spec, tier, work_item_id), spec, tier, work_item_id)
+    current = with_architecture(with_specialists(plan, spec, tier), spec, tier, work_item_id)
+    current = with_design(with_data(current, spec, tier, work_item_id), spec, tier, work_item_id)
     current = with_teams(current, spec, tier, work_item_id)
     for n in range(1, MAX_ROUNDS + 1):
         arch = architect_review(current, tier)

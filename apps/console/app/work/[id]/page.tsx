@@ -6,7 +6,8 @@ import { WorkItemArchitecture } from '@/components/architecture/work-item-archit
 import { AttachmentsPanel } from '@/components/backlog/attachments-panel';
 import { DagView } from '@/components/dag-view';
 import { Markdown } from '@/components/markdown';
-import { Badge, BackLink, ErrorPanel, Level, Mono, PageHeader, TabNav, Time } from '@/components/ui';
+import { Badge, BackLink, ErrorPanel, Mono, PageHeader, TabNav, Time } from '@/components/ui';
+import { ProgressRing, RiskIcon, StatusIcon, riskLabel, shortKey } from '@/components/issues/icons';
 import { WorkItemActions } from '@/components/work/actions';
 import { ApprovalDetails, hasApprovalDetails } from '@/components/work/approval-details';
 import { AutopilotToggle } from '@/components/work/autopilot-toggle';
@@ -33,7 +34,7 @@ export const metadata = { title: 'Work item' };
 
 const KIND_ICON: Record<string, LucideIcon> = { feature: PackagePlus, bug: Bug, refactor: Repeat2, chore: Wrench, spike: FlaskConical, incident: Siren };
 const NOW_TONE: Record<NowTone, string> = {
-  person: 'border-l-amber-500 dark:border-l-amber-400',
+  person: 'border-l-orange-500 dark:border-l-orange-400',
   agents: 'border-l-brand-600 dark:border-l-brand-400',
   done: 'border-l-emerald-600 dark:border-l-emerald-400',
   stopped: 'border-l-zinc-400 dark:border-l-zinc-500',
@@ -114,18 +115,19 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
       <WorkItemAutoRefresh workItemId={w.workItemId} status={w.status} active={!terminal}
         questionsSignature={questions.ok ? questionsSignature(questions.data.items) : ''} />
 
-      <BackLink href="/work" label="Work items" trail={[{ href: `/work?projectId=${encodeURIComponent(w.projectId)}`, label: projectName }]} />
+      <BackLink href="/work" label="Work items" trail={[{ href: `/work?projectId=${encodeURIComponent(w.projectId)}`, label: projectName }, { label: shortKey(w.workItemId) }]} />
 
-      {/* ── Header: kind + state chips, title, actions ── */}
+      <div className="grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_288px]">
+      <div className="min-w-0">
+      {/* ── Header: title, parent line, actions ── */}
       <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-[28rem]">
-          <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 dark:bg-hover-dark dark:text-zinc-200"><Icon className="size-3.5" strokeWidth={2} aria-hidden />{humanize(w.kind)}</span>
-            <Badge value={w.status} label={STAGE_LABEL[w.status as WorkStatus] ?? humanize(w.status)} />
-            <Level value={w.riskTier} title={`Risk tier, set by ${humanize(w.riskDecidedBy).toLowerCase()}`} />
-            {w.priority ? <span className="muted">{PRIORITY_LABEL[w.priority as Priority]} priority</span> : null}
-          </div>
-          <h1 className="text-[24px] leading-tight break-words text-balance sm:text-[28px]">{w.title}</h1>
+          <h1 className="text-display-sm leading-snug font-semibold break-words text-balance">{w.title}</h1>
+          <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-label text-zinc-500 dark:text-zinc-400">
+            <Icon className="size-3.5" aria-hidden />{humanize(w.kind)}
+            {w.backlog?.parent ? <> in <Link href={`/backlog/${encodeURIComponent(w.backlog.parent.workItemId)}`} className="text-zinc-700 dark:text-zinc-300">{w.backlog.parent.title}</Link></> : null}
+            <span aria-hidden>·</span>{projectName}
+          </p>
         </div>
         {writer ? <WorkItemActions workItemId={w.workItemId} terminal={terminal} status={w.status} /> : null}
       </header>
@@ -136,12 +138,12 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
         items={tabs.map((x) => ({ href: tabHref(x.t), label: x.label, active: x.t === tab, count: x.count }))} />
 
       {tab === 'overview' ? (
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-10">
-          <div className="min-w-0 space-y-10">
+        <div className="min-w-0 space-y-10">
+          <div className="contents">
             {/* ── Now ── */}
-            <section aria-labelledby="h-now" className={`panel border-l-[3px] px-5 py-4 ${NOW_TONE[now.tone]}`}>
-              <h2 id="h-now" className="text-[16px] leading-7">{now.headline}</h2>
-              {now.detail ? <p className="muted mt-0.5 text-sm">{now.detail}</p> : null}
+            <section aria-labelledby="h-now" className={`panel border-l-[3px] px-4 py-3 ${NOW_TONE[now.tone]}`}>
+              <h2 id="h-now" className="text-body font-semibold">{now.headline}</h2>
+              {now.detail ? <p className="muted mt-0.5 text-body">{now.detail}</p> : null}
               {waiting.length ? (
                 <ul className="mt-3 divide-y divide-line border-t border-line dark:divide-line-dark dark:border-line-dark">
                   {waiting.map((i) => {
@@ -222,34 +224,6 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             </Block>
           </div>
 
-          {/* ── Facts ── */}
-          <aside className="space-y-5 text-sm lg:sticky lg:top-6 lg:self-start">
-            <dl className="panel divide-y divide-line dark:divide-line-dark">
-              <Fact label="Project"><Link href={`/projects/${encodeURIComponent(w.projectId)}`}>{projectName}</Link></Fact>
-              <Fact label="Backlog">
-                {w.backlog?.parent
-                  ? <Link href={`/backlog/${encodeURIComponent(w.backlog.parent.workItemId)}`} title={`${LEVEL_LABEL[w.backlog.parent.level as BacklogLevel] ?? w.backlog.parent.level}: ${w.backlog.parent.title}`}>{w.backlog.parent.title}</Link>
-                  : <Link href={`/backlog?projectId=${encodeURIComponent(w.projectId)}`}>Top-level story</Link>}
-                {w.valueScore !== null || w.backlog?.dependsOn.length ? (
-                  <span className="muted block text-xs">
-                    {[w.valueScore !== null ? `value ${w.valueScore}` : null, w.backlog?.dependsOn.length ? `${w.backlog.dependsOn.length} dependenc${w.backlog.dependsOn.length === 1 ? 'y' : 'ies'}` : null].filter(Boolean).join(' · ')}
-                  </span>
-                ) : null}
-              </Fact>
-              <Fact label="Autonomy">{w.autonomy}</Fact>
-              <Fact label="Autopilot"><AutopilotToggle workItemId={w.workItemId} enabled={!!w.autopilot} by={w.autopilotBy ?? null} canWrite={writer && !terminal} /></Fact>
-              {w.ambiguityScore !== null ? <Fact label="Ambiguity"><span className="tabular-nums">{w.ambiguityScore.toFixed(2)}</span></Fact> : null}
-              <Fact label="Created"><Time iso={w.createdAt} /><span className="muted block truncate text-xs">by {w.createdBy}</span></Fact>
-              <Fact label="ID"><span className="font-mono text-xs break-all select-all">{w.workItemId}</span></Fact>
-            </dl>
-
-            <nav aria-label="Related pages" className="panel p-1.5">
-              <RelatedLink href={`/work/${enc}/deliverables`} icon={Layers}>SDLC deliverables</RelatedLink>
-              <RelatedLink href={`/traceability/${enc}`} icon={Network}>Traceability &amp; impact</RelatedLink>
-              <RelatedLink href={`/evidence?workItemId=${enc}`} icon={ShieldCheck}>Evidence</RelatedLink>
-              <RelatedLink href={`/analytics?scope=${encodeURIComponent(`work_item:${w.workItemId}`)}`} icon={LineChart}>Delivery metrics</RelatedLink>
-            </nav>
-          </aside>
         </div>
       ) : null}
 
@@ -391,6 +365,41 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
           <QaSection client={client} workItemId={w.workItemId} status={w.status} />
         </div>
       ) : null}
+      </div>
+
+      {/* ── Properties ── */}
+      <aside aria-label="Properties" className="min-w-0 xl:sticky xl:top-0 xl:self-start xl:border-l xl:border-line xl:pl-6 dark:xl:border-line-dark">
+        <PropSection title="Properties">
+          <Prop label="Status"><span className="flex items-center gap-1.5"><StatusIcon status={w.status} className="size-3.5" />{STAGE_LABEL[w.status as WorkStatus] ?? humanize(w.status)}</span></Prop>
+          <Prop label="Risk"><span className="flex items-center gap-1.5" title={`Set by ${humanize(w.riskDecidedBy).toLowerCase()}`}><RiskIcon tier={w.riskTier} />{riskLabel(w.riskTier)}</span></Prop>
+          <Prop label="Priority">{w.priority ? PRIORITY_LABEL[w.priority as Priority] : <span className="faint">—</span>}</Prop>
+          <Prop label="Kind"><span className="flex items-center gap-1.5"><Icon className="size-3.5 text-zinc-500" aria-hidden />{humanize(w.kind)}</span></Prop>
+          <Prop label="Project"><Link href={`/projects/${encodeURIComponent(w.projectId)}`} className="truncate text-ink dark:text-zinc-100">{projectName}</Link></Prop>
+          <Prop label="Parent">
+            {w.backlog?.parent
+              ? <Link href={`/backlog/${encodeURIComponent(w.backlog.parent.workItemId)}`} className="truncate text-ink dark:text-zinc-100" title={`${LEVEL_LABEL[w.backlog.parent.level as BacklogLevel] ?? w.backlog.parent.level}: ${w.backlog.parent.title}`}>{w.backlog.parent.title}</Link>
+              : <Link href={`/backlog?projectId=${encodeURIComponent(w.projectId)}`} className="text-zinc-500 dark:text-zinc-400">Top-level story</Link>}
+          </Prop>
+          {w.valueScore !== null ? <Prop label="Value"><span className="tabular-nums">{w.valueScore}</span></Prop> : null}
+          {w.backlog?.dependsOn.length ? <Prop label="Depends on">{w.backlog.dependsOn.length} item{w.backlog.dependsOn.length === 1 ? '' : 's'}</Prop> : null}
+          <Prop label="Autonomy">{humanize(w.autonomy)}</Prop>
+          <Prop label="Autopilot"><AutopilotToggle workItemId={w.workItemId} enabled={!!w.autopilot} by={w.autopilotBy ?? null} canWrite={writer && !terminal} /></Prop>
+          {w.ambiguityScore !== null ? <Prop label="Ambiguity"><span className="tabular-nums">{w.ambiguityScore.toFixed(2)}</span></Prop> : null}
+          <Prop label="Tasks">
+            {w.tasks.length ? <Link href={tabHref('tasks')} className="flex items-center gap-1.5 text-ink no-underline dark:text-zinc-100"><ProgressRing done={tasksDone} total={w.tasks.length} /><span className="tabular-nums">{tasksDone}/{w.tasks.length}</span></Link> : <span className="faint">—</span>}
+          </Prop>
+          <Prop label="Created"><span title={`by ${w.createdBy}`}><Time iso={w.createdAt} /></span></Prop>
+          <Prop label="ID"><span className="truncate font-mono text-caption select-all" title={w.workItemId}>{w.workItemId}</span></Prop>
+        </PropSection>
+
+        <PropSection title="Related">
+          <RelatedLink href={`/work/${enc}/deliverables`} icon={Layers}>SDLC deliverables</RelatedLink>
+          <RelatedLink href={`/traceability/${enc}`} icon={Network}>Traceability &amp; impact</RelatedLink>
+          <RelatedLink href={`/evidence?workItemId=${enc}`} icon={ShieldCheck}>Evidence</RelatedLink>
+          <RelatedLink href={`/analytics?scope=${encodeURIComponent(`work_item:${w.workItemId}`)}`} icon={LineChart}>Delivery metrics</RelatedLink>
+        </PropSection>
+      </aside>
+      </div>
     </>
   );
 }
@@ -400,7 +409,7 @@ function Block({ id, title, note, actions, children }: { id: string; title: stri
   return (
     <section id={id} aria-labelledby={`h-${id}`} className="scroll-mt-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 id={`h-${id}`} className="flex items-baseline gap-2">{title}{note ? <span className="muted text-sm font-normal">{note}</span> : null}</h2>
+        <h2 id={`h-${id}`} className="flex items-baseline gap-2 text-body font-semibold">{title}{note ? <span className="muted text-caption font-normal">{note}</span> : null}</h2>
         {actions}
       </div>
       {children}
@@ -408,19 +417,29 @@ function Block({ id, title, note, actions, children }: { id: string; title: stri
   );
 }
 
-function Fact({ label, children }: { label: string; children: ReactNode }) {
+/** Properties panel section: caption header over a compact two-column property grid. */
+function PropSection({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 px-4 py-2.5">
-      <dt className="muted">{label}</dt>
-      <dd className="min-w-0 break-words">{children}</dd>
+    <section className="mb-5 border-b border-line pb-4 last:border-b-0 dark:border-line-dark">
+      <h2 className="mb-1.5 px-2 text-caption font-medium text-zinc-500 dark:text-zinc-400">{title}</h2>
+      <dl className="space-y-px">{children}</dl>
+    </section>
+  );
+}
+
+function Prop({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid min-h-8 grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-2 rounded-md px-2 text-label transition-colors hover:bg-hover dark:hover:bg-hover-dark">
+      <dt className="truncate text-zinc-500 dark:text-zinc-400">{label}</dt>
+      <dd className="flex min-w-0 items-center py-1">{children}</dd>
     </div>
   );
 }
 
 function RelatedLink({ href, icon: I, children }: { href: string; icon: LucideIcon; children: ReactNode }) {
   return (
-    <Link href={href} className="flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-zinc-700 no-underline hover:bg-hover hover:text-ink hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark dark:hover:text-white">
-      <I className="size-4 shrink-0 text-zinc-400" aria-hidden />{children}
+    <Link href={href} className="flex min-h-8 items-center gap-2 rounded-md px-2 text-label text-zinc-700 no-underline hover:bg-hover hover:text-ink hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark dark:hover:text-white">
+      <I className="size-3.5 shrink-0 text-zinc-400" aria-hidden />{children}
     </Link>
   );
 }

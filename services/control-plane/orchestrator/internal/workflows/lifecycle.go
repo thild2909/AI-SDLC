@@ -373,7 +373,9 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		s.spec = spec
 		blocking := spec.BlockingOpenQuestions()
 		ev := domain.EvaluateGates(g1)
-		if !(replay.Score >= domain.SpecReplayThreshold && len(blocking) == 0 && ev.Passed) {
+		g1Passed := replay.Score >= domain.SpecReplayThreshold && len(blocking) == 0 && ev.Passed
+		s.recordSpecDeliverable(ctx, deliverableDraft, replay, g1Passed) // every drafted version, every tier (wil-deliverables)
+		if !g1Passed {
 			s.emit(ctx, "spec.g1_failed", map[string]any{"replay_score": replay.Score, "gaps": replay.Gaps, "blocking_open_questions": len(blocking), "gates": ev})
 			if attempt >= s.opt.MaxSpecAttempts {
 				reason := fmt.Sprintf("G1 Spec Ready failed %d time(s)", attempt)
@@ -395,6 +397,7 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		}
 		if !prof.HumanSpecApproval {
 			s.emit(ctx, "approval.decided", map[string]any{"action": "spec", "decision": "approved", "decided_by": "rule", "reason": fmt.Sprintf("%s does not require human spec approval", s.tier)})
+			s.recordSpecDeliverable(ctx, deliverableApproved, replay, g1Passed)
 			return nil
 		}
 		s.phase = model.PhaseAwaitSpecApproval
@@ -411,12 +414,14 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		if err != nil {
 			return err
 		}
+		s.recordSpecDeliverable(ctx, deliverableInReview, replay, g1Passed)
 		p, err := s.awaitDecision(ctx, model.SignalSpecApproved, inbox, "spec approval")
 		if err != nil {
 			return err
 		}
 		if d := p.Decision(); d == "" || d == "approved" {
 			s.emit(ctx, "spec.approved", map[string]any{"spec_id": spec.SpecID, "spec_version": spec.Version, "by": p.Actor})
+			s.recordSpecDeliverable(ctx, deliverableApproved, replay, g1Passed)
 			return nil
 		}
 		s.emit(ctx, "spec.changes_requested", map[string]any{"spec_id": spec.SpecID, "spec_version": spec.Version, "by": p.Actor, "comment": p.Str("comment")})
@@ -606,8 +611,11 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 			}
 			s.tasks[t.ID] = &domain.TaskState{ID: t.ID, PlatformID: pid, Status: domain.TaskPending, MaxAttempts: repair}
 		}
+		s.planVer++
+		s.recordPlanDeliverable(ctx, deliverableDraft) // every sealed plan, every tier (wil-deliverables)
 		if !prof.HumanPlanApproval {
 			s.emit(ctx, "approval.decided", map[string]any{"action": "plan", "decision": "approved", "decided_by": "rule", "plan_hash": plan.PlanHash, "reason": fmt.Sprintf("%s plans are auto-approved by policy", s.tier)})
+			s.recordPlanDeliverable(ctx, deliverableApproved)
 			return nil
 		}
 		s.phase = model.PhaseAwaitPlanApproval
@@ -617,12 +625,14 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 		if err != nil {
 			return err
 		}
+		s.recordPlanDeliverable(ctx, deliverableInReview)
 		p, err := s.awaitDecision(ctx, model.SignalPlanApproved, inbox, "plan approval")
 		if err != nil {
 			return err
 		}
 		if d := p.Decision(); d == "" || d == "approved" {
 			s.emit(ctx, "plan.approved", map[string]any{"plan_hash": plan.PlanHash, "by": p.Actor})
+			s.recordPlanDeliverable(ctx, deliverableApproved)
 			return nil
 		}
 		s.emit(ctx, "plan.changes_requested", map[string]any{"plan_hash": plan.PlanHash, "by": p.Actor, "comment": p.Str("comment")})

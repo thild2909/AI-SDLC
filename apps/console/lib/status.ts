@@ -22,11 +22,11 @@ export function statusTone(status: string | null | undefined): Tone {
 
 /** Badge classes per tone (light + dark). */
 export const TONE_BADGE: Readonly<Record<Tone, string>> = {
-  ok: 'bg-emerald-50 text-emerald-800 ring-emerald-600/25 dark:bg-emerald-950/60 dark:text-emerald-300 dark:ring-emerald-400/25',
-  bad: 'bg-red-50 text-red-800 ring-red-600/25 dark:bg-red-950/60 dark:text-red-300 dark:ring-red-400/25',
-  warn: 'bg-amber-50 text-amber-900 ring-amber-600/30 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-400/25',
-  info: 'bg-brand-50 text-brand-800 ring-brand-600/25 dark:bg-brand-950/70 dark:text-brand-300 dark:ring-brand-400/25',
-  muted: 'bg-zinc-100 text-zinc-600 ring-zinc-500/20 dark:bg-zinc-800/60 dark:text-zinc-300 dark:ring-zinc-400/20',
+  ok: 'bg-emerald-600/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300',
+  bad: 'bg-red-600/10 text-red-700 dark:bg-red-400/15 dark:text-red-300',
+  warn: 'bg-amber-500/15 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
+  info: 'bg-brand-600/10 text-brand-700 dark:bg-brand-400/15 dark:text-brand-300',
+  muted: 'bg-zinc-100 text-zinc-600 dark:bg-white/[0.08] dark:text-zinc-300',
 };
 /** SVG fill/stroke classes per tone (DAG nodes, matrix cells). */
 export const TONE_SVG: Readonly<Record<Tone, { fill: string; stroke: string; text: string }>> = {

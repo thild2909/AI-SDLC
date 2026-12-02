@@ -230,3 +230,43 @@ def test_cross_tenant_access_denied(platform: Platform, orch: Orchestrator) -> N
         http("GET", f"{AI_HTTP}/v1/memory", None)
     assert e4.value.status == 401
     platform.post(f"/v1/work-items/{wi}:cancel", {"reason": "e2e isolation probe done"})
+
+
+# ------------------------------------------------------------------------------------------------- (f)
+def test_t1_sdlc_deliverables_recorded(orch: Orchestrator) -> None:
+    """Every SDLC step leaves its deliverable records (docs/superpowers/plans/2026-12-02-sdlc-deliverables.md).
+    Runs as tenant globex: no model key there, so every model step takes its rule twin (deterministic, no network)."""
+    platform = Platform(token=GLOBEX)
+    driver = Driver(platform, orch, tenant="globex", approver=GLOBEX)
+    proj = platform.create_project("e2e-deliverables")
+    wi = platform.create_work_item(proj, "T1")["workItemId"]
+    run_to_done(driver, wi)
+
+    d = platform.get(f"/v1/work-items/{wi}/deliverables")
+    steps = d["steps"]
+    assert [s["step"] for s in steps] == [1, 2, 3, 4, 5, 6, 7]
+    items = {i["kind"]: i for s in steps for i in s["items"] if not i.get("supporting")}
+    assert len(items) == 32, sorted(items)
+    report = {k: (i["state"], i.get("view"), i.get("reason")) for k, i in items.items()}
+    print("deliverables:", report)
+
+    # steps 1–6 ran for this work item: each deliverable is a record, or explicitly not applicable with a reason
+    for s in steps[:6]:
+        for i in s["items"]:
+            if i.get("supporting"):
+                continue
+            assert i["state"] in ("ready", "not_applicable"), (s["key"], i["kind"], i["state"], i.get("reason"))
+            if i["state"] == "not_applicable":
+                assert i.get("reason"), i["kind"]
+            else:
+                assert i.get("content") or i.get("viewData"), i["kind"]
+    for k in ("business_requirements", "functional_requirements", "prd", "acceptance_criteria", "architecture_diagram",
+              "technical_design_document", "security_design", "source_code", "test_cases", "qa_signoff"):
+        assert items[k]["state"] == "ready", (k, items[k].get("reason"))
+    assert items["architecture_diagram"]["view"] == "diagram"
+    assert items["source_code"]["view"] == "code"
+    # step 7 waits for a release that a human assembles: pending, never fabricated
+    assert all(i["state"] in ("pending", "ready", "not_applicable") for i in steps[6]["items"])
+
+    s = platform.get(f"/v1/deliverables/summary?workItemIds={wi}")
+    assert s["items"][0]["total"] == 32 and s["items"][0]["ready"] >= 20, s

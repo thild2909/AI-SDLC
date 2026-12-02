@@ -30,8 +30,12 @@ def test_rule_plan_has_design_gate_at_t2() -> None:
             assert reaches(t.id), t.id
 
 
-def test_no_design_task_below_t2_or_without_ui() -> None:
-    assert not any(t.role is AgentRole.DESIGNER for t in rule_plan(UI_SPEC, RiskTier.T1, "wi1").tasks)
+def test_design_task_at_any_tier_with_ui_and_none_without_ui() -> None:
+    for tier in (RiskTier.T0, RiskTier.T1):
+        plan = rule_plan(UI_SPEC, tier, "wi1")
+        design = next(t for t in plan.tasks if t.role is AgentRole.DESIGNER)
+        assert design.id == DESIGN_ID and design.depends_on == ["T-contract"]
+        assert all(DESIGN_ID in plan.ancestors(t.id) for t in plan.tasks if t.role in BUILDER_ROLES)
     backend = SpecDraft(goal="Expire reset tokens", acceptance=[ac(1, "WHEN the token is older than 30 minutes THE SYSTEM SHALL reject it")])
     assert not any(t.role is AgentRole.DESIGNER for t in rule_plan(backend, RiskTier.T2, "wi1").tasks)
 

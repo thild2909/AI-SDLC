@@ -68,3 +68,33 @@ func TestDataModelArtifactAndMigrationSafety(t *testing.T) {
 		t.Fatalf("incident severity enum: %q", got)
 	}
 }
+
+// Security / QA / reviewer / DevOps reports are kept as the task's structured output (recorded by the platform as
+// deliverables) but are not design artifacts handed to dependent tasks.
+func TestReportArtifactsKeptButNotDesign(t *testing.T) {
+	c := &Controller{Cfg: Config{RoleOutputSchemas: map[string]string{"security": "security-report@1", "qa": "test-report@1",
+		"reviewer": "review-verdict@1", "devops": "change-plan@1"}}}
+	cases := []struct {
+		role    commonv1.AgentRole
+		schema  string
+		payload map[string]any
+		field   string
+	}{
+		{commonv1.AgentRole_AGENT_ROLE_SECURITY, "security-report@1", map[string]any{"summary": "s", "threat_model": []any{"S: token replay"}, "scanners": map[string]any{"semgrep": "passed"}}, "threat_model"},
+		{commonv1.AgentRole_AGENT_ROLE_QA, "test-report@1", map[string]any{"summary": "s", "tests": map[string]any{"t1": "passed"}, "ac_links": map[string]any{"AC-01": []any{"t1"}}}, "ac_links"},
+		{commonv1.AgentRole_AGENT_ROLE_REVIEWER, "review-verdict@1", map[string]any{"summary": "s", "verdict": "approve", "comments": []any{}}, "verdict"},
+		{commonv1.AgentRole_AGENT_ROLE_DEVOPS, "change-plan@1", map[string]any{"summary": "s", "plan_output_ref": "ev-9", "pinned": true, "rollback": "helm rollback"}, "rollback"},
+	}
+	for _, tc := range cases {
+		id, art := c.designArtifact(&commonv1.TaskContract{Role: tc.role}, adapters.Event{Payload: tc.payload})
+		if id != tc.schema || art[tc.field] == nil {
+			t.Fatalf("%s artifact = %q %v", tc.schema, id, art)
+		}
+		if _, ok := art["summary"]; ok {
+			t.Fatalf("%s: bookkeeping fields must not leak into the artifact", tc.schema)
+		}
+		if DesignSchemas[id] || !ReportSchemas[id] {
+			t.Fatalf("%s must be a report schema, not a design schema", id)
+		}
+	}
+}

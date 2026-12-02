@@ -42,6 +42,10 @@ type lifecycle struct {
 	// g0Passed: the work-item gate G0 (discovery sign-off) passed in this run (wil-g0-evaluation); the platform's
 	// discovery → clarifying transition is then made with reason `g0_passed`, which it guards on the stored G0 result.
 	g0Passed bool
+	// discoveryVer / planVer number the discovery briefs and sealed plans of this run (deliverable versions,
+	// wil-deliverables).
+	discoveryVer int
+	planVer      int
 
 	phase, status, reason string
 	pending               []string

@@ -9,15 +9,17 @@
  * event it applied (`runId` + `cursor` on the message). Only the Stop button cancels the run (DELETE on the server).
  */
 import {
-  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
+  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, Layers, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DeliverablesPane } from '@/components/deliverables/pane';
 import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
 import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatAttachment, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
 import { CONTINUE_PROMPT, codeForHttp, describeTurnFailure, proposalRecovery, retryHistory, toTurns, type TurnErrorCode } from '@/lib/chat-recovery';
+import { workItemIdsOfThread } from '@/lib/deliverables';
 import { describeError } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { parseMode, type AgentMode } from '@/lib/nav';
@@ -501,10 +503,84 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     if (active && (active.projectId ?? '') !== v) upsert(active.id, (t) => ({ ...t, projectId: v || undefined }));
   };
 
+  /** Work items this conversation drives: their SDLC deliverables fill the preview pane (Lovable-style split view). */
+  const deliverableIds = useMemo(() => workItemIdsOfThread(active), [active]);
+  const preview = rightOpen && deliverableIds.length > 0;
+  const details = (
+      <>
+      <div role="tablist" aria-label="Details" className="flex h-14 shrink-0 items-end gap-1 border-b border-line px-3 dark:border-line-dark">
+        {([['activity', 'Activity', allTools.length], ['approvals', 'Approvals', pending.length + (openInbox.data?.items.length ?? 0)], ['context', 'Context', null]] as const).map(([k, label, n]) => (
+          <button key={k} type="button" role="tab" aria-selected={rightTab === k} onClick={() => setRightTab(k)}
+            className="tab !px-2.5 text-[13px]">
+            {label}{n ? <span className="count">{n}</span> : null}
+          </button>
+        ))}
+      </div>
+      <div className="scroll-thin flex-1 overflow-y-auto p-3 text-sm">
+        {rightTab === 'activity' ? <ActivityLog tools={allTools} /> : null}
+        {rightTab === 'approvals' ? (
+          <div className="space-y-4">
+            <div>
+              <p className="eyebrow mb-2">Proposed by AI ({pending.length})</p>
+              {pending.length === 0 ? <p className="muted text-xs">Nothing awaiting your confirmation.</p> : (
+                <ul className="space-y-2">{pending.map(({ msgId, p }) => <li key={p.id}><ProposalCard p={p} onDecide={(ok, extra) => void decide(msgId, p, ok, extra)} onRetry={() => retryProposal(msgId, p)} onAskAgain={() => askAgain(p)} /></li>)}</ul>
+              )}
+            </div>
+            <div>
+              <div className="mb-2 flex items-center justify-between"><p className="eyebrow">Platform inbox (open)</p><Link href="/inbox" className="text-xs">Open inbox</Link></div>
+              {openInbox.error ? <p className="text-xs text-red-700 dark:text-red-300">{describeError(openInbox.error).title}</p> : (
+                <ul className="space-y-1.5">
+                  {(openInbox.data?.items ?? []).map((i) => (
+                    <li key={i.inboxItemId}>
+                      <Link href={`/inbox?kind=${i.kind}`} className="block rounded-lg border border-line bg-canvas p-2.5 text-xs text-inherit no-underline transition-colors hover:border-zinc-300 hover:no-underline dark:border-line-dark dark:bg-canvas-dark dark:hover:border-zinc-700">
+                        <div className="mb-1 flex items-center gap-1"><Badge value={i.kind} tone={i.kind === 'escalation' ? 'bad' : i.kind === 'approval' ? 'warn' : 'info'} /></div>
+                        <p className="line-clamp-2">{i.title}</p>
+                      </Link>
+                    </li>
+                  ))}
+                  {openInbox.data?.items.length === 0 ? <li className="muted text-xs">Inbox is clear.</li> : null}
+                </ul>
+              )}
+            </div>
+          </div>
+        ) : null}
+        {rightTab === 'context' ? (
+          <dl className="space-y-3 text-xs">
+            <div><dt className="eyebrow">Mode</dt><dd className="mt-1">{mode === 'supervised' ? 'Supervised: every change waits for your confirmation.' : 'Autonomous: the AI makes changes within policy. Gates and approvals still apply.'}</dd></div>
+            <div><dt className="eyebrow">Project focus</dt><dd className="mt-1">{projectList.find((p) => p.projectId === projectId)?.name ?? 'All projects'}</dd></div>
+            <div><dt className="eyebrow">Model</dt><dd className="mt-1 font-mono">{active?.messages.findLast((m) => m.model)?.model ?? 'claude (server default)'}</dd></div>
+            <div><dt className="eyebrow">Plugins</dt><dd className="mt-1 flex flex-wrap gap-1">{PLUGINS.map((pl) => <span key={pl.id} className={`rounded-md px-1.5 py-0.5 ${options.plugins.includes(pl.id) ? 'bg-canvas ring-1 ring-line ring-inset dark:bg-bubble-dark dark:ring-line-dark' : 'text-zinc-400 line-through'}`}>{pl.label}</span>)}</dd></div>
+            <div><dt className="eyebrow">Web search · Memory</dt><dd className="mt-1">{webSearchUnavailable ? 'Web search unavailable' : options.webSearch ? 'Web search on' : 'Web search off'} · {options.memory ? 'memory on' : 'memory off'}</dd></div>
+            <div><dt className="eyebrow">Files</dt><dd className="mt-1 muted">Attached files are sent to the model with that message only; this browser keeps just their names.</dd></div>
+            <div><dt className="eyebrow">Storage</dt><dd className="mt-1 muted">Conversations are kept in this browser only.</dd></div>
+            <div>
+              <dt className="eyebrow flex items-center justify-between">Work in flight <Link href="/work" className="text-xs font-normal">All</Link></dt>
+              <dd className="mt-1">
+                {inFlight.isLoading ? <p className="muted">Loading…</p> : inFlight.error ? <p className="text-red-700 dark:text-red-300">{describeError(inFlight.error).title}</p> : (
+                  <ul className="-mx-1.5 space-y-0.5">
+                    {(inFlight.data?.items ?? []).slice(0, 6).map((w) => (
+                      <li key={w.workItemId}>
+                        <Link href={`/work/${encodeURIComponent(w.workItemId)}`} className="block rounded-lg px-1.5 py-1 text-zinc-700 no-underline hover:bg-hover hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark">
+                          <span className="line-clamp-1 font-medium text-ink dark:text-zinc-100">{w.title}</span>
+                          <span className="muted">{humanize(w.status)} · <span className="font-mono">{w.riskTier}</span></span>
+                        </Link>
+                      </li>
+                    ))}
+                    {inFlight.data?.items.length === 0 ? <li className="muted px-1.5">No work items.</li> : null}
+                  </ul>
+                )}
+              </dd>
+            </div>
+          </dl>
+        ) : null}
+      </div>
+      </>
+  );
+
   return (
     <div className="flex h-[calc(100dvh-3rem)] bg-page md:h-dvh dark:bg-page-dark">
       {/* ── Center: conversation ── */}
-      <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
+      <section aria-label="Conversation" className={`flex min-w-0 flex-1 flex-col ${preview ? 'xl:w-[clamp(400px,38%,560px)] xl:flex-none' : ''}`}>
         <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-4">
           <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">
             {activeProjectName && active?.projectId ? <><Link href={`/projects/${encodeURIComponent(active.projectId)}`} className="text-zinc-500 no-underline hover:text-ink hover:underline dark:text-zinc-400 dark:hover:text-zinc-50">{activeProjectName}</Link><span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
@@ -513,6 +589,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
           {active ? <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button> : null}
           <ProjectSelect projects={projectList} value={projectId} onChange={changeProject} loading={projects.isLoading} />
           <ModeToggle mode={mode} onChange={setMode} compact autonomousDisabled={!allowAutonomous} />
+          {deliverableIds[0] ? <Link href={`/work/${encodeURIComponent(deliverableIds[0])}/deliverables`} className="btn-ghost text-xs xl:hidden" title="SDLC deliverables"><Layers className="size-4" aria-hidden />Deliverables</Link> : null}
           <button type="button" className="btn-ghost hidden xl:inline-flex" onClick={() => setRightOpen((v) => !v)} aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}>
             {rightOpen ? <PanelRightClose className="size-4" aria-hidden /> : <PanelRightOpen className="size-4" aria-hidden />}
           </button>
@@ -557,75 +634,14 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
         </div>
       </section>
 
-      {/* ── Right: activity / approvals / context ── */}
-      {rightOpen ? (
+      {/* ── Right: deliverables preview (conversation drives work items) or activity / approvals / context ── */}
+      {preview ? (
+        <div className="hidden min-w-0 flex-1 xl:flex">
+          <DeliverablesPane workItemIds={deliverableIds} activity={details} activityCount={allTools.length + pending.length} onClose={() => setRightOpen(false)} />
+        </div>
+      ) : rightOpen ? (
         <aside aria-label="Execution details" className="hidden w-80 shrink-0 flex-col border-l border-line bg-sidebar xl:flex dark:border-line-dark dark:bg-sidebar-dark">
-          <div role="tablist" aria-label="Details" className="flex h-14 shrink-0 items-end gap-1 border-b border-line px-3 dark:border-line-dark">
-            {([['activity', 'Activity', allTools.length], ['approvals', 'Approvals', pending.length + (openInbox.data?.items.length ?? 0)], ['context', 'Context', null]] as const).map(([k, label, n]) => (
-              <button key={k} type="button" role="tab" aria-selected={rightTab === k} onClick={() => setRightTab(k)}
-                className="tab !px-2.5 text-[13px]">
-                {label}{n ? <span className="count">{n}</span> : null}
-              </button>
-            ))}
-          </div>
-          <div className="scroll-thin flex-1 overflow-y-auto p-3 text-sm">
-            {rightTab === 'activity' ? <ActivityLog tools={allTools} /> : null}
-            {rightTab === 'approvals' ? (
-              <div className="space-y-4">
-                <div>
-                  <p className="eyebrow mb-2">Proposed by AI ({pending.length})</p>
-                  {pending.length === 0 ? <p className="muted text-xs">Nothing awaiting your confirmation.</p> : (
-                    <ul className="space-y-2">{pending.map(({ msgId, p }) => <li key={p.id}><ProposalCard p={p} onDecide={(ok, extra) => void decide(msgId, p, ok, extra)} onRetry={() => retryProposal(msgId, p)} onAskAgain={() => askAgain(p)} /></li>)}</ul>
-                  )}
-                </div>
-                <div>
-                  <div className="mb-2 flex items-center justify-between"><p className="eyebrow">Platform inbox (open)</p><Link href="/inbox" className="text-xs">Open inbox</Link></div>
-                  {openInbox.error ? <p className="text-xs text-red-700 dark:text-red-300">{describeError(openInbox.error).title}</p> : (
-                    <ul className="space-y-1.5">
-                      {(openInbox.data?.items ?? []).map((i) => (
-                        <li key={i.inboxItemId}>
-                          <Link href={`/inbox?kind=${i.kind}`} className="block rounded-lg border border-line bg-canvas p-2.5 text-xs text-inherit no-underline transition-colors hover:border-zinc-300 hover:no-underline dark:border-line-dark dark:bg-canvas-dark dark:hover:border-zinc-700">
-                            <div className="mb-1 flex items-center gap-1"><Badge value={i.kind} tone={i.kind === 'escalation' ? 'bad' : i.kind === 'approval' ? 'warn' : 'info'} /></div>
-                            <p className="line-clamp-2">{i.title}</p>
-                          </Link>
-                        </li>
-                      ))}
-                      {openInbox.data?.items.length === 0 ? <li className="muted text-xs">Inbox is clear.</li> : null}
-                    </ul>
-                  )}
-                </div>
-              </div>
-            ) : null}
-            {rightTab === 'context' ? (
-              <dl className="space-y-3 text-xs">
-                <div><dt className="eyebrow">Mode</dt><dd className="mt-1">{mode === 'supervised' ? 'Supervised: every change waits for your confirmation.' : 'Autonomous: the AI makes changes within policy. Gates and approvals still apply.'}</dd></div>
-                <div><dt className="eyebrow">Project focus</dt><dd className="mt-1">{projectList.find((p) => p.projectId === projectId)?.name ?? 'All projects'}</dd></div>
-                <div><dt className="eyebrow">Model</dt><dd className="mt-1 font-mono">{active?.messages.findLast((m) => m.model)?.model ?? 'claude (server default)'}</dd></div>
-                <div><dt className="eyebrow">Plugins</dt><dd className="mt-1 flex flex-wrap gap-1">{PLUGINS.map((pl) => <span key={pl.id} className={`rounded-md px-1.5 py-0.5 ${options.plugins.includes(pl.id) ? 'bg-canvas ring-1 ring-line ring-inset dark:bg-bubble-dark dark:ring-line-dark' : 'text-zinc-400 line-through'}`}>{pl.label}</span>)}</dd></div>
-                <div><dt className="eyebrow">Web search · Memory</dt><dd className="mt-1">{webSearchUnavailable ? 'Web search unavailable' : options.webSearch ? 'Web search on' : 'Web search off'} · {options.memory ? 'memory on' : 'memory off'}</dd></div>
-                <div><dt className="eyebrow">Files</dt><dd className="mt-1 muted">Attached files are sent to the model with that message only; this browser keeps just their names.</dd></div>
-                <div><dt className="eyebrow">Storage</dt><dd className="mt-1 muted">Conversations are kept in this browser only.</dd></div>
-                <div>
-                  <dt className="eyebrow flex items-center justify-between">Work in flight <Link href="/work" className="text-xs font-normal">All</Link></dt>
-                  <dd className="mt-1">
-                    {inFlight.isLoading ? <p className="muted">Loading…</p> : inFlight.error ? <p className="text-red-700 dark:text-red-300">{describeError(inFlight.error).title}</p> : (
-                      <ul className="-mx-1.5 space-y-0.5">
-                        {(inFlight.data?.items ?? []).slice(0, 6).map((w) => (
-                          <li key={w.workItemId}>
-                            <Link href={`/work/${encodeURIComponent(w.workItemId)}`} className="block rounded-lg px-1.5 py-1 text-zinc-700 no-underline hover:bg-hover hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark">
-                              <span className="line-clamp-1 font-medium text-ink dark:text-zinc-100">{w.title}</span>
-                              <span className="muted">{humanize(w.status)} · <span className="font-mono">{w.riskTier}</span></span>
-                            </Link>
-                          </li>
-                        ))}
-                        {inFlight.data?.items.length === 0 ? <li className="muted px-1.5">No work items.</li> : null}
-                      </ul>
-                    )}
-                  </dd>
-                </div>
-              </dl>
-            ) : null}
-          </div>
+          {details}
         </aside>
       ) : null}
     </div>
@@ -742,7 +758,7 @@ function EmptyState({ onPick, mode }: { onPick: (s: string) => void; mode: Agent
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-10 text-center">
       <svg viewBox="0 0 24 24" className="mb-4 size-9 text-brand-500" fill="currentColor" aria-hidden><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
-      <h2 className="font-display text-[26px] leading-9 font-normal sm:text-[32px]">What should the agents work on?</h2>
+      <h2 className="text-[24px] leading-8 font-semibold tracking-tight sm:text-[28px]">What should the agents work on?</h2>
       <p className="muted mt-1.5 max-w-md text-sm leading-6">Ask about delivery status, create requirements, steer running tasks. {mode === 'supervised' ? 'Every change is proposed for your confirmation.' : 'Autonomous mode: changes are executed within policy.'}</p>
       <ul className="mt-8 grid w-full max-w-2xl gap-2 sm:grid-cols-2">
         {SUGGESTIONS.map((s) => (

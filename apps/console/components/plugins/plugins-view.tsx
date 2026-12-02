@@ -70,7 +70,7 @@ export function PluginsView({ initialTab, initialCategory }: { initialTab: Plugi
   return (
     <div className="mx-auto max-w-5xl pb-10">
       <header className="mb-5 flex items-center gap-3">
-        <h1 className="flex-1 text-[30px]">Plugins</h1>
+        <h1 className="flex-1 text-title-lg tracking-tight">Plugins</h1>
         <Dropdown label="More" align="right" trigger={<MoreHorizontal className="size-5" aria-hidden />} triggerClass="btn-ghost px-2">
           <MenuAction onClick={() => setTab('marketplaces')}>Manage marketplaces</MenuAction>
           <MenuLink href="/agents/skills">Skill versions & activation</MenuLink>

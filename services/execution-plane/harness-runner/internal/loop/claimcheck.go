@@ -602,6 +602,14 @@ func (c *Controller) outputSchemaPrompt(ct *commonv1.TaskContract) string {
 var DesignSchemas = map[string]bool{"design-note@1": true, "ui-spec@1": true, "data-model@1": true,
 	"test-plan@1": true, "team-review@1": true, "compliance-review@1": true}
 
+// ReportSchemas: structured reports of the security (threat model / security review), QA, reviewer and DevOps roles.
+// Their accepted claim payload is kept in the task's harness_completion evidence (`design_artifact` + `output_schema`)
+// so the platform records it as a deliverable (threat model, test execution report, code review report, change
+// plan), but unlike DesignSchemas it is NOT handed to dependent tasks as a design artifact (no change to the graph),
+// and the orchestrator's design review stays role based (designer / database / architect contract).
+var ReportSchemas = map[string]bool{"security-report@1": true, "test-report@1": true, "review-verdict@1": true,
+	"change-plan@1": true}
+
 // BreakingMigration is a data-model@1 migration marked `backward_compatible: false`.
 type BreakingMigration struct {
 	ID       string   `json:"id"`
@@ -641,11 +649,12 @@ func BreakingMigrations(payload map[string]any) []BreakingMigration {
 
 const maxDesignArtifactBytes = 64 << 10
 
-// designArtifact: the claim payload of a design role (architect design-note@1 / designer ui-spec@1) without the
-// harness bookkeeping fields; nil for other roles.
+// designArtifact: the claim payload of a design role (architect design-note@1 / designer ui-spec@1 / …) or of a
+// report role (ReportSchemas: security / QA / reviewer / DevOps) without the harness bookkeeping fields; nil for
+// other roles. Only DesignSchemas artifacts are handed to dependent tasks (see the controller).
 func (c *Controller) designArtifact(ct *commonv1.TaskContract, claim adapters.Event) (string, map[string]any) {
 	id := c.Cfg.RoleOutputSchemas[contract.RoleName(ct.Role)]
-	if !DesignSchemas[id] {
+	if !DesignSchemas[id] && !ReportSchemas[id] {
 		return "", nil
 	}
 	payload := ClaimPayload(claim)

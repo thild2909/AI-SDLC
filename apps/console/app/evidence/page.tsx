@@ -82,7 +82,7 @@ async function WorkItemEvidence({ id, client }: { id: string; client: Client }) 
       {back}
       <header className="mb-8 flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
         <div className="min-w-0 max-w-3xl">
-          <h1 className="text-[28px] leading-tight font-semibold tracking-tight text-balance">{w.title}</h1>
+          <h1 className="text-display-sm font-semibold tracking-tight text-balance">{w.title}</h1>
           {trace.ok && rows.length ? (
             <p className="mt-2 text-[15px] text-zinc-600 dark:text-zinc-400">
               {sum.complete} of {sum.total} acceptance criteria are proven as far as this stage requires.

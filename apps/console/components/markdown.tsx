@@ -5,6 +5,7 @@
  */
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { tableCells } from '@/lib/markdown-table';
 
 const SAFE_HREF = /^(\/(?!\/)|https?:\/\/)/i;
 
@@ -48,7 +49,7 @@ export function Markdown({ text }: { text: string }) {
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) { blocks.push(<h3 key={key}>{inline(h[2]!, key)}</h3>); i++; continue; }
     if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1]!)) {
-      const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const cells = tableCells;
       const head = cells(line); i += 2;
       const rows: string[][] = [];
       while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!)) rows.push(cells(lines[i++]!));

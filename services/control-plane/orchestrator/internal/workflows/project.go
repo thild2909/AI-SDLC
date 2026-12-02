@@ -351,6 +351,8 @@ func (p *project) discover(ctx workflow.Context) ([]model.QA, error) {
 		workflow.GetLogger(ctx).Warn("project discovery failed (clarification continues)", "error", err)
 	} else {
 		p.setPhase(ctx, model.PrjPhaseDiscovery, model.PrjStatusRunning, "", map[string]any{"discovery": map[string]any{"ready": brief.Ready, "gaps": brief.Gaps, "phase": brief.Phase}})
+		// the epic's full discovery brief is a deliverable (prj-deliverables); the PRD confirmation is its sign-off
+		p.recordDeliverable(ctx, deliverableDiscoveryBrief, 1, deliverableApproved, "product", briefDeliverable{DiscoverOut: brief, Round: 1, Tier: string(domain.T2)})
 	}
 	for p.clarify < p.opt.MaxClarifyRounds {
 		if err := p.checkCancel(); err != nil {
@@ -431,6 +433,8 @@ func (p *project) confirmPRD(ctx workflow.Context, answered []model.QA) error {
 		if _, err := p.step(platformCtx(ctx), "record_prd", map[string]any{"spec": specMap}); err != nil {
 			return err
 		}
+		prd := prdDeliverable{Spec: spec, Title: p.in.Title, Request: p.in.Request, Mode: p.in.Mode, Answered: append([]model.QA{}, answered...), Assumptions: assumptionsOf(answered)}
+		p.recordDeliverable(ctx, deliverablePRD, int(spec.Version), deliverableDraft, "product", prd)
 		c, _ := p.classify(ctx, model.ProjectActionPRD, map[string]any{"spec_id": spec.SpecID, "version": spec.Version, "requirements": len(spec.Requirements), "acceptance": len(spec.Acceptance)})
 		reqs := make([]string, 0, len(spec.Requirements))
 		for _, r := range spec.Requirements {
@@ -443,12 +447,15 @@ func (p *project) confirmPRD(ctx workflow.Context, answered []model.QA) error {
 		inbox, err := p.requestApproval(ctx, model.ProjectActionPRD+":"+p.in.EpicWorkItemID, "SE2", map[string]any{
 			"kind": "prd_confirmation", "title": p.in.Title, "request": p.in.Request, "mode": p.in.Mode, "goal": spec.Goal, "requirements": reqs, "acceptance": acs,
 			"non_goals": spec.NonGoals, "constraints": spec.Constraints, "assumptions": assumptionsOf(answered), "decision_class": c.DecisionClass, "subtype": c.Subtype, "rule": c.Rule,
+			// the requester confirms the whole PRD: business rules, behaviours and open questions too, plus the typed spec
+			"rules": spec.Rules, "behaviors": spec.Behaviors, "open_questions": spec.OpenQuestions, "spec": specMap,
 			"note":    "Confirm the product scope once: in requester mode every story inside this scope proceeds without asking you again; only business-critical decisions come back to you.",
 			"version": spec.Version,
 		})
 		if err != nil {
 			return err
 		}
+		p.recordDeliverable(ctx, deliverablePRD, int(spec.Version), deliverableInReview, "product", prd)
 		p.setPhase(ctx, model.PrjPhaseAwaitPRD, model.PrjStatusWaitingUser, "PRD waiting for the requester's confirmation", nil)
 		sp, ok, err := p.awaitDecision(ctx, model.SignalApprovalDecided, inbox, p.opt.ApprovalTimeout)
 		if err != nil {
@@ -463,6 +470,7 @@ func (p *project) confirmPRD(ctx workflow.Context, answered []model.QA) error {
 				return err
 			}
 			p.prdConfirmed = true
+			p.recordDeliverable(ctx, deliverablePRD, int(spec.Version), deliverableApproved, "product", prd)
 			return nil
 		case "changes_requested", "rejected":
 			comment := strings.TrimSpace(sp.Str("comment"))

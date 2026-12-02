@@ -10,6 +10,7 @@ from msn_ai.agents.roles import load_role
 from msn_ai.core.vocabulary import ROLE_TO_PB, AgentRole, RiskTier, SideEffect
 from msn_ai.product.models import AcceptanceCriterion, PlannedTask, SpecDraft, TaskBudget, WorkPlan
 from msn_ai.product.planning import (
+    BUILDER_ROLES,
     DATA_ID,
     DESIGN_ID,
     MIGRATION_SAFETY_NOTE,
@@ -48,8 +49,11 @@ def test_t2_plan_has_data_model_gate_after_the_contract() -> None:
     assert not critique(plan, [a.ac_id for a in FULLSTACK.acceptance], RiskTier.T2)
 
 
-def test_no_data_task_below_t2_or_without_data_acs() -> None:
-    assert not any(t.role is AgentRole.DATABASE for t in rule_plan(FULLSTACK, RiskTier.T1, "wi1").tasks)
+def test_data_task_at_any_tier_with_data_acs_and_none_without() -> None:
+    for tier in (RiskTier.T0, RiskTier.T1):
+        plan = rule_plan(FULLSTACK, tier, "wi1")
+        data = next(t for t in plan.tasks if t.role is AgentRole.DATABASE)
+        assert data.id == DATA_ID and data.acceptance_refs == ["AC-2"] and data.depends_on == ["T-contract"]
     ui_only = SpecDraft(goal="Close dialog", acceptance=[ac(1, "WHEN the user clicks the close button THE SYSTEM SHALL close the dialog", ["e2e"])])
     assert not any(t.role is AgentRole.DATABASE for t in rule_plan(ui_only, RiskTier.T2, "wi1").tasks)
 
@@ -83,7 +87,11 @@ def test_ambiguous_and_low_tier_groups_keep_the_developer() -> None:
     assert [r for r, _ in builder_split(ui_and_logic, RiskTier.T2)] == [AgentRole.DEVELOPER]
     assert [r for r, _ in builder_split(FULLSTACK.acceptance, RiskTier.T1)] == [AgentRole.DEVELOPER]
     plan = rule_plan(FULLSTACK, RiskTier.T1, "wi1")
-    assert {t.role for t in plan.tasks} <= {AgentRole.ARCHITECT, AgentRole.DEVELOPER, AgentRole.VERIFIER}
+    # below T2 the builder stays the generalist developer; the design deliverables are planned at every tier
+    assert {t.role for t in plan.tasks if t.role in BUILDER_ROLES} == {AgentRole.DEVELOPER}
+    assert {t.role for t in plan.tasks} <= {AgentRole.ARCHITECT, AgentRole.SECURITY, AgentRole.DATABASE,
+                                            AgentRole.DESIGNER, AgentRole.TEST_PLANNER, AgentRole.DEVELOPER,
+                                            AgentRole.VERIFIER}
 
 
 def test_model_plan_is_normalised_with_specialists_and_data_model() -> None:

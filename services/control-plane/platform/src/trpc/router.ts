@@ -19,6 +19,7 @@ import { contextModelsRouter } from './context-models.router.js';
 import { backlogRouter } from './backlog.router.js';
 import { traceabilityRouter } from './traceability.router.js';
 import { versionsRouter } from './versions.router.js';
+import { deliverablesRouter } from './deliverables.router.js';
 import { projectRunsRouter } from './project-runs.router.js';
 import { knowledgeRouter } from './knowledge.router.js';
 
@@ -140,6 +141,7 @@ export const appRouter = t.router({
   backlog: backlogRouter({ t, authed, withRoles }),
   traceability: traceabilityRouter({ t, authed, withRoles }),
   versions: versionsRouter({ t, authed, withRoles }),
+  deliverables: deliverablesRouter({ t, authed }),
   projectRuns: projectRunsRouter({ t, authed, withRoles }),
   knowledge: knowledgeRouter({ t, authed, withRoles }),
 });

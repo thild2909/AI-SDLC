@@ -23,6 +23,17 @@ def plan_for(request: str, tier: RiskTier, wi: str = "WI-1") -> tuple[WorkPlan, 
     return consensus(rule_plan(spec, tier, wi), spec, tier, wi), spec.acceptance
 
 
+def dev_plan_for(request: str, tier: RiskTier, wi: str = "WI-1") -> tuple[WorkPlan, list[AcceptanceCriterion]]:
+    """The planned builder(s) + verifier only. Every tier now plans the architecture contract, threat model and test
+    plan too; the graph-mechanics tests drive a single builder → verifier flow, so the read-only design tasks are
+    dropped (dependencies pruned) from the real planner's output."""
+    plan, acs = plan_for(request, tier, wi)
+    keep = {t.id for t in plan.tasks if t.role in (AgentRole.DEVELOPER, AgentRole.VERIFIER)}
+    tasks = [t.model_copy(update={"depends_on": [d for d in t.depends_on if d in keep]})
+             for t in plan.tasks if t.id in keep]
+    return plan.model_copy(update={"tasks": tasks}).sealed(), acs
+
+
 def manual_plan(tasks: list[PlannedTask], tier: RiskTier = RiskTier.T1) -> WorkPlan:
     return WorkPlan(tasks=tasks, risk_tier=tier).sealed()
 

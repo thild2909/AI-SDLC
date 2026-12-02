@@ -51,7 +51,7 @@ export function HomePrompt({ projects, greeting, webSearchUnavailable }: { proje
   };
   return (
     <div className="mx-auto w-full max-w-3xl">
-      <h1 className="flex items-center justify-center gap-3 text-center text-[30px] leading-tight sm:text-[40px]">
+      <h1 className="flex items-center justify-center gap-3 text-center text-[26px] leading-tight font-semibold tracking-tight sm:text-[32px]">
         <svg viewBox="0 0 24 24" className="size-8 shrink-0 text-brand-500 sm:size-9" fill="currentColor" aria-hidden><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
         <span>{greeting}</span>
       </h1>

@@ -18,6 +18,7 @@ import { KnowledgeModule } from './knowledge/knowledge.module.js';
 import { AuditExportModule } from './events/audit-export.module.js';
 import { ImpactModule } from './impact/impact.module.js';
 import { VersionsModule } from './versions/versions.module.js';
+import { DeliverablesModule } from './deliverables/deliverables.module.js';
 import { ApiFacade } from './api/facade.js';
 import { AuthGuard, DrainState, ProblemFilter, Public } from './api/http.js';
 import { Authenticator } from './auth/authenticator.js';
@@ -53,7 +54,7 @@ export class MetricsController {
 }
 
 @Module({
-  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule, MonitoringModule, TraceabilityModule, ProjectRunsModule, KnowledgeModule, ImpactModule, VersionsModule, AuditExportModule],
+  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule, MonitoringModule, TraceabilityModule, ProjectRunsModule, KnowledgeModule, ImpactModule, VersionsModule, DeliverablesModule, AuditExportModule],
   controllers: [...REST_CONTROLLERS, HealthController, MetricsController],
   providers: [DrainState, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
   exports: [DrainState],

@@ -1,30 +1,31 @@
-import { ArrowLeft, ArrowRight, Bug, FlaskConical, PackagePlus, Repeat2, Siren, Wrench, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Columns3, List, Plus } from 'lucide-react';
 import Link from 'next/link';
+import { IssueBoard, IssueList, ViewSwitch, type IssueGroup, type IssueItem } from '@/components/issues/views';
 import { ErrorPanel } from '@/components/ui';
 import { WorkListFilters } from '@/components/work/list-filters';
-import { PipelineRail } from '@/components/work/pipeline-rail';
-import { StageTrack } from '@/components/work/stage-track';
 import { canOnAnyProject } from '@/lib/permissions';
 import { settle } from '@/lib/errors';
-import { formatDateTime, formatRelative, humanize } from '@/lib/format';
 import { first, firstOf, withParams, type SearchParams } from '@/lib/params';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
-import { STAGE_LABEL, UNCLEAR_AMBIGUITY, WORK_STATUSES, notableRisk, pipelineCounts, type WorkStatus } from '@/lib/work';
+import { CLOSED, HUMAN_GATES, PIPELINE, STAGE_LABEL, WORK_STATUSES, isInFlight, type WorkStatus } from '@/lib/work';
 
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Work items' };
 
 const TIERS = ['T0', 'T1', 'T2', 'T3', 'T4'] as const;
-const PAGE = 50;
-/** Items sampled for the stage counts (platform page cap). */
-const COUNT_SAMPLE = 200;
+/** Items per page (platform page cap): enough to group a project's whole pipeline on one screen. */
+const PAGE = 200;
 
-const KIND_ICON: Record<string, LucideIcon> = { feature: PackagePlus, bug: Bug, refactor: Repeat2, chore: Wrench, spike: FlaskConical, incident: Siren };
-
-const RISK_TEXT: Record<string, string> = {
-  T2: 'text-amber-700 dark:text-amber-400', T3: 'text-red-700 dark:text-red-400', T4: 'font-semibold text-red-700 dark:text-red-400',
-};
+/** Saved views (issue-tracker style): which stages a view shows. */
+const VIEWS = [
+  { id: 'all', label: 'All', keep: () => true },
+  { id: 'needs-you', label: 'Needs you', keep: (s: string) => HUMAN_GATES.has(s) },
+  { id: 'active', label: 'In flight', keep: (s: string) => isInFlight(s) },
+  { id: 'done', label: 'Done', keep: (s: string) => s === 'done' },
+  { id: 'closed', label: 'Closed', keep: (s: string) => (CLOSED as readonly string[]).includes(s) },
+] as const;
+type ViewId = (typeof VIEWS)[number]['id'];
 
 export default async function WorkItems({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
@@ -32,126 +33,110 @@ export default async function WorkItems({ searchParams }: { searchParams: Promis
   const status = firstOf(sp.status, WORK_STATUSES);
   const riskTier = firstOf(sp.riskTier, TIERS);
   const cursor = first(sp.cursor);
+  const layout = first(sp.layout) === 'board' ? 'board' : 'list';
+  const viewId = (VIEWS.find((v) => v.id === first(sp.view))?.id ?? 'all') as ViewId;
+  const view = VIEWS.find((v) => v.id === viewId)!;
   const client = await api();
   // only stories run the delivery lifecycle: epics / features live in the backlog (/backlog)
   const scope = { ...(projectId ? { projectId } : {}), ...(riskTier ? { riskTier } : {}), level: 'story' as const };
-  const [list, sample, projects, session] = await Promise.all([
+  const [list, projects, session] = await Promise.all([
     settle(client.workItems.list.query({ ...scope, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}), limit: PAGE })),
-    // Stage counts: same project / risk scope, every status.
-    settle(client.workItems.list.query({ ...scope, limit: COUNT_SAMPLE })),
     settle(client.projects.list.query()),
     getSession(),
   ]);
   const projectItems = projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : [];
-  const projectName = new Map(projectItems.map((p) => [p.projectId, p.name]));
-  const counts = sample.ok ? pipelineCounts(sample.data.items, !!sample.data.nextCursor) : null;
-  const hrefFor = (s: WorkStatus | undefined) => `/work${withParams(sp, { status: s, cursor: undefined })}`;
+  const names = new Map(projectItems.map((p) => [p.projectId, p.name]));
+  const projectName = (id: string) => names.get(id) ?? id;
   const canCreate = canOnAnyProject(session, 'work.write');
+  const createHref = canCreate ? `/work/new${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}` : undefined;
+
+  const all: IssueItem[] = list.ok ? list.data.items.map((w) => ({
+    workItemId: w.workItemId, title: w.title, description: w.description, kind: w.kind, status: w.status, riskTier: w.riskTier,
+    autonomy: w.autonomy, projectId: w.projectId, ambiguityScore: w.ambiguityScore ?? null, updatedAt: w.updatedAt,
+  })) : [];
+  const countIn = (keep: (s: string) => boolean) => all.filter((w) => keep(w.status)).length;
+  const items = all.filter((w) => view.keep(w.status));
+  const order: WorkStatus[] = status ? [status] : [...PIPELINE, ...CLOSED].filter((s) => view.keep(s));
+  const groups: IssueGroup[] = order.map((s) => ({ status: s, items: items.filter((w) => w.status === s) }));
+  // Board: every stage of the view as a column (closed stages only when something is in them).
+  const boardGroups = groups.filter((g) => g.items.length > 0 || (PIPELINE as readonly string[]).includes(g.status));
+  const link = (patch: Record<string, string | undefined>) => `/work${withParams(sp, { cursor: undefined, ...patch })}`;
 
   return (
     <>
-      <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <h1>Work items</h1>
-          {counts ? (
-            <p className="muted mt-1 text-sm">
-              {counts.inFlight} in flight{projectId ? ` in ${projectName.get(projectId) ?? projectId}` : ''}.
-              {counts.waitingOnPeople > 0 ? <> {counts.waitingOnPeople} waiting on a person: answer or approve them in the <Link href="/inbox">inbox</Link>.</> : ' Nothing is waiting on a person.'}
-            </p>
-          ) : null}
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <nav aria-label="Views" className="flex flex-wrap items-center gap-0.5">
+          {VIEWS.map((v) => {
+            const on = v.id === viewId;
+            const n = countIn(v.keep);
+            return (
+              <Link key={v.id} href={link({ view: v.id === 'all' ? undefined : v.id, status: undefined })} aria-current={on ? 'page' : undefined}
+                className={`inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-body no-underline transition-colors hover:no-underline ${on ? 'bg-selected font-medium text-ink dark:bg-selected-dark dark:text-zinc-50' : 'text-zinc-500 hover:bg-hover hover:text-ink dark:text-zinc-400 dark:hover:bg-hover-dark dark:hover:text-zinc-50'}`}>
+                {v.label}{list.ok ? <span className={`text-caption tabular-nums ${v.id === 'needs-you' && n > 0 ? 'text-orange-600 dark:text-orange-400' : 'text-zinc-400 dark:text-zinc-500'}`}>{n}</span> : null}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <ViewSwitch items={[
+            { href: link({ layout: undefined }), label: 'List', icon: <List className="size-3.5" aria-hidden />, active: layout === 'list' },
+            { href: link({ layout: 'board' }), label: 'Board', icon: <Columns3 className="size-3.5" aria-hidden />, active: layout === 'board' },
+          ]} />
+          <Link href={`/backlog${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} className="btn-secondary !h-7 !px-2.5 !text-label">Backlog</Link>
+          {createHref ? <Link href={createHref} className="btn !h-7 !px-2.5 !text-label"><Plus className="size-3.5" aria-hidden />New work item</Link> : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/backlog${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} className="btn-secondary">Backlog</Link>
-          {canCreate ? <Link href={`/work/new${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} className="btn">New work item</Link> : null}
-        </div>
-      </header>
-
-      {counts ? <PipelineRail counts={counts} active={status} hrefFor={hrefFor} /> : null}
-
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <WorkListFilters projects={projectItems} projectId={projectId} riskTier={riskTier} status={status} />
       </div>
 
-      {!list.ok ? <ErrorPanel error={list.error} context="workItems.list" /> : list.data.items.length === 0 ? (
-        <EmptyList status={status} filtered={!!(projectId || riskTier)} canCreate={canCreate} clearHref={hrefFor(undefined)} />
+      <div className="mb-4 flex flex-wrap items-center gap-3 border-b border-line pb-3 dark:border-line-dark">
+        <WorkListFilters projects={projectItems} projectId={projectId} riskTier={riskTier} status={status} />
+        {status ? (
+          <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-zinc-100 pr-1 pl-2 text-caption dark:bg-white/[0.08]">
+            <span className="muted">Stage</span><span className="font-medium">{STAGE_LABEL[status]}</span>
+            <Link href={link({ status: undefined })} className="grid size-4 place-items-center rounded text-zinc-500 no-underline hover:bg-zinc-200 hover:no-underline dark:hover:bg-white/10" aria-label="Clear stage filter">×</Link>
+          </span>
+        ) : null}
+      </div>
+
+      {!list.ok ? <ErrorPanel error={list.error} context="workItems.list" /> : all.length === 0 ? (
+        <EmptyList filtered={!!(projectId || riskTier || status)} canCreate={canCreate} clearHref="/work" />
+      ) : items.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-zinc-200 px-6 py-12 text-center text-body text-zinc-500 dark:border-white/15 dark:text-zinc-400">
+          Nothing in <strong className="font-medium text-ink dark:text-zinc-50">{view.label}</strong>. <Link href={link({ view: undefined })}>Show all work items</Link>
+        </p>
+      ) : layout === 'board' ? (
+        <IssueBoard groups={boardGroups} projectName={projectName} {...(createHref ? { createHref } : {})} />
       ) : (
-        <>
-          <div className="-mx-4 overflow-x-auto px-4" role="region" aria-label="Work items" tabIndex={0}>
-            <table className="w-full min-w-[760px] border-collapse text-sm">
-              <caption className="sr-only">Work items{status ? ` in ${STAGE_LABEL[status]}` : ''}</caption>
-              <colgroup><col /><col className="w-52" /><col className="w-20" /><col className="w-40" /><col className="w-28" /></colgroup>
-              <thead>
-                <tr className="border-b border-line text-left text-xs text-zinc-500 dark:border-line-dark dark:text-zinc-400">
-                  <th scope="col" className="py-2 pr-4 font-medium">Work item</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Stage</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Risk</th>
-                  <th scope="col" className="py-2 pr-4 font-medium">Project</th>
-                  <th scope="col" className="py-2 text-right font-medium">Updated</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.items.map((w) => {
-                  const Icon = KIND_ICON[w.kind] ?? PackagePlus;
-                  const href = `/work/${encodeURIComponent(w.workItemId)}`;
-                  const unclear = w.ambiguityScore !== null && w.ambiguityScore >= UNCLEAR_AMBIGUITY && ['intake', 'discovery', 'clarifying'].includes(w.status);
-                  return (
-                    <tr key={w.workItemId} className="group border-b border-zinc-100 align-top last:border-0 dark:border-zinc-800">
-                      <td className="py-3.5 pr-4">
-                        <div className="flex min-w-0 gap-3">
-                          <Icon className="mt-0.5 size-4 shrink-0 text-zinc-400 dark:text-zinc-500" strokeWidth={1.75} aria-label={humanize(w.kind)} role="img" />
-                          <div className="min-w-0">
-                            <Link href={href} className="text-[15px] font-medium text-ink no-underline group-hover:underline dark:text-zinc-100" title={w.workItemId}>{w.title}</Link>
-                            {w.description ? <p className="muted mt-0.5 line-clamp-1 max-w-[70ch]">{w.description}</p> : null}
-                            {unclear ? <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">Request is still unclear (ambiguity {w.ambiguityScore!.toFixed(2)})</p> : null}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 pr-4"><StageTrack status={w.status} /></td>
-                      <td className="py-3.5 pr-4 tabular-nums" title={`Risk tier decided by ${w.riskDecidedBy}; autonomy ${w.autonomy}`}>
-                        {notableRisk(w.riskTier) ? <span className={RISK_TEXT[w.riskTier]}>{w.riskTier}</span> : <span className="text-zinc-400 dark:text-zinc-500">{w.riskTier}</span>}
-                        <span className="block text-xs text-zinc-400 dark:text-zinc-500">{w.autonomy}</span>
-                      </td>
-                      <td className="truncate py-3.5 pr-4 text-zinc-600 dark:text-zinc-400">
-                        {projectId ? (projectName.get(w.projectId) ?? w.projectId) : (
-                          <Link href={`/work${withParams(sp, { projectId: w.projectId, cursor: undefined })}`} title="Show only this project" className="text-inherit no-underline hover:underline">{projectName.get(w.projectId) ?? w.projectId}</Link>
-                        )}
-                      </td>
-                      <td className="py-3.5 text-right whitespace-nowrap text-zinc-500 dark:text-zinc-400">
-                        <time dateTime={w.updatedAt} title={formatDateTime(w.updatedAt)}>{formatRelative(w.updatedAt)}</time>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <footer className="muted mt-4 flex items-center justify-between text-sm">
-            <span>{list.data.items.length} shown{cursor ? ' (later page)' : ''}</span>
-            <span className="flex gap-1">
-              {cursor ? <Link href={`/work${withParams(sp, { cursor: undefined })}`} className="back-link"><ArrowLeft className="size-4" aria-hidden />First page</Link> : null}
-              {list.data.nextCursor ? <Link href={`/work${withParams(sp, { cursor: list.data.nextCursor })}`} className="back-link">Next {PAGE}<ArrowRight className="size-4" aria-hidden /></Link> : null}
-            </span>
-          </footer>
-        </>
+        <IssueList groups={groups} projectName={projectName} {...(createHref ? { createHref } : {})} />
       )}
+
+      {list.ok && (cursor || list.data.nextCursor) ? (
+        <footer className="mt-4 flex items-center justify-between text-caption text-zinc-500 dark:text-zinc-400">
+          <span>{all.length} loaded{cursor ? ' (later page)' : ''}</span>
+          <span className="flex gap-1">
+            {cursor ? <Link href={link({})} className="back-link"><ArrowLeft className="size-3.5" aria-hidden />First page</Link> : null}
+            {list.data.nextCursor ? <Link href={`/work${withParams(sp, { cursor: list.data.nextCursor })}`} className="back-link">Next page<ArrowRight className="size-3.5" aria-hidden /></Link> : null}
+          </span>
+        </footer>
+      ) : null}
     </>
   );
 }
 
-function EmptyList({ status, filtered, canCreate, clearHref }: { status: WorkStatus | undefined; filtered: boolean; canCreate: boolean; clearHref: string }) {
-  if (status || filtered) {
+function EmptyList({ filtered, canCreate, clearHref }: { filtered: boolean; canCreate: boolean; clearHref: string }) {
+  if (filtered) {
     return (
-      <div className="rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm dark:border-line-dark">
-        <p>No work items {status ? <>in <strong className="font-medium">{STAGE_LABEL[status]}</strong></> : 'match these filters'}.</p>
-        {status ? <p className="mt-2"><Link href={clearHref}>Show every stage</Link></p> : null}
+      <div className="flex flex-col items-center rounded-xl border border-dashed border-zinc-200 px-6 py-12 text-center dark:border-white/15">
+        <p className="text-body font-medium">No work items match these filters</p>
+        <Link href={clearHref} className="btn-secondary mt-4 !h-7 !text-label">Clear filters</Link>
       </div>
     );
   }
   return (
-    <div className="rounded-xl border border-dashed border-line px-6 py-12 text-center dark:border-line-dark">
-      <p className="text-[15px] font-medium">No work items yet</p>
-      <p className="muted mx-auto mt-1 max-w-md text-sm">A work item is a feature, bug or other change. Agents take it from intake to release, and stop to ask you when something needs a decision.</p>
-      {canCreate ? <Link href="/work/new" className="btn mt-5">Create the first work item</Link> : <p className="muted mt-4 text-sm">Your role can view work items but not create them.</p>}
+    <div className="flex flex-col items-center px-6 py-16 text-center">
+      <span className="grid size-12 place-items-center rounded-full bg-zinc-100 text-zinc-500 dark:bg-white/[0.08] dark:text-zinc-400"><List className="size-6" aria-hidden /></span>
+      <p className="mt-4 text-title-sm font-semibold">No work items yet</p>
+      <p className="muted mt-1 max-w-md text-body">A work item is a feature, bug or other change. Agents take it from intake to release, and stop to ask you when something needs a decision.</p>
+      {canCreate ? <Link href="/work/new" className="btn mt-5">New work item</Link> : <p className="muted mt-4 text-caption">Your role can view work items but not create them.</p>}
     </div>
   );
 }

@@ -57,6 +57,14 @@ func (s *lifecycle) discoverOnce(ctx workflow.Context) (model.DiscoverOut, error
 	err := workflow.ExecuteActivity(aiCtx(ctx), a.Discover, model.ClarifyIn{Scope: s.in.Scope, WorkItemID: s.in.WorkItemID, Request: s.request(), Answered: s.answered, Tier: s.tier}).Get(ctx, &d)
 	if err == nil {
 		s.emit(ctx, "discovery.completed", map[string]any{"ready": d.Ready, "phase": d.Phase, "gaps": d.Gaps, "required_topics": d.RequiredTopics})
+		// the full brief is a deliverable at every tier (wil-deliverables): a draft until a T3+ sign-off approves it,
+		// accepted by rule below T3 (no G0)
+		s.discoveryVer++
+		status := deliverableApproved
+		if s.needsDiscoverySignoff() {
+			status = deliverableDraft
+		}
+		s.recordBriefDeliverable(ctx, d, status)
 	}
 	return d, err
 }
@@ -115,6 +123,7 @@ func (s *lifecycle) discover(ctx workflow.Context) error {
 		if err != nil {
 			return err
 		}
+		s.recordBriefDeliverable(ctx, d, deliverableInReview)
 		p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "discovery sign-off")
 		if err != nil {
 			return err
@@ -128,6 +137,7 @@ func (s *lifecycle) discover(ctx workflow.Context) error {
 			}
 			if ev.Passed {
 				s.g0Passed = g0v
+				s.recordBriefDeliverable(ctx, d, deliverableApproved)
 				return nil
 			}
 			if !g0v { // histories recorded before wil-g0-evaluation: fail at once
@@ -146,6 +156,7 @@ func (s *lifecycle) discover(ctx workflow.Context) error {
 				return err
 			} else if again.Passed {
 				s.g0Passed = true
+				s.recordBriefDeliverable(ctx, d, deliverableApproved)
 				return nil
 			}
 			if round >= maxDiscoveryRounds {

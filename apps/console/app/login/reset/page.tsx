@@ -20,7 +20,7 @@ export default async function ResetPassword({ searchParams }: { searchParams: Pr
     <div className="w-full max-w-md">
       <div className="mb-8 flex flex-col items-center text-center">
         <svg viewBox="0 0 24 24" className="size-10 text-brand-500" fill="currentColor" aria-hidden><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
-        <h1 className="mt-5 text-[28px] font-normal">Set a new password</h1>
+        <h1 className="mt-5 text-display-sm font-semibold tracking-tight">Set a new password</h1>
       </div>
       <div className="card space-y-3 text-sm">
         {error ? <div role="alert" className="rounded-md border border-red-300 bg-red-50 p-3 text-red-900 dark:border-red-800 dark:bg-red-950 dark:text-red-100">{error}</div> : null}

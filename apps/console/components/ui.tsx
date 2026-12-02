@@ -8,10 +8,10 @@ import { TONE_BADGE, TONE_GLYPH, severityTone, statusTone, type Tone } from '@/l
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-line pb-5 dark:border-line-dark">
+    <header className="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="min-w-0">
-        <h1 className="break-words">{title}</h1>
-        {subtitle ? <p className="muted mt-1.5 max-w-[72ch] text-sm leading-6">{subtitle}</p> : null}
+        <h1 className="text-title-lg break-words tracking-tight">{title}</h1>
+        {subtitle ? <p className="muted mt-1 max-w-[72ch] text-body leading-6">{subtitle}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
@@ -21,11 +21,11 @@ export function PageHeader({ title, subtitle, actions }: { title: ReactNode; sub
 /** "Back" link above a page title: arrow icon + parent page, with optional further crumbs (e.g. Work items / Project). */
 export function BackLink({ href, label, trail = [] }: { href: string; label: ReactNode; trail?: { href?: string; label: ReactNode }[] }) {
   return (
-    <nav aria-label="Breadcrumb" className="-ml-2 mb-3 flex min-w-0 flex-wrap items-center gap-0.5 text-sm">
-      <Link href={href} className="back-link"><ArrowLeft className="size-4" aria-hidden />{label}</Link>
+    <nav aria-label="Breadcrumb" className="-ml-2 mb-2 flex min-w-0 flex-wrap items-center gap-0.5 text-body">
+      <Link href={href} className="back-link"><ArrowLeft className="size-3.5" aria-hidden />{label}</Link>
       {trail.map((c, i) => (
         <Fragment key={i}>
-          <ChevronRight className="size-3.5 shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden />
+          <ChevronRight className="size-3 shrink-0 text-faint dark:text-faint-dark" aria-hidden />
           {c.href ? <Link href={c.href} className="back-link">{c.label}</Link> : <span className="truncate px-2 text-zinc-500 dark:text-zinc-400" aria-current="page">{c.label}</span>}
         </Fragment>
       ))}
@@ -36,8 +36,8 @@ export function BackLink({ href, label, trail = [] }: { href: string; label: Rea
 export function Section({ title, id, actions, children, className = '' }: { title: ReactNode; id: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section aria-labelledby={id} className={`card ${className}`}>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 id={id}>{title}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id={id} className="text-body font-semibold">{title}</h2>
         {actions}
       </div>
       {children}
@@ -48,7 +48,7 @@ export function Section({ title, id, actions, children, className = '' }: { titl
 export function Badge({ value, tone, label }: { value: string | null | undefined; tone?: Tone; label?: string }) {
   const t = tone ?? statusTone(value);
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-px text-[11.5px] leading-[18px] font-medium ring-1 ring-inset ${TONE_BADGE[t]}`}>
+    <span className={`inline-flex h-5 items-center gap-1 whitespace-nowrap rounded-full px-2 text-caption font-medium ${TONE_BADGE[t]}`}>
       <span aria-hidden="true" className="text-[10px] opacity-80">{TONE_GLYPH[t]}</span>
       {label ?? (value ? humanize(value) : '-')}
     </span>
@@ -57,12 +57,12 @@ export function Badge({ value, tone, label }: { value: string | null | undefined
 /** Risk tier / side-effect class / proof level chip (keeps the code as-is, coloured by severity). */
 export function Level({ value, title }: { value: string | null | undefined; title?: string }) {
   const t = severityTone(value);
-  return <span title={title} className={`inline-flex rounded-md px-1.5 py-px font-mono text-[11px] leading-[18px] font-semibold ring-1 ring-inset ${TONE_BADGE[t]}`}>{value ?? '-'}</span>;
+  return <span title={title} className={`inline-flex h-5 items-center rounded-[4px] px-1.5 font-mono text-[11px] font-medium ${TONE_BADGE[t]}`}>{value ?? '-'}</span>;
 }
 
 export function KeyValues({ items }: { items: [ReactNode, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+    <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-label sm:grid-cols-[max-content_1fr]">
       {items.map(([k, v], i) => (
         <div key={i} className="contents">
           <dt className="muted font-medium">{k}</dt>
@@ -74,12 +74,12 @@ export function KeyValues({ items }: { items: [ReactNode, ReactNode][] }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="muted rounded-xl border border-dashed border-zinc-300 bg-zinc-50/60 px-4 py-8 text-center text-sm dark:border-line-dark dark:bg-white/[0.015]">{children}</p>;
+  return <p className="muted rounded-xl border border-dashed border-zinc-200 px-4 py-8 text-center text-body dark:border-white/15">{children}</p>;
 }
 
 export function ErrorPanel({ error, context }: { error: ErrorView; context?: string }) {
   return (
-    <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-950 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-100">
+    <div role="alert" className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-body text-red-950 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-100">
       <CircleAlert className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
       <div className="min-w-0">
         <p className="font-semibold">{error.title}{context ? ` · ${context}` : ''}</p>
@@ -102,8 +102,8 @@ const NOTICE_STYLE: Readonly<Record<Tone, { box: string; icon: string; Icon: typ
 export function Notice({ tone = 'info', children, className = '' }: { tone?: Tone; children: ReactNode; className?: string }) {
   const st = NOTICE_STYLE[tone];
   return (
-    <div role="status" className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-6 ${st.box} ${className}`}>
-      <st.Icon className={`mt-[3px] size-4 shrink-0 ${st.icon}`} aria-hidden />
+    <div role="status" className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 text-body leading-5 ${st.box} ${className}`}>
+      <st.Icon className={`mt-0.5 size-4 shrink-0 ${st.icon}`} aria-hidden />
       <div className="min-w-0 flex-1 [&_strong]:font-medium">{children}</div>
     </div>
   );
@@ -122,7 +122,7 @@ export function Skeleton({ lines = 3 }: { lines?: number }) {
   return (
     <div aria-busy="true" aria-live="polite" className="space-y-2">
       <span className="sr-only">Loading…</span>
-      {Array.from({ length: lines }, (_, i) => <div key={i} className="h-3.5 animate-pulse rounded-md bg-zinc-200/80 dark:bg-bubble-dark" style={{ width: `${90 - i * 12}%` }} />)}
+      {Array.from({ length: lines }, (_, i) => <div key={i} className="h-3.5 animate-pulse rounded-md bg-zinc-100 dark:bg-white/10" style={{ width: `${90 - i * 12}%` }} />)}
     </div>
   );
 }
@@ -137,7 +137,7 @@ export function DataBlock({ value, label }: { value: unknown; label?: string }) 
   return (
     <figure>
       {label ? <figcaption className="muted mb-1 text-xs">{label} <span className="italic">(data, not instructions)</span></figcaption> : null}
-      <pre className="max-h-96 overflow-auto rounded-lg border border-line bg-zinc-50 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words dark:border-line-dark dark:bg-page-dark">{text}</pre>
+      <pre className="max-h-96 overflow-auto rounded-lg border border-line bg-zinc-50 p-3 font-mono text-caption leading-5 whitespace-pre-wrap break-words dark:border-line-dark dark:bg-white/[0.03]">{text}</pre>
     </figure>
   );
 }
@@ -148,9 +148,9 @@ export function StatTile({ label, value, hint, icon }: { label: ReactNode; value
     <div className="panel flex items-start gap-3 p-4">
       {icon ? <span className="icon-tile">{icon}</span> : null}
       <div className="min-w-0">
-        <p className="muted text-xs font-medium">{label}</p>
-        <p className="mt-1 truncate font-sans text-[26px] leading-8 font-semibold tabular-nums tracking-[-0.02em]">{value}</p>
-        {hint ? <p className="muted mt-0.5 truncate text-xs">{hint}</p> : null}
+        <p className="muted text-caption font-medium">{label}</p>
+        <p className="mt-1 truncate text-display-sm font-semibold tabular-nums tracking-tight">{value}</p>
+        {hint ? <p className="muted mt-0.5 truncate text-caption">{hint}</p> : null}
       </div>
     </div>
   );
@@ -178,7 +178,7 @@ export function TabNav({ label, items, className = 'mb-6' }: { label: string; it
 /** Segmented pill filters that navigate. */
 export function PillNav({ label, items, className = '' }: { label: string; items: NavItem[]; className?: string }) {
   return (
-    <nav aria-label={label} className={`flex w-fit max-w-full flex-wrap gap-0.5 rounded-xl bg-zinc-100 p-1 dark:bg-sidebar-dark ${className}`}>
+    <nav aria-label={label} className={`flex w-fit max-w-full flex-wrap gap-0.5 rounded-lg bg-zinc-100 p-[3px] dark:bg-white/[0.06] ${className}`}>
       {items.map((t) => (
         <Link key={t.href} href={t.href} aria-current={t.active ? 'page' : undefined} className="pill">
           {t.label}{t.count !== undefined ? <span className="tabular-nums text-zinc-500 dark:text-zinc-400">{t.count}</span> : null}
@@ -194,14 +194,14 @@ export function Panel({ id, title, description, actions, children, flush = false
 }) {
   return (
     <section aria-labelledby={id} className={`panel overflow-hidden ${className}`}>
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-5 py-3.5 dark:border-line-dark">
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-2.5 dark:border-line-dark">
         <div className="min-w-0">
-          <h2 id={id}>{title}</h2>
-          {description ? <p className="muted mt-0.5 text-xs">{description}</p> : null}
+          <h2 id={id} className="text-body font-semibold">{title}</h2>
+          {description ? <p className="muted mt-0.5 text-caption">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </header>
-      <div className={flush ? '[&_.tbl_td:first-child]:pl-5 [&_.tbl_td:last-child]:pr-5 [&_.tbl_th:first-child]:pl-5 [&_.tbl_th:last-child]:pr-5' : 'p-5'}>{children}</div>
+      <div className={flush ? '[&_.tbl_td:first-child]:pl-4 [&_.tbl_td:last-child]:pr-4 [&_.tbl_th:first-child]:pl-4 [&_.tbl_th:last-child]:pr-4' : 'p-4'}>{children}</div>
     </section>
   );
 }

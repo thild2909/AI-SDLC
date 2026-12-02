@@ -10,7 +10,7 @@ from msn_ai.core.vocabulary import AgentRole, DecidedBy, RiskTier
 from msn_ai.decision import ClosedQuestion, InMemoryJudgmentStore, build_decision_plane
 
 from .conftest import Env, Orchestrator
-from .plans import T1_REQUEST, plan_for, task
+from .plans import T1_REQUEST, dev_plan_for, task
 
 
 class Mechanical:
@@ -28,7 +28,7 @@ def test_every_agent_run_records_a_shadow_model_tier_judgment(env: Env) -> None:
     plane = build_decision_plane(store=store, model=Mechanical(), modes="needs_human=off")
     runner = FeatureGraphRunner(deps=GraphDeps(harness=GrpcHarness(env.channel), plane=plane),
                                 checkpointer=env.checkpointer)
-    plan, acs = plan_for(T1_REQUEST, RiskTier.T1)
+    plan, acs = dev_plan_for(T1_REQUEST, RiskTier.T1)
     view = runner.start(RunRequest(tenant_id="tenant-a", work_item_id="WI-1", plan=plan, acceptance=tuple(acs)))
     view = Orchestrator(runner, "tenant-a").drive(view)
     assert view.status == "completed"

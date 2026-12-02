@@ -48,7 +48,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<Se
     <div className="w-full max-w-md">
       <div className="mb-8 flex flex-col items-center text-center">
         <svg viewBox="0 0 24 24" className="size-10 text-brand-500" fill="currentColor" aria-hidden><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
-        <h1 className="mt-5 text-[28px] font-normal">Welcome back</h1>
+        <h1 className="mt-5 text-display-sm font-semibold tracking-tight">Welcome back</h1>
         <p className="muted mt-1 text-sm">{next !== '/' ? <>Sign in to continue to <span className="mono">{next}</span></> : 'Sign in to the MSN AI SDLC console'}</p>
       </div>
       <div className="space-y-4">

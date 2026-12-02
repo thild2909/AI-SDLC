@@ -407,7 +407,8 @@ function idempotencyKeyFor(owner: string | null, input: unknown): string {
 function summarise(name: string, out: unknown): string {
   const o = out as { items?: unknown[]; title?: string; status?: string; workItemId?: string } | null;
   if (o && Array.isArray(o.items)) return `${o.items.length} result${o.items.length === 1 ? '' : 's'}`;
-  if (o && typeof o.title === 'string') return `${o.title}${o.status ? ` · ${o.status}` : ''}`;
+  // the work item id stays in the summary: the Workspace links a conversation to its work items through it (deliverables pane)
+  if (o && typeof o.title === 'string') return `${typeof o.workItemId === 'string' ? `${o.workItemId} · ` : ''}${o.title}${o.status ? ` · ${o.status}` : ''}`;
   if (name === 'get_kpis') return 'KPI report loaded';
   if (name === 'read_memory') return 'memory loaded';
   if (name === 'web_search') { const w = out as { engine?: string; results?: unknown[] }; return `${w.results?.length ?? 0} web result${w.results?.length === 1 ? '' : 's'} · ${w.engine ?? 'web'}`; }
