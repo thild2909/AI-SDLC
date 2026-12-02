@@ -173,7 +173,8 @@ def services() -> dict[str, Svc]:
         # per-work-item integration repo: dependants/verifier start from upstream results (no repo_ref clone locally)
         "MSN_HARNESS_SCM": "true",
         "MSN_HARNESS_ATTESTATION_KEY": "devstack-attestation-key-0001",
-        "MSN_HARNESS_MAX_SESSIONS": "8", "MSN_HARNESS_SHUTDOWN_GRACE": "20s", "MSN_HARNESS_INTERRUPT_GRACE": "5s",
+        # each dev-build sandbox may use up to 8 GB: 3 concurrent sessions keep a 16 GB dev machine responsive
+        "MSN_HARNESS_MAX_SESSIONS": "3", "MSN_HARNESS_SHUTDOWN_GRACE": "20s", "MSN_HARNESS_INTERRUPT_GRACE": "5s",
     }
     if _agent_image() and sandbox == "docker":
         harness_env.update({

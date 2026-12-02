@@ -23,3 +23,13 @@ def test_guard_not_run_blockers_are_code_logic() -> None:
     out = run_rules(fi)
     assert out.candidates and out.candidates[0].cls == FailureClass.CODE_LOGIC
     assert "checks.json" in out.candidates[0].root_cause
+
+
+def test_gate_missing_evidence_is_repairable_not_unknown() -> None:
+    req = ai_pb2.AttributionRequest(contract=common_pb2.TaskContract(task_id="t2"), attempt=1, check_results=[
+        _s({"source": "gates", "gate": "G2", "status": "blocked",
+            "message": "BLOCK missing evidence: lint; BLOCK missing evidence: typecheck"})])
+    fi, *_ = failure_input_from_request(req)
+    assert fi.gate_failure is not None and len(fi.gate_failure.reasons) == 2
+    out = run_rules(fi)
+    assert out.candidates and out.candidates[0].cls == FailureClass.CODE_LOGIC

@@ -59,7 +59,9 @@ services:
   # S3-compatible object storage for artifacts/evidence (SeaweedFS, Apache-2.0). S3 endpoint: http://localhost:58333
   s3:
     image: chrislusf/seaweedfs:latest
-    command: ["server", "-s3", "-s3.port=8333", "-dir=/data", "-volume.max=10"]
+    # volume.max=0: as many volumes as the disk allows (10 ran out: each collection grows 7 at a time → "No writable
+    # volumes", every evidence artifact PUT failed with HTTP 500); 256 MB volumes keep a dev disk lean
+    command: ["server", "-s3", "-s3.port=8333", "-dir=/data", "-volume.max=0", "-master.volumeSizeLimitMB=256"]
     ports: ["58333:8333"]
     volumes: ["s3-data:/data"]
 

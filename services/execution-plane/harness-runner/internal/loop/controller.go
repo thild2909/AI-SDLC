@@ -1360,6 +1360,27 @@ func (c *Controller) auditNativeCall(ctx context.Context, s *Session, e adapters
 	if args == nil {
 		args = map[string]any{}
 	}
+	// The pre-tool hook already decided this exact call (same normalized key): reuse its verdict. Re-deciding after the
+	// fact charged every call twice to the policy budget (the "tool call limit reached (300/300)" audit denial then
+	// looked like a hook coverage gap) and re-judged calls under state that changed after the hook allowed them.
+	key := NativeApprovalKey(e.Capability, args)
+	s.mu.Lock()
+	hv, seen := s.St.HookVerdicts[key]
+	s.mu.Unlock()
+	if seen {
+		if e.Capability != "fs.read" && e.Capability != "todo.write" {
+			s.Budget.AddToolCall()
+		}
+		if _, err := s.J.Append(ctx, state.KPolicyDecided, map[string]any{"phase": "TOOL_CALL", "call_id": e.CallID, "native": true, "verdict": hv, "reason": "pre-tool hook verdict"}); err != nil {
+			return err
+		}
+		if hv == "deny" {
+			s.mu.Lock()
+			s.St.DeniedNative = append(s.St.DeniedNative, e.CallID)
+			s.mu.Unlock()
+		}
+		return nil
+	}
 	dd := c.decide(ctx, s, "native:"+e.CallID, e.Capability, args)
 	if seRank[dd.SE] >= seRank["SE1"] {
 		// the tool_calls budget meters acting calls; reads / searches (SE0) of a vendor CLI are not metered
@@ -1380,11 +1401,34 @@ func (c *Controller) auditNativeCall(ctx context.Context, s *Session, e adapters
 		return nil
 	}
 	if dd.Verdict != "allow" {
+		if auditInfraFailure(dd.Reason) {
+			// the post-hoc audit could not reach the analyzer / policy (e.g. guard restarting): it cannot judge the
+			// call the pre-tool hook already decided — log it, never report it as a hook coverage gap
+			c.D.Log.Warn("native audit unavailable; call not judged", "call_id", e.CallID, "reason", dd.Reason)
+			return nil
+		}
 		s.mu.Lock()
 		s.St.DeniedNative = append(s.St.DeniedNative, e.CallID)
 		s.mu.Unlock()
 	}
 	return nil
+}
+
+// noteHookVerdict records the pre-tool hook's final verdict for a normalized call (auditNativeCall reuses it).
+func (c *Controller) noteHookVerdict(s *Session, key, verdict string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.St.HookVerdicts == nil {
+		s.St.HookVerdicts = map[string]string{}
+	}
+	s.St.HookVerdicts[key] = verdict
+}
+
+// auditInfraFailure: a fail-closed denial caused by an unreachable dependency, not by the call itself.
+func auditInfraFailure(reason string) bool {
+	r := strings.ToLower(reason)
+	return strings.Contains(r, "fail-closed") && (strings.Contains(r, "rpc error") || strings.Contains(r, "unavailable") ||
+		strings.Contains(r, "not configured") || strings.Contains(r, "deadline exceeded") || strings.Contains(r, "could not be journaled"))
 }
 
 // NativeHook decides a vendor hook call (Claude Code PreToolUse etc. via cmd/hook-shim) for this session.
@@ -1406,6 +1450,9 @@ func (c *Controller) NativeHook(ctx context.Context, s *Session, req hooks.WireR
 		case hooks.ToolBefore:
 			key := NativeApprovalKey(capability, args)
 			dd := c.decide(ctx, s, key, capability, args)
+			if dd.Verdict == "allow" || dd.Verdict == "deny" {
+				c.noteHookVerdict(s, key, dd.Verdict)
+			}
 			switch dd.Verdict {
 			case "deny":
 				s.mu.Lock()
@@ -1432,17 +1479,21 @@ func (c *Controller) NativeHook(ctx context.Context, s *Session, req hooks.WireR
 						s.St.ApprovedNative[key]++ // the stream audit of this call must not flag it as a coverage gap
 						s.mu.Unlock()
 						c.intervention(ctx, s, "approval", "inbox:"+inbox, "POLICY_REQUIRED", "")
+						c.noteHookVerdict(s, key, "allow")
 						return hooks.WireResponse{Verdict: hooks.Allow}
 					}
 					s.mu.Lock()
 					delete(s.St.PendingApprovals, key)
 					s.mu.Unlock()
+					c.noteHookVerdict(s, key, "deny")
 					return hooks.WireResponse{Verdict: hooks.Deny, Reason: "approval denied (inbox " + inbox + "): " + reason + ". Choose another approach."}
 				}
 				s.Ctl.setNativeInbox(inbox)
+				c.noteHookVerdict(s, key, "deny")
 				return hooks.WireResponse{Verdict: hooks.Deny, Reason: "approval required (inbox " + inbox + "); the session will pause until a human decides. Do not retry now."}
 			}
 			if seRank[dd.SE] >= seRank["SE1"] && s.hookBudgetOn.Load() && s.hookCallsLeft.Add(-1) < 0 {
+				c.noteHookVerdict(s, key, "deny")
 				return hooks.WireResponse{Verdict: hooks.Deny, Reason: "the tool-call budget of this task is exhausted. Stop making changes: " +
 					"if the task is done, claim completion now; otherwise summarize what remains and end your turn (the harness will ask for a budget extension)."}
 			}
@@ -1593,6 +1644,15 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 			return c.handleFailure(ctx, s, fp, prevFP, failure{entropy: blocking})
 		}
 	}
+	// The workspace diff is recorded BEFORE the gates: the platform's review analysis of it produces the code-scan
+	// evidence G2 requires from T2 (secret_scan, static analysis) and EvaluateGates waits for that analysis. Recorded
+	// after the gates (as before), G2 was always "missing evidence: secret_scan" for every T2 builder.
+	files := []string{}
+	for _, f := range df.Files {
+		files = append(files, f.Path)
+	}
+	unified, truncated := capWorkspaceDiff(df.Unified, maxWorkspaceDiffBytes)
+	diffID := c.recordEvidence(ctx, s, "workspace_diff", map[string]any{"base_commit": df.BaseCommit, "unified_diff": unified, "changed_files": files, "truncated": truncated})
 	gateIDs := []string{}
 	gates := TaskGates(ct.RiskTier)
 	if c.Cfg.Gates != nil {
@@ -1610,7 +1670,7 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 			summary = append(summary, map[string]any{"gate": x.Gate, "status": x.Status})
 			gateIDs = append(gateIDs, x.EvidenceIds...)
 			if x.Status != "passed" {
-				failures = append(failures, map[string]any{"gate": x.Gate, "status": x.Status, "message": strings.Join(x.Reasons, "; ")})
+				failures = append(failures, map[string]any{"gate": x.Gate, "status": x.Status, "message": strings.Join(x.Reasons, "; "), "reasons": x.Reasons})
 			}
 		}
 		if _, err := s.J.Append(ctx, state.KGatesEvaluated, map[string]any{"passed": gr.AllPassed, "gates": summary, "summary_hash": gr.SummaryHash}); err != nil {
@@ -1634,10 +1694,6 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		if r, err := c.runEnsemble(ctx, s, claim, df); err != nil || r != nil {
 			return r, err
 		}
-	}
-	files := []string{}
-	for _, f := range df.Files {
-		files = append(files, f.Path)
 	}
 	compData := map[string]any{"summary": claim.Summary, "changed_files": files, "base_commit": df.BaseCommit,
 		"workspace_fingerprint": fp, "attestation_digest": s.Attestation.Digest, "model": st.Routing.Model, "turns": st.Turn, "attempts": st.Attempt, "agent_evidence_refs": claim.EvidenceRefs, "warnings": dc.Warnings}
@@ -1670,9 +1726,6 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		}
 	}
 	compID := c.recordEvidence(ctx, s, "harness_completion", compData)
-	// Code & Reviews: the workspace diff itself (the platform stores it as a CAS artifact → change set + review evidence)
-	unified, truncated := capWorkspaceDiff(df.Unified, maxWorkspaceDiffBytes)
-	diffID := c.recordEvidence(ctx, s, "workspace_diff", map[string]any{"base_commit": df.BaseCommit, "unified_diff": unified, "changed_files": files, "truncated": truncated})
 	refs := append([]string{}, st.EvidenceRefs...)
 	refs = append(refs, claim.EvidenceRefs...)
 	refs = append(refs, gateIDs...)

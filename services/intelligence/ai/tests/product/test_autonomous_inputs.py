@@ -49,3 +49,12 @@ def test_project_root_files_have_no_root_globs() -> None:
     # every other ownership path, which rejected every plan with parallel slices
     from msn_ai.product.planning import PROJECT_ROOT_FILES
     assert all("*" not in p.split("/")[0] for p in PROJECT_ROOT_FILES)
+
+
+def test_missing_behaviour_layer_is_derived_from_acceptance_criteria() -> None:
+    from msn_ai.product.spec import normalize_draft
+    raw = {"goal": "Track money", "acceptance": [
+        {"statement": "Reject non-positive amounts", "given": "an account", "when": "a transaction with amount <= 0 is posted",
+         "then": "respond 400 with an error message", "verification_methods": ["api_test"]}]}
+    s = normalize_draft(raw, RiskTier.T2)
+    assert [b.ears for b in s.behaviours] == ["WHEN a transaction with amount <= 0 is posted THE SYSTEM SHALL respond 400 with an error message"]

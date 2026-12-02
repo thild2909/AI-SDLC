@@ -194,6 +194,24 @@ PROJECT_ROOT_FILES = ["package.json", "package-lock.json", "pnpm-lock.yaml", "ya
                       "eslint.config.mjs", "vite.config.ts", "vite.config.js", "index.html", ".msn/**"]
 
 
+def qa_after_builders(plan: WorkPlan) -> WorkPlan:
+    """Greenfield builds: a QA task tests code that does not exist yet unless it runs AFTER the developer task(s) of its
+    acceptance criteria — run in parallel against an empty repository, QA agents stalled (no files to test, breaker
+    "workspace unchanged for 8 turns"). Adds dev → qa dependencies; never creates a cycle (skipped if dev depends on qa)."""
+    tasks = [t.model_copy(deep=True) for t in plan.tasks]
+    devs = [t for t in tasks if t.role is AgentRole.DEVELOPER]
+    probe = WorkPlan(tasks=tasks, risk_tier=plan.risk_tier)
+    for qa in (t for t in tasks if t.role is AgentRole.QA):
+        refs = set(qa.acceptance_refs)
+        for dev in devs:
+            if dev.id in qa.depends_on or (refs and not refs & set(dev.acceptance_refs)):
+                continue
+            if qa.id in probe.ancestors(dev.id):
+                continue
+            qa.depends_on = [*qa.depends_on, dev.id]
+    return WorkPlan(tasks=tasks, risk_tier=plan.risk_tier)
+
+
 def named_paths(text: str) -> list[str]:
     out: list[str] = []
     for m in NAMED_PATH.finditer(text):

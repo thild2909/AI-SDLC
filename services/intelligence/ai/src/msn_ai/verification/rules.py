@@ -186,6 +186,13 @@ def run_rules(i: FailureInput) -> RuleOutput:
     elif i.source == "budget" or RE["budget"].search(text):
         add(FC.BUDGET, 0.88, "budget_text", "budget limit reached", "budget")
 
+    # ---- task gates blocked for missing / unexamined evidence (G2 checks, G3 per-AC proof): the agent adds or
+    # declares the missing checks and claims again — a repairable agent omission, never an UNKNOWN escalation
+    gfe = i.gate_failure
+    if gfe is not None and gfe.gate in ("G2", "G3") and any(
+            ("missing evidence" in r or "unexamined" in r or "no valid pass" in r or "insufficient_proof" in r) for r in gfe.reasons):
+        add(FC.CODE_LOGIC, 0.75, f"gate_evidence_missing:{gfe.gate}",
+            f"{gfe.gate} lacks evidence: {'; '.join(gfe.reasons)[:300]} — declare and pass the missing checks", gfe.gate)
     # ---- SPEC
     gf = i.gate_failure
     if code == "BLOCKED_SPEC":

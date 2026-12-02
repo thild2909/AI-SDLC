@@ -61,7 +61,7 @@ def test_escalation_crash_resume_across_processes(database_url: str, env: Env) -
     first = _runner(env, database_url)
     orch = Orchestrator(first, "tenant-int")
     view = orch.drive(first.start(req))
-    assert view.status == "failed" and "UNAVAILABLE" in view.interrupt_reason  # harness dropped mid-superstep
+    assert view.status == "failed" and "INTERNAL" in view.interrupt_reason  # graph worker failed mid-superstep
 
     second = _runner(env, database_url)  # "new process": state only from Postgres
     orch.runner = second
