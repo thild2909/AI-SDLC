@@ -56,7 +56,9 @@ type LoopState struct {
 	// the post-hoc audit re-decides them as "ask" and must not report them as a hook coverage gap. Value = uses left.
 	ApprovedNative map[string]int `json:"approved_native,omitempty"`
 	// AskedNative: native call id → approval key of calls the audit decided "ask" (checked when the call completes).
-	AskedNative      map[string]string `json:"asked_native,omitempty"`
+	AskedNative map[string]string `json:"asked_native,omitempty"`
+	// HookVerdicts: normalized call key → the pre-tool hook's final verdict (allow | deny), reused by the stream audit.
+	HookVerdicts     map[string]string `json:"hook_verdicts,omitempty"`
 	EvidenceRefs     []string          `json:"evidence_refs"`
 	PendingApprovals map[string]string `json:"pending_approvals"` // approval key → inbox item id
 	PendingInbox     string            `json:"pending_inbox,omitempty"`

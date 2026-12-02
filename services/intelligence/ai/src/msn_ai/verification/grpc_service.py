@@ -102,7 +102,8 @@ def failure_input_from_request(req: ai_pb2.AttributionRequest) -> tuple[FailureI
         stall_detected=bool(first.get("stall_detected", False)),
         policy_decision=PolicyDecision(verdict, first.get("policy_decision_id"), first.get("policy_reason"))
         if verdict in ("allow", "ask", "deny", "transform") else None,
-        gate_failure=GateFailure(str(gate), [str(r) for r in first.get("reasons") or []],
+        gate_failure=GateFailure(str(gate), [str(r) for r in first.get("reasons") or
+                                             [p for p in str(first.get("message") or "").split("; ") if p]],
                                  list(first.get("unmapped_ac_ids") or []), list(first.get("contradictory_ac_ids") or []))
         if gate else None,
         failing_tests=tests,

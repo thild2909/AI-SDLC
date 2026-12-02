@@ -231,6 +231,16 @@ def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
             behaviours.append(Behaviour(id=f"BHV-{len(behaviours) + 1}", ears=text))
         except ValueError:
             continue  # non-EARS behaviour is dropped (replay will flag the gap)
+    if not behaviours:
+        # The model left the behaviour layer out (it does so on long revision prompts): derive it from the acceptance
+        # criteria's when/then so the spec keeps its EARS layer instead of failing G1 on "no EARS behaviours".
+        for a in acs:
+            if a.when.strip() and a.then.strip():
+                try:
+                    behaviours.append(Behaviour(id=f"BHV-{len(behaviours) + 1}",
+                                                ears=f"WHEN {a.when.strip()} THE SYSTEM SHALL {a.then.strip()}"))
+                except ValueError:
+                    continue
     # Code decides what blocks G1, not the model: below T2 a model question is an assumption to record (the draft
     # still lists it), from T2 the model's blocking flag is honoured. A model marking every doubt "blocking" otherwise
     # kept G1 failing forever (16-19 blocking questions per T1 draft).

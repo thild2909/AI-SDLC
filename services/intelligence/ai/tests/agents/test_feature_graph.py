@@ -197,7 +197,7 @@ def test_crash_and_resume_from_checkpoint_without_rerunning_completed_nodes(env:
     first = env.runner()
     orch = Orchestrator(first, TENANT)
     view = orch.drive(first.start(_req(plan, acs)))
-    assert view.status == "failed" and "UNAVAILABLE" in view.interrupt_reason
+    assert view.status == "failed" and "INTERNAL" in view.interrupt_reason
     st = _st(view)
     assert st["T-contract"] == "completed" and st["T-02-be"] == "running"  # last checkpointed state
     # new process: fresh runner, same checkpointer; the orchestrator re-sends RunFeatureGraph
@@ -412,3 +412,33 @@ def test_completed_nodes_report_their_head_commit(env: Env) -> None:
     runner = env.runner()
     done = Orchestrator(runner, TENANT).drive(runner.start(_req(plan, acs)))
     assert done.status == "completed" and done.node("T-01-dev").head_commit == "sha-dev"
+
+
+def test_stale_fencing_token_or_unavailable_harness_requests_a_new_lease() -> None:
+    import grpc
+
+    from msn_ai.agents.graph import _needs_new_lease
+
+    class _Rpc(grpc.RpcError):
+        def __init__(self, code: grpc.StatusCode, details: str) -> None:
+            self._c, self._d = code, details
+
+        def code(self) -> grpc.StatusCode:
+            return self._c
+
+        def details(self) -> str:
+            return self._d
+
+    assert _needs_new_lease(_Rpc(grpc.StatusCode.ABORTED, "STALE_FENCING_TOKEN: resume requires a fencing token greater than 141"))
+    assert _needs_new_lease(_Rpc(grpc.StatusCode.UNAVAILABLE, "connection refused"))
+    assert not _needs_new_lease(_Rpc(grpc.StatusCode.INVALID_ARGUMENT, "bad contract"))
+    assert not _needs_new_lease(ValueError("boom"))
+
+
+def test_harness_restart_requests_a_new_lease_instead_of_failing_the_graph(env: Env) -> None:
+    env.harness.unavailable_once.add("T-02-be")
+    plan, acs = plan_for(T2_REQUEST, RiskTier.T2)
+    runner = env.runner()
+    done = Orchestrator(runner, TENANT).drive(runner.start(_req(plan, acs)))
+    assert done.status == "completed", done  # recovered under a fresh lease, no graph failure / escalation
+    assert len(env.harness.distinct_attempts("T-02-be")) == 1  # same idempotency key ⇒ same harness session

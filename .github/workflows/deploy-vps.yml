@@ -1,0 +1,46 @@
+# Deploy main to the single-VPS environment (sdlc.mindsupernova.dev, deploy/vps) on every push to main.
+# The server builds the images itself; this job only ships the source tarball of the pushed commit over SSH.
+# deploy.sh fails the job unless every service is healthy (checked inside the compose network: the public site is
+# geo-restricted to Vietnam, so GitHub runners cannot check it).
+# Secrets (repository → Settings → Secrets and variables → Actions):
+#   VPS_SSH_KEY         private key of the dedicated deploy key (forced command ~/apps/msn-aisdlc/deploy.sh on the host)
+#   VPS_SSH_KNOWN_HOSTS host key line(s) for VPS_HOST (pinned; no TOFU)
+#   VPS_HOST            e.g. 51.195.149.22
+name: Deploy VPS
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false   # never interrupt a deploy half way; the next push deploys after it
+
+jobs:
+  deploy:
+    name: Deploy to sdlc.mindsupernova.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+      - name: Ship source and deploy
+        env:
+          HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          git archive --format=tar "$GITHUB_SHA" | gzip -6 \
+            | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 -o BatchMode=yes \
+                "ubuntu@$HOST" "deploy $GITHUB_SHA"
