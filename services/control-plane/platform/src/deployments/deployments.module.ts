@@ -22,7 +22,7 @@ import { DeploymentsApi, bindDeploymentsApi } from './api.js';
 import { DEPLOYMENT_CONTROLLERS } from './controller.js';
 import { DeploymentService } from './deployments.service.js';
 import { GrpcReleaseOrchestratorClient, type ReleaseOrchestratorClient } from './orchestrator.client.js';
-import { DeploymentTriage, HttpDeploymentTriageClient, loadTriageConfig, type DeploymentTriageClient } from './triage.js';
+import { DeploymentTriage, GrpcDeploymentTriageClient, HttpDeploymentTriageClient, loadTriageConfig, type DeploymentTriageClient } from './triage.js';
 import { PgDeployFacts } from '../monitoring/facts.js';
 import { ImpactService } from '../impact/impact.service.js';
 
@@ -49,7 +49,10 @@ class DeploymentsWiring implements OnModuleInit, OnApplicationShutdown {
       provide: DEPLOYMENT_TRIAGE_CLIENT, inject: [PLATFORM_CONFIG],
       useFactory: (c: PlatformConfig): DeploymentTriageClient | null => {
         const tc = loadTriageConfig(c.MSN_ENV);
-        return tc.url && c.MSN_ENV !== 'test' ? new HttpDeploymentTriageClient(tc.url, tc.token, tc.timeoutMs) : null;
+        if (c.MSN_ENV === 'test') return null;
+        // MSN_OPS_TRIAGE_GRPC=1: IntelligenceService.TriageDeployment over gRPC; HTTP POST /v1/ops/triage stays the default
+        if (tc.grpcAddr) return new GrpcDeploymentTriageClient(c.MSN_PROTO_DIR, tc.grpcAddr, tc.timeoutMs, tc.token);
+        return tc.url ? new HttpDeploymentTriageClient(tc.url, tc.token, tc.timeoutMs) : null;
       },
     },
     {

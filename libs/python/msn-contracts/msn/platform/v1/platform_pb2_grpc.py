@@ -448,6 +448,11 @@ class WorkServiceStub:
                 request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.SerializeToString,
                 response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.FromString,
                 _registered_method=True)
+        self.AddDelegatedTask = channel.unary_unary(
+                '/msn.platform.v1.WorkService/AddDelegatedTask',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskResponse.FromString,
+                _registered_method=True)
 
 
 class WorkServiceServicer:
@@ -513,6 +518,16 @@ class WorkServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def AddDelegatedTask(self, request, context):
+        """Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
+        plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
+        profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
+        task_id, created=false). Audited (event `task.delegated_registered`).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_WorkServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -555,6 +570,11 @@ def add_WorkServiceServicer_to_server(servicer, server):
                     servicer.MergeResultPullRequest,
                     request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.FromString,
                     response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.SerializeToString,
+            ),
+            'AddDelegatedTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.AddDelegatedTask,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -774,6 +794,33 @@ class WorkService:
             '/msn.platform.v1.WorkService/MergeResultPullRequest',
             msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.SerializeToString,
             msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AddDelegatedTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.WorkService/AddDelegatedTask',
+            msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskResponse.FromString,
             options,
             channel_credentials,
             insecure,

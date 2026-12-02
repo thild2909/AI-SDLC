@@ -2,13 +2,15 @@
  * Persistence of monitoring.* (migration 0034). PgMonitoringStore runs inside `Db.withTenant` (RLS as aeip_app);
  * InMemoryMonitoringStore backs the unit tests with the same semantics (open-fingerprint uniqueness, bug claim).
  */
-import { ulid } from 'ulid';
+import { monotonicFactory } from 'ulid';
 import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { iso, json } from '../common/util.js';
 import type { Db, SqlExecutor } from '../db/db.js';
 import type { AiRca, IncidentEventRecord, IncidentRecord, IncidentStatus, IngestTokenRecord, Rca, Severity, SignalRecord } from './types.js';
 
+/** Monotonic within the process: incident events written in the same millisecond keep their write order (ORDER BY at, event_id). */
+const ulid = monotonicFactory();
 export const monitoringId = (prefix: 'inc' | 'sig' | 'iev' | 'mit') => `${prefix}_${ulid().toLowerCase()}`;
 
 export interface IncidentFilter { projectId?: string; environmentId?: string; status?: IncidentStatus; severity?: Severity; active?: boolean }

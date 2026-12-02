@@ -47,6 +47,8 @@ import { BacklogService } from './backlog/backlog.service.js';
 import { PgBacklogStore } from './backlog/store.js';
 import { DecompositionService, PgDecompositionStore } from './backlog/decompose.js';
 import { GrpcIntelligenceClient, type IntelligenceAi } from './clients/intelligence.client.js';
+import { GrpcMemorySourceClient, SourceChangeNotifier } from './clients/memory-sources.client.js';
+import { ImpactService } from './impact/impact.service.js';
 import { DeploymentService } from './deployments/deployments.service.js';
 import { PlatformGrpcServer } from './grpc/server.js';
 import { AutopilotFastLoop, InboxSweeper, LeaseReaper, OutboxRelay } from './workers.js';
@@ -54,7 +56,7 @@ import { AutopilotDecider } from './inbox/autopilot.js';
 import { AutonomyService } from './project-runs/autonomy.service.js';
 import { reviewReadiness } from './reviews/readiness.js';
 import { resultPullRequests } from './reviews/result-pr.js';
-import { BLOB_STORE, CLOCK, GUARD_CLIENT, INTELLIGENCE_AI, JWKS_PROVIDER, LOGGER, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
+import { BLOB_STORE, CLOCK, GUARD_CLIENT, INTELLIGENCE_AI, JWKS_PROVIDER, LOGGER, MEMORY_SOURCES, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
 
 // ------------------------------------------------------------------ config / infra
 @Global()
@@ -82,17 +84,24 @@ export class DbModule {}
 
 @Injectable()
 class ClientsCloser implements OnApplicationShutdown {
-  constructor(@Inject(GUARD_CLIENT) private readonly g: GuardClient, @Inject(ORCHESTRATOR_CLIENT) private readonly o: OrchestratorClient) {}
-  onApplicationShutdown() { this.g.close?.(); this.o.close?.(); }
+  constructor(@Inject(GUARD_CLIENT) private readonly g: GuardClient, @Inject(ORCHESTRATOR_CLIENT) private readonly o: OrchestratorClient, @Inject(MEMORY_SOURCES) private readonly m: SourceChangeNotifier) {}
+  onApplicationShutdown() { this.g.close?.(); this.o.close?.(); this.m.close(); }
 }
 @Global()
 @Module({
   providers: [
     { provide: GUARD_CLIENT, useFactory: (c: PlatformConfig) => new GrpcGuardClient(c.MSN_PROTO_DIR, c.MSN_GUARD_ADDR, c.MSN_GRPC_CLIENT_DEADLINE_MS), inject: [PLATFORM_CONFIG] },
     { provide: ORCHESTRATOR_CLIENT, useFactory: (c: PlatformConfig) => new GrpcOrchestratorClient(c.MSN_PROTO_DIR, c.MSN_ORCHESTRATOR_ADDR, c.MSN_GRPC_CLIENT_DEADLINE_MS), inject: [PLATFORM_CONFIG] },
+    {
+      provide: MEMORY_SOURCES, inject: [PLATFORM_CONFIG, LOGGER],
+      useFactory: (c: PlatformConfig, log: pino.Logger) => {
+        const addr = c.MSN_MEMORY_ADDR === 'off' ? '' : c.MSN_MEMORY_ADDR || c.MSN_INTELLIGENCE_AI_ADDR;
+        return new SourceChangeNotifier(addr ? new GrpcMemorySourceClient(c.MSN_PROTO_DIR, addr, c.MSN_MEMORY_SOURCE_DEADLINE_MS) : null, log);
+      },
+    },
     ClientsCloser,
   ],
-  exports: [GUARD_CLIENT, ORCHESTRATOR_CLIENT],
+  exports: [GUARD_CLIENT, ORCHESTRATOR_CLIENT, MEMORY_SOURCES],
 })
 export class ClientsModule {}
 
@@ -140,7 +149,7 @@ export class AuthModule {}
     { provide: PgWorkStore, useFactory: (db: Db) => new PgWorkStore(db), inject: [Db] },
     { provide: LeaseManager, useFactory: (s: PgWorkStore, e: PgEventSink, c: Clock) => new LeaseManager(s, e, c), inject: [PgWorkStore, PgEventSink, CLOCK] },
     { provide: WorkItemService, useFactory: (s: PgWorkStore, e: PgEventSink, c: Clock) => new WorkItemService(s, e, c), inject: [PgWorkStore, PgEventSink, CLOCK] },
-    { provide: SpecService, useFactory: (s: PgWorkStore, e: PgEventSink, c: Clock) => new SpecService(s, e, c), inject: [PgWorkStore, PgEventSink, CLOCK] },
+    { provide: SpecService, useFactory: (s: PgWorkStore, e: PgEventSink, c: Clock, m: SourceChangeNotifier) => new SpecService(s, e, c, m), inject: [PgWorkStore, PgEventSink, CLOCK, MEMORY_SOURCES] },
     { provide: WorkflowService, useFactory: (s: PgWorkStore, l: LeaseManager, e: PgEventSink, c: Clock) => new WorkflowService(s, l, e, c), inject: [PgWorkStore, LeaseManager, PgEventSink, CLOCK] },
     { provide: BudgetManager, useFactory: (db: Db, e: PgEventSink, c: Clock) => new BudgetManager(new PgBudgetStore(db), e, c), inject: [Db, PgEventSink, CLOCK] },
     { provide: ProjectService, useFactory: (db: Db, e: PgEventSink) => new ProjectService(db, e), inject: [Db, PgEventSink] },
@@ -291,12 +300,14 @@ export class GrpcHost implements OnModuleInit, OnApplicationBootstrap, OnApplica
     // deployments (global DeploymentsModule): serves ReleaseService when the module is part of the app
     @Optional() @Inject(DeploymentService) deployments?: DeploymentService,
     @Inject(Db) db?: Db, @Inject(BudgetManager) budgets?: BudgetManager, @Inject(PgEventSink) sink?: PgEventSink, @Optional() @Inject(LOGGER) log?: pino.Logger,
+    // graph impact of orchestrator approval packages (global ImpactModule)
+    @Optional() @Inject(ImpactService) impact?: ImpactService,
   ) {
     // cost accounting: harness `usage.recorded` → event + budget charge in one transaction (harness-ops/usage.ts)
     const usage = db && budgets && sink ? new UsageAccrual({ db, events, budgets: new HarnessBudgetService({ budgets, requests: new PgBudgetRequestStore(db),
       resolver: new WorkScopeResolver(db, workflows, workItems), inbox, interventions, events: sink }) }) : undefined;
     this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}), ...(usage ? { usage } : {}),
-      reviewReadiness, resultPullRequests, reviewWaitMs: cfg.MSN_GATES_REVIEW_WAIT_MS, ...(log ? { logger: { warn: (m: string, d?: Record<string, unknown>) => log.warn(d ?? {}, m) } } : {}) }, cfg.MSN_PROTO_DIR);
+      reviewReadiness, resultPullRequests, reviewWaitMs: cfg.MSN_GATES_REVIEW_WAIT_MS, ...(impact ? { impact } : {}), ...(log ? { logger: { warn: (m: string, d?: Record<string, unknown>) => log.warn(d ?? {}, m) } } : {}) }, cfg.MSN_PROTO_DIR);
   }
   onModuleInit() { /* protos are loaded on start */ }
   async onApplicationBootstrap() { await this.server.start(this.cfg.MSN_PLATFORM_GRPC_HOST, this.cfg.MSN_PLATFORM_GRPC_PORT); }

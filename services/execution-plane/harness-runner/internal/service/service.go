@@ -109,6 +109,9 @@ type Options struct {
 	// SessionTTL: terminal sessions are dropped from memory this long after they ended (default 1h); they stay in
 	// the Store and are re-adopted on demand (GetStatus / AwaitOutcome / idempotent StartTask).
 	SessionTTL time.Duration
+	// CandidateOverlayTenants: tenants whose tasks may carry a Loop C candidate overlay (nil ⇒ only msn-bench; "*" ⇒
+	// any). No learning from multi-tenant runs: other tenants' overlays are refused.
+	CandidateOverlayTenants []string
 }
 
 // Service implements HarnessService.
@@ -126,6 +129,9 @@ type Service struct {
 	Metrics *Metrics
 	Log     *slog.Logger
 	Now     func() time.Time
+	// BrowserQA serves RunBrowserQa (nil ⇒ UNAVAILABLE); BrowserQAToken: bearer the caller must present (empty ⇒ none).
+	BrowserQA      BrowserQARunner
+	BrowserQAToken string
 
 	mu       sync.Mutex
 	sessions map[string]*rec
@@ -148,6 +154,9 @@ type rec struct {
 	token       int64
 	state       string
 	contract    *commonv1.TaskContract
+	overlay     *loop.CandidateOverlay // Loop C candidate for this task only (StartTaskRequest.candidate_overlay)
+	pin         *router.Pin            // benchmark model pin (StartTaskRequest.model_pin)
+	memoryMode  string                 // memory ablation (StartTaskRequest.memory_mode)
 	adapter     string
 	profile     sandbox.ProfileID
 	hookToken   string
@@ -263,7 +272,28 @@ func (s *Service) StartTask(ctx context.Context, req *harnessv1.StartTaskRequest
 		}
 		return &harnessv1.TaskSession{SessionId: ex.id, TaskId: ex.task, State: ex.state, FencingToken: ex.token}, nil
 	}
+	var overlay *loop.CandidateOverlay
+	if co := req.GetCandidateOverlay(); co != nil {
+		if !s.overlayAllowed(tenant) {
+			return nil, gerr(herr.New(herr.PermissionDenied, "candidate overlays are not allowed for tenant %q (benchmark tenants only: "+
+				"MSN_HARNESS_CANDIDATE_OVERLAY_TENANTS); no learning from multi-tenant runs", tenant))
+		}
+		overlay = &loop.CandidateOverlay{CandidateID: co.GetCandidateId(), Kind: co.GetKind(), Payload: co.GetPayload().AsMap(), Target: co.GetTarget()}
+		if err := overlay.Validate(); err != nil {
+			return nil, gerr(err)
+		}
+	}
+	pin, memMode, perr := benchControls(req)
+	if perr != nil {
+		return nil, gerr(perr)
+	}
 	adapter := req.AdapterHint
+	if pa := req.GetModelPin().GetAdapter(); pa != "" {
+		if adapter != "" && adapter != pa {
+			return nil, gerr(herr.New(herr.BadInput, "model_pin.adapter %q contradicts adapter_hint %q", pa, adapter))
+		}
+		adapter = pa
+	}
 	if adapter == "" {
 		adapter = s.O.DefaultAdapter
 	}
@@ -285,7 +315,7 @@ func (s *Service) StartTask(ctx context.Context, req *harnessv1.StartTaskRequest
 			"in a read-only sandbox profile (requested %q). Use a fully hooked adapter (claude-code) for writing roles", adapter, profile))
 	}
 	r := &rec{id: "hs_" + randHex(10), tenant: tenant, task: in.TaskId, workItem: in.WorkItemId, idem: req.IdempotencyKey, token: req.FencingToken,
-		adapter: adapter, profile: profile, hookToken: randHex(32), ctl: loop.NewControl(), done: make(chan struct{}), bus: newBus(), createdAt: s.Now(), contract: in}
+		adapter: adapter, profile: profile, hookToken: randHex(32), ctl: loop.NewControl(), done: make(chan struct{}), bus: newBus(), createdAt: s.Now(), contract: in, overlay: overlay, pin: pin, memoryMode: memMode}
 	var pp *contract.ProjectPolicy
 	if s.O.ProjectPolicy != nil {
 		pp = s.O.ProjectPolicy(in)
@@ -546,7 +576,7 @@ func (s *Service) execute(r *rec, mode, checkpointID string) (*loop.Result, erro
 	if mode == "resume" {
 		res, err = ctl.ResumeTask(ctx, loop.ResumeRequest{Contract: r.contract, FencingToken: r.token, Attestation: r.att, CheckpointID: checkpointID, Control: r.ctl, OnSession: onSession})
 	} else {
-		res, err = ctl.RunTask(ctx, loop.TaskRequest{Contract: r.contract, FencingToken: r.token, Attestation: r.att, SessionID: r.id, Control: r.ctl, OnSession: onSession})
+		res, err = ctl.RunTask(ctx, loop.TaskRequest{Contract: r.contract, FencingToken: r.token, Attestation: r.att, SessionID: r.id, Control: r.ctl, OnSession: onSession, Overlay: r.overlay, Pin: r.pin, MemoryMode: r.memoryMode})
 	}
 	if err != nil {
 		return nil, err
@@ -758,6 +788,7 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 			s.journalEgress(ctx, r, sid)
 		}
 	}
+	s.enrichOutcome(ctx, r, out) // tool calls, checks, file changes, candidate overlay (journal-derived)
 	s.Metrics.Outcomes.WithLabelValues(st).Inc()
 	r.mu.Lock()
 	r.outcome = out

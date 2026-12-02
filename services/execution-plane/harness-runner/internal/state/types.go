@@ -45,6 +45,10 @@ const (
 	KEscalated         = "escalated"
 	KIntervention      = "intervention.recorded"
 	KResult            = "result"
+	// KPullRequestCreated: a pull request was opened through the SCM path (Tool Gateway scm.pr.create / pr.publish_result).
+	KPullRequestCreated = "scm.pull_request.created"
+	// KModelFailover: the session switched model; payload carries from/to model and data-handling posture.
+	KModelFailover = "model.failover"
 )
 
 // GenesisHash is the prev_hash of the first entry.

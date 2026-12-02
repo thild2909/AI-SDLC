@@ -89,6 +89,50 @@ class Svc:
 AGENT_ADAPTER = "mock"
 AGENT_IMAGE_FILE = STATE / "agent-image.txt"   # written by `devstack.py sandbox` (registry ref@sha256 digest)
 SANDBOX_NETWORK, EGRESS_CONTAINER, REGISTRY_CONTAINER, REGISTRY_PORT = "msn-sandbox", "msn-egress", "msn-registry", "5005"
+# Egress: the per-sandbox egress + credential proxy (harness-runner cmd/egress-proxy; guard-decided, per-sandbox
+# registration, TLS interception CA) is the default; tinyproxy (static allowlist) is an opt-in fallback:
+# `devstack.py sandbox --egress tinyproxy`. The chosen mode is persisted for the harness env.
+EGRESS_PROXY_CONTAINER, EGRESS_ADMIN_PORT = "msn-egress-proxy", "3129"
+EGRESS_ADMIN_TOKEN = "dev-egress-admin-token"
+EGRESS_MODE_FILE = STATE / "egress-mode.txt"
+EGRESS_CA_DIR = STATE / "egress-ca"            # bind-mounted into the proxy (CA generated there: ca.pem / ca-key.pem)
+EGRESS_MODES = ("proxy", "tinyproxy")
+
+
+def _egress_mode() -> str:
+    """`proxy` (default) | `tinyproxy` (fallback), as chosen by the last `devstack.py sandbox`; MSN_DEVSTACK_EGRESS overrides."""
+    m = os.environ.get("MSN_DEVSTACK_EGRESS", "").strip().lower()
+    if not m and EGRESS_MODE_FILE.exists():
+        m = EGRESS_MODE_FILE.read_text(encoding="utf-8").strip().lower()
+    return m if m in EGRESS_MODES else "proxy"
+
+
+def egress_harness_env(mode: str) -> dict[str, str]:
+    """Harness env for the sandbox egress path of `mode`."""
+    if mode == "tinyproxy":
+        return {"MSN_HARNESS_EGRESS_PROXY_URL": f"http://{EGRESS_CONTAINER}:3128"}
+    return {
+        "MSN_HARNESS_EGRESS_PROXY_URL": f"http://{EGRESS_PROXY_CONTAINER}:3128",
+        "MSN_HARNESS_EGRESS_ADMIN_URL": f"http://127.0.0.1:{EGRESS_ADMIN_PORT}",
+        "MSN_HARNESS_EGRESS_ADMIN_TOKEN": EGRESS_ADMIN_TOKEN,
+        "MSN_HARNESS_EGRESS_CA_FILE": str(EGRESS_CA_DIR / "ca.pem"),
+    }
+
+
+def egress_proxy_run_args() -> list[str]:
+    """`docker run` arguments of the egress proxy container (guard + harness endpoints reached via host.docker.internal)."""
+    return [
+        "run", "-d", "--name", EGRESS_PROXY_CONTAINER, "--restart", "unless-stopped", "--network", "bridge",
+        "--add-host", "host.docker.internal:host-gateway",
+        "-e", "MSN_GUARD_GRPC_ADDR=host.docker.internal:50091",
+        "-e", f"MSN_EGRESS_ADMIN_TOKEN={EGRESS_ADMIN_TOKEN}",
+        "-e", "MSN_EGRESS_CA_DIR=/var/lib/msn-egress",
+        # harness endpoints sandboxes must reach: model relay (gateway) and the hook endpoint
+        "-e", "MSN_EGRESS_INFRA_HOSTS=host.docker.internal:4000,host.docker.internal:8461",
+        "-v", f"{EGRESS_CA_DIR}:/var/lib/msn-egress",
+        "-p", f"127.0.0.1:{EGRESS_ADMIN_PORT}:3129",
+        "msn/egress-proxy:dev",
+    ]
 
 
 def _agent_image() -> str:
@@ -179,7 +223,7 @@ def services() -> dict[str, Svc]:
         harness_env.update({
             # sandboxes sit on an internal network; the egress proxy is the only way out (allowlist: gateway, hooks,
             # package registries — tools/sandbox/allowlist)
-            "MSN_HARNESS_PROXY_NETWORK": SANDBOX_NETWORK, "MSN_HARNESS_EGRESS_PROXY_URL": f"http://{EGRESS_CONTAINER}:3128",
+            "MSN_HARNESS_PROXY_NETWORK": SANDBOX_NETWORK, **egress_harness_env(_egress_mode()),
             "MSN_HARNESS_HOOK_PUBLIC_URL": "http://host.docker.internal:8461", "MSN_HARNESS_PULL_IMAGES": "false",
             # model relay: short-lived gateway session tokens per session (no provider key in the sandbox)
             "MSN_HARNESS_MODEL_GATEWAY_URL": "http://localhost:4000", "MSN_HARNESS_MODEL_GATEWAY_TOKEN": "dev-token-harness",
@@ -459,7 +503,7 @@ def _docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     return r
 
 
-def cmd_sandbox(_: argparse.Namespace) -> None:
+def cmd_sandbox(a: argparse.Namespace) -> None:
     """Build the real agent sandbox (idempotent): hook shim (linux), agent image (Claude Code CLI + toolchains), egress
     proxy, internal sandbox network and a local registry (images must be pinned by sha256 repo digest)."""
     ensure_dirs()
@@ -472,14 +516,26 @@ def cmd_sandbox(_: argparse.Namespace) -> None:
     (sb / "managed-settings.json").write_text(out.stdout, encoding="utf-8")
     print("building images ...", flush=True)
     _docker("build", "-q", "-f", str(sb / "Dockerfile.agent"), "-t", "msn/agent-sandbox:dev", str(sb))
-    _docker("build", "-q", "-f", str(sb / "Dockerfile.egress"), "-t", "msn/egress-proxy:dev", str(sb))
+    mode = getattr(a, "egress", "proxy") or "proxy"
+    if mode == "tinyproxy":  # fallback: static allowlist (tools/sandbox/allowlist), no per-sandbox enforcement
+        _docker("build", "-q", "-f", str(sb / "Dockerfile.egress"), "-t", "msn/egress-tinyproxy:dev", str(sb))
+    else:  # build context = repo root (Go module + contracts)
+        _docker("build", "-q", "-f", str(sb / "Dockerfile.egress-proxy"), "-t", "msn/egress-proxy:dev", str(ROOT))
     if _docker("network", "inspect", SANDBOX_NETWORK, check=False).returncode != 0:
         _docker("network", "create", "--internal", SANDBOX_NETWORK)
     if _docker("inspect", REGISTRY_CONTAINER, check=False).returncode != 0:
         _docker("run", "-d", "--name", REGISTRY_CONTAINER, "--restart", "unless-stopped", "-p", f"127.0.0.1:{REGISTRY_PORT}:5000", "registry:2")
     _docker("rm", "-f", EGRESS_CONTAINER, check=False)
-    _docker("run", "-d", "--name", EGRESS_CONTAINER, "--restart", "unless-stopped", "--network", "bridge", "msn/egress-proxy:dev")
-    _docker("network", "connect", SANDBOX_NETWORK, EGRESS_CONTAINER)
+    _docker("rm", "-f", EGRESS_PROXY_CONTAINER, check=False)
+    if mode == "tinyproxy":
+        _docker("run", "-d", "--name", EGRESS_CONTAINER, "--restart", "unless-stopped", "--network", "bridge", "msn/egress-tinyproxy:dev")
+        _docker("network", "connect", SANDBOX_NETWORK, EGRESS_CONTAINER)
+    else:
+        EGRESS_CA_DIR.mkdir(parents=True, exist_ok=True)
+        _docker(*egress_proxy_run_args())
+        _docker("network", "connect", SANDBOX_NETWORK, EGRESS_PROXY_CONTAINER)
+    EGRESS_MODE_FILE.write_text(mode, encoding="utf-8")
+    print(f"egress: {mode} ({EGRESS_PROXY_CONTAINER if mode == 'proxy' else EGRESS_CONTAINER})")
     tag = f"localhost:{REGISTRY_PORT}/msn/agent-sandbox:dev"
     _docker("tag", "msn/agent-sandbox:dev", tag)
     _docker("push", tag)
@@ -529,7 +585,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("services", nargs="+")
     p.set_defaults(fn=cmd_kill)
     sub.add_parser("status").set_defaults(fn=cmd_status)
-    sub.add_parser("sandbox", help="build the real agent sandbox (image, egress proxy, network, registry)").set_defaults(fn=cmd_sandbox)
+    p = sub.add_parser("sandbox", help="build the real agent sandbox (image, egress proxy, network, registry)")
+    p.add_argument("--egress", choices=EGRESS_MODES, default="proxy",
+                   help="proxy = guard-decided per-sandbox egress proxy (default); tinyproxy = static allowlist fallback")
+    p.set_defaults(fn=cmd_sandbox)
     p = sub.add_parser("logs")
     p.add_argument("service", choices=ORDER)
     p.add_argument("-n", type=int, default=80)

@@ -8,6 +8,218 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class TriageVerifyResult(_message.Message):
+    __slots__ = ("kind", "passed", "not_run", "examined", "total", "summary", "observations")
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    NOT_RUN_FIELD_NUMBER: _ClassVar[int]
+    EXAMINED_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    OBSERVATIONS_FIELD_NUMBER: _ClassVar[int]
+    kind: str
+    passed: bool
+    not_run: bool
+    examined: int
+    total: int
+    summary: str
+    observations: _struct_pb2.Struct
+    def __init__(self, kind: _Optional[str] = ..., passed: _Optional[bool] = ..., not_run: _Optional[bool] = ..., examined: _Optional[int] = ..., total: _Optional[int] = ..., summary: _Optional[str] = ..., observations: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ...) -> None: ...
+
+class TriageMetricDelta(_message.Message):
+    __slots__ = ("name", "current", "baseline", "unit", "threshold", "higher_is_worse")
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_FIELD_NUMBER: _ClassVar[int]
+    BASELINE_FIELD_NUMBER: _ClassVar[int]
+    UNIT_FIELD_NUMBER: _ClassVar[int]
+    THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    HIGHER_IS_WORSE_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    current: float
+    baseline: float
+    unit: str
+    threshold: float
+    higher_is_worse: bool
+    def __init__(self, name: _Optional[str] = ..., current: _Optional[float] = ..., baseline: _Optional[float] = ..., unit: _Optional[str] = ..., threshold: _Optional[float] = ..., higher_is_worse: _Optional[bool] = ...) -> None: ...
+
+class TriageChangeRef(_message.Message):
+    __slots__ = ("ref", "work_item_id", "task_id", "title", "risk_tier", "head_commit", "files", "diff_summary")
+    REF_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    RISK_TIER_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    FILES_FIELD_NUMBER: _ClassVar[int]
+    DIFF_SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    ref: str
+    work_item_id: str
+    task_id: str
+    title: str
+    risk_tier: str
+    head_commit: str
+    files: _containers.RepeatedScalarFieldContainer[str]
+    diff_summary: str
+    def __init__(self, ref: _Optional[str] = ..., work_item_id: _Optional[str] = ..., task_id: _Optional[str] = ..., title: _Optional[str] = ..., risk_tier: _Optional[str] = ..., head_commit: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., diff_summary: _Optional[str] = ...) -> None: ...
+
+class TriageLogLine(_message.Message):
+    __slots__ = ("line", "at", "stream", "source")
+    LINE_FIELD_NUMBER: _ClassVar[int]
+    AT_FIELD_NUMBER: _ClassVar[int]
+    STREAM_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    line: str
+    at: str
+    stream: str
+    source: str
+    def __init__(self, line: _Optional[str] = ..., at: _Optional[str] = ..., stream: _Optional[str] = ..., source: _Optional[str] = ...) -> None: ...
+
+class TriageRollbackInfo(_message.Message):
+    __slots__ = ("available", "strategy", "to_version", "status")
+    AVAILABLE_FIELD_NUMBER: _ClassVar[int]
+    STRATEGY_FIELD_NUMBER: _ClassVar[int]
+    TO_VERSION_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    available: bool
+    strategy: str
+    to_version: str
+    status: str
+    def __init__(self, available: _Optional[bool] = ..., strategy: _Optional[str] = ..., to_version: _Optional[str] = ..., status: _Optional[str] = ...) -> None: ...
+
+class TriageDeploymentRequest(_message.Message):
+    __slots__ = ("scope", "trigger", "release_id", "deployment_id", "project_id", "version", "environment", "environment_kind", "production", "reason", "healthy", "verify", "metrics", "changes", "logs", "rollback", "mode")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    PROJECT_ID_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_KIND_FIELD_NUMBER: _ClassVar[int]
+    PRODUCTION_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    HEALTHY_FIELD_NUMBER: _ClassVar[int]
+    VERIFY_FIELD_NUMBER: _ClassVar[int]
+    METRICS_FIELD_NUMBER: _ClassVar[int]
+    CHANGES_FIELD_NUMBER: _ClassVar[int]
+    LOGS_FIELD_NUMBER: _ClassVar[int]
+    ROLLBACK_FIELD_NUMBER: _ClassVar[int]
+    MODE_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    trigger: str
+    release_id: str
+    deployment_id: str
+    project_id: str
+    version: str
+    environment: str
+    environment_kind: str
+    production: bool
+    reason: str
+    healthy: bool
+    verify: _containers.RepeatedCompositeFieldContainer[TriageVerifyResult]
+    metrics: _containers.RepeatedCompositeFieldContainer[TriageMetricDelta]
+    changes: _containers.RepeatedCompositeFieldContainer[TriageChangeRef]
+    logs: _containers.RepeatedCompositeFieldContainer[TriageLogLine]
+    rollback: TriageRollbackInfo
+    mode: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., trigger: _Optional[str] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., project_id: _Optional[str] = ..., version: _Optional[str] = ..., environment: _Optional[str] = ..., environment_kind: _Optional[str] = ..., production: _Optional[bool] = ..., reason: _Optional[str] = ..., healthy: _Optional[bool] = ..., verify: _Optional[_Iterable[_Union[TriageVerifyResult, _Mapping]]] = ..., metrics: _Optional[_Iterable[_Union[TriageMetricDelta, _Mapping]]] = ..., changes: _Optional[_Iterable[_Union[TriageChangeRef, _Mapping]]] = ..., logs: _Optional[_Iterable[_Union[TriageLogLine, _Mapping]]] = ..., rollback: _Optional[_Union[TriageRollbackInfo, _Mapping]] = ..., mode: _Optional[str] = ...) -> None: ...
+
+class TriageEvidenceItem(_message.Message):
+    __slots__ = ("id", "kind", "text")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    kind: str
+    text: str
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[str] = ..., text: _Optional[str] = ...) -> None: ...
+
+class TriageSupportingClaim(_message.Message):
+    __slots__ = ("text", "citations")
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    CITATIONS_FIELD_NUMBER: _ClassVar[int]
+    text: str
+    citations: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, text: _Optional[str] = ..., citations: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class TriageHypothesis(_message.Message):
+    __slots__ = ("id", "title", "category", "confidence", "claims", "evidence_refs", "suspected_change_ref", "suspected_work_item_id", "suspected_task_id", "suspected_commit", "source")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    CATEGORY_FIELD_NUMBER: _ClassVar[int]
+    CONFIDENCE_FIELD_NUMBER: _ClassVar[int]
+    CLAIMS_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_REFS_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_CHANGE_REF_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    title: str
+    category: str
+    confidence: float
+    claims: _containers.RepeatedCompositeFieldContainer[TriageSupportingClaim]
+    evidence_refs: _containers.RepeatedScalarFieldContainer[str]
+    suspected_change_ref: str
+    suspected_work_item_id: str
+    suspected_task_id: str
+    suspected_commit: str
+    source: str
+    def __init__(self, id: _Optional[str] = ..., title: _Optional[str] = ..., category: _Optional[str] = ..., confidence: _Optional[float] = ..., claims: _Optional[_Iterable[_Union[TriageSupportingClaim, _Mapping]]] = ..., evidence_refs: _Optional[_Iterable[str]] = ..., suspected_change_ref: _Optional[str] = ..., suspected_work_item_id: _Optional[str] = ..., suspected_task_id: _Optional[str] = ..., suspected_commit: _Optional[str] = ..., source: _Optional[str] = ...) -> None: ...
+
+class TriageGroundingStats(_message.Message):
+    __slots__ = ("claims_checked", "claims_dropped", "hypotheses_dropped", "dropped")
+    CLAIMS_CHECKED_FIELD_NUMBER: _ClassVar[int]
+    CLAIMS_DROPPED_FIELD_NUMBER: _ClassVar[int]
+    HYPOTHESES_DROPPED_FIELD_NUMBER: _ClassVar[int]
+    DROPPED_FIELD_NUMBER: _ClassVar[int]
+    claims_checked: int
+    claims_dropped: int
+    hypotheses_dropped: int
+    dropped: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, claims_checked: _Optional[int] = ..., claims_dropped: _Optional[int] = ..., hypotheses_dropped: _Optional[int] = ..., dropped: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class DeploymentTriageReport(_message.Message):
+    __slots__ = ("report_id", "trigger", "release_id", "deployment_id", "hypotheses", "recommended_action", "action_rationale", "allowed_actions", "suspected_change_ref", "suspected_work_item_id", "suspected_task_id", "suspected_commit", "decided_by", "summary", "grounding", "evidence", "notes", "side_effects")
+    REPORT_ID_FIELD_NUMBER: _ClassVar[int]
+    TRIGGER_FIELD_NUMBER: _ClassVar[int]
+    RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    HYPOTHESES_FIELD_NUMBER: _ClassVar[int]
+    RECOMMENDED_ACTION_FIELD_NUMBER: _ClassVar[int]
+    ACTION_RATIONALE_FIELD_NUMBER: _ClassVar[int]
+    ALLOWED_ACTIONS_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_CHANGE_REF_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    DECIDED_BY_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    GROUNDING_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_FIELD_NUMBER: _ClassVar[int]
+    NOTES_FIELD_NUMBER: _ClassVar[int]
+    SIDE_EFFECTS_FIELD_NUMBER: _ClassVar[int]
+    report_id: str
+    trigger: str
+    release_id: str
+    deployment_id: str
+    hypotheses: _containers.RepeatedCompositeFieldContainer[TriageHypothesis]
+    recommended_action: str
+    action_rationale: str
+    allowed_actions: _containers.RepeatedScalarFieldContainer[str]
+    suspected_change_ref: str
+    suspected_work_item_id: str
+    suspected_task_id: str
+    suspected_commit: str
+    decided_by: str
+    summary: str
+    grounding: TriageGroundingStats
+    evidence: _containers.RepeatedCompositeFieldContainer[TriageEvidenceItem]
+    notes: _containers.RepeatedScalarFieldContainer[str]
+    side_effects: str
+    def __init__(self, report_id: _Optional[str] = ..., trigger: _Optional[str] = ..., release_id: _Optional[str] = ..., deployment_id: _Optional[str] = ..., hypotheses: _Optional[_Iterable[_Union[TriageHypothesis, _Mapping]]] = ..., recommended_action: _Optional[str] = ..., action_rationale: _Optional[str] = ..., allowed_actions: _Optional[_Iterable[str]] = ..., suspected_change_ref: _Optional[str] = ..., suspected_work_item_id: _Optional[str] = ..., suspected_task_id: _Optional[str] = ..., suspected_commit: _Optional[str] = ..., decided_by: _Optional[str] = ..., summary: _Optional[str] = ..., grounding: _Optional[_Union[TriageGroundingStats, _Mapping]] = ..., evidence: _Optional[_Iterable[_Union[TriageEvidenceItem, _Mapping]]] = ..., notes: _Optional[_Iterable[str]] = ..., side_effects: _Optional[str] = ...) -> None: ...
+
 class AssessRiskRequest(_message.Message):
     __slots__ = ("scope", "title", "description", "touched_paths", "human_override")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
@@ -742,7 +954,7 @@ class ConsolidateResponse(_message.Message):
     def __init__(self, job_id: _Optional[str] = ..., patterns: _Optional[int] = ..., skill_proposals: _Optional[int] = ...) -> None: ...
 
 class AssembleRequest(_message.Message):
-    __slots__ = ("contract", "profile", "token_budget", "instruction_delivery", "touched_paths", "tool_results", "current_turn")
+    __slots__ = ("contract", "profile", "token_budget", "instruction_delivery", "touched_paths", "tool_results", "current_turn", "memory_query")
     CONTRACT_FIELD_NUMBER: _ClassVar[int]
     PROFILE_FIELD_NUMBER: _ClassVar[int]
     TOKEN_BUDGET_FIELD_NUMBER: _ClassVar[int]
@@ -750,6 +962,7 @@ class AssembleRequest(_message.Message):
     TOUCHED_PATHS_FIELD_NUMBER: _ClassVar[int]
     TOOL_RESULTS_FIELD_NUMBER: _ClassVar[int]
     CURRENT_TURN_FIELD_NUMBER: _ClassVar[int]
+    MEMORY_QUERY_FIELD_NUMBER: _ClassVar[int]
     contract: _common_pb2.TaskContract
     profile: str
     token_budget: int
@@ -757,7 +970,8 @@ class AssembleRequest(_message.Message):
     touched_paths: _containers.RepeatedScalarFieldContainer[str]
     tool_results: _containers.RepeatedCompositeFieldContainer[ContextToolResult]
     current_turn: int
-    def __init__(self, contract: _Optional[_Union[_common_pb2.TaskContract, _Mapping]] = ..., profile: _Optional[str] = ..., token_budget: _Optional[int] = ..., instruction_delivery: _Optional[str] = ..., touched_paths: _Optional[_Iterable[str]] = ..., tool_results: _Optional[_Iterable[_Union[ContextToolResult, _Mapping]]] = ..., current_turn: _Optional[int] = ...) -> None: ...
+    memory_query: str
+    def __init__(self, contract: _Optional[_Union[_common_pb2.TaskContract, _Mapping]] = ..., profile: _Optional[str] = ..., token_budget: _Optional[int] = ..., instruction_delivery: _Optional[str] = ..., touched_paths: _Optional[_Iterable[str]] = ..., tool_results: _Optional[_Iterable[_Union[ContextToolResult, _Mapping]]] = ..., current_turn: _Optional[int] = ..., memory_query: _Optional[str] = ...) -> None: ...
 
 class ContextToolResult(_message.Message):
     __slots__ = ("call_id", "capability", "output", "turn", "failed", "evidence_ref", "summary")

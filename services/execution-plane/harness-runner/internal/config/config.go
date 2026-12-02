@@ -62,8 +62,10 @@ type Config struct {
 	WorkspaceGit   bool   // MSN_HARNESS_WORKSPACE_GIT_INIT: git-init host workspace dirs (legacy; superseded by SCM)
 	SCM            bool   // MSN_HARNESS_SCM: per-work-item integration repo, upstream-head chaining + merge, published task heads
 	SCMCheckout    bool   // MSN_HARNESS_SCM_CHECKOUT: clone repo_ref into the integration repo (implies SCM)
-	ResultPush     bool   // MSN_HARNESS_RESULT_PUSH: push published results of cloned repos to the remote (needs SCM_CHECKOUT)
-	ResultPrefix   string // MSN_HARNESS_RESULT_BRANCH_PREFIX: pushed result branch prefix (default msn/wi-, must start with msn/)
+	// BenchFixturesDir (MSN_HARNESS_BENCH_FIXTURES_DIR): bench fixture bundles cloned for evaluation runs (implies SCM)
+	BenchFixturesDir string
+	ResultPush       bool   // MSN_HARNESS_RESULT_PUSH: push published results of cloned repos to the remote (needs SCM_CHECKOUT)
+	ResultPrefix     string // MSN_HARNESS_RESULT_BRANCH_PREFIX: pushed result branch prefix (default msn/wi-, must start with msn/)
 	// AllowUnhookedWrites (MSN_HARNESS_ALLOW_UNHOOKED_WRITES): let adapters without pre-tool hooks (codex) run in
 	// writable profiles. Default false: they are confined to read-only profiles.
 	AllowUnhookedWrites bool
@@ -109,6 +111,10 @@ type Config struct {
 	// the port must then only be reachable from the tool gateway). BrowserQAConcurrency bounds parallel runs.
 	BrowserQAToken       string
 	BrowserQAConcurrency int
+	// CandidateOverlayTenants (MSN_HARNESS_CANDIDATE_OVERLAY_TENANTS, comma separated; default msn-bench): tenants whose
+	// tasks may carry a Loop C candidate overlay (StartTaskRequest.candidate_overlay). Others are refused: no learning
+	// from multi-tenant runs. "*" allows every tenant (explicit opt-in only).
+	CandidateOverlayTenants []string
 }
 
 // K8sConfig configures the Kubernetes sandbox driver.
@@ -211,7 +217,8 @@ func Load() (*Config, error) {
 		AllowMock:            envBool("MSN_HARNESS_ALLOW_MOCK", false),
 		MockScript:           env("MSN_HARNESS_MOCK_SCRIPT", "contract"),
 		WorkspaceGit:         envBool("MSN_HARNESS_WORKSPACE_GIT_INIT", false),
-		SCM:                  envBool("MSN_HARNESS_SCM", false) || envBool("MSN_HARNESS_SCM_CHECKOUT", false),
+		SCM:                  envBool("MSN_HARNESS_SCM", false) || envBool("MSN_HARNESS_SCM_CHECKOUT", false) || env("MSN_HARNESS_BENCH_FIXTURES_DIR", "") != "",
+		BenchFixturesDir:     env("MSN_HARNESS_BENCH_FIXTURES_DIR", ""),
 		SCMCheckout:          envBool("MSN_HARNESS_SCM_CHECKOUT", false),
 		ResultPush:           envBool("MSN_HARNESS_RESULT_PUSH", false),
 		ResultPrefix:         env("MSN_HARNESS_RESULT_BRANCH_PREFIX", "msn/wi-"),
@@ -274,6 +281,7 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("MSN_HARNESS_CONTEXT_SHARE must be a number in [0,1]: %v", err)
 	}
 	c.EnsembleEnabled, c.EnsembleMinTier = envBool("MSN_HARNESS_ENSEMBLE", false), strings.ToUpper(env("MSN_HARNESS_ENSEMBLE_MIN_TIER", "T3"))
+	c.CandidateOverlayTenants = SplitList(env("MSN_HARNESS_CANDIDATE_OVERLAY_TENANTS", "msn-bench"))
 	c.EnsembleRoles, c.EnsembleAdapters = SplitList(env("MSN_HARNESS_ENSEMBLE_ROLES", "")), SplitList(env("MSN_HARNESS_ENSEMBLE_ADAPTERS", ""))
 	c.OrchestratorAddr, c.DelegationEnabled = env("MSN_HARNESS_ORCHESTRATOR_ADDR", ""), envBool("MSN_HARNESS_DELEGATION", false)
 	c.DelegationMaxSE = strings.ToUpper(env("MSN_HARNESS_DELEGATION_MAX_SE", "SE1"))

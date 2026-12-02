@@ -33,8 +33,8 @@ def _heldout_ids(split: CatalogSplit) -> set[str]:
     return {t.id for t in split.provider().heldout_tasks()}
 
 
-def _candidate(payload: dict[str, Any]) -> CandidateChange:
-    return CandidateChange(candidate_id="cand_x", tenant_id="t1", kind=CandidateKind.PROMPT, target=TARGET,
+def _candidate(payload: dict[str, Any], kind: CandidateKind = CandidateKind.PROMPT) -> CandidateChange:
+    return CandidateChange(candidate_id="cand_x", tenant_id="t1", kind=kind, target=TARGET,
                            base_version=0, payload=payload, proposed_by="agent:learner", created_at="", updated_at="")
 
 
@@ -91,8 +91,8 @@ def test_harness_runner_refuses_candidates_before_any_baseline_run() -> None:
         return inner(c)
 
     ev = SealedHeldoutEvaluator(split_catalog(SALT), FULL, runner_for)
-    with pytest.raises(LoopCRefused, match="candidate overlay"):
-        ev.evaluate(_candidate({"prompt": "v2"}))
+    with pytest.raises(LoopCRefused, match="candidate overlay"):  # no harness overlay for harness_config
+        ev.evaluate(_candidate({"prompt": "v2"}, CandidateKind.HARNESS_CONFIG))
     assert calls[0] is None and calls[1] is not None  # resolved both, ran nothing
 
 
@@ -138,8 +138,8 @@ def test_env_sealed_selection() -> None:
     sealed = {"MSN_LOOP_C_HELDOUT": "sealed", "MSN_LOOP_C_HELDOUT_SALT": SALT}
     ev = heldout_evaluator_from_env(Settings(), sealed)
     assert isinstance(ev, SealedHeldoutEvaluator) and not ev.allow_simulated and ev.config.id == "full"
-    with pytest.raises(LoopCRefused, match="candidate overlay"):  # production runner: harness, contract gap
-        ev.evaluate(_candidate({"prompt": "v2"}))
+    with pytest.raises(LoopCRefused, match="candidate overlay"):  # production runner: harness, prompt/skill only
+        ev.evaluate(_candidate({"weights": {}}, CandidateKind.ROUTER_WEIGHTS))
     sim = heldout_evaluator_from_env(Settings(), {**sealed, "MSN_LOOP_C_HELDOUT_RUNNER": "simulated"})
     with pytest.raises(LoopCRefused, match="simulated"):
         sim.evaluate(_candidate(BETTER))
@@ -238,3 +238,37 @@ def test_dspy_trainset_uses_the_train_split_only() -> None:
     lc.start_shadow("t1", cand.candidate_id, "system")
     lc.record_shadow("t1", cand.candidate_id, runs=1)
     assert lc.evaluate("t1", cand.candidate_id).state is CandidateState.REJECTED
+
+
+def test_harness_runner_sends_prompt_candidates_as_overlay() -> None:
+    from msn.harness.v1 import harness_pb2
+
+    from msn_ai.evaluation.harness_runner import HarnessTaskRunner
+    from msn_ai.evaluation.heldout import candidate_overlay
+    from msn_ai.evaluation.runner import TrialSpec
+
+    ov = candidate_overlay(_candidate({"prompt": "v2", "n": 1}, CandidateKind.SKILL))
+    assert ov.candidate_id == "cand_x" and ov.kind == "skill" and ov.payload["prompt"] == "v2"
+    sent: list[Any] = []
+
+    class Stub:
+        def StartTask(self, req: Any) -> Any:  # noqa: N802 - gRPC method name
+            sent.append(req)
+            raise RuntimeError("stop")
+
+    r = HarnessTaskRunner(Stub(), overlay=ov)
+    assert "candidate_overlay" in r.info().enforced
+    t = TASKS[0]
+    with pytest.raises(RuntimeError):
+        r.run_trial(TrialSpec(t, "h", FULL, FULL.config_hash(), 0, 1, "run"))
+    assert sent[0].candidate_overlay == ov and isinstance(sent[0], harness_pb2.StartTaskRequest)
+    plain: list[Any] = []
+
+    class Stub2(Stub):
+        def StartTask(self, req: Any) -> Any:  # noqa: N802
+            plain.append(req)
+            raise RuntimeError("stop")
+
+    with pytest.raises(RuntimeError):
+        HarnessTaskRunner(Stub2()).run_trial(TrialSpec(t, "h", FULL, FULL.config_hash(), 0, 1, "run"))
+    assert not plain[0].HasField("candidate_overlay")

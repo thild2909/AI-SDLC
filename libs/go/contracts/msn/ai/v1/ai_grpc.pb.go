@@ -29,6 +29,7 @@ const (
 	IntelligenceService_Discover_FullMethodName         = "/msn.ai.v1.IntelligenceService/Discover"
 	IntelligenceService_AnalyzeIncident_FullMethodName  = "/msn.ai.v1.IntelligenceService/AnalyzeIncident"
 	IntelligenceService_DecomposeBacklog_FullMethodName = "/msn.ai.v1.IntelligenceService/DecomposeBacklog"
+	IntelligenceService_TriageDeployment_FullMethodName = "/msn.ai.v1.IntelligenceService/TriageDeployment"
 )
 
 // IntelligenceServiceClient is the client API for IntelligenceService service.
@@ -45,6 +46,10 @@ type IntelligenceServiceClient interface {
 	Discover(ctx context.Context, in *DiscoverRequest, opts ...grpc.CallOption) (*DiscoveryBrief, error)
 	AnalyzeIncident(ctx context.Context, in *AnalyzeIncidentRequest, opts ...grpc.CallOption) (*IncidentAnalysis, error)
 	DecomposeBacklog(ctx context.Context, in *DecomposeBacklogRequest, opts ...grpc.CallOption) (*BacklogDecomposition, error)
+	// SE0 deployment triage (msn_ai.ops; gRPC twin of POST /v1/ops/triage): ranked, evidence-grounded root-cause
+	// hypotheses + a recommended action for a failed release verification / deployment or a finished rollback. Proposal
+	// only — it never rolls back, pauses or edits anything. INVALID_ARGUMENT on an invalid request.
+	TriageDeployment(ctx context.Context, in *TriageDeploymentRequest, opts ...grpc.CallOption) (*DeploymentTriageReport, error)
 }
 
 type intelligenceServiceClient struct {
@@ -135,6 +140,16 @@ func (c *intelligenceServiceClient) DecomposeBacklog(ctx context.Context, in *De
 	return out, nil
 }
 
+func (c *intelligenceServiceClient) TriageDeployment(ctx context.Context, in *TriageDeploymentRequest, opts ...grpc.CallOption) (*DeploymentTriageReport, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeploymentTriageReport)
+	err := c.cc.Invoke(ctx, IntelligenceService_TriageDeployment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IntelligenceServiceServer is the server API for IntelligenceService service.
 // All implementations must embed UnimplementedIntelligenceServiceServer
 // for forward compatibility.
@@ -149,6 +164,10 @@ type IntelligenceServiceServer interface {
 	Discover(context.Context, *DiscoverRequest) (*DiscoveryBrief, error)
 	AnalyzeIncident(context.Context, *AnalyzeIncidentRequest) (*IncidentAnalysis, error)
 	DecomposeBacklog(context.Context, *DecomposeBacklogRequest) (*BacklogDecomposition, error)
+	// SE0 deployment triage (msn_ai.ops; gRPC twin of POST /v1/ops/triage): ranked, evidence-grounded root-cause
+	// hypotheses + a recommended action for a failed release verification / deployment or a finished rollback. Proposal
+	// only — it never rolls back, pauses or edits anything. INVALID_ARGUMENT on an invalid request.
+	TriageDeployment(context.Context, *TriageDeploymentRequest) (*DeploymentTriageReport, error)
 	mustEmbedUnimplementedIntelligenceServiceServer()
 }
 
@@ -182,6 +201,9 @@ func (UnimplementedIntelligenceServiceServer) AnalyzeIncident(context.Context, *
 }
 func (UnimplementedIntelligenceServiceServer) DecomposeBacklog(context.Context, *DecomposeBacklogRequest) (*BacklogDecomposition, error) {
 	return nil, status.Error(codes.Unimplemented, "method DecomposeBacklog not implemented")
+}
+func (UnimplementedIntelligenceServiceServer) TriageDeployment(context.Context, *TriageDeploymentRequest) (*DeploymentTriageReport, error) {
+	return nil, status.Error(codes.Unimplemented, "method TriageDeployment not implemented")
 }
 func (UnimplementedIntelligenceServiceServer) mustEmbedUnimplementedIntelligenceServiceServer() {}
 func (UnimplementedIntelligenceServiceServer) testEmbeddedByValue()                             {}
@@ -348,6 +370,24 @@ func _IntelligenceService_DecomposeBacklog_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IntelligenceService_TriageDeployment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TriageDeploymentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IntelligenceServiceServer).TriageDeployment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IntelligenceService_TriageDeployment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IntelligenceServiceServer).TriageDeployment(ctx, req.(*TriageDeploymentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IntelligenceService_ServiceDesc is the grpc.ServiceDesc for IntelligenceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -386,6 +426,10 @@ var IntelligenceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DecomposeBacklog",
 			Handler:    _IntelligenceService_DecomposeBacklog_Handler,
+		},
+		{
+			MethodName: "TriageDeployment",
+			Handler:    _IntelligenceService_TriageDeployment_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

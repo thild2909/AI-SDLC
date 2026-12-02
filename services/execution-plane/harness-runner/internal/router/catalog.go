@@ -33,6 +33,8 @@ type ModelInfo struct {
 	Priced        bool    `json:"priced,omitempty"`
 	Quality       float64 `json:"quality,omitempty"` // 0..1 benchmark quality (0 = unknown)
 	Health        string  `json:"health,omitempty"`  // healthy | degraded | down | unconfigured | "" (unknown)
+	// Posture is the gateway's data-handling posture rank (higher = stricter); nil = unknown.
+	Posture *int `json:"posture,omitempty"`
 }
 
 // Weights are the adopted Loop C router weights of a tenant (payload of target router_weights:default).
@@ -191,6 +193,14 @@ func (r *Router) infoOf(model string) (ModelInfo, bool) {
 	defer r.cat.mu.RUnlock()
 	m, ok := r.cat.info[model]
 	return m, ok
+}
+
+// Posture of a model (gateway data-handling rank, higher = stricter); false = unknown.
+func (r *Router) Posture(model string) (int, bool) {
+	if m, ok := r.infoOf(model); ok && m.Posture != nil {
+		return *m.Posture, true
+	}
+	return 0, false
 }
 
 // ContextWindow of a model in tokens (gateway catalog, then the defaults); 0 = unknown.

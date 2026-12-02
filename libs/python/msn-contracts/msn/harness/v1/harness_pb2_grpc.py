@@ -82,6 +82,11 @@ class HarnessServiceStub:
                 request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultRequest.SerializeToString,
                 response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultResponse.FromString,
                 _registered_method=True)
+        self.RunBrowserQa = channel.unary_unary(
+                '/msn.harness.v1.HarnessService/RunBrowserQa',
+                request_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.BrowserQaRequest.SerializeToString,
+                response_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.BrowserQaResponse.FromString,
+                _registered_method=True)
 
 
 class HarnessServiceServicer:
@@ -150,6 +155,16 @@ class HarnessServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def RunBrowserQa(self, request, context):
+        """browser.qa (Tool Gateway GrpcPlaywrightRunner): Playwright + axe-core in an attested browser-qa sandbox — the gRPC
+        twin of POST /v1/browser-qa (same validation, runner and evidence). Errors: INVALID_ARGUMENT (bad request),
+        FAILED_PRECONDITION (no attested sandbox), RESOURCE_EXHAUSTED (busy), DEADLINE_EXCEEDED (timeout),
+        PERMISSION_DENIED (policy / bad token), UNAVAILABLE (runner / driver failure).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_HarnessServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -197,6 +212,11 @@ def add_HarnessServiceServicer_to_server(servicer, server):
                     servicer.PublishResult,
                     request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultRequest.FromString,
                     response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultResponse.SerializeToString,
+            ),
+            'RunBrowserQa': grpc.unary_unary_rpc_method_handler(
+                    servicer.RunBrowserQa,
+                    request_deserializer=msn_dot_harness_dot_v1_dot_harness__pb2.BrowserQaRequest.FromString,
+                    response_serializer=msn_dot_harness_dot_v1_dot_harness__pb2.BrowserQaResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -445,6 +465,33 @@ class HarnessService:
             '/msn.harness.v1.HarnessService/PublishResult',
             msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultRequest.SerializeToString,
             msn_dot_harness_dot_v1_dot_harness__pb2.PublishResultResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RunBrowserQa(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.harness.v1.HarnessService/RunBrowserQa',
+            msn_dot_harness_dot_v1_dot_harness__pb2.BrowserQaRequest.SerializeToString,
+            msn_dot_harness_dot_v1_dot_harness__pb2.BrowserQaResponse.FromString,
             options,
             channel_credentials,
             insecure,

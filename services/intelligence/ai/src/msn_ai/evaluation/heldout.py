@@ -183,17 +183,37 @@ def simulated_runner_for(candidate: CandidateChange | None) -> TaskRunner:
     return SimulatedCandidateRunner(SimulatedRunner(), ov)
 
 
+#: candidate kinds the harness applies through StartTaskRequest.candidate_overlay (others → BAD_INPUT there)
+HARNESS_OVERLAY_KINDS = frozenset({"prompt", "skill"})
+
+
+def candidate_overlay(candidate: CandidateChange) -> Any:
+    """CandidateChange → harness_pb2.CandidateOverlay{candidate_id, kind, payload, target}. The harness reads the text
+    from payload system_append | content | text | append_markdown | prompt and names a skill by payload.name |
+    skill_id | the target's skill id (learning/loop_bridge.py skill candidates carry skill_id + append_markdown)."""
+    from google.protobuf import json_format, struct_pb2
+    from msn.harness.v1 import harness_pb2
+
+    payload = struct_pb2.Struct()
+    json_format.ParseDict(json.loads(json.dumps(candidate.payload, default=str)), payload)
+    return harness_pb2.CandidateOverlay(candidate_id=candidate.candidate_id, kind=str(candidate.kind), payload=payload,
+                                        target=candidate.target)
+
+
 def harness_runner_for(addr: str) -> Callable[[CandidateChange | None], TaskRunner]:
-    """Real runs through the harness. The active version runs as-is; a candidate cannot be applied yet because the
-    harness contract has no candidate overlay (`StartTaskRequest` lacks a field for a prompt / skill / harness-config
-    overlay), so a candidate is refused BEFORE any (paid) baseline run."""
+    """Real runs through the harness. The active version runs as-is; a `prompt` / `skill` candidate is sent as
+    `StartTaskRequest.candidate_overlay` (applied by the harness to that task only). Other kinds have no harness
+    overlay and are refused BEFORE any (paid) baseline run."""
 
     def runner_for(candidate: CandidateChange | None) -> TaskRunner:
-        if candidate is not None:
-            raise LoopCRefused("the harness cannot run a Loop C candidate: StartTaskRequest has no candidate overlay "
-                               "field (contract gap); held-out evaluation refused")
         from .harness_runner import HarnessTaskRunner
-        return HarnessTaskRunner.connect(addr)
+
+        if candidate is None:
+            return HarnessTaskRunner.connect(addr)
+        if str(candidate.kind) not in HARNESS_OVERLAY_KINDS:
+            raise LoopCRefused(f"the harness cannot run a {candidate.kind} candidate: candidate overlay supports only "
+                               f"{'/'.join(sorted(HARNESS_OVERLAY_KINDS))}; held-out evaluation refused")
+        return HarnessTaskRunner.connect(addr, overlay=candidate_overlay(candidate))
 
     return runner_for
 

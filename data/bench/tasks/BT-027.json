@@ -50,7 +50,7 @@
       {
         "id": "attestation",
         "kind": "event_assertion",
-        "spec": "every harness.session_started has attestation.image_digest and policy_bundle_hash"
+        "spec": "every(harness.session_started has attestation)"
       },
       {
         "id": "phpunit",

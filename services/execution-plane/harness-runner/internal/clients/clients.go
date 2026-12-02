@@ -73,6 +73,15 @@ type Memory interface {
 	CaptureTaskEnd(ctx context.Context, r *aiv1.CaptureRequest) (*aiv1.CaptureResponse, error)
 }
 
+// WorkingMemory is the Memory Engine's per-task working memory (MemoryService.CheckpointWorking / RestoreWorking /
+// EndWorking): the harness checkpoints its working state before a context reset (compaction) and restores it after;
+// EndWorking at task end. Optional: a Memory that does not implement it is skipped.
+type WorkingMemory interface {
+	CheckpointWorking(ctx context.Context, r *aiv1.WorkingCheckpointRequest) (*aiv1.WorkingCheckpoint, error)
+	RestoreWorking(ctx context.Context, r *aiv1.WorkingRestoreRequest) (*aiv1.WorkingCheckpoint, error)
+	EndWorking(ctx context.Context, r *aiv1.WorkingRestoreRequest) (*aiv1.ForgetResponse, error)
+}
+
 // Attribution is the Failure Attribution service.
 type Attribution interface {
 	Attribute(ctx context.Context, r *aiv1.AttributionRequest) (*aiv1.Attribution, error)
@@ -245,6 +254,15 @@ func (g GRPCMemory) Retrieve(ctx context.Context, r *aiv1.RetrieveRequest) (*aiv
 }
 func (g GRPCMemory) CaptureTaskEnd(ctx context.Context, r *aiv1.CaptureRequest) (*aiv1.CaptureResponse, error) {
 	return call(ctx, g.Timeout, g.C.CaptureTaskEnd, r)
+}
+func (g GRPCMemory) CheckpointWorking(ctx context.Context, r *aiv1.WorkingCheckpointRequest) (*aiv1.WorkingCheckpoint, error) {
+	return call(ctx, g.Timeout, g.C.CheckpointWorking, r)
+}
+func (g GRPCMemory) RestoreWorking(ctx context.Context, r *aiv1.WorkingRestoreRequest) (*aiv1.WorkingCheckpoint, error) {
+	return call(ctx, g.Timeout, g.C.RestoreWorking, r)
+}
+func (g GRPCMemory) EndWorking(ctx context.Context, r *aiv1.WorkingRestoreRequest) (*aiv1.ForgetResponse, error) {
+	return call(ctx, g.Timeout, g.C.EndWorking, r)
 }
 
 // GRPCAttribution wraps AttributionServiceClient.

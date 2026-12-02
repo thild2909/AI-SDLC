@@ -123,8 +123,8 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 		}
 		defer closeResults()
 		clients.Results = results
-		// delegated child sessions (wil-delegation) run on the same harness; registering the child task needs a
-		// platform DelegatedTasks port (not available yet ⇒ delegation requests are refused with a reason)
+		// delegated child sessions (wil-delegation) run on the same harness; the child task is registered on the
+		// platform by clients.DelegatedTasks (WorkService.AddDelegatedTask, wired in NewGRPCClients)
 		hconn, err := grpc.NewClient(cfg.HarnessAddr, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()),
 			grpc.WithChainUnaryInterceptor(bearer(os.Getenv("MSN_GRPC_TOKEN")))}, tracing.DialOptions()...)...)
 		if err != nil {
@@ -134,6 +134,9 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 		clients.Sessions = activities.NewHarnessSessions(hconn)
 	} else {
 		log.Warn("MSN_HARNESS_ADDR not set: work item results are not published (PublishResult reports not configured)")
+		if cfg.Lifecycle.Delegation != nil && cfg.Lifecycle.Delegation.Enabled {
+			log.Warn("MSN_WI_DELEGATION is on but MSN_HARNESS_ADDR is not set: delegation requests are refused")
+		}
 	}
 	w := worker.New(tc, cfg.TaskQueue, worker.Options{})
 	Register(w, activities.New(clients, m), &activities.Sweeper{Temporal: activities.TemporalClientPort{Client: tc, Namespace: cfg.TemporalNamespace}, Work: clients.Work, Grace: 5 * time.Second})

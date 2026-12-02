@@ -116,7 +116,8 @@ Tests: `go vet ./... && go test ./... && go test -tags integration ./...` (integ
 | `MSN_HARNESS_K8S_WORKSPACE_PVC` | — | RWX claim mounted on the runner at `MSN_HARNESS_WORKSPACE_ROOT`; host workspaces map to a `subPath` (unset ⇒ host workspaces refused, emptyDir `/workspace`) |
 | `MSN_HARNESS_K8S_SERVICE_ACCOUNT` / `MSN_HARNESS_K8S_IMAGE_PULL_SECRETS` | — | pod service account (token never mounted) / pull secrets (comma) |
 | `MSN_HARNESS_K8S_POD_START_TIMEOUT` | 3m | pod must be Running within this |
-| `MSN_HARNESS_BROWSER_QA_TOKEN` | — | bearer token required on `POST /v1/browser-qa` (the gateway sends none today: keep the metrics port cluster-internal) |
+| `MSN_HARNESS_BROWSER_QA_TOKEN` | — | bearer token required on `POST /v1/browser-qa` and `HarnessService.RunBrowserQa` (the HTTP gateway runner sends none today: keep the metrics port cluster-internal) |
+| `MSN_HARNESS_CANDIDATE_OVERLAY_TENANTS` | `msn-bench` | tenants whose `StartTaskRequest.candidate_overlay` (Loop C held-out candidate) is accepted; others ⇒ PERMISSION_DENIED (no learning from multi-tenant runs). `*` = any (explicit opt-in) |
 | `MSN_HARNESS_BROWSER_QA_CONCURRENCY` | 2 | parallel browser-qa sandboxes (excess ⇒ 429) |
 | `MSN_HARNESS_IMAGE_<PROFILE>` | — | pinned image per profile, e.g. `MSN_HARNESS_IMAGE_DEV_BUILD=reg/img@sha256:…` |
 | `MSN_HARNESS_ALLOW_WEAKER_ISOLATION` | false | accept runc containers for microvm profiles (local dev) |
@@ -271,7 +272,20 @@ only to the egress-proxy Service + DNS), a Role in the namespace with `pods: cre
 `pods/exec: create,get`, `networkpolicies: get`, a ClusterRole with `runtimeclasses: get` and `nodes: get` (node kernel in the
 attestation; optional), Pod Security Admission `restricted` on the namespace, kubelet `podPidsLimit`.
 
-## Browser QA — `POST /v1/browser-qa` (metrics port 9464)
+## Loop C candidate overlays and the outcome trial record
+
+`StartTaskRequest.candidate_overlay` (kind `prompt` | `skill`; text from payload `system_append` | `content` | `text` |
+`append_markdown` | `prompt`; skill name from payload `name` | `skill_id` | `target` `skill:<id>`) is applied to that task's
+system prompt only, journaled as `candidate.overlay_applied` (candidate id, target, payload hash), kept across resume and
+echoed on `TaskOutcome.candidate_overlay`; refused for tenants outside `MSN_HARNESS_CANDIDATE_OVERLAY_TENANTS`. At task end
+`TaskOutcome` also carries the journal-derived `tool_calls`, `checks` (check.run / test.run with exit code; unknown ⇒ unset)
+and `changed_files` (journal kind `workspace.changes`, written on an accepted completion) — `internal/service/outcome.go`.
+
+## Browser QA — `POST /v1/browser-qa` (metrics port 9464) and `HarnessService.RunBrowserQa`
+
+The gRPC `RunBrowserQa` (`internal/service/browserqa.go`) delegates to the same runner; HTTP status ⇒ gRPC code: 400 ⇒
+INVALID_ARGUMENT, 412 ⇒ FAILED_PRECONDITION, 429 ⇒ RESOURCE_EXHAUSTED, 504 ⇒ DEADLINE_EXCEEDED, 403 ⇒ PERMISSION_DENIED,
+502 ⇒ UNAVAILABLE (message prefixed with the harness error code).
 
 Server side of the Tool Gateway's `HttpPlaywrightRunner` (`services/control-plane/tool-gateway/src/connectors/playwright.ts`).
 Request `{url, steps[{action: goto|click|fill|expect_text|screenshot, selector?, value?}], viewports?, a11y?, tenantId,

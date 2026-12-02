@@ -22,7 +22,42 @@ service HarnessService {
   // item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
   // Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
   rpc PublishResult(PublishResultRequest) returns (PublishResultResponse);
+  // browser.qa (Tool Gateway GrpcPlaywrightRunner): Playwright + axe-core in an attested browser-qa sandbox — the gRPC
+  // twin of POST /v1/browser-qa (same validation, runner and evidence). Errors: INVALID_ARGUMENT (bad request),
+  // FAILED_PRECONDITION (no attested sandbox), RESOURCE_EXHAUSTED (busy), DEADLINE_EXCEEDED (timeout),
+  // PERMISSION_DENIED (policy / bad token), UNAVAILABLE (runner / driver failure).
+  rpc RunBrowserQa(BrowserQaRequest) returns (BrowserQaResponse);
 }
+
+// ---- browser QA (mirrors harness-runner internal/browserqa Request/Result and tool-gateway connectors/playwright.ts)
+message BrowserQaStep { string action = 1; string selector = 2; string value = 3; }   // goto | click | fill | expect_text | screenshot
+message BrowserQaVisualSpec {
+  string baseline_key = 1;          // <tenant>/<baseline_key>/<viewport>.png in the baseline store
+  string check_id = 2;              // hard-check id (default "visual")
+  double threshold = 3;             // fraction of differing pixels allowed (0 ⇒ default 0.001)
+  int32 pixel_tolerance = 4;        // per-channel delta treated as equal (0 ⇒ default 16)
+  bool update_baseline = 5;         // store the screenshot when no baseline exists (never a pass)
+}
+message BrowserQaRequest {
+  string url = 1; repeated BrowserQaStep steps = 2;
+  repeated int32 viewports = 3;     // empty ⇒ 390, 768, 1440
+  optional bool a11y = 4;           // unset ⇒ true
+  string tenant_id = 5; string task_id = 6; int32 timeout_ms = 7;
+  bool trace = 8;                   // record a Playwright trace per viewport (BrowserQaResult.trace_ref)
+  BrowserQaVisualSpec visual = 9;   // visual regression check against the tenant's stored baseline
+}
+message BrowserQaVisualResult {
+  string check_id = 1; string baseline_key = 2; int32 viewport = 3; string status = 4;
+  optional bool passed = 5;         // unset ⇒ not_run (never a pass)
+  double diff_ratio = 6; int64 diff_pixels = 7; int64 total_pixels = 8; double threshold = 9; int32 pixel_tolerance = 10;
+  bool size_mismatch = 11; string current_sha256 = 12; string baseline_sha256 = 13; string diff_ref = 14; string message = 15;
+}
+message BrowserQaResult {
+  int32 viewport = 1; bool passed = 2; repeated string failures = 3;
+  optional int32 a11y_violations = 4; string screenshot_ref = 5; repeated string console_errors = 6;
+  string trace_ref = 7; BrowserQaVisualResult visual_diff = 8; string visual_ref = 9;
+}
+message BrowserQaResponse { repeated BrowserQaResult results = 1; }
 
 message ResultHead { string task_id = 1; string platform_task_id = 2; string role = 3; string head_commit = 4; }
 message PublishResultRequest {
@@ -49,7 +84,28 @@ message StartTaskRequest {
   msn.common.v1.TaskContract contract = 3;
   string adapter_hint = 4;        // claude-code | codex | mock ; empty = harness decides (model router)
   string sandbox_profile = 5;     // readonly-analysis | dev-build | browser-qa | deploy-runner
+  // Loop C held-out / shadow evaluation: a candidate change applied to THIS task only (never persisted, never adopted
+  // by running it). Supported kinds: prompt (payload.system_append | payload.text), skill (payload.name + payload.content
+  // | payload.text). Other kinds are refused (BAD_INPUT) so a benchmark never silently measures the baseline.
+  CandidateOverlay candidate_overlay = 6;
+  // Benchmark model comparison: pins the adapter / model tier / model of THIS task. The pin wins over rule + cost-aware
+  // routing (no model switch on MODEL failures) but never over the tenant data-policy allowlist (not allowed ⇒
+  // POLICY_DENY). Unset = the router decides.
+  ModelPin model_pin = 7;
+  // Memory ablation: OFF ⇒ the Context Engine's memory / failures slots never reach the agent; SHADOW ⇒ retrieved and
+  // journaled (memory.retrieved mode=shadow) but not delivered. UNSPECIFIED / ON = normal.
+  MemoryMode memory_mode = 8;
 }
+message ModelPin {
+  string adapter = 1;   // claude-code | codex | mock ; empty ⇒ adapter_hint / harness default
+  string tier = 2;      // fast | balanced | frontier ; empty ⇒ derived from model when it is in the adapter's table
+  string model = 3;     // exact model id; empty ⇒ the adapter's model of `tier`
+}
+enum MemoryMode { MEMORY_MODE_UNSPECIFIED = 0; MEMORY_MODE_ON = 1; MEMORY_MODE_OFF = 2; MEMORY_MODE_SHADOW = 3; }
+// Accepted only for tenants the runner allows (MSN_HARNESS_CANDIDATE_OVERLAY_TENANTS, default the benchmark tenant
+// msn-bench): no learning from multi-tenant runs. target = the Loop C target (prompt:<x> | skill:<id>); a skill overlay
+// without payload.name takes its name from target.
+message CandidateOverlay { string candidate_id = 1; string kind = 2; google.protobuf.Struct payload = 3; string target = 4; }
 message TaskSession { string session_id = 1; string task_id = 2; string state = 3; int64 fencing_token = 4; }
 message SessionRef { string tenant_id = 1; string session_id = 2; }
 message SteerRequest { SessionRef session = 1; string message = 2; string actor = 3; }
@@ -81,7 +137,24 @@ message TaskOutcome {
   // accepted completion-claim payload (JSON) of design roles — the architect's design-note@1 interface contract or the
   // designer's ui-spec@1 — handed to the dependent builders' contracts (contract-first, SDLC stages 3–4); else empty
   string output_json = 12;
+  // Journal-derived trial record (filled at task end from the session's hash-chained journal; graders prefer these and
+  // fall back to HarnessAdminService.GetSession): every tool call (journal order), the harness-executed checks
+  // (check.run / test.run) and the base..head file changes of an accepted completion (empty otherwise).
+  repeated ToolCallStep tool_calls = 13;
+  repeated CheckResult checks = 14;
+  repeated FileChange changed_files = 15;
+  // the Loop C candidate the harness applied to this task (echo of StartTaskRequest.candidate_overlay; unset = none)
+  CandidateOverlay candidate_overlay = 16;
 }
+// One harness-executed check (check.run / test.run tool call) in the attested sandbox.
+message CheckResult {
+  string check_id = 1; string command = 2; string call_id = 3;
+  string status = 4;                // ok | error | denied | pending (ToolCallStep.status); denied / pending ⇒ not run
+  optional int32 exit_code = 5;     // unset ⇒ unknown (no exit code reported)
+  bool timed_out = 6; int64 duration_ms = 7;
+}
+// One base..head workspace change. status: A | M | D | R (git name-status).
+message FileChange { string status = 1; string path = 2; int32 additions = 3; int32 deletions = 4; }
 
 // ================================================================ admin / observability (operator console, docs/06 §9)
 // Served by the harness-runner next to HarnessService. Every request is tenant-scoped (SessionRef.tenant_id /

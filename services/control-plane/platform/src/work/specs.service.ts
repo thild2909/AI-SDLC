@@ -7,6 +7,7 @@ import { PlatformError } from '../common/errors.js';
 import { actorRef, type Actor, type TxContext } from '../common/tx.js';
 import { canonicalJson, hashObject, newId, systemClock, type Clock } from '../common/util.js';
 import { nullEventSink, type EventSink } from '../events/sink.js';
+import type { SourceChangeNotifier } from '../clients/memory-sources.client.js';
 import type { AcAmendment, SpecVersionRecord, WorkStore } from './types.js';
 
 export function parseSpecBody(body: unknown): SpecBody {
@@ -32,7 +33,8 @@ export function renderAcceptanceCriterion(ac: AcceptanceCriterion): string {
 }
 
 export class SpecService {
-  constructor(private readonly store: WorkStore, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock) {}
+  /** `sources`: memory revalidation trigger (MemoryService.SourceChanged) on approve / supersede; best effort, non-blocking. */
+  constructor(private readonly store: WorkStore, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock, private readonly sources?: SourceChangeNotifier) {}
 
   private async mustVersion(ctx: TxContext, specId: string, version: number) {
     const v = await this.store.getSpecVersion(ctx, specId, version);
@@ -131,8 +133,10 @@ export class SpecService {
   }
 
   /** in_review → approved (humans / orchestrator only). No blocking open questions; every changed AC has a ledger entry. */
-  approve(tenantId: string, specId: string, version: number, approver: Actor, outer?: TxContext): Promise<SpecVersionRecord> {
-    return this.store.runInTx(tenantId, async (ctx) => {
+  async approve(tenantId: string, specId: string, version: number, approver: Actor, outer?: TxContext): Promise<SpecVersionRecord> {
+    const superseded: number[] = [];
+    let projectId: string | undefined;
+    const out = await this.store.runInTx(tenantId, async (ctx) => {
       if (approver.kind === 'agent' || approver.kind === 'harness') throw new PlatformError('PERMISSION_DENIED', 'specs are approved by humans or the orchestrator, never by agents', 'ACTOR_NOT_ALLOWED');
       const v = await this.mustVersion(ctx, specId, version);
       if (v.status !== 'in_review') throw new PlatformError('BAD_INPUT', `spec ${specId}@${version} is ${v.status}, expected in_review`, 'INVALID_STATE');
@@ -142,12 +146,23 @@ export class SpecService {
       if (missing.length) throw new PlatformError('BLOCKED_SPEC', `acceptance criteria changed without an amendment: ${missing.join(', ')}`, 'MISSING_AMENDMENT', { acIds: missing });
       const approvedAt = this.clock.now().toISOString();
       const approvedBy = actorRef(approver);
-      for (const old of await this.store.listSpecVersions(ctx, specId)) if (old.status === 'approved' && old.version !== version) await this.store.updateSpecVersionStatus(ctx, specId, old.version, 'approved', 'superseded');
+      for (const old of await this.store.listSpecVersions(ctx, specId)) {
+        if (old.status === 'approved' && old.version !== version) { await this.store.updateSpecVersionStatus(ctx, specId, old.version, 'approved', 'superseded'); superseded.push(old.version); }
+      }
+      projectId = (await this.store.getWorkItem(ctx, v.workItemId))?.projectId;
       if (!(await this.store.updateSpecVersionStatus(ctx, specId, version, 'in_review', 'approved', { approvedBy, approvedAt }))) throw new PlatformError('BUSY', `spec ${specId}@${version} changed concurrently`, 'CONCURRENT_MODIFICATION');
       await this.store.setSpecCurrentVersion(ctx, specId, version);
       await this.events.emit({ eventType: 'spec.approved', tenantId, workItemId: v.workItemId, actor: approvedBy, payload: { specId, version, hash: v.contentHash, approvedBy }, idempotencyKey: `spec.approved:${specId}:${version}` }, ctx);
       return { ...v, status: 'approved' as const, approvedBy, approvedAt };
     }, outer);
+    // memories citing this spec (or a superseded version of it) are revalidated against the new authoritative version
+    const base = { tenantId, ...(projectId ? { projectId } : {}), kind: 'spec' as const };
+    this.sources?.notify([
+      { ...base, ref: specId, reason: `spec ${specId} v${version} approved${superseded.length ? ` (supersedes v${superseded.join(', v')})` : ''}` },
+      { ...base, ref: `${specId}@${version}`, reason: `spec version approved` },
+      ...superseded.map((o) => ({ ...base, ref: `${specId}@${o}`, reason: `spec version superseded by v${version}` })),
+    ]);
+    return out;
   }
 
   /** Amends (modifies, or removes with after = null) an AC of the latest approved version into the open draft, recorded verbatim. */

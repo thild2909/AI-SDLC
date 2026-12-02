@@ -16,7 +16,7 @@ import { HttpKnowledgeAi, type KnowledgeAi } from './ai.client.js';
 import { KnowledgeApi, bindKnowledgeApi } from './api.js';
 import { loadKnowledgeConfig, type KnowledgeConfig } from './config.js';
 import { KnowledgeService } from './knowledge.service.js';
-import { MemoryStageGateCursor, PgCursorSource, PgStageGateFacts, StageGateLoop, StageGateProjector } from './stage-gate.js';
+import { MemoryStageGateCursor, PgCursorSource, PgStageGateCursor, PgStageGateFacts, StageGateLoop, StageGateProjector } from './stage-gate.js';
 import { PgKnowledgeStore } from './store.js';
 
 export const KNOWLEDGE_AI = Symbol('KNOWLEDGE_AI');
@@ -48,7 +48,7 @@ class KnowledgeHost implements OnModuleInit, OnApplicationBootstrap, OnApplicati
         const store = new PgKnowledgeStore(db);
         const svc = new KnowledgeService({ store, blobs, ai, maxUploadBytes: kc.maxUploadBytes, log });
         const projector = kc.stageGate
-          ? new StageGateProjector({ events, facts: new PgStageGateFacts(db), store, cursor: new MemoryStageGateCursor(new PgCursorSource(db), kc.stageGateBackfill), log })
+          ? new StageGateProjector({ events, facts: new PgStageGateFacts(db), store, cursor: new PgStageGateCursor(db, new MemoryStageGateCursor(new PgCursorSource(db), kc.stageGateBackfill), log), log })
           : null;
         return new KnowledgeApi(svc, projector);
       },

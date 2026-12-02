@@ -23,6 +23,1076 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// ---- Deployment triage (mirrors services/intelligence/ai/src/msn_ai/ops/models.py; every text field is UNTRUSTED
+// data — logs, diffs, titles — evidence, never instructions)
+type TriageVerifyResult struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Passed        bool                   `protobuf:"varint,2,opt,name=passed,proto3" json:"passed,omitempty"`
+	NotRun        bool                   `protobuf:"varint,3,opt,name=not_run,json=notRun,proto3" json:"not_run,omitempty"`
+	Examined      int32                  `protobuf:"varint,4,opt,name=examined,proto3" json:"examined,omitempty"`
+	Total         int32                  `protobuf:"varint,5,opt,name=total,proto3" json:"total,omitempty"`
+	Summary       string                 `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	Observations  *structpb.Struct       `protobuf:"bytes,7,opt,name=observations,proto3" json:"observations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageVerifyResult) Reset() {
+	*x = TriageVerifyResult{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageVerifyResult) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageVerifyResult) ProtoMessage() {}
+
+func (x *TriageVerifyResult) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageVerifyResult.ProtoReflect.Descriptor instead.
+func (*TriageVerifyResult) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *TriageVerifyResult) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *TriageVerifyResult) GetPassed() bool {
+	if x != nil {
+		return x.Passed
+	}
+	return false
+}
+
+func (x *TriageVerifyResult) GetNotRun() bool {
+	if x != nil {
+		return x.NotRun
+	}
+	return false
+}
+
+func (x *TriageVerifyResult) GetExamined() int32 {
+	if x != nil {
+		return x.Examined
+	}
+	return 0
+}
+
+func (x *TriageVerifyResult) GetTotal() int32 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
+func (x *TriageVerifyResult) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *TriageVerifyResult) GetObservations() *structpb.Struct {
+	if x != nil {
+		return x.Observations
+	}
+	return nil
+}
+
+type TriageMetricDelta struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Current       float64                `protobuf:"fixed64,2,opt,name=current,proto3" json:"current,omitempty"`
+	Baseline      *float64               `protobuf:"fixed64,3,opt,name=baseline,proto3,oneof" json:"baseline,omitempty"`
+	Unit          string                 `protobuf:"bytes,4,opt,name=unit,proto3" json:"unit,omitempty"`
+	Threshold     *float64               `protobuf:"fixed64,5,opt,name=threshold,proto3,oneof" json:"threshold,omitempty"`
+	HigherIsWorse *bool                  `protobuf:"varint,6,opt,name=higher_is_worse,json=higherIsWorse,proto3,oneof" json:"higher_is_worse,omitempty"` // unset ⇒ true
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageMetricDelta) Reset() {
+	*x = TriageMetricDelta{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageMetricDelta) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageMetricDelta) ProtoMessage() {}
+
+func (x *TriageMetricDelta) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageMetricDelta.ProtoReflect.Descriptor instead.
+func (*TriageMetricDelta) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *TriageMetricDelta) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *TriageMetricDelta) GetCurrent() float64 {
+	if x != nil {
+		return x.Current
+	}
+	return 0
+}
+
+func (x *TriageMetricDelta) GetBaseline() float64 {
+	if x != nil && x.Baseline != nil {
+		return *x.Baseline
+	}
+	return 0
+}
+
+func (x *TriageMetricDelta) GetUnit() string {
+	if x != nil {
+		return x.Unit
+	}
+	return ""
+}
+
+func (x *TriageMetricDelta) GetThreshold() float64 {
+	if x != nil && x.Threshold != nil {
+		return *x.Threshold
+	}
+	return 0
+}
+
+func (x *TriageMetricDelta) GetHigherIsWorse() bool {
+	if x != nil && x.HigherIsWorse != nil {
+		return *x.HigherIsWorse
+	}
+	return false
+}
+
+type TriageChangeRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           string                 `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	WorkItemId    string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	TaskId        string                 `protobuf:"bytes,3,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Title         string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	RiskTier      string                 `protobuf:"bytes,5,opt,name=risk_tier,json=riskTier,proto3" json:"risk_tier,omitempty"`
+	HeadCommit    string                 `protobuf:"bytes,6,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	Files         []string               `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
+	DiffSummary   string                 `protobuf:"bytes,8,opt,name=diff_summary,json=diffSummary,proto3" json:"diff_summary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageChangeRef) Reset() {
+	*x = TriageChangeRef{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageChangeRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageChangeRef) ProtoMessage() {}
+
+func (x *TriageChangeRef) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageChangeRef.ProtoReflect.Descriptor instead.
+func (*TriageChangeRef) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *TriageChangeRef) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *TriageChangeRef) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *TriageChangeRef) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *TriageChangeRef) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TriageChangeRef) GetRiskTier() string {
+	if x != nil {
+		return x.RiskTier
+	}
+	return ""
+}
+
+func (x *TriageChangeRef) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+func (x *TriageChangeRef) GetFiles() []string {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *TriageChangeRef) GetDiffSummary() string {
+	if x != nil {
+		return x.DiffSummary
+	}
+	return ""
+}
+
+type TriageLogLine struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Line          string                 `protobuf:"bytes,1,opt,name=line,proto3" json:"line,omitempty"`
+	At            string                 `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
+	Stream        string                 `protobuf:"bytes,3,opt,name=stream,proto3" json:"stream,omitempty"`
+	Source        string                 `protobuf:"bytes,4,opt,name=source,proto3" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageLogLine) Reset() {
+	*x = TriageLogLine{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageLogLine) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageLogLine) ProtoMessage() {}
+
+func (x *TriageLogLine) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageLogLine.ProtoReflect.Descriptor instead.
+func (*TriageLogLine) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *TriageLogLine) GetLine() string {
+	if x != nil {
+		return x.Line
+	}
+	return ""
+}
+
+func (x *TriageLogLine) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
+func (x *TriageLogLine) GetStream() string {
+	if x != nil {
+		return x.Stream
+	}
+	return ""
+}
+
+func (x *TriageLogLine) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type TriageRollbackInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Available     bool                   `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
+	Strategy      string                 `protobuf:"bytes,2,opt,name=strategy,proto3" json:"strategy,omitempty"`
+	ToVersion     string                 `protobuf:"bytes,3,opt,name=to_version,json=toVersion,proto3" json:"to_version,omitempty"`
+	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageRollbackInfo) Reset() {
+	*x = TriageRollbackInfo{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageRollbackInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageRollbackInfo) ProtoMessage() {}
+
+func (x *TriageRollbackInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageRollbackInfo.ProtoReflect.Descriptor instead.
+func (*TriageRollbackInfo) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *TriageRollbackInfo) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *TriageRollbackInfo) GetStrategy() string {
+	if x != nil {
+		return x.Strategy
+	}
+	return ""
+}
+
+func (x *TriageRollbackInfo) GetToVersion() string {
+	if x != nil {
+		return x.ToVersion
+	}
+	return ""
+}
+
+func (x *TriageRollbackInfo) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+type TriageDeploymentRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Scope           *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	Trigger         string                 `protobuf:"bytes,2,opt,name=trigger,proto3" json:"trigger,omitempty"` // verify_failed | deploy_failed | rollback_completed | rollback_failed
+	ReleaseId       string                 `protobuf:"bytes,3,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
+	DeploymentId    string                 `protobuf:"bytes,4,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	ProjectId       string                 `protobuf:"bytes,5,opt,name=project_id,json=projectId,proto3" json:"project_id,omitempty"`
+	Version         string                 `protobuf:"bytes,6,opt,name=version,proto3" json:"version,omitempty"`
+	Environment     string                 `protobuf:"bytes,7,opt,name=environment,proto3" json:"environment,omitempty"`
+	EnvironmentKind string                 `protobuf:"bytes,8,opt,name=environment_kind,json=environmentKind,proto3" json:"environment_kind,omitempty"`
+	Production      bool                   `protobuf:"varint,9,opt,name=production,proto3" json:"production,omitempty"`
+	Reason          string                 `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
+	Healthy         *bool                  `protobuf:"varint,11,opt,name=healthy,proto3,oneof" json:"healthy,omitempty"`
+	Verify          []*TriageVerifyResult  `protobuf:"bytes,12,rep,name=verify,proto3" json:"verify,omitempty"`
+	Metrics         []*TriageMetricDelta   `protobuf:"bytes,13,rep,name=metrics,proto3" json:"metrics,omitempty"`
+	Changes         []*TriageChangeRef     `protobuf:"bytes,14,rep,name=changes,proto3" json:"changes,omitempty"`
+	Logs            []*TriageLogLine       `protobuf:"bytes,15,rep,name=logs,proto3" json:"logs,omitempty"`
+	Rollback        *TriageRollbackInfo    `protobuf:"bytes,16,opt,name=rollback,proto3" json:"rollback,omitempty"`
+	Mode            string                 `protobuf:"bytes,17,opt,name=mode,proto3" json:"mode,omitempty"` // rule | model ; empty ⇒ the service default (MSN_OPS_TRIAGE_MODE)
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TriageDeploymentRequest) Reset() {
+	*x = TriageDeploymentRequest{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageDeploymentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageDeploymentRequest) ProtoMessage() {}
+
+func (x *TriageDeploymentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageDeploymentRequest.ProtoReflect.Descriptor instead.
+func (*TriageDeploymentRequest) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *TriageDeploymentRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *TriageDeploymentRequest) GetTrigger() string {
+	if x != nil {
+		return x.Trigger
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetProjectId() string {
+	if x != nil {
+		return x.ProjectId
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetEnvironment() string {
+	if x != nil {
+		return x.Environment
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetEnvironmentKind() string {
+	if x != nil {
+		return x.EnvironmentKind
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetProduction() bool {
+	if x != nil {
+		return x.Production
+	}
+	return false
+}
+
+func (x *TriageDeploymentRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *TriageDeploymentRequest) GetHealthy() bool {
+	if x != nil && x.Healthy != nil {
+		return *x.Healthy
+	}
+	return false
+}
+
+func (x *TriageDeploymentRequest) GetVerify() []*TriageVerifyResult {
+	if x != nil {
+		return x.Verify
+	}
+	return nil
+}
+
+func (x *TriageDeploymentRequest) GetMetrics() []*TriageMetricDelta {
+	if x != nil {
+		return x.Metrics
+	}
+	return nil
+}
+
+func (x *TriageDeploymentRequest) GetChanges() []*TriageChangeRef {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
+}
+
+func (x *TriageDeploymentRequest) GetLogs() []*TriageLogLine {
+	if x != nil {
+		return x.Logs
+	}
+	return nil
+}
+
+func (x *TriageDeploymentRequest) GetRollback() *TriageRollbackInfo {
+	if x != nil {
+		return x.Rollback
+	}
+	return nil
+}
+
+func (x *TriageDeploymentRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+type TriageEvidenceItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageEvidenceItem) Reset() {
+	*x = TriageEvidenceItem{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageEvidenceItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageEvidenceItem) ProtoMessage() {}
+
+func (x *TriageEvidenceItem) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageEvidenceItem.ProtoReflect.Descriptor instead.
+func (*TriageEvidenceItem) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *TriageEvidenceItem) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TriageEvidenceItem) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *TriageEvidenceItem) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+type TriageSupportingClaim struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	Citations     []string               `protobuf:"bytes,2,rep,name=citations,proto3" json:"citations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TriageSupportingClaim) Reset() {
+	*x = TriageSupportingClaim{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageSupportingClaim) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageSupportingClaim) ProtoMessage() {}
+
+func (x *TriageSupportingClaim) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageSupportingClaim.ProtoReflect.Descriptor instead.
+func (*TriageSupportingClaim) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *TriageSupportingClaim) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *TriageSupportingClaim) GetCitations() []string {
+	if x != nil {
+		return x.Citations
+	}
+	return nil
+}
+
+type TriageHypothesis struct {
+	state               protoimpl.MessageState   `protogen:"open.v1"`
+	Id                  string                   `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Title               string                   `protobuf:"bytes,2,opt,name=title,proto3" json:"title,omitempty"`
+	Category            string                   `protobuf:"bytes,3,opt,name=category,proto3" json:"category,omitempty"`
+	Confidence          float64                  `protobuf:"fixed64,4,opt,name=confidence,proto3" json:"confidence,omitempty"`
+	Claims              []*TriageSupportingClaim `protobuf:"bytes,5,rep,name=claims,proto3" json:"claims,omitempty"`
+	EvidenceRefs        []string                 `protobuf:"bytes,6,rep,name=evidence_refs,json=evidenceRefs,proto3" json:"evidence_refs,omitempty"`
+	SuspectedChangeRef  string                   `protobuf:"bytes,7,opt,name=suspected_change_ref,json=suspectedChangeRef,proto3" json:"suspected_change_ref,omitempty"`
+	SuspectedWorkItemId string                   `protobuf:"bytes,8,opt,name=suspected_work_item_id,json=suspectedWorkItemId,proto3" json:"suspected_work_item_id,omitempty"`
+	SuspectedTaskId     string                   `protobuf:"bytes,9,opt,name=suspected_task_id,json=suspectedTaskId,proto3" json:"suspected_task_id,omitempty"`
+	SuspectedCommit     string                   `protobuf:"bytes,10,opt,name=suspected_commit,json=suspectedCommit,proto3" json:"suspected_commit,omitempty"`
+	Source              string                   `protobuf:"bytes,11,opt,name=source,proto3" json:"source,omitempty"` // rule | model
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *TriageHypothesis) Reset() {
+	*x = TriageHypothesis{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageHypothesis) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageHypothesis) ProtoMessage() {}
+
+func (x *TriageHypothesis) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageHypothesis.ProtoReflect.Descriptor instead.
+func (*TriageHypothesis) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *TriageHypothesis) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetConfidence() float64 {
+	if x != nil {
+		return x.Confidence
+	}
+	return 0
+}
+
+func (x *TriageHypothesis) GetClaims() []*TriageSupportingClaim {
+	if x != nil {
+		return x.Claims
+	}
+	return nil
+}
+
+func (x *TriageHypothesis) GetEvidenceRefs() []string {
+	if x != nil {
+		return x.EvidenceRefs
+	}
+	return nil
+}
+
+func (x *TriageHypothesis) GetSuspectedChangeRef() string {
+	if x != nil {
+		return x.SuspectedChangeRef
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetSuspectedWorkItemId() string {
+	if x != nil {
+		return x.SuspectedWorkItemId
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetSuspectedTaskId() string {
+	if x != nil {
+		return x.SuspectedTaskId
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetSuspectedCommit() string {
+	if x != nil {
+		return x.SuspectedCommit
+	}
+	return ""
+}
+
+func (x *TriageHypothesis) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
+}
+
+type TriageGroundingStats struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ClaimsChecked     int32                  `protobuf:"varint,1,opt,name=claims_checked,json=claimsChecked,proto3" json:"claims_checked,omitempty"`
+	ClaimsDropped     int32                  `protobuf:"varint,2,opt,name=claims_dropped,json=claimsDropped,proto3" json:"claims_dropped,omitempty"`
+	HypothesesDropped int32                  `protobuf:"varint,3,opt,name=hypotheses_dropped,json=hypothesesDropped,proto3" json:"hypotheses_dropped,omitempty"`
+	Dropped           []string               `protobuf:"bytes,4,rep,name=dropped,proto3" json:"dropped,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *TriageGroundingStats) Reset() {
+	*x = TriageGroundingStats{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TriageGroundingStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TriageGroundingStats) ProtoMessage() {}
+
+func (x *TriageGroundingStats) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TriageGroundingStats.ProtoReflect.Descriptor instead.
+func (*TriageGroundingStats) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TriageGroundingStats) GetClaimsChecked() int32 {
+	if x != nil {
+		return x.ClaimsChecked
+	}
+	return 0
+}
+
+func (x *TriageGroundingStats) GetClaimsDropped() int32 {
+	if x != nil {
+		return x.ClaimsDropped
+	}
+	return 0
+}
+
+func (x *TriageGroundingStats) GetHypothesesDropped() int32 {
+	if x != nil {
+		return x.HypothesesDropped
+	}
+	return 0
+}
+
+func (x *TriageGroundingStats) GetDropped() []string {
+	if x != nil {
+		return x.Dropped
+	}
+	return nil
+}
+
+type DeploymentTriageReport struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	ReportId            string                 `protobuf:"bytes,1,opt,name=report_id,json=reportId,proto3" json:"report_id,omitempty"`
+	Trigger             string                 `protobuf:"bytes,2,opt,name=trigger,proto3" json:"trigger,omitempty"`
+	ReleaseId           string                 `protobuf:"bytes,3,opt,name=release_id,json=releaseId,proto3" json:"release_id,omitempty"`
+	DeploymentId        string                 `protobuf:"bytes,4,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	Hypotheses          []*TriageHypothesis    `protobuf:"bytes,5,rep,name=hypotheses,proto3" json:"hypotheses,omitempty"`
+	RecommendedAction   string                 `protobuf:"bytes,6,opt,name=recommended_action,json=recommendedAction,proto3" json:"recommended_action,omitempty"` // rollback | hold | fix_forward | escalate
+	ActionRationale     string                 `protobuf:"bytes,7,opt,name=action_rationale,json=actionRationale,proto3" json:"action_rationale,omitempty"`
+	AllowedActions      []string               `protobuf:"bytes,8,rep,name=allowed_actions,json=allowedActions,proto3" json:"allowed_actions,omitempty"`
+	SuspectedChangeRef  string                 `protobuf:"bytes,9,opt,name=suspected_change_ref,json=suspectedChangeRef,proto3" json:"suspected_change_ref,omitempty"`
+	SuspectedWorkItemId string                 `protobuf:"bytes,10,opt,name=suspected_work_item_id,json=suspectedWorkItemId,proto3" json:"suspected_work_item_id,omitempty"`
+	SuspectedTaskId     string                 `protobuf:"bytes,11,opt,name=suspected_task_id,json=suspectedTaskId,proto3" json:"suspected_task_id,omitempty"`
+	SuspectedCommit     string                 `protobuf:"bytes,12,opt,name=suspected_commit,json=suspectedCommit,proto3" json:"suspected_commit,omitempty"`
+	DecidedBy           string                 `protobuf:"bytes,13,opt,name=decided_by,json=decidedBy,proto3" json:"decided_by,omitempty"` // rule | model
+	Summary             string                 `protobuf:"bytes,14,opt,name=summary,proto3" json:"summary,omitempty"`
+	Grounding           *TriageGroundingStats  `protobuf:"bytes,15,opt,name=grounding,proto3" json:"grounding,omitempty"`
+	Evidence            []*TriageEvidenceItem  `protobuf:"bytes,16,rep,name=evidence,proto3" json:"evidence,omitempty"`
+	Notes               []string               `protobuf:"bytes,17,rep,name=notes,proto3" json:"notes,omitempty"`
+	SideEffects         string                 `protobuf:"bytes,18,opt,name=side_effects,json=sideEffects,proto3" json:"side_effects,omitempty"` // always "none" (SE0)
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *DeploymentTriageReport) Reset() {
+	*x = DeploymentTriageReport{}
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeploymentTriageReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeploymentTriageReport) ProtoMessage() {}
+
+func (x *DeploymentTriageReport) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeploymentTriageReport.ProtoReflect.Descriptor instead.
+func (*DeploymentTriageReport) Descriptor() ([]byte, []int) {
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DeploymentTriageReport) GetReportId() string {
+	if x != nil {
+		return x.ReportId
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetTrigger() string {
+	if x != nil {
+		return x.Trigger
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetReleaseId() string {
+	if x != nil {
+		return x.ReleaseId
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetHypotheses() []*TriageHypothesis {
+	if x != nil {
+		return x.Hypotheses
+	}
+	return nil
+}
+
+func (x *DeploymentTriageReport) GetRecommendedAction() string {
+	if x != nil {
+		return x.RecommendedAction
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetActionRationale() string {
+	if x != nil {
+		return x.ActionRationale
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetAllowedActions() []string {
+	if x != nil {
+		return x.AllowedActions
+	}
+	return nil
+}
+
+func (x *DeploymentTriageReport) GetSuspectedChangeRef() string {
+	if x != nil {
+		return x.SuspectedChangeRef
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetSuspectedWorkItemId() string {
+	if x != nil {
+		return x.SuspectedWorkItemId
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetSuspectedTaskId() string {
+	if x != nil {
+		return x.SuspectedTaskId
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetSuspectedCommit() string {
+	if x != nil {
+		return x.SuspectedCommit
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetDecidedBy() string {
+	if x != nil {
+		return x.DecidedBy
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *DeploymentTriageReport) GetGrounding() *TriageGroundingStats {
+	if x != nil {
+		return x.Grounding
+	}
+	return nil
+}
+
+func (x *DeploymentTriageReport) GetEvidence() []*TriageEvidenceItem {
+	if x != nil {
+		return x.Evidence
+	}
+	return nil
+}
+
+func (x *DeploymentTriageReport) GetNotes() []string {
+	if x != nil {
+		return x.Notes
+	}
+	return nil
+}
+
+func (x *DeploymentTriageReport) GetSideEffects() string {
+	if x != nil {
+		return x.SideEffects
+	}
+	return ""
+}
+
 type AssessRiskRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Scope         *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
@@ -36,7 +1106,7 @@ type AssessRiskRequest struct {
 
 func (x *AssessRiskRequest) Reset() {
 	*x = AssessRiskRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[0]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -48,7 +1118,7 @@ func (x *AssessRiskRequest) String() string {
 func (*AssessRiskRequest) ProtoMessage() {}
 
 func (x *AssessRiskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[0]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61,7 +1131,7 @@ func (x *AssessRiskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssessRiskRequest.ProtoReflect.Descriptor instead.
 func (*AssessRiskRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{0}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *AssessRiskRequest) GetScope() *v1.TenantScope {
@@ -111,7 +1181,7 @@ type RiskAssessment struct {
 
 func (x *RiskAssessment) Reset() {
 	*x = RiskAssessment{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[1]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -123,7 +1193,7 @@ func (x *RiskAssessment) String() string {
 func (*RiskAssessment) ProtoMessage() {}
 
 func (x *RiskAssessment) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[1]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -136,7 +1206,7 @@ func (x *RiskAssessment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RiskAssessment.ProtoReflect.Descriptor instead.
 func (*RiskAssessment) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{1}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RiskAssessment) GetTier() v1.RiskTier {
@@ -180,7 +1250,7 @@ type ClarifyRequest struct {
 
 func (x *ClarifyRequest) Reset() {
 	*x = ClarifyRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[2]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -192,7 +1262,7 @@ func (x *ClarifyRequest) String() string {
 func (*ClarifyRequest) ProtoMessage() {}
 
 func (x *ClarifyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[2]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -205,7 +1275,7 @@ func (x *ClarifyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClarifyRequest.ProtoReflect.Descriptor instead.
 func (*ClarifyRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{2}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ClarifyRequest) GetScope() *v1.TenantScope {
@@ -254,7 +1324,7 @@ type QA struct {
 
 func (x *QA) Reset() {
 	*x = QA{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[3]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -266,7 +1336,7 @@ func (x *QA) String() string {
 func (*QA) ProtoMessage() {}
 
 func (x *QA) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[3]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -279,7 +1349,7 @@ func (x *QA) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QA.ProtoReflect.Descriptor instead.
 func (*QA) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{3}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *QA) GetQuestionId() string {
@@ -317,7 +1387,7 @@ type Question struct {
 
 func (x *Question) Reset() {
 	*x = Question{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[4]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -329,7 +1399,7 @@ func (x *Question) String() string {
 func (*Question) ProtoMessage() {}
 
 func (x *Question) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[4]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -342,7 +1412,7 @@ func (x *Question) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Question.ProtoReflect.Descriptor instead.
 func (*Question) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{4}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Question) GetQuestionId() string {
@@ -399,7 +1469,7 @@ type ClarifyResponse struct {
 
 func (x *ClarifyResponse) Reset() {
 	*x = ClarifyResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[5]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -411,7 +1481,7 @@ func (x *ClarifyResponse) String() string {
 func (*ClarifyResponse) ProtoMessage() {}
 
 func (x *ClarifyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[5]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -424,7 +1494,7 @@ func (x *ClarifyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClarifyResponse.ProtoReflect.Descriptor instead.
 func (*ClarifyResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{5}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ClarifyResponse) GetAmbiguityScore() float64 {
@@ -470,7 +1540,7 @@ type DiscoverRequest struct {
 
 func (x *DiscoverRequest) Reset() {
 	*x = DiscoverRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[6]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -482,7 +1552,7 @@ func (x *DiscoverRequest) String() string {
 func (*DiscoverRequest) ProtoMessage() {}
 
 func (x *DiscoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[6]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -495,7 +1565,7 @@ func (x *DiscoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoverRequest.ProtoReflect.Descriptor instead.
 func (*DiscoverRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{6}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DiscoverRequest) GetScope() *v1.TenantScope {
@@ -546,7 +1616,7 @@ type DiscoveryBrief struct {
 
 func (x *DiscoveryBrief) Reset() {
 	*x = DiscoveryBrief{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[7]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -558,7 +1628,7 @@ func (x *DiscoveryBrief) String() string {
 func (*DiscoveryBrief) ProtoMessage() {}
 
 func (x *DiscoveryBrief) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[7]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -571,7 +1641,7 @@ func (x *DiscoveryBrief) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryBrief.ProtoReflect.Descriptor instead.
 func (*DiscoveryBrief) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{7}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DiscoveryBrief) GetBrief() *structpb.Struct {
@@ -622,7 +1692,7 @@ type DraftSpecRequest struct {
 
 func (x *DraftSpecRequest) Reset() {
 	*x = DraftSpecRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[8]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -634,7 +1704,7 @@ func (x *DraftSpecRequest) String() string {
 func (*DraftSpecRequest) ProtoMessage() {}
 
 func (x *DraftSpecRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[8]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -647,7 +1717,7 @@ func (x *DraftSpecRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DraftSpecRequest.ProtoReflect.Descriptor instead.
 func (*DraftSpecRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{8}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *DraftSpecRequest) GetScope() *v1.TenantScope {
@@ -701,7 +1771,7 @@ type SpecDraft struct {
 
 func (x *SpecDraft) Reset() {
 	*x = SpecDraft{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[9]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -713,7 +1783,7 @@ func (x *SpecDraft) String() string {
 func (*SpecDraft) ProtoMessage() {}
 
 func (x *SpecDraft) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[9]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -726,7 +1796,7 @@ func (x *SpecDraft) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SpecDraft.ProtoReflect.Descriptor instead.
 func (*SpecDraft) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{9}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *SpecDraft) GetGoal() string {
@@ -800,7 +1870,7 @@ type Requirement struct {
 
 func (x *Requirement) Reset() {
 	*x = Requirement{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[10]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +1882,7 @@ func (x *Requirement) String() string {
 func (*Requirement) ProtoMessage() {}
 
 func (x *Requirement) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[10]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +1895,7 @@ func (x *Requirement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Requirement.ProtoReflect.Descriptor instead.
 func (*Requirement) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{10}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Requirement) GetId() string {
@@ -884,7 +1954,7 @@ type PlanWorkRequest struct {
 
 func (x *PlanWorkRequest) Reset() {
 	*x = PlanWorkRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[11]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -896,7 +1966,7 @@ func (x *PlanWorkRequest) String() string {
 func (*PlanWorkRequest) ProtoMessage() {}
 
 func (x *PlanWorkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[11]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -909,7 +1979,7 @@ func (x *PlanWorkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlanWorkRequest.ProtoReflect.Descriptor instead.
 func (*PlanWorkRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{11}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *PlanWorkRequest) GetScope() *v1.TenantScope {
@@ -971,7 +2041,7 @@ type PlannedTask struct {
 
 func (x *PlannedTask) Reset() {
 	*x = PlannedTask{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[12]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -983,7 +2053,7 @@ func (x *PlannedTask) String() string {
 func (*PlannedTask) ProtoMessage() {}
 
 func (x *PlannedTask) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[12]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -996,7 +2066,7 @@ func (x *PlannedTask) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlannedTask.ProtoReflect.Descriptor instead.
 func (*PlannedTask) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{12}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *PlannedTask) GetId() string {
@@ -1074,7 +2144,7 @@ type WorkPlan struct {
 
 func (x *WorkPlan) Reset() {
 	*x = WorkPlan{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[13]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1086,7 +2156,7 @@ func (x *WorkPlan) String() string {
 func (*WorkPlan) ProtoMessage() {}
 
 func (x *WorkPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[13]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1099,7 +2169,7 @@ func (x *WorkPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkPlan.ProtoReflect.Descriptor instead.
 func (*WorkPlan) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{13}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WorkPlan) GetTasks() []*PlannedTask {
@@ -1141,7 +2211,7 @@ type ReplaySpecRequest struct {
 
 func (x *ReplaySpecRequest) Reset() {
 	*x = ReplaySpecRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[14]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +2223,7 @@ func (x *ReplaySpecRequest) String() string {
 func (*ReplaySpecRequest) ProtoMessage() {}
 
 func (x *ReplaySpecRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[14]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +2236,7 @@ func (x *ReplaySpecRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplaySpecRequest.ProtoReflect.Descriptor instead.
 func (*ReplaySpecRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{14}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ReplaySpecRequest) GetScope() *v1.TenantScope {
@@ -1200,7 +2270,7 @@ type ReplayResult struct {
 
 func (x *ReplayResult) Reset() {
 	*x = ReplayResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[15]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1212,7 +2282,7 @@ func (x *ReplayResult) String() string {
 func (*ReplayResult) ProtoMessage() {}
 
 func (x *ReplayResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[15]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1225,7 +2295,7 @@ func (x *ReplayResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReplayResult.ProtoReflect.Descriptor instead.
 func (*ReplayResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{15}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ReplayResult) GetScore() float64 {
@@ -1261,7 +2331,7 @@ type IncidentSignal struct {
 
 func (x *IncidentSignal) Reset() {
 	*x = IncidentSignal{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[16]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1273,7 +2343,7 @@ func (x *IncidentSignal) String() string {
 func (*IncidentSignal) ProtoMessage() {}
 
 func (x *IncidentSignal) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[16]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1286,7 +2356,7 @@ func (x *IncidentSignal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncidentSignal.ProtoReflect.Descriptor instead.
 func (*IncidentSignal) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{16}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *IncidentSignal) GetName() string {
@@ -1360,7 +2430,7 @@ type IncidentChange struct {
 
 func (x *IncidentChange) Reset() {
 	*x = IncidentChange{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[17]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1372,7 +2442,7 @@ func (x *IncidentChange) String() string {
 func (*IncidentChange) ProtoMessage() {}
 
 func (x *IncidentChange) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[17]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1385,7 +2455,7 @@ func (x *IncidentChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncidentChange.ProtoReflect.Descriptor instead.
 func (*IncidentChange) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{17}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *IncidentChange) GetRef() string {
@@ -1448,7 +2518,7 @@ type RcaEvidenceRef struct {
 
 func (x *RcaEvidenceRef) Reset() {
 	*x = RcaEvidenceRef{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[18]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1460,7 +2530,7 @@ func (x *RcaEvidenceRef) String() string {
 func (*RcaEvidenceRef) ProtoMessage() {}
 
 func (x *RcaEvidenceRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[18]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1473,7 +2543,7 @@ func (x *RcaEvidenceRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RcaEvidenceRef.ProtoReflect.Descriptor instead.
 func (*RcaEvidenceRef) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{18}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *RcaEvidenceRef) GetKind() string {
@@ -1512,7 +2582,7 @@ type DeterministicRca struct {
 
 func (x *DeterministicRca) Reset() {
 	*x = DeterministicRca{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[19]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1524,7 +2594,7 @@ func (x *DeterministicRca) String() string {
 func (*DeterministicRca) ProtoMessage() {}
 
 func (x *DeterministicRca) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[19]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1537,7 +2607,7 @@ func (x *DeterministicRca) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeterministicRca.ProtoReflect.Descriptor instead.
 func (*DeterministicRca) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{19}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DeterministicRca) GetSuspectedCause() string {
@@ -1608,7 +2678,7 @@ type AnalyzeIncidentRequest struct {
 
 func (x *AnalyzeIncidentRequest) Reset() {
 	*x = AnalyzeIncidentRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[20]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1620,7 +2690,7 @@ func (x *AnalyzeIncidentRequest) String() string {
 func (*AnalyzeIncidentRequest) ProtoMessage() {}
 
 func (x *AnalyzeIncidentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[20]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1633,7 +2703,7 @@ func (x *AnalyzeIncidentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AnalyzeIncidentRequest.ProtoReflect.Descriptor instead.
 func (*AnalyzeIncidentRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{20}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *AnalyzeIncidentRequest) GetScope() *v1.TenantScope {
@@ -1728,7 +2798,7 @@ type IncidentHypothesis struct {
 
 func (x *IncidentHypothesis) Reset() {
 	*x = IncidentHypothesis{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[21]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1740,7 +2810,7 @@ func (x *IncidentHypothesis) String() string {
 func (*IncidentHypothesis) ProtoMessage() {}
 
 func (x *IncidentHypothesis) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[21]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1753,7 +2823,7 @@ func (x *IncidentHypothesis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncidentHypothesis.ProtoReflect.Descriptor instead.
 func (*IncidentHypothesis) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{21}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *IncidentHypothesis) GetId() string {
@@ -1819,7 +2889,7 @@ type IncidentAnalysis struct {
 
 func (x *IncidentAnalysis) Reset() {
 	*x = IncidentAnalysis{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[22]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1831,7 +2901,7 @@ func (x *IncidentAnalysis) String() string {
 func (*IncidentAnalysis) ProtoMessage() {}
 
 func (x *IncidentAnalysis) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[22]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1844,7 +2914,7 @@ func (x *IncidentAnalysis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IncidentAnalysis.ProtoReflect.Descriptor instead.
 func (*IncidentAnalysis) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{22}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *IncidentAnalysis) GetHypotheses() []*IncidentHypothesis {
@@ -1908,7 +2978,7 @@ type DecomposeBacklogRequest struct {
 
 func (x *DecomposeBacklogRequest) Reset() {
 	*x = DecomposeBacklogRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[23]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1920,7 +2990,7 @@ func (x *DecomposeBacklogRequest) String() string {
 func (*DecomposeBacklogRequest) ProtoMessage() {}
 
 func (x *DecomposeBacklogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[23]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1933,7 +3003,7 @@ func (x *DecomposeBacklogRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DecomposeBacklogRequest.ProtoReflect.Descriptor instead.
 func (*DecomposeBacklogRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{23}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *DecomposeBacklogRequest) GetScope() *v1.TenantScope {
@@ -2016,7 +3086,7 @@ type BacklogProposal struct {
 
 func (x *BacklogProposal) Reset() {
 	*x = BacklogProposal{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[24]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2028,7 +3098,7 @@ func (x *BacklogProposal) String() string {
 func (*BacklogProposal) ProtoMessage() {}
 
 func (x *BacklogProposal) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[24]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2041,7 +3111,7 @@ func (x *BacklogProposal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogProposal.ProtoReflect.Descriptor instead.
 func (*BacklogProposal) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{24}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *BacklogProposal) GetRef() string {
@@ -2119,7 +3189,7 @@ type BacklogDecomposition struct {
 
 func (x *BacklogDecomposition) Reset() {
 	*x = BacklogDecomposition{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[25]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2131,7 +3201,7 @@ func (x *BacklogDecomposition) String() string {
 func (*BacklogDecomposition) ProtoMessage() {}
 
 func (x *BacklogDecomposition) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[25]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2144,7 +3214,7 @@ func (x *BacklogDecomposition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BacklogDecomposition.ProtoReflect.Descriptor instead.
 func (*BacklogDecomposition) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{25}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *BacklogDecomposition) GetItems() []*BacklogProposal {
@@ -2191,7 +3261,7 @@ type RunGraphRequest struct {
 
 func (x *RunGraphRequest) Reset() {
 	*x = RunGraphRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[26]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2203,7 +3273,7 @@ func (x *RunGraphRequest) String() string {
 func (*RunGraphRequest) ProtoMessage() {}
 
 func (x *RunGraphRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[26]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2216,7 +3286,7 @@ func (x *RunGraphRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunGraphRequest.ProtoReflect.Descriptor instead.
 func (*RunGraphRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{26}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RunGraphRequest) GetScope() *v1.TenantScope {
@@ -2285,7 +3355,7 @@ type GraphRunRef struct {
 
 func (x *GraphRunRef) Reset() {
 	*x = GraphRunRef{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[27]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2297,7 +3367,7 @@ func (x *GraphRunRef) String() string {
 func (*GraphRunRef) ProtoMessage() {}
 
 func (x *GraphRunRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[27]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2310,7 +3380,7 @@ func (x *GraphRunRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphRunRef.ProtoReflect.Descriptor instead.
 func (*GraphRunRef) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{27}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GraphRunRef) GetTenantId() string {
@@ -2337,7 +3407,7 @@ type ResumeGraphRequest struct {
 
 func (x *ResumeGraphRequest) Reset() {
 	*x = ResumeGraphRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[28]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2349,7 +3419,7 @@ func (x *ResumeGraphRequest) String() string {
 func (*ResumeGraphRequest) ProtoMessage() {}
 
 func (x *ResumeGraphRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[28]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2362,7 +3432,7 @@ func (x *ResumeGraphRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResumeGraphRequest.ProtoReflect.Descriptor instead.
 func (*ResumeGraphRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{28}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ResumeGraphRequest) GetRef() *GraphRunRef {
@@ -2400,7 +3470,7 @@ type GraphNodeResult struct {
 
 func (x *GraphNodeResult) Reset() {
 	*x = GraphNodeResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[29]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2412,7 +3482,7 @@ func (x *GraphNodeResult) String() string {
 func (*GraphNodeResult) ProtoMessage() {}
 
 func (x *GraphNodeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[29]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2425,7 +3495,7 @@ func (x *GraphNodeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphNodeResult.ProtoReflect.Descriptor instead.
 func (*GraphNodeResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{29}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *GraphNodeResult) GetTaskId() string {
@@ -2503,7 +3573,7 @@ type GraphRun struct {
 
 func (x *GraphRun) Reset() {
 	*x = GraphRun{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[30]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2515,7 +3585,7 @@ func (x *GraphRun) String() string {
 func (*GraphRun) ProtoMessage() {}
 
 func (x *GraphRun) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[30]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2528,7 +3598,7 @@ func (x *GraphRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphRun.ProtoReflect.Descriptor instead.
 func (*GraphRun) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{30}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *GraphRun) GetThreadId() string {
@@ -2571,7 +3641,7 @@ type WorkingCheckpointRequest struct {
 
 func (x *WorkingCheckpointRequest) Reset() {
 	*x = WorkingCheckpointRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[31]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2583,7 +3653,7 @@ func (x *WorkingCheckpointRequest) String() string {
 func (*WorkingCheckpointRequest) ProtoMessage() {}
 
 func (x *WorkingCheckpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[31]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2596,7 +3666,7 @@ func (x *WorkingCheckpointRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkingCheckpointRequest.ProtoReflect.Descriptor instead.
 func (*WorkingCheckpointRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{31}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *WorkingCheckpointRequest) GetScope() *v1.TenantScope {
@@ -2638,7 +3708,7 @@ type WorkingRestoreRequest struct {
 
 func (x *WorkingRestoreRequest) Reset() {
 	*x = WorkingRestoreRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[32]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2650,7 +3720,7 @@ func (x *WorkingRestoreRequest) String() string {
 func (*WorkingRestoreRequest) ProtoMessage() {}
 
 func (x *WorkingRestoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[32]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2663,7 +3733,7 @@ func (x *WorkingRestoreRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkingRestoreRequest.ProtoReflect.Descriptor instead.
 func (*WorkingRestoreRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{32}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *WorkingRestoreRequest) GetScope() *v1.TenantScope {
@@ -2704,7 +3774,7 @@ type WorkingCheckpoint struct {
 
 func (x *WorkingCheckpoint) Reset() {
 	*x = WorkingCheckpoint{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[33]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2716,7 +3786,7 @@ func (x *WorkingCheckpoint) String() string {
 func (*WorkingCheckpoint) ProtoMessage() {}
 
 func (x *WorkingCheckpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[33]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2729,7 +3799,7 @@ func (x *WorkingCheckpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkingCheckpoint.ProtoReflect.Descriptor instead.
 func (*WorkingCheckpoint) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{33}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *WorkingCheckpoint) GetFound() bool {
@@ -2807,7 +3877,7 @@ type SourceChangedRequest struct {
 
 func (x *SourceChangedRequest) Reset() {
 	*x = SourceChangedRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[34]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2819,7 +3889,7 @@ func (x *SourceChangedRequest) String() string {
 func (*SourceChangedRequest) ProtoMessage() {}
 
 func (x *SourceChangedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[34]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2832,7 +3902,7 @@ func (x *SourceChangedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceChangedRequest.ProtoReflect.Descriptor instead.
 func (*SourceChangedRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{34}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *SourceChangedRequest) GetScope() *v1.TenantScope {
@@ -2875,7 +3945,7 @@ type SourceChangedResponse struct {
 
 func (x *SourceChangedResponse) Reset() {
 	*x = SourceChangedResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[35]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2887,7 +3957,7 @@ func (x *SourceChangedResponse) String() string {
 func (*SourceChangedResponse) ProtoMessage() {}
 
 func (x *SourceChangedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[35]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2900,7 +3970,7 @@ func (x *SourceChangedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceChangedResponse.ProtoReflect.Descriptor instead.
 func (*SourceChangedResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{35}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *SourceChangedResponse) GetChecked() int32 {
@@ -2955,7 +4025,7 @@ type MemoryUnit struct {
 
 func (x *MemoryUnit) Reset() {
 	*x = MemoryUnit{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[36]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2967,7 +4037,7 @@ func (x *MemoryUnit) String() string {
 func (*MemoryUnit) ProtoMessage() {}
 
 func (x *MemoryUnit) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[36]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2980,7 +4050,7 @@ func (x *MemoryUnit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryUnit.ProtoReflect.Descriptor instead.
 func (*MemoryUnit) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{36}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *MemoryUnit) GetMemoryId() string {
@@ -3107,7 +4177,7 @@ type MemoryWriteRequest struct {
 
 func (x *MemoryWriteRequest) Reset() {
 	*x = MemoryWriteRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[37]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3119,7 +4189,7 @@ func (x *MemoryWriteRequest) String() string {
 func (*MemoryWriteRequest) ProtoMessage() {}
 
 func (x *MemoryWriteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[37]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3132,7 +4202,7 @@ func (x *MemoryWriteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryWriteRequest.ProtoReflect.Descriptor instead.
 func (*MemoryWriteRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{37}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *MemoryWriteRequest) GetScope() *v1.TenantScope {
@@ -3178,7 +4248,7 @@ type RetrieveRequest struct {
 
 func (x *RetrieveRequest) Reset() {
 	*x = RetrieveRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[38]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3190,7 +4260,7 @@ func (x *RetrieveRequest) String() string {
 func (*RetrieveRequest) ProtoMessage() {}
 
 func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[38]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3203,7 +4273,7 @@ func (x *RetrieveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveRequest.ProtoReflect.Descriptor instead.
 func (*RetrieveRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{38}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RetrieveRequest) GetScope() *v1.TenantScope {
@@ -3267,7 +4337,7 @@ type RetrievedMemory struct {
 
 func (x *RetrievedMemory) Reset() {
 	*x = RetrievedMemory{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[39]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3279,7 +4349,7 @@ func (x *RetrievedMemory) String() string {
 func (*RetrievedMemory) ProtoMessage() {}
 
 func (x *RetrievedMemory) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[39]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3292,7 +4362,7 @@ func (x *RetrievedMemory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrievedMemory.ProtoReflect.Descriptor instead.
 func (*RetrievedMemory) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{39}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *RetrievedMemory) GetMemory() *MemoryUnit {
@@ -3335,7 +4405,7 @@ type RetrieveResponse struct {
 
 func (x *RetrieveResponse) Reset() {
 	*x = RetrieveResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[40]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3347,7 +4417,7 @@ func (x *RetrieveResponse) String() string {
 func (*RetrieveResponse) ProtoMessage() {}
 
 func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[40]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3360,7 +4430,7 @@ func (x *RetrieveResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetrieveResponse.ProtoReflect.Descriptor instead.
 func (*RetrieveResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{40}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *RetrieveResponse) GetItems() []*RetrievedMemory {
@@ -3404,7 +4474,7 @@ type TransitionRequest struct {
 
 func (x *TransitionRequest) Reset() {
 	*x = TransitionRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[41]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3416,7 +4486,7 @@ func (x *TransitionRequest) String() string {
 func (*TransitionRequest) ProtoMessage() {}
 
 func (x *TransitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[41]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3429,7 +4499,7 @@ func (x *TransitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransitionRequest.ProtoReflect.Descriptor instead.
 func (*TransitionRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{41}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *TransitionRequest) GetScope() *v1.TenantScope {
@@ -3479,7 +4549,7 @@ type ForgetRequest struct {
 
 func (x *ForgetRequest) Reset() {
 	*x = ForgetRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[42]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3491,7 +4561,7 @@ func (x *ForgetRequest) String() string {
 func (*ForgetRequest) ProtoMessage() {}
 
 func (x *ForgetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[42]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3504,7 +4574,7 @@ func (x *ForgetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForgetRequest.ProtoReflect.Descriptor instead.
 func (*ForgetRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{42}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ForgetRequest) GetScope() *v1.TenantScope {
@@ -3545,7 +4615,7 @@ type ForgetResponse struct {
 
 func (x *ForgetResponse) Reset() {
 	*x = ForgetResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[43]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3557,7 +4627,7 @@ func (x *ForgetResponse) String() string {
 func (*ForgetResponse) ProtoMessage() {}
 
 func (x *ForgetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[43]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3570,7 +4640,7 @@ func (x *ForgetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ForgetResponse.ProtoReflect.Descriptor instead.
 func (*ForgetResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{43}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ForgetResponse) GetAffected() int32 {
@@ -3597,7 +4667,7 @@ type MemoryRef struct {
 
 func (x *MemoryRef) Reset() {
 	*x = MemoryRef{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[44]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3609,7 +4679,7 @@ func (x *MemoryRef) String() string {
 func (*MemoryRef) ProtoMessage() {}
 
 func (x *MemoryRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[44]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3622,7 +4692,7 @@ func (x *MemoryRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MemoryRef.ProtoReflect.Descriptor instead.
 func (*MemoryRef) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{44}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *MemoryRef) GetScope() *v1.TenantScope {
@@ -3651,7 +4721,7 @@ type FeedbackRequest struct {
 
 func (x *FeedbackRequest) Reset() {
 	*x = FeedbackRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[45]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3663,7 +4733,7 @@ func (x *FeedbackRequest) String() string {
 func (*FeedbackRequest) ProtoMessage() {}
 
 func (x *FeedbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[45]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3676,7 +4746,7 @@ func (x *FeedbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FeedbackRequest.ProtoReflect.Descriptor instead.
 func (*FeedbackRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{45}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *FeedbackRequest) GetScope() *v1.TenantScope {
@@ -3720,7 +4790,7 @@ type CaptureRequest struct {
 
 func (x *CaptureRequest) Reset() {
 	*x = CaptureRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[46]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3732,7 +4802,7 @@ func (x *CaptureRequest) String() string {
 func (*CaptureRequest) ProtoMessage() {}
 
 func (x *CaptureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[46]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3745,7 +4815,7 @@ func (x *CaptureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureRequest.ProtoReflect.Descriptor instead.
 func (*CaptureRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{46}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *CaptureRequest) GetScope() *v1.TenantScope {
@@ -3792,7 +4862,7 @@ type CaptureResponse struct {
 
 func (x *CaptureResponse) Reset() {
 	*x = CaptureResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[47]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3804,7 +4874,7 @@ func (x *CaptureResponse) String() string {
 func (*CaptureResponse) ProtoMessage() {}
 
 func (x *CaptureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[47]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3817,7 +4887,7 @@ func (x *CaptureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CaptureResponse.ProtoReflect.Descriptor instead.
 func (*CaptureResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{47}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *CaptureResponse) GetCandidateIds() []string {
@@ -3837,7 +4907,7 @@ type ConsolidateRequest struct {
 
 func (x *ConsolidateRequest) Reset() {
 	*x = ConsolidateRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[48]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3849,7 +4919,7 @@ func (x *ConsolidateRequest) String() string {
 func (*ConsolidateRequest) ProtoMessage() {}
 
 func (x *ConsolidateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[48]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3862,7 +4932,7 @@ func (x *ConsolidateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsolidateRequest.ProtoReflect.Descriptor instead.
 func (*ConsolidateRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{48}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ConsolidateRequest) GetScope() *v1.TenantScope {
@@ -3890,7 +4960,7 @@ type ConsolidateResponse struct {
 
 func (x *ConsolidateResponse) Reset() {
 	*x = ConsolidateResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[49]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3902,7 +4972,7 @@ func (x *ConsolidateResponse) String() string {
 func (*ConsolidateResponse) ProtoMessage() {}
 
 func (x *ConsolidateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[49]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3915,7 +4985,7 @@ func (x *ConsolidateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConsolidateResponse.ProtoReflect.Descriptor instead.
 func (*ConsolidateResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{49}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ConsolidateResponse) GetJobId() string {
@@ -3948,15 +5018,18 @@ type AssembleRequest struct {
 	TouchedPaths        []string               `protobuf:"bytes,5,rep,name=touched_paths,json=touchedPaths,proto3" json:"touched_paths,omitempty"`
 	// Tool results of the run so far (harness state). The newest stay verbatim; older / cold ones are merged into ONE
 	// digest entry (source refs kept in the fidelity ledger). Content is DATA (framed untrusted), never instructions.
-	ToolResults   []*ContextToolResult `protobuf:"bytes,6,rep,name=tool_results,json=toolResults,proto3" json:"tool_results,omitempty"`
-	CurrentTurn   int32                `protobuf:"varint,7,opt,name=current_turn,json=currentTurn,proto3" json:"current_turn,omitempty"` // 0 = the max turn of tool_results
+	ToolResults []*ContextToolResult `protobuf:"bytes,6,rep,name=tool_results,json=toolResults,proto3" json:"tool_results,omitempty"`
+	CurrentTurn int32                `protobuf:"varint,7,opt,name=current_turn,json=currentTurn,proto3" json:"current_turn,omitempty"` // 0 = the max turn of tool_results
+	// Overrides the memory source's retrieval query (default: derived from the contract goal). The harness sets the
+	// failure signature when it assembles failure context so failure-specific memories are retrieved. Empty ⇒ default.
+	MemoryQuery   string `protobuf:"bytes,8,opt,name=memory_query,json=memoryQuery,proto3" json:"memory_query,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AssembleRequest) Reset() {
 	*x = AssembleRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[50]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3968,7 +5041,7 @@ func (x *AssembleRequest) String() string {
 func (*AssembleRequest) ProtoMessage() {}
 
 func (x *AssembleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[50]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3981,7 +5054,7 @@ func (x *AssembleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AssembleRequest.ProtoReflect.Descriptor instead.
 func (*AssembleRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{50}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *AssembleRequest) GetContract() *v1.TaskContract {
@@ -4033,6 +5106,13 @@ func (x *AssembleRequest) GetCurrentTurn() int32 {
 	return 0
 }
 
+func (x *AssembleRequest) GetMemoryQuery() string {
+	if x != nil {
+		return x.MemoryQuery
+	}
+	return ""
+}
+
 type ContextToolResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	CallId        string                 `protobuf:"bytes,1,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
@@ -4048,7 +5128,7 @@ type ContextToolResult struct {
 
 func (x *ContextToolResult) Reset() {
 	*x = ContextToolResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[51]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4060,7 +5140,7 @@ func (x *ContextToolResult) String() string {
 func (*ContextToolResult) ProtoMessage() {}
 
 func (x *ContextToolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[51]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4073,7 +5153,7 @@ func (x *ContextToolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextToolResult.ProtoReflect.Descriptor instead.
 func (*ContextToolResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{51}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *ContextToolResult) GetCallId() string {
@@ -4138,7 +5218,7 @@ type ContextSlot struct {
 
 func (x *ContextSlot) Reset() {
 	*x = ContextSlot{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[52]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4150,7 +5230,7 @@ func (x *ContextSlot) String() string {
 func (*ContextSlot) ProtoMessage() {}
 
 func (x *ContextSlot) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[52]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4163,7 +5243,7 @@ func (x *ContextSlot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextSlot.ProtoReflect.Descriptor instead.
 func (*ContextSlot) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{52}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ContextSlot) GetName() string {
@@ -4216,7 +5296,7 @@ type ContextPackage struct {
 
 func (x *ContextPackage) Reset() {
 	*x = ContextPackage{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[53]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4228,7 +5308,7 @@ func (x *ContextPackage) String() string {
 func (*ContextPackage) ProtoMessage() {}
 
 func (x *ContextPackage) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[53]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4241,7 +5321,7 @@ func (x *ContextPackage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContextPackage.ProtoReflect.Descriptor instead.
 func (*ContextPackage) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{53}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *ContextPackage) GetPackageId() string {
@@ -4305,7 +5385,7 @@ type IndexRequest struct {
 
 func (x *IndexRequest) Reset() {
 	*x = IndexRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[54]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4317,7 +5397,7 @@ func (x *IndexRequest) String() string {
 func (*IndexRequest) ProtoMessage() {}
 
 func (x *IndexRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[54]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4330,7 +5410,7 @@ func (x *IndexRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexRequest.ProtoReflect.Descriptor instead.
 func (*IndexRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{54}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *IndexRequest) GetScope() *v1.TenantScope {
@@ -4374,7 +5454,7 @@ type IndexResult struct {
 
 func (x *IndexResult) Reset() {
 	*x = IndexResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[55]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4386,7 +5466,7 @@ func (x *IndexResult) String() string {
 func (*IndexResult) ProtoMessage() {}
 
 func (x *IndexResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[55]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4399,7 +5479,7 @@ func (x *IndexResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IndexResult.ProtoReflect.Descriptor instead.
 func (*IndexResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{55}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *IndexResult) GetFiles() int32 {
@@ -4450,7 +5530,7 @@ type ImpactRequest struct {
 
 func (x *ImpactRequest) Reset() {
 	*x = ImpactRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[56]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4462,7 +5542,7 @@ func (x *ImpactRequest) String() string {
 func (*ImpactRequest) ProtoMessage() {}
 
 func (x *ImpactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[56]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4475,7 +5555,7 @@ func (x *ImpactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImpactRequest.ProtoReflect.Descriptor instead.
 func (*ImpactRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{56}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *ImpactRequest) GetScope() *v1.TenantScope {
@@ -4522,7 +5602,7 @@ type ImpactResult struct {
 
 func (x *ImpactResult) Reset() {
 	*x = ImpactResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[57]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4534,7 +5614,7 @@ func (x *ImpactResult) String() string {
 func (*ImpactResult) ProtoMessage() {}
 
 func (x *ImpactResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[57]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4547,7 +5627,7 @@ func (x *ImpactResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImpactResult.ProtoReflect.Descriptor instead.
 func (*ImpactResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{57}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ImpactResult) GetNodes() []*structpb.Struct {
@@ -4568,7 +5648,7 @@ type TraceRequest struct {
 
 func (x *TraceRequest) Reset() {
 	*x = TraceRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[58]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4580,7 +5660,7 @@ func (x *TraceRequest) String() string {
 func (*TraceRequest) ProtoMessage() {}
 
 func (x *TraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[58]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4593,7 +5673,7 @@ func (x *TraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceRequest.ProtoReflect.Descriptor instead.
 func (*TraceRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{58}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *TraceRequest) GetScope() *v1.TenantScope {
@@ -4629,7 +5709,7 @@ type SymbolRequest struct {
 
 func (x *SymbolRequest) Reset() {
 	*x = SymbolRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[59]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4641,7 +5721,7 @@ func (x *SymbolRequest) String() string {
 func (*SymbolRequest) ProtoMessage() {}
 
 func (x *SymbolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[59]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4654,7 +5734,7 @@ func (x *SymbolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SymbolRequest.ProtoReflect.Descriptor instead.
 func (*SymbolRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{59}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *SymbolRequest) GetScope() *v1.TenantScope {
@@ -4696,7 +5776,7 @@ type SymbolResult struct {
 
 func (x *SymbolResult) Reset() {
 	*x = SymbolResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[60]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4708,7 +5788,7 @@ func (x *SymbolResult) String() string {
 func (*SymbolResult) ProtoMessage() {}
 
 func (x *SymbolResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[60]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4721,7 +5801,7 @@ func (x *SymbolResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SymbolResult.ProtoReflect.Descriptor instead.
 func (*SymbolResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{60}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *SymbolResult) GetExists() bool {
@@ -4757,7 +5837,7 @@ type SearchRequest struct {
 
 func (x *SearchRequest) Reset() {
 	*x = SearchRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[61]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4769,7 +5849,7 @@ func (x *SearchRequest) String() string {
 func (*SearchRequest) ProtoMessage() {}
 
 func (x *SearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[61]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4782,7 +5862,7 @@ func (x *SearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRequest.ProtoReflect.Descriptor instead.
 func (*SearchRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{61}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *SearchRequest) GetScope() *v1.TenantScope {
@@ -4822,7 +5902,7 @@ type SearchResult struct {
 
 func (x *SearchResult) Reset() {
 	*x = SearchResult{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[62]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4834,7 +5914,7 @@ func (x *SearchResult) String() string {
 func (*SearchResult) ProtoMessage() {}
 
 func (x *SearchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[62]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4847,7 +5927,7 @@ func (x *SearchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResult.ProtoReflect.Descriptor instead.
 func (*SearchResult) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{62}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *SearchResult) GetHits() []*structpb.Struct {
@@ -4873,7 +5953,7 @@ type AttributionRequest struct {
 
 func (x *AttributionRequest) Reset() {
 	*x = AttributionRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[63]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4885,7 +5965,7 @@ func (x *AttributionRequest) String() string {
 func (*AttributionRequest) ProtoMessage() {}
 
 func (x *AttributionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[63]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4898,7 +5978,7 @@ func (x *AttributionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttributionRequest.ProtoReflect.Descriptor instead.
 func (*AttributionRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{63}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *AttributionRequest) GetContract() *v1.TaskContract {
@@ -4977,7 +6057,7 @@ type Attribution struct {
 
 func (x *Attribution) Reset() {
 	*x = Attribution{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[64]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4989,7 +6069,7 @@ func (x *Attribution) String() string {
 func (*Attribution) ProtoMessage() {}
 
 func (x *Attribution) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[64]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5002,7 +6082,7 @@ func (x *Attribution) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attribution.ProtoReflect.Descriptor instead.
 func (*Attribution) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{64}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *Attribution) GetAttributionId() string {
@@ -5104,7 +6184,7 @@ type BenchmarkRequest struct {
 
 func (x *BenchmarkRequest) Reset() {
 	*x = BenchmarkRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[65]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5116,7 +6196,7 @@ func (x *BenchmarkRequest) String() string {
 func (*BenchmarkRequest) ProtoMessage() {}
 
 func (x *BenchmarkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[65]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5129,7 +6209,7 @@ func (x *BenchmarkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BenchmarkRequest.ProtoReflect.Descriptor instead.
 func (*BenchmarkRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{65}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *BenchmarkRequest) GetConfig() string {
@@ -5185,7 +6265,7 @@ type BenchmarkReport struct {
 
 func (x *BenchmarkReport) Reset() {
 	*x = BenchmarkReport{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[66]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5197,7 +6277,7 @@ func (x *BenchmarkReport) String() string {
 func (*BenchmarkReport) ProtoMessage() {}
 
 func (x *BenchmarkReport) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[66]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5210,7 +6290,7 @@ func (x *BenchmarkReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BenchmarkReport.ProtoReflect.Descriptor instead.
 func (*BenchmarkReport) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{66}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *BenchmarkReport) GetReportId() string {
@@ -5245,7 +6325,7 @@ type ListBenchmarkReportsRequest struct {
 
 func (x *ListBenchmarkReportsRequest) Reset() {
 	*x = ListBenchmarkReportsRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[67]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5257,7 +6337,7 @@ func (x *ListBenchmarkReportsRequest) String() string {
 func (*ListBenchmarkReportsRequest) ProtoMessage() {}
 
 func (x *ListBenchmarkReportsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[67]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5270,7 +6350,7 @@ func (x *ListBenchmarkReportsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBenchmarkReportsRequest.ProtoReflect.Descriptor instead.
 func (*ListBenchmarkReportsRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{67}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ListBenchmarkReportsRequest) GetConfig() string {
@@ -5312,7 +6392,7 @@ type BenchmarkReportSummary struct {
 
 func (x *BenchmarkReportSummary) Reset() {
 	*x = BenchmarkReportSummary{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[68]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5324,7 +6404,7 @@ func (x *BenchmarkReportSummary) String() string {
 func (*BenchmarkReportSummary) ProtoMessage() {}
 
 func (x *BenchmarkReportSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[68]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5337,7 +6417,7 @@ func (x *BenchmarkReportSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BenchmarkReportSummary.ProtoReflect.Descriptor instead.
 func (*BenchmarkReportSummary) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{68}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *BenchmarkReportSummary) GetReportId() string {
@@ -5419,7 +6499,7 @@ type ListBenchmarkReportsResponse struct {
 
 func (x *ListBenchmarkReportsResponse) Reset() {
 	*x = ListBenchmarkReportsResponse{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[69]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5431,7 +6511,7 @@ func (x *ListBenchmarkReportsResponse) String() string {
 func (*ListBenchmarkReportsResponse) ProtoMessage() {}
 
 func (x *ListBenchmarkReportsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[69]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5444,7 +6524,7 @@ func (x *ListBenchmarkReportsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBenchmarkReportsResponse.ProtoReflect.Descriptor instead.
 func (*ListBenchmarkReportsResponse) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{69}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ListBenchmarkReportsResponse) GetReports() []*BenchmarkReportSummary {
@@ -5463,7 +6543,7 @@ type GetBenchmarkReportRequest struct {
 
 func (x *GetBenchmarkReportRequest) Reset() {
 	*x = GetBenchmarkReportRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[70]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5475,7 +6555,7 @@ func (x *GetBenchmarkReportRequest) String() string {
 func (*GetBenchmarkReportRequest) ProtoMessage() {}
 
 func (x *GetBenchmarkReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[70]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5488,7 +6568,7 @@ func (x *GetBenchmarkReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetBenchmarkReportRequest.ProtoReflect.Descriptor instead.
 func (*GetBenchmarkReportRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{70}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *GetBenchmarkReportRequest) GetReportId() string {
@@ -5510,7 +6590,7 @@ type BenchmarkReportDocument struct {
 
 func (x *BenchmarkReportDocument) Reset() {
 	*x = BenchmarkReportDocument{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[71]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5522,7 +6602,7 @@ func (x *BenchmarkReportDocument) String() string {
 func (*BenchmarkReportDocument) ProtoMessage() {}
 
 func (x *BenchmarkReportDocument) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[71]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5535,7 +6615,7 @@ func (x *BenchmarkReportDocument) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BenchmarkReportDocument.ProtoReflect.Descriptor instead.
 func (*BenchmarkReportDocument) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{71}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *BenchmarkReportDocument) GetReportId() string {
@@ -5578,7 +6658,7 @@ type CompareModelsRequest struct {
 
 func (x *CompareModelsRequest) Reset() {
 	*x = CompareModelsRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[72]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5590,7 +6670,7 @@ func (x *CompareModelsRequest) String() string {
 func (*CompareModelsRequest) ProtoMessage() {}
 
 func (x *CompareModelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[72]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5603,7 +6683,7 @@ func (x *CompareModelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareModelsRequest.ProtoReflect.Descriptor instead.
 func (*CompareModelsRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{72}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *CompareModelsRequest) GetConfigs() []string {
@@ -5644,7 +6724,7 @@ type ModelComparisonDocument struct {
 
 func (x *ModelComparisonDocument) Reset() {
 	*x = ModelComparisonDocument{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[73]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5656,7 +6736,7 @@ func (x *ModelComparisonDocument) String() string {
 func (*ModelComparisonDocument) ProtoMessage() {}
 
 func (x *ModelComparisonDocument) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[73]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5669,7 +6749,7 @@ func (x *ModelComparisonDocument) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelComparisonDocument.ProtoReflect.Descriptor instead.
 func (*ModelComparisonDocument) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{73}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *ModelComparisonDocument) GetComparison() *structpb.Struct {
@@ -5696,7 +6776,7 @@ type ActiveAdoptionRequest struct {
 
 func (x *ActiveAdoptionRequest) Reset() {
 	*x = ActiveAdoptionRequest{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[74]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5708,7 +6788,7 @@ func (x *ActiveAdoptionRequest) String() string {
 func (*ActiveAdoptionRequest) ProtoMessage() {}
 
 func (x *ActiveAdoptionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[74]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5721,7 +6801,7 @@ func (x *ActiveAdoptionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveAdoptionRequest.ProtoReflect.Descriptor instead.
 func (*ActiveAdoptionRequest) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{74}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *ActiveAdoptionRequest) GetScope() *v1.TenantScope {
@@ -5753,7 +6833,7 @@ type ActiveAdoption struct {
 
 func (x *ActiveAdoption) Reset() {
 	*x = ActiveAdoption{}
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[75]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5765,7 +6845,7 @@ func (x *ActiveAdoption) String() string {
 func (*ActiveAdoption) ProtoMessage() {}
 
 func (x *ActiveAdoption) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_ai_v1_ai_proto_msgTypes[75]
+	mi := &file_msn_ai_v1_ai_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5778,7 +6858,7 @@ func (x *ActiveAdoption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveAdoption.ProtoReflect.Descriptor instead.
 func (*ActiveAdoption) Descriptor() ([]byte, []int) {
-	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{75}
+	return file_msn_ai_v1_ai_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *ActiveAdoption) GetFound() bool {
@@ -5834,7 +6914,124 @@ var File_msn_ai_v1_ai_proto protoreflect.FileDescriptor
 
 const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\n" +
-	"\x12msn/ai/v1/ai.proto\x12\tmsn.ai.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xc9\x01\n" +
+	"\x12msn/ai/v1/ai.proto\x12\tmsn.ai.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xe2\x01\n" +
+	"\x12TriageVerifyResult\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06passed\x18\x02 \x01(\bR\x06passed\x12\x17\n" +
+	"\anot_run\x18\x03 \x01(\bR\x06notRun\x12\x1a\n" +
+	"\bexamined\x18\x04 \x01(\x05R\bexamined\x12\x14\n" +
+	"\x05total\x18\x05 \x01(\x05R\x05total\x12\x18\n" +
+	"\asummary\x18\x06 \x01(\tR\asummary\x12;\n" +
+	"\fobservations\x18\a \x01(\v2\x17.google.protobuf.StructR\fobservations\"\xf5\x01\n" +
+	"\x11TriageMetricDelta\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x18\n" +
+	"\acurrent\x18\x02 \x01(\x01R\acurrent\x12\x1f\n" +
+	"\bbaseline\x18\x03 \x01(\x01H\x00R\bbaseline\x88\x01\x01\x12\x12\n" +
+	"\x04unit\x18\x04 \x01(\tR\x04unit\x12!\n" +
+	"\tthreshold\x18\x05 \x01(\x01H\x01R\tthreshold\x88\x01\x01\x12+\n" +
+	"\x0fhigher_is_worse\x18\x06 \x01(\bH\x02R\rhigherIsWorse\x88\x01\x01B\v\n" +
+	"\t_baselineB\f\n" +
+	"\n" +
+	"_thresholdB\x12\n" +
+	"\x10_higher_is_worse\"\xeb\x01\n" +
+	"\x0fTriageChangeRef\x12\x10\n" +
+	"\x03ref\x18\x01 \x01(\tR\x03ref\x12 \n" +
+	"\fwork_item_id\x18\x02 \x01(\tR\n" +
+	"workItemId\x12\x17\n" +
+	"\atask_id\x18\x03 \x01(\tR\x06taskId\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x1b\n" +
+	"\trisk_tier\x18\x05 \x01(\tR\briskTier\x12\x1f\n" +
+	"\vhead_commit\x18\x06 \x01(\tR\n" +
+	"headCommit\x12\x14\n" +
+	"\x05files\x18\a \x03(\tR\x05files\x12!\n" +
+	"\fdiff_summary\x18\b \x01(\tR\vdiffSummary\"c\n" +
+	"\rTriageLogLine\x12\x12\n" +
+	"\x04line\x18\x01 \x01(\tR\x04line\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\tR\x02at\x12\x16\n" +
+	"\x06stream\x18\x03 \x01(\tR\x06stream\x12\x16\n" +
+	"\x06source\x18\x04 \x01(\tR\x06source\"\x85\x01\n" +
+	"\x12TriageRollbackInfo\x12\x1c\n" +
+	"\tavailable\x18\x01 \x01(\bR\tavailable\x12\x1a\n" +
+	"\bstrategy\x18\x02 \x01(\tR\bstrategy\x12\x1d\n" +
+	"\n" +
+	"to_version\x18\x03 \x01(\tR\ttoVersion\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\"\xb4\x05\n" +
+	"\x17TriageDeploymentRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x18\n" +
+	"\atrigger\x18\x02 \x01(\tR\atrigger\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x03 \x01(\tR\treleaseId\x12#\n" +
+	"\rdeployment_id\x18\x04 \x01(\tR\fdeploymentId\x12\x1d\n" +
+	"\n" +
+	"project_id\x18\x05 \x01(\tR\tprojectId\x12\x18\n" +
+	"\aversion\x18\x06 \x01(\tR\aversion\x12 \n" +
+	"\venvironment\x18\a \x01(\tR\venvironment\x12)\n" +
+	"\x10environment_kind\x18\b \x01(\tR\x0fenvironmentKind\x12\x1e\n" +
+	"\n" +
+	"production\x18\t \x01(\bR\n" +
+	"production\x12\x16\n" +
+	"\x06reason\x18\n" +
+	" \x01(\tR\x06reason\x12\x1d\n" +
+	"\ahealthy\x18\v \x01(\bH\x00R\ahealthy\x88\x01\x01\x125\n" +
+	"\x06verify\x18\f \x03(\v2\x1d.msn.ai.v1.TriageVerifyResultR\x06verify\x126\n" +
+	"\ametrics\x18\r \x03(\v2\x1c.msn.ai.v1.TriageMetricDeltaR\ametrics\x124\n" +
+	"\achanges\x18\x0e \x03(\v2\x1a.msn.ai.v1.TriageChangeRefR\achanges\x12,\n" +
+	"\x04logs\x18\x0f \x03(\v2\x18.msn.ai.v1.TriageLogLineR\x04logs\x129\n" +
+	"\brollback\x18\x10 \x01(\v2\x1d.msn.ai.v1.TriageRollbackInfoR\brollback\x12\x12\n" +
+	"\x04mode\x18\x11 \x01(\tR\x04modeB\n" +
+	"\n" +
+	"\b_healthy\"L\n" +
+	"\x12TriageEvidenceItem\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\"I\n" +
+	"\x15TriageSupportingClaim\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\x12\x1c\n" +
+	"\tcitations\x18\x02 \x03(\tR\tcitations\"\xa9\x03\n" +
+	"\x10TriageHypothesis\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05title\x18\x02 \x01(\tR\x05title\x12\x1a\n" +
+	"\bcategory\x18\x03 \x01(\tR\bcategory\x12\x1e\n" +
+	"\n" +
+	"confidence\x18\x04 \x01(\x01R\n" +
+	"confidence\x128\n" +
+	"\x06claims\x18\x05 \x03(\v2 .msn.ai.v1.TriageSupportingClaimR\x06claims\x12#\n" +
+	"\revidence_refs\x18\x06 \x03(\tR\fevidenceRefs\x120\n" +
+	"\x14suspected_change_ref\x18\a \x01(\tR\x12suspectedChangeRef\x123\n" +
+	"\x16suspected_work_item_id\x18\b \x01(\tR\x13suspectedWorkItemId\x12*\n" +
+	"\x11suspected_task_id\x18\t \x01(\tR\x0fsuspectedTaskId\x12)\n" +
+	"\x10suspected_commit\x18\n" +
+	" \x01(\tR\x0fsuspectedCommit\x12\x16\n" +
+	"\x06source\x18\v \x01(\tR\x06source\"\xad\x01\n" +
+	"\x14TriageGroundingStats\x12%\n" +
+	"\x0eclaims_checked\x18\x01 \x01(\x05R\rclaimsChecked\x12%\n" +
+	"\x0eclaims_dropped\x18\x02 \x01(\x05R\rclaimsDropped\x12-\n" +
+	"\x12hypotheses_dropped\x18\x03 \x01(\x05R\x11hypothesesDropped\x12\x18\n" +
+	"\adropped\x18\x04 \x03(\tR\adropped\"\xfd\x05\n" +
+	"\x16DeploymentTriageReport\x12\x1b\n" +
+	"\treport_id\x18\x01 \x01(\tR\breportId\x12\x18\n" +
+	"\atrigger\x18\x02 \x01(\tR\atrigger\x12\x1d\n" +
+	"\n" +
+	"release_id\x18\x03 \x01(\tR\treleaseId\x12#\n" +
+	"\rdeployment_id\x18\x04 \x01(\tR\fdeploymentId\x12;\n" +
+	"\n" +
+	"hypotheses\x18\x05 \x03(\v2\x1b.msn.ai.v1.TriageHypothesisR\n" +
+	"hypotheses\x12-\n" +
+	"\x12recommended_action\x18\x06 \x01(\tR\x11recommendedAction\x12)\n" +
+	"\x10action_rationale\x18\a \x01(\tR\x0factionRationale\x12'\n" +
+	"\x0fallowed_actions\x18\b \x03(\tR\x0eallowedActions\x120\n" +
+	"\x14suspected_change_ref\x18\t \x01(\tR\x12suspectedChangeRef\x123\n" +
+	"\x16suspected_work_item_id\x18\n" +
+	" \x01(\tR\x13suspectedWorkItemId\x12*\n" +
+	"\x11suspected_task_id\x18\v \x01(\tR\x0fsuspectedTaskId\x12)\n" +
+	"\x10suspected_commit\x18\f \x01(\tR\x0fsuspectedCommit\x12\x1d\n" +
+	"\n" +
+	"decided_by\x18\r \x01(\tR\tdecidedBy\x12\x18\n" +
+	"\asummary\x18\x0e \x01(\tR\asummary\x12=\n" +
+	"\tgrounding\x18\x0f \x01(\v2\x1f.msn.ai.v1.TriageGroundingStatsR\tgrounding\x129\n" +
+	"\bevidence\x18\x10 \x03(\v2\x1d.msn.ai.v1.TriageEvidenceItemR\bevidence\x12\x14\n" +
+	"\x05notes\x18\x11 \x03(\tR\x05notes\x12!\n" +
+	"\fside_effects\x18\x12 \x01(\tR\vsideEffects\"\xc9\x01\n" +
 	"\x11AssessRiskRequest\x120\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12 \n" +
@@ -6199,7 +7396,7 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\x13ConsolidateResponse\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1a\n" +
 	"\bpatterns\x18\x02 \x01(\x05R\bpatterns\x12'\n" +
-	"\x0fskill_proposals\x18\x03 \x01(\x05R\x0eskillProposals\"\xc3\x02\n" +
+	"\x0fskill_proposals\x18\x03 \x01(\x05R\x0eskillProposals\"\xe6\x02\n" +
 	"\x0fAssembleRequest\x127\n" +
 	"\bcontract\x18\x01 \x01(\v2\x1b.msn.common.v1.TaskContractR\bcontract\x12\x18\n" +
 	"\aprofile\x18\x02 \x01(\tR\aprofile\x12!\n" +
@@ -6207,7 +7404,8 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\x14instruction_delivery\x18\x04 \x01(\tR\x13instructionDelivery\x12#\n" +
 	"\rtouched_paths\x18\x05 \x03(\tR\ftouchedPaths\x12?\n" +
 	"\ftool_results\x18\x06 \x03(\v2\x1c.msn.ai.v1.ContextToolResultR\vtoolResults\x12!\n" +
-	"\fcurrent_turn\x18\a \x01(\x05R\vcurrentTurn\"\xcd\x01\n" +
+	"\fcurrent_turn\x18\a \x01(\x05R\vcurrentTurn\x12!\n" +
+	"\fmemory_query\x18\b \x01(\tR\vmemoryQuery\"\xcd\x01\n" +
 	"\x11ContextToolResult\x12\x17\n" +
 	"\acall_id\x18\x01 \x01(\tR\x06callId\x12\x1e\n" +
 	"\n" +
@@ -6361,7 +7559,7 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"\x04kind\x18\x05 \x01(\tR\x04kind\x121\n" +
 	"\apayload\x18\x06 \x01(\v2\x17.google.protobuf.StructR\apayload\x12\x1d\n" +
 	"\n" +
-	"adopted_at\x18\a \x01(\tR\tadoptedAt2\xcf\x04\n" +
+	"adopted_at\x18\a \x01(\tR\tadoptedAt2\xaa\x05\n" +
 	"\x13IntelligenceService\x12E\n" +
 	"\n" +
 	"AssessRisk\x12\x1c.msn.ai.v1.AssessRiskRequest\x1a\x19.msn.ai.v1.RiskAssessment\x12@\n" +
@@ -6372,7 +7570,8 @@ const file_msn_ai_v1_ai_proto_rawDesc = "" +
 	"ReplaySpec\x12\x1c.msn.ai.v1.ReplaySpecRequest\x1a\x17.msn.ai.v1.ReplayResult\x12A\n" +
 	"\bDiscover\x12\x1a.msn.ai.v1.DiscoverRequest\x1a\x19.msn.ai.v1.DiscoveryBrief\x12Q\n" +
 	"\x0fAnalyzeIncident\x12!.msn.ai.v1.AnalyzeIncidentRequest\x1a\x1b.msn.ai.v1.IncidentAnalysis\x12W\n" +
-	"\x10DecomposeBacklog\x12\".msn.ai.v1.DecomposeBacklogRequest\x1a\x1f.msn.ai.v1.BacklogDecomposition2\xd6\x01\n" +
+	"\x10DecomposeBacklog\x12\".msn.ai.v1.DecomposeBacklogRequest\x1a\x1f.msn.ai.v1.BacklogDecomposition\x12Y\n" +
+	"\x10TriageDeployment\x12\".msn.ai.v1.TriageDeploymentRequest\x1a!.msn.ai.v1.DeploymentTriageReport2\xd6\x01\n" +
 	"\x11AgentGraphService\x12B\n" +
 	"\x0fRunFeatureGraph\x12\x1a.msn.ai.v1.RunGraphRequest\x1a\x13.msn.ai.v1.GraphRun\x12:\n" +
 	"\vGetGraphRun\x12\x16.msn.ai.v1.GraphRunRef\x1a\x13.msn.ai.v1.GraphRun\x12A\n" +
@@ -6423,265 +7622,289 @@ func file_msn_ai_v1_ai_proto_rawDescGZIP() []byte {
 	return file_msn_ai_v1_ai_proto_rawDescData
 }
 
-var file_msn_ai_v1_ai_proto_msgTypes = make([]protoimpl.MessageInfo, 77)
+var file_msn_ai_v1_ai_proto_msgTypes = make([]protoimpl.MessageInfo, 88)
 var file_msn_ai_v1_ai_proto_goTypes = []any{
-	(*AssessRiskRequest)(nil),            // 0: msn.ai.v1.AssessRiskRequest
-	(*RiskAssessment)(nil),               // 1: msn.ai.v1.RiskAssessment
-	(*ClarifyRequest)(nil),               // 2: msn.ai.v1.ClarifyRequest
-	(*QA)(nil),                           // 3: msn.ai.v1.QA
-	(*Question)(nil),                     // 4: msn.ai.v1.Question
-	(*ClarifyResponse)(nil),              // 5: msn.ai.v1.ClarifyResponse
-	(*DiscoverRequest)(nil),              // 6: msn.ai.v1.DiscoverRequest
-	(*DiscoveryBrief)(nil),               // 7: msn.ai.v1.DiscoveryBrief
-	(*DraftSpecRequest)(nil),             // 8: msn.ai.v1.DraftSpecRequest
-	(*SpecDraft)(nil),                    // 9: msn.ai.v1.SpecDraft
-	(*Requirement)(nil),                  // 10: msn.ai.v1.Requirement
-	(*PlanWorkRequest)(nil),              // 11: msn.ai.v1.PlanWorkRequest
-	(*PlannedTask)(nil),                  // 12: msn.ai.v1.PlannedTask
-	(*WorkPlan)(nil),                     // 13: msn.ai.v1.WorkPlan
-	(*ReplaySpecRequest)(nil),            // 14: msn.ai.v1.ReplaySpecRequest
-	(*ReplayResult)(nil),                 // 15: msn.ai.v1.ReplayResult
-	(*IncidentSignal)(nil),               // 16: msn.ai.v1.IncidentSignal
-	(*IncidentChange)(nil),               // 17: msn.ai.v1.IncidentChange
-	(*RcaEvidenceRef)(nil),               // 18: msn.ai.v1.RcaEvidenceRef
-	(*DeterministicRca)(nil),             // 19: msn.ai.v1.DeterministicRca
-	(*AnalyzeIncidentRequest)(nil),       // 20: msn.ai.v1.AnalyzeIncidentRequest
-	(*IncidentHypothesis)(nil),           // 21: msn.ai.v1.IncidentHypothesis
-	(*IncidentAnalysis)(nil),             // 22: msn.ai.v1.IncidentAnalysis
-	(*DecomposeBacklogRequest)(nil),      // 23: msn.ai.v1.DecomposeBacklogRequest
-	(*BacklogProposal)(nil),              // 24: msn.ai.v1.BacklogProposal
-	(*BacklogDecomposition)(nil),         // 25: msn.ai.v1.BacklogDecomposition
-	(*RunGraphRequest)(nil),              // 26: msn.ai.v1.RunGraphRequest
-	(*GraphRunRef)(nil),                  // 27: msn.ai.v1.GraphRunRef
-	(*ResumeGraphRequest)(nil),           // 28: msn.ai.v1.ResumeGraphRequest
-	(*GraphNodeResult)(nil),              // 29: msn.ai.v1.GraphNodeResult
-	(*GraphRun)(nil),                     // 30: msn.ai.v1.GraphRun
-	(*WorkingCheckpointRequest)(nil),     // 31: msn.ai.v1.WorkingCheckpointRequest
-	(*WorkingRestoreRequest)(nil),        // 32: msn.ai.v1.WorkingRestoreRequest
-	(*WorkingCheckpoint)(nil),            // 33: msn.ai.v1.WorkingCheckpoint
-	(*SourceChangedRequest)(nil),         // 34: msn.ai.v1.SourceChangedRequest
-	(*SourceChangedResponse)(nil),        // 35: msn.ai.v1.SourceChangedResponse
-	(*MemoryUnit)(nil),                   // 36: msn.ai.v1.MemoryUnit
-	(*MemoryWriteRequest)(nil),           // 37: msn.ai.v1.MemoryWriteRequest
-	(*RetrieveRequest)(nil),              // 38: msn.ai.v1.RetrieveRequest
-	(*RetrievedMemory)(nil),              // 39: msn.ai.v1.RetrievedMemory
-	(*RetrieveResponse)(nil),             // 40: msn.ai.v1.RetrieveResponse
-	(*TransitionRequest)(nil),            // 41: msn.ai.v1.TransitionRequest
-	(*ForgetRequest)(nil),                // 42: msn.ai.v1.ForgetRequest
-	(*ForgetResponse)(nil),               // 43: msn.ai.v1.ForgetResponse
-	(*MemoryRef)(nil),                    // 44: msn.ai.v1.MemoryRef
-	(*FeedbackRequest)(nil),              // 45: msn.ai.v1.FeedbackRequest
-	(*CaptureRequest)(nil),               // 46: msn.ai.v1.CaptureRequest
-	(*CaptureResponse)(nil),              // 47: msn.ai.v1.CaptureResponse
-	(*ConsolidateRequest)(nil),           // 48: msn.ai.v1.ConsolidateRequest
-	(*ConsolidateResponse)(nil),          // 49: msn.ai.v1.ConsolidateResponse
-	(*AssembleRequest)(nil),              // 50: msn.ai.v1.AssembleRequest
-	(*ContextToolResult)(nil),            // 51: msn.ai.v1.ContextToolResult
-	(*ContextSlot)(nil),                  // 52: msn.ai.v1.ContextSlot
-	(*ContextPackage)(nil),               // 53: msn.ai.v1.ContextPackage
-	(*IndexRequest)(nil),                 // 54: msn.ai.v1.IndexRequest
-	(*IndexResult)(nil),                  // 55: msn.ai.v1.IndexResult
-	(*ImpactRequest)(nil),                // 56: msn.ai.v1.ImpactRequest
-	(*ImpactResult)(nil),                 // 57: msn.ai.v1.ImpactResult
-	(*TraceRequest)(nil),                 // 58: msn.ai.v1.TraceRequest
-	(*SymbolRequest)(nil),                // 59: msn.ai.v1.SymbolRequest
-	(*SymbolResult)(nil),                 // 60: msn.ai.v1.SymbolResult
-	(*SearchRequest)(nil),                // 61: msn.ai.v1.SearchRequest
-	(*SearchResult)(nil),                 // 62: msn.ai.v1.SearchResult
-	(*AttributionRequest)(nil),           // 63: msn.ai.v1.AttributionRequest
-	(*Attribution)(nil),                  // 64: msn.ai.v1.Attribution
-	(*BenchmarkRequest)(nil),             // 65: msn.ai.v1.BenchmarkRequest
-	(*BenchmarkReport)(nil),              // 66: msn.ai.v1.BenchmarkReport
-	(*ListBenchmarkReportsRequest)(nil),  // 67: msn.ai.v1.ListBenchmarkReportsRequest
-	(*BenchmarkReportSummary)(nil),       // 68: msn.ai.v1.BenchmarkReportSummary
-	(*ListBenchmarkReportsResponse)(nil), // 69: msn.ai.v1.ListBenchmarkReportsResponse
-	(*GetBenchmarkReportRequest)(nil),    // 70: msn.ai.v1.GetBenchmarkReportRequest
-	(*BenchmarkReportDocument)(nil),      // 71: msn.ai.v1.BenchmarkReportDocument
-	(*CompareModelsRequest)(nil),         // 72: msn.ai.v1.CompareModelsRequest
-	(*ModelComparisonDocument)(nil),      // 73: msn.ai.v1.ModelComparisonDocument
-	(*ActiveAdoptionRequest)(nil),        // 74: msn.ai.v1.ActiveAdoptionRequest
-	(*ActiveAdoption)(nil),               // 75: msn.ai.v1.ActiveAdoption
-	nil,                                  // 76: msn.ai.v1.IncidentSignal.LabelsEntry
-	(*v1.TenantScope)(nil),               // 77: msn.common.v1.TenantScope
-	(v1.RiskTier)(0),                     // 78: msn.common.v1.RiskTier
-	(v1.DecidedBy)(0),                    // 79: msn.common.v1.DecidedBy
-	(v1.AutonomyLevel)(0),                // 80: msn.common.v1.AutonomyLevel
-	(*structpb.Struct)(nil),              // 81: google.protobuf.Struct
-	(*v1.AcceptanceCriterion)(nil),       // 82: msn.common.v1.AcceptanceCriterion
-	(v1.AgentRole)(0),                    // 83: msn.common.v1.AgentRole
-	(v1.SideEffectClass)(0),              // 84: msn.common.v1.SideEffectClass
-	(*v1.Budget)(nil),                    // 85: msn.common.v1.Budget
-	(v1.TrustLevel)(0),                   // 86: msn.common.v1.TrustLevel
-	(*v1.TaskContract)(nil),              // 87: msn.common.v1.TaskContract
-	(*v1.Error)(nil),                     // 88: msn.common.v1.Error
+	(*TriageVerifyResult)(nil),           // 0: msn.ai.v1.TriageVerifyResult
+	(*TriageMetricDelta)(nil),            // 1: msn.ai.v1.TriageMetricDelta
+	(*TriageChangeRef)(nil),              // 2: msn.ai.v1.TriageChangeRef
+	(*TriageLogLine)(nil),                // 3: msn.ai.v1.TriageLogLine
+	(*TriageRollbackInfo)(nil),           // 4: msn.ai.v1.TriageRollbackInfo
+	(*TriageDeploymentRequest)(nil),      // 5: msn.ai.v1.TriageDeploymentRequest
+	(*TriageEvidenceItem)(nil),           // 6: msn.ai.v1.TriageEvidenceItem
+	(*TriageSupportingClaim)(nil),        // 7: msn.ai.v1.TriageSupportingClaim
+	(*TriageHypothesis)(nil),             // 8: msn.ai.v1.TriageHypothesis
+	(*TriageGroundingStats)(nil),         // 9: msn.ai.v1.TriageGroundingStats
+	(*DeploymentTriageReport)(nil),       // 10: msn.ai.v1.DeploymentTriageReport
+	(*AssessRiskRequest)(nil),            // 11: msn.ai.v1.AssessRiskRequest
+	(*RiskAssessment)(nil),               // 12: msn.ai.v1.RiskAssessment
+	(*ClarifyRequest)(nil),               // 13: msn.ai.v1.ClarifyRequest
+	(*QA)(nil),                           // 14: msn.ai.v1.QA
+	(*Question)(nil),                     // 15: msn.ai.v1.Question
+	(*ClarifyResponse)(nil),              // 16: msn.ai.v1.ClarifyResponse
+	(*DiscoverRequest)(nil),              // 17: msn.ai.v1.DiscoverRequest
+	(*DiscoveryBrief)(nil),               // 18: msn.ai.v1.DiscoveryBrief
+	(*DraftSpecRequest)(nil),             // 19: msn.ai.v1.DraftSpecRequest
+	(*SpecDraft)(nil),                    // 20: msn.ai.v1.SpecDraft
+	(*Requirement)(nil),                  // 21: msn.ai.v1.Requirement
+	(*PlanWorkRequest)(nil),              // 22: msn.ai.v1.PlanWorkRequest
+	(*PlannedTask)(nil),                  // 23: msn.ai.v1.PlannedTask
+	(*WorkPlan)(nil),                     // 24: msn.ai.v1.WorkPlan
+	(*ReplaySpecRequest)(nil),            // 25: msn.ai.v1.ReplaySpecRequest
+	(*ReplayResult)(nil),                 // 26: msn.ai.v1.ReplayResult
+	(*IncidentSignal)(nil),               // 27: msn.ai.v1.IncidentSignal
+	(*IncidentChange)(nil),               // 28: msn.ai.v1.IncidentChange
+	(*RcaEvidenceRef)(nil),               // 29: msn.ai.v1.RcaEvidenceRef
+	(*DeterministicRca)(nil),             // 30: msn.ai.v1.DeterministicRca
+	(*AnalyzeIncidentRequest)(nil),       // 31: msn.ai.v1.AnalyzeIncidentRequest
+	(*IncidentHypothesis)(nil),           // 32: msn.ai.v1.IncidentHypothesis
+	(*IncidentAnalysis)(nil),             // 33: msn.ai.v1.IncidentAnalysis
+	(*DecomposeBacklogRequest)(nil),      // 34: msn.ai.v1.DecomposeBacklogRequest
+	(*BacklogProposal)(nil),              // 35: msn.ai.v1.BacklogProposal
+	(*BacklogDecomposition)(nil),         // 36: msn.ai.v1.BacklogDecomposition
+	(*RunGraphRequest)(nil),              // 37: msn.ai.v1.RunGraphRequest
+	(*GraphRunRef)(nil),                  // 38: msn.ai.v1.GraphRunRef
+	(*ResumeGraphRequest)(nil),           // 39: msn.ai.v1.ResumeGraphRequest
+	(*GraphNodeResult)(nil),              // 40: msn.ai.v1.GraphNodeResult
+	(*GraphRun)(nil),                     // 41: msn.ai.v1.GraphRun
+	(*WorkingCheckpointRequest)(nil),     // 42: msn.ai.v1.WorkingCheckpointRequest
+	(*WorkingRestoreRequest)(nil),        // 43: msn.ai.v1.WorkingRestoreRequest
+	(*WorkingCheckpoint)(nil),            // 44: msn.ai.v1.WorkingCheckpoint
+	(*SourceChangedRequest)(nil),         // 45: msn.ai.v1.SourceChangedRequest
+	(*SourceChangedResponse)(nil),        // 46: msn.ai.v1.SourceChangedResponse
+	(*MemoryUnit)(nil),                   // 47: msn.ai.v1.MemoryUnit
+	(*MemoryWriteRequest)(nil),           // 48: msn.ai.v1.MemoryWriteRequest
+	(*RetrieveRequest)(nil),              // 49: msn.ai.v1.RetrieveRequest
+	(*RetrievedMemory)(nil),              // 50: msn.ai.v1.RetrievedMemory
+	(*RetrieveResponse)(nil),             // 51: msn.ai.v1.RetrieveResponse
+	(*TransitionRequest)(nil),            // 52: msn.ai.v1.TransitionRequest
+	(*ForgetRequest)(nil),                // 53: msn.ai.v1.ForgetRequest
+	(*ForgetResponse)(nil),               // 54: msn.ai.v1.ForgetResponse
+	(*MemoryRef)(nil),                    // 55: msn.ai.v1.MemoryRef
+	(*FeedbackRequest)(nil),              // 56: msn.ai.v1.FeedbackRequest
+	(*CaptureRequest)(nil),               // 57: msn.ai.v1.CaptureRequest
+	(*CaptureResponse)(nil),              // 58: msn.ai.v1.CaptureResponse
+	(*ConsolidateRequest)(nil),           // 59: msn.ai.v1.ConsolidateRequest
+	(*ConsolidateResponse)(nil),          // 60: msn.ai.v1.ConsolidateResponse
+	(*AssembleRequest)(nil),              // 61: msn.ai.v1.AssembleRequest
+	(*ContextToolResult)(nil),            // 62: msn.ai.v1.ContextToolResult
+	(*ContextSlot)(nil),                  // 63: msn.ai.v1.ContextSlot
+	(*ContextPackage)(nil),               // 64: msn.ai.v1.ContextPackage
+	(*IndexRequest)(nil),                 // 65: msn.ai.v1.IndexRequest
+	(*IndexResult)(nil),                  // 66: msn.ai.v1.IndexResult
+	(*ImpactRequest)(nil),                // 67: msn.ai.v1.ImpactRequest
+	(*ImpactResult)(nil),                 // 68: msn.ai.v1.ImpactResult
+	(*TraceRequest)(nil),                 // 69: msn.ai.v1.TraceRequest
+	(*SymbolRequest)(nil),                // 70: msn.ai.v1.SymbolRequest
+	(*SymbolResult)(nil),                 // 71: msn.ai.v1.SymbolResult
+	(*SearchRequest)(nil),                // 72: msn.ai.v1.SearchRequest
+	(*SearchResult)(nil),                 // 73: msn.ai.v1.SearchResult
+	(*AttributionRequest)(nil),           // 74: msn.ai.v1.AttributionRequest
+	(*Attribution)(nil),                  // 75: msn.ai.v1.Attribution
+	(*BenchmarkRequest)(nil),             // 76: msn.ai.v1.BenchmarkRequest
+	(*BenchmarkReport)(nil),              // 77: msn.ai.v1.BenchmarkReport
+	(*ListBenchmarkReportsRequest)(nil),  // 78: msn.ai.v1.ListBenchmarkReportsRequest
+	(*BenchmarkReportSummary)(nil),       // 79: msn.ai.v1.BenchmarkReportSummary
+	(*ListBenchmarkReportsResponse)(nil), // 80: msn.ai.v1.ListBenchmarkReportsResponse
+	(*GetBenchmarkReportRequest)(nil),    // 81: msn.ai.v1.GetBenchmarkReportRequest
+	(*BenchmarkReportDocument)(nil),      // 82: msn.ai.v1.BenchmarkReportDocument
+	(*CompareModelsRequest)(nil),         // 83: msn.ai.v1.CompareModelsRequest
+	(*ModelComparisonDocument)(nil),      // 84: msn.ai.v1.ModelComparisonDocument
+	(*ActiveAdoptionRequest)(nil),        // 85: msn.ai.v1.ActiveAdoptionRequest
+	(*ActiveAdoption)(nil),               // 86: msn.ai.v1.ActiveAdoption
+	nil,                                  // 87: msn.ai.v1.IncidentSignal.LabelsEntry
+	(*structpb.Struct)(nil),              // 88: google.protobuf.Struct
+	(*v1.TenantScope)(nil),               // 89: msn.common.v1.TenantScope
+	(v1.RiskTier)(0),                     // 90: msn.common.v1.RiskTier
+	(v1.DecidedBy)(0),                    // 91: msn.common.v1.DecidedBy
+	(v1.AutonomyLevel)(0),                // 92: msn.common.v1.AutonomyLevel
+	(*v1.AcceptanceCriterion)(nil),       // 93: msn.common.v1.AcceptanceCriterion
+	(v1.AgentRole)(0),                    // 94: msn.common.v1.AgentRole
+	(v1.SideEffectClass)(0),              // 95: msn.common.v1.SideEffectClass
+	(*v1.Budget)(nil),                    // 96: msn.common.v1.Budget
+	(v1.TrustLevel)(0),                   // 97: msn.common.v1.TrustLevel
+	(*v1.TaskContract)(nil),              // 98: msn.common.v1.TaskContract
+	(*v1.Error)(nil),                     // 99: msn.common.v1.Error
 }
 var file_msn_ai_v1_ai_proto_depIdxs = []int32{
-	77,  // 0: msn.ai.v1.AssessRiskRequest.scope:type_name -> msn.common.v1.TenantScope
-	78,  // 1: msn.ai.v1.RiskAssessment.tier:type_name -> msn.common.v1.RiskTier
-	79,  // 2: msn.ai.v1.RiskAssessment.decided_by:type_name -> msn.common.v1.DecidedBy
-	80,  // 3: msn.ai.v1.RiskAssessment.max_autonomy:type_name -> msn.common.v1.AutonomyLevel
-	77,  // 4: msn.ai.v1.ClarifyRequest.scope:type_name -> msn.common.v1.TenantScope
-	3,   // 5: msn.ai.v1.ClarifyRequest.answered:type_name -> msn.ai.v1.QA
-	78,  // 6: msn.ai.v1.ClarifyRequest.tier:type_name -> msn.common.v1.RiskTier
-	4,   // 7: msn.ai.v1.ClarifyResponse.questions:type_name -> msn.ai.v1.Question
-	77,  // 8: msn.ai.v1.DiscoverRequest.scope:type_name -> msn.common.v1.TenantScope
-	3,   // 9: msn.ai.v1.DiscoverRequest.answered:type_name -> msn.ai.v1.QA
-	78,  // 10: msn.ai.v1.DiscoverRequest.tier:type_name -> msn.common.v1.RiskTier
-	81,  // 11: msn.ai.v1.DiscoveryBrief.brief:type_name -> google.protobuf.Struct
-	77,  // 12: msn.ai.v1.DraftSpecRequest.scope:type_name -> msn.common.v1.TenantScope
-	3,   // 13: msn.ai.v1.DraftSpecRequest.answered:type_name -> msn.ai.v1.QA
-	78,  // 14: msn.ai.v1.DraftSpecRequest.tier:type_name -> msn.common.v1.RiskTier
-	82,  // 15: msn.ai.v1.SpecDraft.acceptance:type_name -> msn.common.v1.AcceptanceCriterion
-	4,   // 16: msn.ai.v1.SpecDraft.open_questions:type_name -> msn.ai.v1.Question
-	10,  // 17: msn.ai.v1.SpecDraft.requirements:type_name -> msn.ai.v1.Requirement
-	77,  // 18: msn.ai.v1.PlanWorkRequest.scope:type_name -> msn.common.v1.TenantScope
-	9,   // 19: msn.ai.v1.PlanWorkRequest.spec:type_name -> msn.ai.v1.SpecDraft
-	78,  // 20: msn.ai.v1.PlanWorkRequest.tier:type_name -> msn.common.v1.RiskTier
-	83,  // 21: msn.ai.v1.PlannedTask.role:type_name -> msn.common.v1.AgentRole
-	84,  // 22: msn.ai.v1.PlannedTask.side_effect_class:type_name -> msn.common.v1.SideEffectClass
-	85,  // 23: msn.ai.v1.PlannedTask.budget:type_name -> msn.common.v1.Budget
-	12,  // 24: msn.ai.v1.WorkPlan.tasks:type_name -> msn.ai.v1.PlannedTask
-	77,  // 25: msn.ai.v1.ReplaySpecRequest.scope:type_name -> msn.common.v1.TenantScope
-	9,   // 26: msn.ai.v1.ReplaySpecRequest.spec:type_name -> msn.ai.v1.SpecDraft
-	76,  // 27: msn.ai.v1.IncidentSignal.labels:type_name -> msn.ai.v1.IncidentSignal.LabelsEntry
-	18,  // 28: msn.ai.v1.DeterministicRca.evidence:type_name -> msn.ai.v1.RcaEvidenceRef
-	77,  // 29: msn.ai.v1.AnalyzeIncidentRequest.scope:type_name -> msn.common.v1.TenantScope
-	16,  // 30: msn.ai.v1.AnalyzeIncidentRequest.signals:type_name -> msn.ai.v1.IncidentSignal
-	17,  // 31: msn.ai.v1.AnalyzeIncidentRequest.changes:type_name -> msn.ai.v1.IncidentChange
-	19,  // 32: msn.ai.v1.AnalyzeIncidentRequest.deterministic:type_name -> msn.ai.v1.DeterministicRca
-	21,  // 33: msn.ai.v1.IncidentAnalysis.hypotheses:type_name -> msn.ai.v1.IncidentHypothesis
-	79,  // 34: msn.ai.v1.IncidentAnalysis.decided_by:type_name -> msn.common.v1.DecidedBy
-	77,  // 35: msn.ai.v1.DecomposeBacklogRequest.scope:type_name -> msn.common.v1.TenantScope
-	24,  // 36: msn.ai.v1.BacklogDecomposition.items:type_name -> msn.ai.v1.BacklogProposal
-	79,  // 37: msn.ai.v1.BacklogDecomposition.decided_by:type_name -> msn.common.v1.DecidedBy
-	77,  // 38: msn.ai.v1.RunGraphRequest.scope:type_name -> msn.common.v1.TenantScope
-	13,  // 39: msn.ai.v1.RunGraphRequest.plan:type_name -> msn.ai.v1.WorkPlan
-	82,  // 40: msn.ai.v1.RunGraphRequest.acceptance:type_name -> msn.common.v1.AcceptanceCriterion
-	27,  // 41: msn.ai.v1.ResumeGraphRequest.ref:type_name -> msn.ai.v1.GraphRunRef
-	81,  // 42: msn.ai.v1.ResumeGraphRequest.input:type_name -> google.protobuf.Struct
-	29,  // 43: msn.ai.v1.GraphRun.nodes:type_name -> msn.ai.v1.GraphNodeResult
-	77,  // 44: msn.ai.v1.WorkingCheckpointRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 45: msn.ai.v1.WorkingCheckpointRequest.state:type_name -> google.protobuf.Struct
-	77,  // 46: msn.ai.v1.WorkingRestoreRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 47: msn.ai.v1.WorkingCheckpoint.state:type_name -> google.protobuf.Struct
-	77,  // 48: msn.ai.v1.SourceChangedRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 49: msn.ai.v1.MemoryUnit.content:type_name -> google.protobuf.Struct
-	86,  // 50: msn.ai.v1.MemoryUnit.trust:type_name -> msn.common.v1.TrustLevel
-	77,  // 51: msn.ai.v1.MemoryWriteRequest.scope:type_name -> msn.common.v1.TenantScope
-	36,  // 52: msn.ai.v1.MemoryWriteRequest.memory:type_name -> msn.ai.v1.MemoryUnit
-	77,  // 53: msn.ai.v1.RetrieveRequest.scope:type_name -> msn.common.v1.TenantScope
-	36,  // 54: msn.ai.v1.RetrievedMemory.memory:type_name -> msn.ai.v1.MemoryUnit
-	39,  // 55: msn.ai.v1.RetrieveResponse.items:type_name -> msn.ai.v1.RetrievedMemory
-	81,  // 56: msn.ai.v1.RetrieveResponse.conflicts:type_name -> google.protobuf.Struct
-	77,  // 57: msn.ai.v1.TransitionRequest.scope:type_name -> msn.common.v1.TenantScope
-	77,  // 58: msn.ai.v1.ForgetRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 59: msn.ai.v1.ForgetRequest.selector:type_name -> google.protobuf.Struct
-	77,  // 60: msn.ai.v1.MemoryRef.scope:type_name -> msn.common.v1.TenantScope
-	77,  // 61: msn.ai.v1.FeedbackRequest.scope:type_name -> msn.common.v1.TenantScope
-	77,  // 62: msn.ai.v1.CaptureRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 63: msn.ai.v1.CaptureRequest.episode:type_name -> google.protobuf.Struct
-	77,  // 64: msn.ai.v1.ConsolidateRequest.scope:type_name -> msn.common.v1.TenantScope
-	87,  // 65: msn.ai.v1.AssembleRequest.contract:type_name -> msn.common.v1.TaskContract
-	51,  // 66: msn.ai.v1.AssembleRequest.tool_results:type_name -> msn.ai.v1.ContextToolResult
-	52,  // 67: msn.ai.v1.ContextPackage.slots:type_name -> msn.ai.v1.ContextSlot
-	81,  // 68: msn.ai.v1.ContextPackage.fidelity_ledger:type_name -> google.protobuf.Struct
-	77,  // 69: msn.ai.v1.IndexRequest.scope:type_name -> msn.common.v1.TenantScope
-	77,  // 70: msn.ai.v1.ImpactRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 71: msn.ai.v1.ImpactResult.nodes:type_name -> google.protobuf.Struct
-	77,  // 72: msn.ai.v1.TraceRequest.scope:type_name -> msn.common.v1.TenantScope
-	77,  // 73: msn.ai.v1.SymbolRequest.scope:type_name -> msn.common.v1.TenantScope
-	77,  // 74: msn.ai.v1.SearchRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 75: msn.ai.v1.SearchResult.hits:type_name -> google.protobuf.Struct
-	87,  // 76: msn.ai.v1.AttributionRequest.contract:type_name -> msn.common.v1.TaskContract
-	81,  // 77: msn.ai.v1.AttributionRequest.check_results:type_name -> google.protobuf.Struct
-	81,  // 78: msn.ai.v1.AttributionRequest.history:type_name -> google.protobuf.Struct
-	79,  // 79: msn.ai.v1.Attribution.decided_by:type_name -> msn.common.v1.DecidedBy
-	81,  // 80: msn.ai.v1.BenchmarkReport.kpis:type_name -> google.protobuf.Struct
-	81,  // 81: msn.ai.v1.BenchmarkReportSummary.kpis:type_name -> google.protobuf.Struct
-	81,  // 82: msn.ai.v1.BenchmarkReportSummary.learning:type_name -> google.protobuf.Struct
-	68,  // 83: msn.ai.v1.ListBenchmarkReportsResponse.reports:type_name -> msn.ai.v1.BenchmarkReportSummary
-	81,  // 84: msn.ai.v1.BenchmarkReportDocument.report:type_name -> google.protobuf.Struct
-	81,  // 85: msn.ai.v1.ModelComparisonDocument.comparison:type_name -> google.protobuf.Struct
-	81,  // 86: msn.ai.v1.ModelComparisonDocument.router_weights:type_name -> google.protobuf.Struct
-	77,  // 87: msn.ai.v1.ActiveAdoptionRequest.scope:type_name -> msn.common.v1.TenantScope
-	81,  // 88: msn.ai.v1.ActiveAdoption.payload:type_name -> google.protobuf.Struct
-	0,   // 89: msn.ai.v1.IntelligenceService.AssessRisk:input_type -> msn.ai.v1.AssessRiskRequest
-	2,   // 90: msn.ai.v1.IntelligenceService.Clarify:input_type -> msn.ai.v1.ClarifyRequest
-	8,   // 91: msn.ai.v1.IntelligenceService.DraftSpec:input_type -> msn.ai.v1.DraftSpecRequest
-	11,  // 92: msn.ai.v1.IntelligenceService.PlanWork:input_type -> msn.ai.v1.PlanWorkRequest
-	14,  // 93: msn.ai.v1.IntelligenceService.ReplaySpec:input_type -> msn.ai.v1.ReplaySpecRequest
-	6,   // 94: msn.ai.v1.IntelligenceService.Discover:input_type -> msn.ai.v1.DiscoverRequest
-	20,  // 95: msn.ai.v1.IntelligenceService.AnalyzeIncident:input_type -> msn.ai.v1.AnalyzeIncidentRequest
-	23,  // 96: msn.ai.v1.IntelligenceService.DecomposeBacklog:input_type -> msn.ai.v1.DecomposeBacklogRequest
-	26,  // 97: msn.ai.v1.AgentGraphService.RunFeatureGraph:input_type -> msn.ai.v1.RunGraphRequest
-	27,  // 98: msn.ai.v1.AgentGraphService.GetGraphRun:input_type -> msn.ai.v1.GraphRunRef
-	28,  // 99: msn.ai.v1.AgentGraphService.ResumeGraph:input_type -> msn.ai.v1.ResumeGraphRequest
-	37,  // 100: msn.ai.v1.MemoryService.Write:input_type -> msn.ai.v1.MemoryWriteRequest
-	38,  // 101: msn.ai.v1.MemoryService.Retrieve:input_type -> msn.ai.v1.RetrieveRequest
-	41,  // 102: msn.ai.v1.MemoryService.Transition:input_type -> msn.ai.v1.TransitionRequest
-	42,  // 103: msn.ai.v1.MemoryService.Forget:input_type -> msn.ai.v1.ForgetRequest
-	44,  // 104: msn.ai.v1.MemoryService.Explain:input_type -> msn.ai.v1.MemoryRef
-	45,  // 105: msn.ai.v1.MemoryService.Feedback:input_type -> msn.ai.v1.FeedbackRequest
-	46,  // 106: msn.ai.v1.MemoryService.CaptureTaskEnd:input_type -> msn.ai.v1.CaptureRequest
-	48,  // 107: msn.ai.v1.MemoryService.Consolidate:input_type -> msn.ai.v1.ConsolidateRequest
-	31,  // 108: msn.ai.v1.MemoryService.CheckpointWorking:input_type -> msn.ai.v1.WorkingCheckpointRequest
-	32,  // 109: msn.ai.v1.MemoryService.RestoreWorking:input_type -> msn.ai.v1.WorkingRestoreRequest
-	32,  // 110: msn.ai.v1.MemoryService.EndWorking:input_type -> msn.ai.v1.WorkingRestoreRequest
-	34,  // 111: msn.ai.v1.MemoryService.SourceChanged:input_type -> msn.ai.v1.SourceChangedRequest
-	50,  // 112: msn.ai.v1.ContextService.Assemble:input_type -> msn.ai.v1.AssembleRequest
-	54,  // 113: msn.ai.v1.KnowledgeService.IndexRepository:input_type -> msn.ai.v1.IndexRequest
-	56,  // 114: msn.ai.v1.KnowledgeService.Impact:input_type -> msn.ai.v1.ImpactRequest
-	58,  // 115: msn.ai.v1.KnowledgeService.Traceability:input_type -> msn.ai.v1.TraceRequest
-	59,  // 116: msn.ai.v1.KnowledgeService.SymbolExists:input_type -> msn.ai.v1.SymbolRequest
-	61,  // 117: msn.ai.v1.KnowledgeService.Search:input_type -> msn.ai.v1.SearchRequest
-	81,  // 118: msn.ai.v1.KnowledgeService.RecordExecution:input_type -> google.protobuf.Struct
-	63,  // 119: msn.ai.v1.AttributionService.Attribute:input_type -> msn.ai.v1.AttributionRequest
-	65,  // 120: msn.ai.v1.EvaluationService.RunBenchmark:input_type -> msn.ai.v1.BenchmarkRequest
-	67,  // 121: msn.ai.v1.EvaluationService.ListBenchmarkReports:input_type -> msn.ai.v1.ListBenchmarkReportsRequest
-	70,  // 122: msn.ai.v1.EvaluationService.GetBenchmarkReport:input_type -> msn.ai.v1.GetBenchmarkReportRequest
-	72,  // 123: msn.ai.v1.EvaluationService.CompareModels:input_type -> msn.ai.v1.CompareModelsRequest
-	74,  // 124: msn.ai.v1.AdoptionService.GetActive:input_type -> msn.ai.v1.ActiveAdoptionRequest
-	1,   // 125: msn.ai.v1.IntelligenceService.AssessRisk:output_type -> msn.ai.v1.RiskAssessment
-	5,   // 126: msn.ai.v1.IntelligenceService.Clarify:output_type -> msn.ai.v1.ClarifyResponse
-	9,   // 127: msn.ai.v1.IntelligenceService.DraftSpec:output_type -> msn.ai.v1.SpecDraft
-	13,  // 128: msn.ai.v1.IntelligenceService.PlanWork:output_type -> msn.ai.v1.WorkPlan
-	15,  // 129: msn.ai.v1.IntelligenceService.ReplaySpec:output_type -> msn.ai.v1.ReplayResult
-	7,   // 130: msn.ai.v1.IntelligenceService.Discover:output_type -> msn.ai.v1.DiscoveryBrief
-	22,  // 131: msn.ai.v1.IntelligenceService.AnalyzeIncident:output_type -> msn.ai.v1.IncidentAnalysis
-	25,  // 132: msn.ai.v1.IntelligenceService.DecomposeBacklog:output_type -> msn.ai.v1.BacklogDecomposition
-	30,  // 133: msn.ai.v1.AgentGraphService.RunFeatureGraph:output_type -> msn.ai.v1.GraphRun
-	30,  // 134: msn.ai.v1.AgentGraphService.GetGraphRun:output_type -> msn.ai.v1.GraphRun
-	30,  // 135: msn.ai.v1.AgentGraphService.ResumeGraph:output_type -> msn.ai.v1.GraphRun
-	36,  // 136: msn.ai.v1.MemoryService.Write:output_type -> msn.ai.v1.MemoryUnit
-	40,  // 137: msn.ai.v1.MemoryService.Retrieve:output_type -> msn.ai.v1.RetrieveResponse
-	36,  // 138: msn.ai.v1.MemoryService.Transition:output_type -> msn.ai.v1.MemoryUnit
-	43,  // 139: msn.ai.v1.MemoryService.Forget:output_type -> msn.ai.v1.ForgetResponse
-	81,  // 140: msn.ai.v1.MemoryService.Explain:output_type -> google.protobuf.Struct
-	88,  // 141: msn.ai.v1.MemoryService.Feedback:output_type -> msn.common.v1.Error
-	47,  // 142: msn.ai.v1.MemoryService.CaptureTaskEnd:output_type -> msn.ai.v1.CaptureResponse
-	49,  // 143: msn.ai.v1.MemoryService.Consolidate:output_type -> msn.ai.v1.ConsolidateResponse
-	33,  // 144: msn.ai.v1.MemoryService.CheckpointWorking:output_type -> msn.ai.v1.WorkingCheckpoint
-	33,  // 145: msn.ai.v1.MemoryService.RestoreWorking:output_type -> msn.ai.v1.WorkingCheckpoint
-	43,  // 146: msn.ai.v1.MemoryService.EndWorking:output_type -> msn.ai.v1.ForgetResponse
-	35,  // 147: msn.ai.v1.MemoryService.SourceChanged:output_type -> msn.ai.v1.SourceChangedResponse
-	53,  // 148: msn.ai.v1.ContextService.Assemble:output_type -> msn.ai.v1.ContextPackage
-	55,  // 149: msn.ai.v1.KnowledgeService.IndexRepository:output_type -> msn.ai.v1.IndexResult
-	57,  // 150: msn.ai.v1.KnowledgeService.Impact:output_type -> msn.ai.v1.ImpactResult
-	81,  // 151: msn.ai.v1.KnowledgeService.Traceability:output_type -> google.protobuf.Struct
-	60,  // 152: msn.ai.v1.KnowledgeService.SymbolExists:output_type -> msn.ai.v1.SymbolResult
-	62,  // 153: msn.ai.v1.KnowledgeService.Search:output_type -> msn.ai.v1.SearchResult
-	88,  // 154: msn.ai.v1.KnowledgeService.RecordExecution:output_type -> msn.common.v1.Error
-	64,  // 155: msn.ai.v1.AttributionService.Attribute:output_type -> msn.ai.v1.Attribution
-	66,  // 156: msn.ai.v1.EvaluationService.RunBenchmark:output_type -> msn.ai.v1.BenchmarkReport
-	69,  // 157: msn.ai.v1.EvaluationService.ListBenchmarkReports:output_type -> msn.ai.v1.ListBenchmarkReportsResponse
-	71,  // 158: msn.ai.v1.EvaluationService.GetBenchmarkReport:output_type -> msn.ai.v1.BenchmarkReportDocument
-	73,  // 159: msn.ai.v1.EvaluationService.CompareModels:output_type -> msn.ai.v1.ModelComparisonDocument
-	75,  // 160: msn.ai.v1.AdoptionService.GetActive:output_type -> msn.ai.v1.ActiveAdoption
-	125, // [125:161] is the sub-list for method output_type
-	89,  // [89:125] is the sub-list for method input_type
-	89,  // [89:89] is the sub-list for extension type_name
-	89,  // [89:89] is the sub-list for extension extendee
-	0,   // [0:89] is the sub-list for field type_name
+	88,  // 0: msn.ai.v1.TriageVerifyResult.observations:type_name -> google.protobuf.Struct
+	89,  // 1: msn.ai.v1.TriageDeploymentRequest.scope:type_name -> msn.common.v1.TenantScope
+	0,   // 2: msn.ai.v1.TriageDeploymentRequest.verify:type_name -> msn.ai.v1.TriageVerifyResult
+	1,   // 3: msn.ai.v1.TriageDeploymentRequest.metrics:type_name -> msn.ai.v1.TriageMetricDelta
+	2,   // 4: msn.ai.v1.TriageDeploymentRequest.changes:type_name -> msn.ai.v1.TriageChangeRef
+	3,   // 5: msn.ai.v1.TriageDeploymentRequest.logs:type_name -> msn.ai.v1.TriageLogLine
+	4,   // 6: msn.ai.v1.TriageDeploymentRequest.rollback:type_name -> msn.ai.v1.TriageRollbackInfo
+	7,   // 7: msn.ai.v1.TriageHypothesis.claims:type_name -> msn.ai.v1.TriageSupportingClaim
+	8,   // 8: msn.ai.v1.DeploymentTriageReport.hypotheses:type_name -> msn.ai.v1.TriageHypothesis
+	9,   // 9: msn.ai.v1.DeploymentTriageReport.grounding:type_name -> msn.ai.v1.TriageGroundingStats
+	6,   // 10: msn.ai.v1.DeploymentTriageReport.evidence:type_name -> msn.ai.v1.TriageEvidenceItem
+	89,  // 11: msn.ai.v1.AssessRiskRequest.scope:type_name -> msn.common.v1.TenantScope
+	90,  // 12: msn.ai.v1.RiskAssessment.tier:type_name -> msn.common.v1.RiskTier
+	91,  // 13: msn.ai.v1.RiskAssessment.decided_by:type_name -> msn.common.v1.DecidedBy
+	92,  // 14: msn.ai.v1.RiskAssessment.max_autonomy:type_name -> msn.common.v1.AutonomyLevel
+	89,  // 15: msn.ai.v1.ClarifyRequest.scope:type_name -> msn.common.v1.TenantScope
+	14,  // 16: msn.ai.v1.ClarifyRequest.answered:type_name -> msn.ai.v1.QA
+	90,  // 17: msn.ai.v1.ClarifyRequest.tier:type_name -> msn.common.v1.RiskTier
+	15,  // 18: msn.ai.v1.ClarifyResponse.questions:type_name -> msn.ai.v1.Question
+	89,  // 19: msn.ai.v1.DiscoverRequest.scope:type_name -> msn.common.v1.TenantScope
+	14,  // 20: msn.ai.v1.DiscoverRequest.answered:type_name -> msn.ai.v1.QA
+	90,  // 21: msn.ai.v1.DiscoverRequest.tier:type_name -> msn.common.v1.RiskTier
+	88,  // 22: msn.ai.v1.DiscoveryBrief.brief:type_name -> google.protobuf.Struct
+	89,  // 23: msn.ai.v1.DraftSpecRequest.scope:type_name -> msn.common.v1.TenantScope
+	14,  // 24: msn.ai.v1.DraftSpecRequest.answered:type_name -> msn.ai.v1.QA
+	90,  // 25: msn.ai.v1.DraftSpecRequest.tier:type_name -> msn.common.v1.RiskTier
+	93,  // 26: msn.ai.v1.SpecDraft.acceptance:type_name -> msn.common.v1.AcceptanceCriterion
+	15,  // 27: msn.ai.v1.SpecDraft.open_questions:type_name -> msn.ai.v1.Question
+	21,  // 28: msn.ai.v1.SpecDraft.requirements:type_name -> msn.ai.v1.Requirement
+	89,  // 29: msn.ai.v1.PlanWorkRequest.scope:type_name -> msn.common.v1.TenantScope
+	20,  // 30: msn.ai.v1.PlanWorkRequest.spec:type_name -> msn.ai.v1.SpecDraft
+	90,  // 31: msn.ai.v1.PlanWorkRequest.tier:type_name -> msn.common.v1.RiskTier
+	94,  // 32: msn.ai.v1.PlannedTask.role:type_name -> msn.common.v1.AgentRole
+	95,  // 33: msn.ai.v1.PlannedTask.side_effect_class:type_name -> msn.common.v1.SideEffectClass
+	96,  // 34: msn.ai.v1.PlannedTask.budget:type_name -> msn.common.v1.Budget
+	23,  // 35: msn.ai.v1.WorkPlan.tasks:type_name -> msn.ai.v1.PlannedTask
+	89,  // 36: msn.ai.v1.ReplaySpecRequest.scope:type_name -> msn.common.v1.TenantScope
+	20,  // 37: msn.ai.v1.ReplaySpecRequest.spec:type_name -> msn.ai.v1.SpecDraft
+	87,  // 38: msn.ai.v1.IncidentSignal.labels:type_name -> msn.ai.v1.IncidentSignal.LabelsEntry
+	29,  // 39: msn.ai.v1.DeterministicRca.evidence:type_name -> msn.ai.v1.RcaEvidenceRef
+	89,  // 40: msn.ai.v1.AnalyzeIncidentRequest.scope:type_name -> msn.common.v1.TenantScope
+	27,  // 41: msn.ai.v1.AnalyzeIncidentRequest.signals:type_name -> msn.ai.v1.IncidentSignal
+	28,  // 42: msn.ai.v1.AnalyzeIncidentRequest.changes:type_name -> msn.ai.v1.IncidentChange
+	30,  // 43: msn.ai.v1.AnalyzeIncidentRequest.deterministic:type_name -> msn.ai.v1.DeterministicRca
+	32,  // 44: msn.ai.v1.IncidentAnalysis.hypotheses:type_name -> msn.ai.v1.IncidentHypothesis
+	91,  // 45: msn.ai.v1.IncidentAnalysis.decided_by:type_name -> msn.common.v1.DecidedBy
+	89,  // 46: msn.ai.v1.DecomposeBacklogRequest.scope:type_name -> msn.common.v1.TenantScope
+	35,  // 47: msn.ai.v1.BacklogDecomposition.items:type_name -> msn.ai.v1.BacklogProposal
+	91,  // 48: msn.ai.v1.BacklogDecomposition.decided_by:type_name -> msn.common.v1.DecidedBy
+	89,  // 49: msn.ai.v1.RunGraphRequest.scope:type_name -> msn.common.v1.TenantScope
+	24,  // 50: msn.ai.v1.RunGraphRequest.plan:type_name -> msn.ai.v1.WorkPlan
+	93,  // 51: msn.ai.v1.RunGraphRequest.acceptance:type_name -> msn.common.v1.AcceptanceCriterion
+	38,  // 52: msn.ai.v1.ResumeGraphRequest.ref:type_name -> msn.ai.v1.GraphRunRef
+	88,  // 53: msn.ai.v1.ResumeGraphRequest.input:type_name -> google.protobuf.Struct
+	40,  // 54: msn.ai.v1.GraphRun.nodes:type_name -> msn.ai.v1.GraphNodeResult
+	89,  // 55: msn.ai.v1.WorkingCheckpointRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 56: msn.ai.v1.WorkingCheckpointRequest.state:type_name -> google.protobuf.Struct
+	89,  // 57: msn.ai.v1.WorkingRestoreRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 58: msn.ai.v1.WorkingCheckpoint.state:type_name -> google.protobuf.Struct
+	89,  // 59: msn.ai.v1.SourceChangedRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 60: msn.ai.v1.MemoryUnit.content:type_name -> google.protobuf.Struct
+	97,  // 61: msn.ai.v1.MemoryUnit.trust:type_name -> msn.common.v1.TrustLevel
+	89,  // 62: msn.ai.v1.MemoryWriteRequest.scope:type_name -> msn.common.v1.TenantScope
+	47,  // 63: msn.ai.v1.MemoryWriteRequest.memory:type_name -> msn.ai.v1.MemoryUnit
+	89,  // 64: msn.ai.v1.RetrieveRequest.scope:type_name -> msn.common.v1.TenantScope
+	47,  // 65: msn.ai.v1.RetrievedMemory.memory:type_name -> msn.ai.v1.MemoryUnit
+	50,  // 66: msn.ai.v1.RetrieveResponse.items:type_name -> msn.ai.v1.RetrievedMemory
+	88,  // 67: msn.ai.v1.RetrieveResponse.conflicts:type_name -> google.protobuf.Struct
+	89,  // 68: msn.ai.v1.TransitionRequest.scope:type_name -> msn.common.v1.TenantScope
+	89,  // 69: msn.ai.v1.ForgetRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 70: msn.ai.v1.ForgetRequest.selector:type_name -> google.protobuf.Struct
+	89,  // 71: msn.ai.v1.MemoryRef.scope:type_name -> msn.common.v1.TenantScope
+	89,  // 72: msn.ai.v1.FeedbackRequest.scope:type_name -> msn.common.v1.TenantScope
+	89,  // 73: msn.ai.v1.CaptureRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 74: msn.ai.v1.CaptureRequest.episode:type_name -> google.protobuf.Struct
+	89,  // 75: msn.ai.v1.ConsolidateRequest.scope:type_name -> msn.common.v1.TenantScope
+	98,  // 76: msn.ai.v1.AssembleRequest.contract:type_name -> msn.common.v1.TaskContract
+	62,  // 77: msn.ai.v1.AssembleRequest.tool_results:type_name -> msn.ai.v1.ContextToolResult
+	63,  // 78: msn.ai.v1.ContextPackage.slots:type_name -> msn.ai.v1.ContextSlot
+	88,  // 79: msn.ai.v1.ContextPackage.fidelity_ledger:type_name -> google.protobuf.Struct
+	89,  // 80: msn.ai.v1.IndexRequest.scope:type_name -> msn.common.v1.TenantScope
+	89,  // 81: msn.ai.v1.ImpactRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 82: msn.ai.v1.ImpactResult.nodes:type_name -> google.protobuf.Struct
+	89,  // 83: msn.ai.v1.TraceRequest.scope:type_name -> msn.common.v1.TenantScope
+	89,  // 84: msn.ai.v1.SymbolRequest.scope:type_name -> msn.common.v1.TenantScope
+	89,  // 85: msn.ai.v1.SearchRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 86: msn.ai.v1.SearchResult.hits:type_name -> google.protobuf.Struct
+	98,  // 87: msn.ai.v1.AttributionRequest.contract:type_name -> msn.common.v1.TaskContract
+	88,  // 88: msn.ai.v1.AttributionRequest.check_results:type_name -> google.protobuf.Struct
+	88,  // 89: msn.ai.v1.AttributionRequest.history:type_name -> google.protobuf.Struct
+	91,  // 90: msn.ai.v1.Attribution.decided_by:type_name -> msn.common.v1.DecidedBy
+	88,  // 91: msn.ai.v1.BenchmarkReport.kpis:type_name -> google.protobuf.Struct
+	88,  // 92: msn.ai.v1.BenchmarkReportSummary.kpis:type_name -> google.protobuf.Struct
+	88,  // 93: msn.ai.v1.BenchmarkReportSummary.learning:type_name -> google.protobuf.Struct
+	79,  // 94: msn.ai.v1.ListBenchmarkReportsResponse.reports:type_name -> msn.ai.v1.BenchmarkReportSummary
+	88,  // 95: msn.ai.v1.BenchmarkReportDocument.report:type_name -> google.protobuf.Struct
+	88,  // 96: msn.ai.v1.ModelComparisonDocument.comparison:type_name -> google.protobuf.Struct
+	88,  // 97: msn.ai.v1.ModelComparisonDocument.router_weights:type_name -> google.protobuf.Struct
+	89,  // 98: msn.ai.v1.ActiveAdoptionRequest.scope:type_name -> msn.common.v1.TenantScope
+	88,  // 99: msn.ai.v1.ActiveAdoption.payload:type_name -> google.protobuf.Struct
+	11,  // 100: msn.ai.v1.IntelligenceService.AssessRisk:input_type -> msn.ai.v1.AssessRiskRequest
+	13,  // 101: msn.ai.v1.IntelligenceService.Clarify:input_type -> msn.ai.v1.ClarifyRequest
+	19,  // 102: msn.ai.v1.IntelligenceService.DraftSpec:input_type -> msn.ai.v1.DraftSpecRequest
+	22,  // 103: msn.ai.v1.IntelligenceService.PlanWork:input_type -> msn.ai.v1.PlanWorkRequest
+	25,  // 104: msn.ai.v1.IntelligenceService.ReplaySpec:input_type -> msn.ai.v1.ReplaySpecRequest
+	17,  // 105: msn.ai.v1.IntelligenceService.Discover:input_type -> msn.ai.v1.DiscoverRequest
+	31,  // 106: msn.ai.v1.IntelligenceService.AnalyzeIncident:input_type -> msn.ai.v1.AnalyzeIncidentRequest
+	34,  // 107: msn.ai.v1.IntelligenceService.DecomposeBacklog:input_type -> msn.ai.v1.DecomposeBacklogRequest
+	5,   // 108: msn.ai.v1.IntelligenceService.TriageDeployment:input_type -> msn.ai.v1.TriageDeploymentRequest
+	37,  // 109: msn.ai.v1.AgentGraphService.RunFeatureGraph:input_type -> msn.ai.v1.RunGraphRequest
+	38,  // 110: msn.ai.v1.AgentGraphService.GetGraphRun:input_type -> msn.ai.v1.GraphRunRef
+	39,  // 111: msn.ai.v1.AgentGraphService.ResumeGraph:input_type -> msn.ai.v1.ResumeGraphRequest
+	48,  // 112: msn.ai.v1.MemoryService.Write:input_type -> msn.ai.v1.MemoryWriteRequest
+	49,  // 113: msn.ai.v1.MemoryService.Retrieve:input_type -> msn.ai.v1.RetrieveRequest
+	52,  // 114: msn.ai.v1.MemoryService.Transition:input_type -> msn.ai.v1.TransitionRequest
+	53,  // 115: msn.ai.v1.MemoryService.Forget:input_type -> msn.ai.v1.ForgetRequest
+	55,  // 116: msn.ai.v1.MemoryService.Explain:input_type -> msn.ai.v1.MemoryRef
+	56,  // 117: msn.ai.v1.MemoryService.Feedback:input_type -> msn.ai.v1.FeedbackRequest
+	57,  // 118: msn.ai.v1.MemoryService.CaptureTaskEnd:input_type -> msn.ai.v1.CaptureRequest
+	59,  // 119: msn.ai.v1.MemoryService.Consolidate:input_type -> msn.ai.v1.ConsolidateRequest
+	42,  // 120: msn.ai.v1.MemoryService.CheckpointWorking:input_type -> msn.ai.v1.WorkingCheckpointRequest
+	43,  // 121: msn.ai.v1.MemoryService.RestoreWorking:input_type -> msn.ai.v1.WorkingRestoreRequest
+	43,  // 122: msn.ai.v1.MemoryService.EndWorking:input_type -> msn.ai.v1.WorkingRestoreRequest
+	45,  // 123: msn.ai.v1.MemoryService.SourceChanged:input_type -> msn.ai.v1.SourceChangedRequest
+	61,  // 124: msn.ai.v1.ContextService.Assemble:input_type -> msn.ai.v1.AssembleRequest
+	65,  // 125: msn.ai.v1.KnowledgeService.IndexRepository:input_type -> msn.ai.v1.IndexRequest
+	67,  // 126: msn.ai.v1.KnowledgeService.Impact:input_type -> msn.ai.v1.ImpactRequest
+	69,  // 127: msn.ai.v1.KnowledgeService.Traceability:input_type -> msn.ai.v1.TraceRequest
+	70,  // 128: msn.ai.v1.KnowledgeService.SymbolExists:input_type -> msn.ai.v1.SymbolRequest
+	72,  // 129: msn.ai.v1.KnowledgeService.Search:input_type -> msn.ai.v1.SearchRequest
+	88,  // 130: msn.ai.v1.KnowledgeService.RecordExecution:input_type -> google.protobuf.Struct
+	74,  // 131: msn.ai.v1.AttributionService.Attribute:input_type -> msn.ai.v1.AttributionRequest
+	76,  // 132: msn.ai.v1.EvaluationService.RunBenchmark:input_type -> msn.ai.v1.BenchmarkRequest
+	78,  // 133: msn.ai.v1.EvaluationService.ListBenchmarkReports:input_type -> msn.ai.v1.ListBenchmarkReportsRequest
+	81,  // 134: msn.ai.v1.EvaluationService.GetBenchmarkReport:input_type -> msn.ai.v1.GetBenchmarkReportRequest
+	83,  // 135: msn.ai.v1.EvaluationService.CompareModels:input_type -> msn.ai.v1.CompareModelsRequest
+	85,  // 136: msn.ai.v1.AdoptionService.GetActive:input_type -> msn.ai.v1.ActiveAdoptionRequest
+	12,  // 137: msn.ai.v1.IntelligenceService.AssessRisk:output_type -> msn.ai.v1.RiskAssessment
+	16,  // 138: msn.ai.v1.IntelligenceService.Clarify:output_type -> msn.ai.v1.ClarifyResponse
+	20,  // 139: msn.ai.v1.IntelligenceService.DraftSpec:output_type -> msn.ai.v1.SpecDraft
+	24,  // 140: msn.ai.v1.IntelligenceService.PlanWork:output_type -> msn.ai.v1.WorkPlan
+	26,  // 141: msn.ai.v1.IntelligenceService.ReplaySpec:output_type -> msn.ai.v1.ReplayResult
+	18,  // 142: msn.ai.v1.IntelligenceService.Discover:output_type -> msn.ai.v1.DiscoveryBrief
+	33,  // 143: msn.ai.v1.IntelligenceService.AnalyzeIncident:output_type -> msn.ai.v1.IncidentAnalysis
+	36,  // 144: msn.ai.v1.IntelligenceService.DecomposeBacklog:output_type -> msn.ai.v1.BacklogDecomposition
+	10,  // 145: msn.ai.v1.IntelligenceService.TriageDeployment:output_type -> msn.ai.v1.DeploymentTriageReport
+	41,  // 146: msn.ai.v1.AgentGraphService.RunFeatureGraph:output_type -> msn.ai.v1.GraphRun
+	41,  // 147: msn.ai.v1.AgentGraphService.GetGraphRun:output_type -> msn.ai.v1.GraphRun
+	41,  // 148: msn.ai.v1.AgentGraphService.ResumeGraph:output_type -> msn.ai.v1.GraphRun
+	47,  // 149: msn.ai.v1.MemoryService.Write:output_type -> msn.ai.v1.MemoryUnit
+	51,  // 150: msn.ai.v1.MemoryService.Retrieve:output_type -> msn.ai.v1.RetrieveResponse
+	47,  // 151: msn.ai.v1.MemoryService.Transition:output_type -> msn.ai.v1.MemoryUnit
+	54,  // 152: msn.ai.v1.MemoryService.Forget:output_type -> msn.ai.v1.ForgetResponse
+	88,  // 153: msn.ai.v1.MemoryService.Explain:output_type -> google.protobuf.Struct
+	99,  // 154: msn.ai.v1.MemoryService.Feedback:output_type -> msn.common.v1.Error
+	58,  // 155: msn.ai.v1.MemoryService.CaptureTaskEnd:output_type -> msn.ai.v1.CaptureResponse
+	60,  // 156: msn.ai.v1.MemoryService.Consolidate:output_type -> msn.ai.v1.ConsolidateResponse
+	44,  // 157: msn.ai.v1.MemoryService.CheckpointWorking:output_type -> msn.ai.v1.WorkingCheckpoint
+	44,  // 158: msn.ai.v1.MemoryService.RestoreWorking:output_type -> msn.ai.v1.WorkingCheckpoint
+	54,  // 159: msn.ai.v1.MemoryService.EndWorking:output_type -> msn.ai.v1.ForgetResponse
+	46,  // 160: msn.ai.v1.MemoryService.SourceChanged:output_type -> msn.ai.v1.SourceChangedResponse
+	64,  // 161: msn.ai.v1.ContextService.Assemble:output_type -> msn.ai.v1.ContextPackage
+	66,  // 162: msn.ai.v1.KnowledgeService.IndexRepository:output_type -> msn.ai.v1.IndexResult
+	68,  // 163: msn.ai.v1.KnowledgeService.Impact:output_type -> msn.ai.v1.ImpactResult
+	88,  // 164: msn.ai.v1.KnowledgeService.Traceability:output_type -> google.protobuf.Struct
+	71,  // 165: msn.ai.v1.KnowledgeService.SymbolExists:output_type -> msn.ai.v1.SymbolResult
+	73,  // 166: msn.ai.v1.KnowledgeService.Search:output_type -> msn.ai.v1.SearchResult
+	99,  // 167: msn.ai.v1.KnowledgeService.RecordExecution:output_type -> msn.common.v1.Error
+	75,  // 168: msn.ai.v1.AttributionService.Attribute:output_type -> msn.ai.v1.Attribution
+	77,  // 169: msn.ai.v1.EvaluationService.RunBenchmark:output_type -> msn.ai.v1.BenchmarkReport
+	80,  // 170: msn.ai.v1.EvaluationService.ListBenchmarkReports:output_type -> msn.ai.v1.ListBenchmarkReportsResponse
+	82,  // 171: msn.ai.v1.EvaluationService.GetBenchmarkReport:output_type -> msn.ai.v1.BenchmarkReportDocument
+	84,  // 172: msn.ai.v1.EvaluationService.CompareModels:output_type -> msn.ai.v1.ModelComparisonDocument
+	86,  // 173: msn.ai.v1.AdoptionService.GetActive:output_type -> msn.ai.v1.ActiveAdoption
+	137, // [137:174] is the sub-list for method output_type
+	100, // [100:137] is the sub-list for method input_type
+	100, // [100:100] is the sub-list for extension type_name
+	100, // [100:100] is the sub-list for extension extendee
+	0,   // [0:100] is the sub-list for field type_name
 }
 
 func init() { file_msn_ai_v1_ai_proto_init() }
@@ -6689,13 +7912,15 @@ func file_msn_ai_v1_ai_proto_init() {
 	if File_msn_ai_v1_ai_proto != nil {
 		return
 	}
+	file_msn_ai_v1_ai_proto_msgTypes[1].OneofWrappers = []any{}
+	file_msn_ai_v1_ai_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_ai_v1_ai_proto_rawDesc), len(file_msn_ai_v1_ai_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   77,
+			NumMessages:   88,
 			NumExtensions: 0,
 			NumServices:   8,
 		},

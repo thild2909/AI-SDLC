@@ -12,8 +12,16 @@
  *   MSN_OPS_TRIAGE_URL         AI service HTTP base URL (default http://localhost:8090 in local/dev; empty = off)
  *   MSN_OPS_TRIAGE_TOKEN       bearer (default MSN_SERVICE_TOKEN; sent with x-msn-tenant)
  *   MSN_OPS_TRIAGE_TIMEOUT_MS  call deadline (default 60000)
+ *   MSN_OPS_TRIAGE_GRPC        1 ⇒ call `msn.ai.v1.IntelligenceService.TriageDeployment` over gRPC instead of HTTP (default 0)
+ *   MSN_OPS_TRIAGE_GRPC_ADDR   AI gRPC address for that (default MSN_INTELLIGENCE_AI_ADDR)
  */
+import * as grpc from '@grpc/grpc-js';
+import * as protoLoader from '@grpc/proto-loader';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { z } from 'zod';
+import { jsonToStruct } from '../grpc/codec.js';
+import { LOADER_OPTIONS, serviceCtor, unary } from '../grpc/proto.js';
 import type { DeploymentRecord, EnvironmentRecord, LogLine, ReleaseItemRecord, ReleaseRecord, RollbackPlan } from './types.js';
 
 export type TriageTrigger = 'verify_failed' | 'deploy_failed' | 'rollback_completed' | 'rollback_failed';
@@ -138,6 +146,45 @@ export class HttpDeploymentTriageClient implements DeploymentTriageClient {
   }
 }
 
+type Json = Record<string, unknown>;
+const arr = (v: unknown): Json[] => (Array.isArray(v) ? (v as Json[]) : []);
+
+/** Pure: the camelCase TriageRequest (buildTriageRequest) → msn.ai.v1.TriageDeploymentRequest (proto-loader object). */
+export function toTriageProto(tenantId: string, req: Json, mode?: 'rule' | 'model'): Json {
+  const { verify, metrics, healthy, rollback, ...rest } = req;
+  return {
+    ...rest, scope: { tenantId, principal: 'system:deployments', role: 'AGENT_ROLE_MONITORING' },
+    ...(typeof healthy === 'boolean' ? { healthy } : {}),
+    verify: arr(verify).map((v) => ({ ...v, observations: jsonToStruct((v['observations'] ?? {}) as Json) })),
+    metrics: arr(metrics).map((m) => Object.fromEntries(Object.entries(m).filter(([, x]) => x !== null && x !== undefined))),
+    ...(rollback && typeof rollback === 'object' ? { rollback } : {}),
+    ...(mode ? { mode } : {}),
+  };
+}
+
+/** msn.ai.v1.IntelligenceService.TriageDeployment (MSN_OPS_TRIAGE_GRPC=1). The report is the same camelCase shape. */
+export class GrpcDeploymentTriageClient implements DeploymentTriageClient {
+  readonly url: string;
+  private readonly client: grpc.Client;
+  constructor(protoDir: string, addr: string, private readonly timeoutMs: number, private readonly token?: string, credentials = grpc.credentials.createInsecure()) {
+    const files = ['msn/common/v1/common.proto', 'msn/ai/v1/ai.proto'];
+    for (const f of files) if (!existsSync(resolve(protoDir, f))) throw new Error(`proto file ${f} not found under ${protoDir} (set MSN_PROTO_DIR)`);
+    const def = protoLoader.loadSync(files, { ...LOADER_OPTIONS, includeDirs: [protoDir] });
+    const Ctor = serviceCtor(grpc.loadPackageDefinition(def), 'msn.ai.v1.IntelligenceService');
+    this.client = new Ctor(addr, credentials);
+    this.url = `grpc://${addr}`;
+  }
+  async triage(tenantId: string, req: Record<string, unknown>): Promise<TriageReport> {
+    const md = new grpc.Metadata();
+    md.set('x-msn-tenant', tenantId);
+    if (this.token) md.set('authorization', `Bearer ${this.token}`);
+    const r = await unary<Json, TriageReport>(this.client, 'TriageDeployment', toTriageProto(tenantId, req), this.timeoutMs, md);
+    if (!r || !r.recommendedAction) throw new Error('AI service TriageDeployment returned no report');
+    return r;
+  }
+  close() { this.client.close(); }
+}
+
 /** Test double: records requests, answers with `report` or throws `fail`. */
 export class FakeDeploymentTriageClient implements DeploymentTriageClient {
   readonly calls: Array<{ tenantId: string; req: Record<string, unknown> }> = [];
@@ -161,8 +208,12 @@ const Schema = z.object({
   MSN_OPS_TRIAGE_TOKEN: z.string().optional(),
   MSN_SERVICE_TOKEN: z.string().optional(),
   MSN_OPS_TRIAGE_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
+  MSN_OPS_TRIAGE_GRPC: z.enum(['0', '1', 'true', 'false', '']).default('0'),
+  MSN_OPS_TRIAGE_GRPC_ADDR: z.string().optional(),
+  MSN_INTELLIGENCE_AI_ADDR: z.string().optional(),
 });
-export interface TriageConfig { url: string | null; token: string | undefined; timeoutMs: number }
+/** grpcAddr: set ⇒ use GrpcDeploymentTriageClient (MSN_OPS_TRIAGE_GRPC=1); else the HTTP client on `url`. */
+export interface TriageConfig { url: string | null; token: string | undefined; timeoutMs: number; grpcAddr: string | null }
 
 export function loadTriageConfig(msnEnv: string, env: Record<string, string | undefined> = process.env): TriageConfig {
   const r = Schema.safeParse(env);
@@ -170,5 +221,7 @@ export function loadTriageConfig(msnEnv: string, env: Record<string, string | un
   const c = r.data;
   const devLike = msnEnv === 'local' || msnEnv === 'dev';
   const url = c.MSN_OPS_TRIAGE_URL === undefined ? (devLike ? 'http://localhost:8090' : null) : c.MSN_OPS_TRIAGE_URL || null;
-  return { url, token: c.MSN_OPS_TRIAGE_TOKEN || c.MSN_SERVICE_TOKEN || undefined, timeoutMs: c.MSN_OPS_TRIAGE_TIMEOUT_MS };
+  const grpcOn = c.MSN_OPS_TRIAGE_GRPC === '1' || c.MSN_OPS_TRIAGE_GRPC === 'true';
+  const grpcAddr = grpcOn ? (c.MSN_OPS_TRIAGE_GRPC_ADDR || c.MSN_INTELLIGENCE_AI_ADDR || 'localhost:50051') : null;
+  return { url, token: c.MSN_OPS_TRIAGE_TOKEN || c.MSN_SERVICE_TOKEN || undefined, timeoutMs: c.MSN_OPS_TRIAGE_TIMEOUT_MS, grpcAddr };
 }

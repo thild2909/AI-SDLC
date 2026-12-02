@@ -21,6 +21,7 @@ import type { ApprovalPackage } from '../inbox/types.js';
 import type { ImpactPort, ImpactTarget } from '../impact/impact.service.js';
 import { packageImpact, reportDigest, type ImpactReport } from '../impact/model.js';
 import type { ArchitectureAi, AiDraft } from './ai.client.js';
+import type { SourceChange, SourceChangeNotifier } from '../clients/memory-sources.client.js';
 import { diffVersions, type VersionDiff } from './diff.js';
 import { renderMermaid } from './mermaid.js';
 import {
@@ -95,6 +96,8 @@ export interface ArchitectureDeps {
   db: Db; events: EventSink; inbox: InboxService; ai: ArchitectureAi; logger?: Pick<pino.Logger, 'warn'>;
   /** Change impact from the Knowledge Graph for approval packages; absent / no graph data ⇒ risk-tier heuristic. */
   impact?: ImpactPort;
+  /** Memory revalidation trigger (MemoryService.SourceChanged) when an ADR is accepted / a document version is approved; best effort. */
+  sources?: SourceChangeNotifier;
 }
 
 export class ArchitectureService {
@@ -482,7 +485,8 @@ export class ArchitectureService {
   }
 
   async reconcileAdr(tenantId: string, adrId: string): Promise<boolean> {
-    return this.d.db.withTenant(tenantId, async (tx) => {
+    const changes: SourceChange[] = [];
+    const done = await this.d.db.withTenant(tenantId, async (tx) => {
       const a = (await tx.query<Row>('SELECT * FROM arch.adrs WHERE adr_id = $1 FOR UPDATE', [adrId])).rows[0];
       if (!a?.pending_approval_id) return false;
       const ap = await this.d.inbox.getApproval(tenantId, String(a.pending_approval_id), { tenantId, tx });
@@ -495,9 +499,13 @@ export class ArchitectureService {
         await tx.query(`UPDATE arch.adrs SET status = 'accepted', pending_approval_id = NULL, decided_by = $2, decided_at = $3, last_decision = $4, updated_at = now() WHERE adr_id = $1`,
           [adrId, by, decision.at, JSON.stringify(decision)]);
         await this.emit({ tenantId }, tx, 'architecture.adr_accepted', by, projectId, { adrId, approvalId: ap.approvalId, contentHash: pinned, number: Number(a.number) });
+        changes.push({ tenantId, projectId, kind: 'adr', ref: adrId, reason: `ADR-${Number(a.number)} accepted` }, { tenantId, projectId, kind: 'adr', ref: `ADR-${Number(a.number)}`, reason: `ADR ${adrId} accepted` });
         if (a.supersedes_adr_id) {
           const old = (await tx.query<Row>(`UPDATE arch.adrs SET status = 'superseded', superseded_by_adr_id = $2, updated_at = now() WHERE adr_id = $1 AND status = 'accepted' RETURNING adr_id`, [a.supersedes_adr_id, adrId])).rows[0];
-          if (old) await this.emit({ tenantId }, tx, 'architecture.adr_superseded', by, projectId, { adrId: String(a.supersedes_adr_id), supersededBy: adrId });
+          if (old) {
+            await this.emit({ tenantId }, tx, 'architecture.adr_superseded', by, projectId, { adrId: String(a.supersedes_adr_id), supersededBy: adrId });
+            changes.push({ tenantId, projectId, kind: 'adr', ref: String(a.supersedes_adr_id), reason: `superseded by ${adrId}` });
+          }
         }
       } else {
         // rejected / expired / package no longer matches → stays proposed; the decision is kept for the record
@@ -506,10 +514,13 @@ export class ArchitectureService {
       }
       return true;
     });
+    this.d.sources?.notify(changes); // after commit; best effort, non-blocking
+    return done;
   }
 
   async reconcileVersion(tenantId: string, documentId: string, version: number): Promise<boolean> {
-    return this.d.db.withTenant(tenantId, async (tx) => {
+    const changes: SourceChange[] = [];
+    const done = await this.d.db.withTenant(tenantId, async (tx) => {
       const doc = (await tx.query<Row>('SELECT * FROM arch.documents WHERE document_id = $1 FOR UPDATE', [documentId])).rows[0];
       const v = (await tx.query<Row>('SELECT * FROM arch.document_versions WHERE document_id = $1 AND version = $2', [documentId, version])).rows[0];
       if (!doc || !v || v.status !== 'pending_approval' || !v.approval_id) return false;
@@ -519,12 +530,18 @@ export class ArchitectureService {
       const pinned = (ap.package.details as { contentHash?: string } | undefined)?.contentHash;
       if (ap.decision === 'approved' && pinned === String(v.content_hash)) {
         await this.promote({ tenantId }, tx, documentId, String(doc.project_id), version, Number(doc.current_version), by, ap.approvalId);
+        // an approved architecture document version is a new authoritative design source (kind `spec`)
+        const projectId = String(doc.project_id);
+        changes.push({ tenantId, projectId, kind: 'spec', ref: documentId, reason: `architecture document v${version} approved` }, { tenantId, projectId, kind: 'spec', ref: `${documentId}@${version}`, reason: 'architecture document version approved' });
+        if (Number(doc.current_version)) changes.push({ tenantId, projectId, kind: 'spec', ref: `${documentId}@${Number(doc.current_version)}`, reason: `superseded by v${version}` });
       } else {
         await tx.query(`UPDATE arch.document_versions SET status = 'rejected', decided_by = $3, decided_at = now() WHERE document_id = $1 AND version = $2`, [documentId, version, ap.decision === 'expired' ? 'system:inbox-sla' : by]);
         await this.emit({ tenantId }, tx, 'architecture.version_rejected', ap.decision === 'expired' ? 'system:inbox-sla' : by, String(doc.project_id), { documentId, version, approvalId: ap.approvalId, decision: ap.decision, rationale: ap.rationale ?? null });
       }
       return true;
     });
+    this.d.sources?.notify(changes); // after commit; best effort, non-blocking
+    return done;
   }
 
   // ================================================================== component → code links

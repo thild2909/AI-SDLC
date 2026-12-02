@@ -56,6 +56,9 @@ func (m *SCM) PushResult(ctx context.Context, tenant, workItem, repoRef, head st
 	if err != nil || remote == "" {
 		return PushOutcome{Skipped: "integration repository has no origin remote"}
 	}
+	if strings.HasSuffix(strings.ToLower(remote), ".bundle") {
+		return PushOutcome{Skipped: "integration repository was cloned from a fixture bundle"}
+	}
 	out := PushOutcome{Remote: redactRemote(remote)}
 	if def, err := m.git(ctx, integ, nil, "symbolic-ref", "--short", "HEAD"); err == nil {
 		out.DefaultBranch = strings.TrimPrefix(def, "heads/")

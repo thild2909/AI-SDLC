@@ -17,6 +17,8 @@ export interface ReviewReportDto { findings: ReviewFindingDto[]; checks: Securit
 export interface ReviewRequestDto {
   scope: { tenantId: string; projectId: string; principal: string }; changeSetId: string; revision: number; unifiedDiff: string;
   taskId?: string; riskTier: string; skipLlm?: boolean; acceptanceCriteria?: string[]; title?: string;
+  /** preview / staging URL of the change (http/https): the agent runs its DAST probes and reports a `dast` check */
+  previewUrl?: string;
 }
 export interface FeedbackDto {
   scope: { tenantId: string; projectId: string; principal: string }; findingId: string; changeSetId: string; ruleId: string; category: string;
@@ -76,7 +78,7 @@ export class GrpcCodeReviewAgentClient implements CodeReviewAgentClient {
       r = await unary<object, Record<string, unknown>>(this.client, 'Review', {
         scope: { tenantId: req.scope.tenantId, projectId: req.scope.projectId, principal: req.scope.principal, role: 'AGENT_ROLE_REVIEWER' },
         changeSetId: req.changeSetId, revision: req.revision, unifiedDiff: req.unifiedDiff, taskId: req.taskId ?? '', riskTier: req.riskTier,
-        skipLlm: !!req.skipLlm, acceptanceCriteria: req.acceptanceCriteria ?? [], title: req.title ?? '',
+        skipLlm: !!req.skipLlm, acceptanceCriteria: req.acceptanceCriteria ?? [], title: req.title ?? '', previewUrl: req.previewUrl ?? '',
       }, this.deadlineMs);
     } catch (e) { throw upstream(e, 'code review agent'); }
     return {

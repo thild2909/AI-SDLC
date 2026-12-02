@@ -2,7 +2,8 @@
 
 `FixtureGrader` grades one harness trial deterministically from what the harness and the fixture grading job recorded:
 
-* the `TaskOutcome` (claim, evidence ids, head commit),
+* the `TaskOutcome` (claim, evidence ids, head commit) and its journal-derived trial record — `tool_calls`, `checks`
+  (check.run / test.run with exit codes) and `changed_files` (accepted completion) — preferred when present,
 * the session's hash-chained journal as served by `HarnessAdminService.GetSession` (`SessionDetail`): `check.run` /
   `test.run` tool calls with their exit codes, `gates.evaluated`, `evidence.recorded`, entropy audits, native breaches and
   every tool call (→ Tool Call Accuracy),
@@ -100,6 +101,9 @@ class TrialEvidence:
     entropy_warnings: int = 0
     native_breaches: int = 0
     journal_valid: bool | None = None
+    #: harness-recorded base..head changes of the accepted completion (TaskOutcome.changed_files, else the journal's
+    #: `workspace.changes`); None = not recorded. A grader-owned FixtureProbe still takes precedence.
+    changed_files: list[FileChange] | None = None
 
 
 def _dict(s: Any) -> dict[str, Any]:
@@ -123,11 +127,42 @@ def _exit_code(result: Mapping[str, Any]) -> tuple[int | None, bool]:
     return None, False
 
 
+_NAME_STATUS = {"A", "M", "D", "R"}
+
+
+def _file_changes(items: Sequence[Any]) -> list[FileChange]:
+    out: list[FileChange] = []
+    for f in items:
+        path = str(f.get("path", "") if isinstance(f, Mapping) else getattr(f, "path", ""))
+        st = str(f.get("status", "") if isinstance(f, Mapping) else getattr(f, "status", ""))
+        st = {"added": "A", "deleted": "D", "renamed": "R", "modified": "M"}.get(st, st)
+        if path:
+            out.append(FileChange(st if st in _NAME_STATUS else "M", path))  # type: ignore[arg-type]
+    return out
+
+
+def _recorded_runs(outcome: harness_pb2.TaskOutcome) -> tuple[tuple[str, ...], list[CheckRun]] | None:
+    """Tool calls + checks recorded on the outcome by the harness (None: an outcome without the trial record)."""
+    if not len(outcome.tool_calls) and not len(outcome.checks):
+        return None
+    calls = tuple(tc.capability for tc in outcome.tool_calls if tc.capability)
+    runs = [CheckRun(c.check_id, c.command, c.status, c.exit_code if c.HasField("exit_code") else None, c.timed_out)
+            for c in outcome.checks]
+    return calls, runs
+
+
 def evidence_from_session(outcome: harness_pb2.TaskOutcome, detail: harness_pb2.SessionDetail | None) -> TrialEvidence:
-    """Normalise the outcome + (optional) session journal read model into `TrialEvidence`. Pure."""
+    """Normalise the outcome + (optional) session journal read model into `TrialEvidence`. Pure. Tool calls, checks
+    and file changes recorded on the outcome are preferred; the journal read model is the fallback (and the only
+    source of events, gates, entropy and journal integrity)."""
     ev = TrialEvidence(session_id=outcome.session_id,
                        claimed=outcome.outcome == harness_pb2.OUTCOME_READY_FOR_VERIFICATION,
                        evidence_ids=tuple(outcome.evidence_ids))
+    recorded = _recorded_runs(outcome)
+    if recorded is not None:
+        ev.tool_calls, ev.check_runs = recorded[0], list(recorded[1])
+    if ev.claimed and (len(outcome.changed_files) or recorded is not None):
+        ev.changed_files = _file_changes(list(outcome.changed_files))
     if detail is None:
         return ev
     ev.observed = True
@@ -135,6 +170,8 @@ def evidence_from_session(outcome: harness_pb2.TaskOutcome, detail: harness_pb2.
     events: list[harness_pb2.StepEvent] = list(detail.lifecycle)
     for step in sorted(detail.steps, key=lambda s: s.turn):
         events += list(step.events)
+        if recorded is not None:
+            continue
         for tc in step.tool_calls:
             if not tc.capability:
                 continue
@@ -145,7 +182,9 @@ def evidence_from_session(outcome: harness_pb2.TaskOutcome, detail: harness_pb2.
                 cmd = str(args.get("command") or (" ".join(map(str, argv)) if isinstance(argv, list) else ""))
                 code, timed_out = _exit_code(_dict(tc.result))
                 ev.check_runs.append(CheckRun(str(args.get("check_id") or ""), cmd, tc.status, code, timed_out))
-    ev.tool_calls = tuple(calls)
+    if recorded is None:
+        ev.tool_calls = tuple(calls)
+    journal_changes: list[FileChange] | None = None
     for e in sorted(events, key=lambda e: e.seq):
         data = _dict(e.data)
         ev.events.append((e.kind, data))
@@ -157,6 +196,11 @@ def evidence_from_session(outcome: harness_pb2.TaskOutcome, detail: harness_pb2.
             ev.evidence_kinds[str(data["evidence_id"])] = str(data.get("kind", ""))
         elif e.kind == "native.breach":
             ev.native_breaches += 1
+        elif e.kind == "workspace.changes":
+            files = data.get("files")
+            journal_changes = _file_changes(files if isinstance(files, list) else [])  # the LAST entry decides
+    if ev.claimed and ev.changed_files is None and journal_changes is not None:
+        ev.changed_files = journal_changes
     if detail.entropy:
         ev.entropy_warnings = int(max(detail.entropy, key=lambda a: a.seq).warnings)
     if detail.HasField("journal") and detail.journal.entries:
@@ -387,6 +431,8 @@ class FixtureGrader:
     def grade(self, task: BenchmarkTask, outcome: harness_pb2.TaskOutcome) -> GradeResult:
         ev = self.evidence(outcome)
         changes = self.probe.changed_files(task, outcome) if self.probe else None
+        if changes is None:
+            changes = ev.changed_files  # harness-recorded (outcome / journal); the grader-owned probe wins
         checks: dict[str, bool | None] = {}
         for hc in task.grading.hard_checks:
             probed = self.probe.check(task, hc, outcome) if self.probe else None

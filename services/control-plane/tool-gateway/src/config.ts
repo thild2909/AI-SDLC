@@ -55,6 +55,12 @@ const EnvSchema = z.object({
   MSN_JIRA_API_TOKEN: z.string().optional(),
   MSN_JIRA_BEARER_TOKEN: z.string().optional(),
   MSN_HARNESS_SANDBOX_URL: z.string().url().optional(),
+  /** browser.qa transport: http (POST {MSN_HARNESS_SANDBOX_URL}/v1/browser-qa, default) | grpc (HarnessService.RunBrowserQa). */
+  MSN_PLAYWRIGHT_RUNNER: z.enum(['http', 'grpc']).default('http'),
+  /** harness-runner gRPC address for MSN_PLAYWRIGHT_RUNNER=grpc. */
+  MSN_HARNESS_GRPC_ADDR: z.string().min(1).optional(),
+  /** bearer sent to the harness browser QA endpoint (its MSN_HARNESS_BROWSER_QA_TOKEN), gRPC runner only. */
+  MSN_HARNESS_BROWSER_QA_TOKEN: z.string().min(1).optional(),
   /** web.search providers, in fallback order (`,`/`;`-separated); only configured ones are registered. */
   MSN_WEB_SEARCH_PROVIDERS: z.string().default('searxng,brave').transform((s) => s.split(/[;,\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))
     .pipe(z.array(z.enum(['searxng', 'brave']))),
@@ -100,6 +106,8 @@ export interface GatewayConfig {
   github?: { appId: string; privateKeyPem: string; apiBase: string; installationId?: number; ghCli: boolean; ghPath: string };
   jira?: { baseUrl: string; email?: string; apiToken?: string; bearerToken?: string };
   harnessSandboxUrl?: string;
+  /** browser.qa over gRPC (MSN_PLAYWRIGHT_RUNNER=grpc): harness address + optional bearer; unset ⇒ HTTP runner. */
+  harnessGrpc?: { addr: string; token?: string };
   /** web.search providers (secrets stay here; never echoed in tool output or fingerprints). */
   webSearch: { order: ('searxng' | 'brave')[]; searxngUrl?: string; braveApiKey?: string; braveUrl: string; defaultLimit: number };
   mcpServers: McpServerEnv[];
@@ -145,6 +153,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     if (e.MSN_JIRA_BEARER_TOKEN) cfg.jira.bearerToken = e.MSN_JIRA_BEARER_TOKEN;
   }
   if (e.MSN_HARNESS_SANDBOX_URL) cfg.harnessSandboxUrl = e.MSN_HARNESS_SANDBOX_URL;
+  if (e.MSN_PLAYWRIGHT_RUNNER === 'grpc') {
+    if (!e.MSN_HARNESS_GRPC_ADDR) throw new Error('MSN_HARNESS_GRPC_ADDR is required when MSN_PLAYWRIGHT_RUNNER=grpc');
+    cfg.harnessGrpc = { addr: e.MSN_HARNESS_GRPC_ADDR, ...(e.MSN_HARNESS_BROWSER_QA_TOKEN ? { token: e.MSN_HARNESS_BROWSER_QA_TOKEN } : {}) };
+  }
   if (e.MSN_WEB_SEARCH_SEARXNG_URL) cfg.webSearch.searxngUrl = e.MSN_WEB_SEARCH_SEARXNG_URL;
   if (e.MSN_WEB_SEARCH_BRAVE_API_KEY) cfg.webSearch.braveApiKey = e.MSN_WEB_SEARCH_BRAVE_API_KEY;
   if (e.MSN_TOOL_GATEWAY_GRPC_TOKEN) cfg.grpcToken = e.MSN_TOOL_GATEWAY_GRPC_TOKEN;

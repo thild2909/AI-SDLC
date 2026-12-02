@@ -62,6 +62,9 @@ func TestMemoryAndFailuresOnlyThroughContextEngine(t *testing.T) {
 	}
 	// start: one budgeted package for the routed model; journaled memory ids come from the engine's slot
 	first := h.ctxsvc.Reqs[0]
+	if first.MemoryQuery != "" {
+		t.Fatalf("the start package keeps the goal-derived memory query: %q", first.MemoryQuery)
+	}
 	if first.TokenBudget != h.ctl.contextTokens("mock-balanced") {
 		t.Fatalf("budget %d", first.TokenBudget)
 	}
@@ -75,6 +78,9 @@ func TestMemoryAndFailuresOnlyThroughContextEngine(t *testing.T) {
 				}
 				if q.TokenBudget != max(h.ctl.contextTokens("mock-frontier")/4, 2000) {
 					t.Fatalf("failure context budget follows the NEW model: %d", q.TokenBudget)
+				}
+				if !strings.Contains(q.MemoryQuery, "model produced garbage") {
+					t.Fatalf("the failure signature is the memory query: %q", q.MemoryQuery)
 				}
 			}
 		}
@@ -108,5 +114,14 @@ func TestMemoryAndFailuresOnlyThroughContextEngine(t *testing.T) {
 	}
 	if memEntries < 2 || routed != 1 {
 		t.Fatalf("journal: memory %d routed %d", memEntries, routed)
+	}
+}
+
+func TestFailureMemoryQueryIsCollapsedAndBounded(t *testing.T) {
+	if got := failureMemoryQuery("CHECK_FAILED:  unit_test\n\tfailed  at x"); got != "CHECK_FAILED: unit_test failed at x" {
+		t.Fatalf("%q", got)
+	}
+	if got := failureMemoryQuery(strings.Repeat("a ", 2000)); len(got) > maxMemoryQuery {
+		t.Fatalf("not bounded: %d", len(got))
 	}
 }

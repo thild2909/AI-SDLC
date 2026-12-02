@@ -1,7 +1,8 @@
 /**
  * Plans (sealed workflow descriptors) and the task lifecycle — the ONLY writer of task state (docs/03 §5.1, §6.2).
  */
-import type { TaskStatus, WorkflowDescriptor } from '../common/contracts.js';
+import { createHash } from 'node:crypto';
+import type { Budget, SideEffectClass, TaskStatus, WorkflowDescriptor } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import { actorRef, type Actor, type TxContext } from '../common/tx.js';
 import { newId, systemClock, type Clock } from '../common/util.js';
@@ -11,6 +12,36 @@ import type { LeaseManager } from './lease.js';
 import { computeFrontier, selectRunnable, type Frontier, type SchedTask, type Selection } from './scheduler.js';
 import { RELEASES_LEASE, TASK_ACTIVE, TASK_TERMINAL, checkTaskTransition, taskTransitionEffects, type TaskTransitionContext } from './state-machines.js';
 import type { Lease, TaskRecord, WorkStore, WorkflowRecord } from './types.js';
+
+/** WorkService.AddDelegatedTask input (orchestrator wil-delegation). */
+export interface DelegatedTaskInput {
+  workItemId: string; parentTaskId: string; delegationId: string; idempotencyKey: string;
+  role?: string; title?: string; ownershipPaths?: string[]; sideEffectClass?: SideEffectClass; depth?: number;
+  budget?: Partial<Budget>; requestedBy?: string;
+}
+interface DelegationContract { delegation: { parentTaskId: string; delegationId: string; depth: number; idempotencyKey: string; requestedBy: string } }
+const SE_RANK: Record<SideEffectClass, number> = { SE0: 0, SE1: 1, SE2: 2, SE3: 3, SE4: 4 };
+/** Deterministic child task id: same (work item, idempotency key) ⇒ same task. */
+export const delegatedTaskId = (workItemId: string, key: string) => `t_dlg_${createHash('sha256').update(`${workItemId}\n${key}`).digest('hex').slice(0, 24)}`;
+/** The delegation link of a delegated task (undefined for planned tasks). */
+export function delegationOf(t: Pick<TaskRecord, 'contract'>): DelegationContract['delegation'] | undefined {
+  const c = t.contract as Partial<DelegationContract> | undefined;
+  return c && typeof c === 'object' && c.delegation && typeof c.delegation.parentTaskId === 'string' ? c.delegation : undefined;
+}
+const isGlob = (s: string) => /[*?[]/.test(s);
+const normPath = (s: string) => s.trim().replace(/\\/g, '/').replace(/^\.\//, '');
+/** Ownership pattern `child` is contained in `parent` (mirrors the orchestrator's domain.PathWithin: literal, dir/** or glob match). */
+export function pathWithin(child: string, parent: string): boolean {
+  const c = normPath(child); let p = normPath(parent);
+  if (p === '' || p === '**' || p === '**/*') return true;
+  if (c === '') return false;
+  if (c === p) return true;
+  if (!isGlob(p)) { p = p.replace(/\/$/, ''); return c === p || c.startsWith(`${p}/`); }
+  if (p.endsWith('/**') && !isGlob(p.slice(0, -3))) { const base = p.slice(0, -3); return c === base || c.startsWith(`${base}/`); }
+  if (isGlob(c)) return false;
+  const re = p.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '.*');
+  return new RegExp(`^${re}$`).test(c);
+}
 
 export class WorkflowService {
   constructor(private readonly store: WorkStore, private readonly leases: LeaseManager, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock) {}
@@ -241,6 +272,60 @@ export class WorkflowService {
         actor: { kind: 'orchestrator', id: 'scheduler' }, fencingToken: grant.lease.fencingToken, reason: task.status === 'recovering' ? 'reconciled_new_lease' : task.status === 'needs_fix' ? 'repair_claimed' : 'worker_claimed',
       }, ctx);
       return { task: updated, lease: grant.lease };
+    }, outer);
+  }
+
+  /**
+   * Agent self-delegation (orchestrator wil-delegation, WorkService.AddDelegatedTask): registers a child task of the
+   * parent's plan in status `ready` (leasable by ClaimTask). The sealed descriptor and its profileHash are NOT touched
+   * (re-planning stays human-gated); the parent link + delegation metadata live in the task contract
+   * (`contract.delegation`). The task id is derived from (work item, idempotency key) ⇒ replays return the same task
+   * (`created: false`). Defence in depth (the orchestrator validated first): the parent must be an active task of the
+   * work item, the child's side-effect class may not exceed the parent's and its paths must stay within the parent's.
+   */
+  addDelegatedTask(tenantId: string, input: DelegatedTaskInput, actor: Actor, outer?: TxContext): Promise<{ task: TaskRecord; created: boolean }> {
+    return this.store.runInTx(tenantId, async (ctx) => {
+      for (const k of ['workItemId', 'parentTaskId', 'delegationId', 'idempotencyKey'] as const) {
+        if (!input[k]?.trim()) throw new PlatformError('BAD_INPUT', `${k} is required for a delegated task`, 'INVALID_DELEGATION');
+      }
+      const taskId = delegatedTaskId(input.workItemId, input.idempotencyKey);
+      const existing = await this.store.getTask(ctx, taskId);
+      if (existing) {
+        const link = delegationOf(existing);
+        if (existing.workItemId !== input.workItemId || link?.parentTaskId !== input.parentTaskId) throw new PlatformError('BAD_INPUT', `idempotency key already used for another delegation (${taskId})`, 'IDEMPOTENCY_CONFLICT');
+        return { task: existing, created: false };
+      }
+      const parent = await this.store.getTask(ctx, input.parentTaskId);
+      if (!parent || parent.workItemId !== input.workItemId) throw new PlatformError('NOT_FOUND', `parent task ${input.parentTaskId} not found in work item ${input.workItemId}`, 'NOT_FOUND');
+      if (TASK_TERMINAL.has(parent.status)) throw new PlatformError('BAD_INPUT', `parent task ${parent.taskId} is ${parent.status}; only an active task can delegate`, 'INVALID_DELEGATION');
+      const wf = await this.store.getWorkflow(ctx, parent.workflowId);
+      if (!wf || (wf.status !== 'sealed' && wf.status !== 'running')) throw new PlatformError('BAD_INPUT', `plan ${parent.workflowId} is ${wf?.status ?? 'missing'}; delegation needs a live plan`, 'INVALID_DELEGATION');
+      const se = input.sideEffectClass ?? 'SE1';
+      if (SE_RANK[se] > SE_RANK[parent.sideEffectClass]) throw new PlatformError('BAD_INPUT', `delegated side-effect class ${se} exceeds the parent's ${parent.sideEffectClass}`, 'INVALID_DELEGATION');
+      const paths = [...new Set((input.ownershipPaths ?? []).map((p) => p.trim()).filter(Boolean))];
+      const outside = parent.ownershipPaths.length ? paths.filter((p) => !parent.ownershipPaths.some((q) => pathWithin(p, q))) : [];
+      if (outside.length) throw new PlatformError('BAD_INPUT', `delegated ownership paths outside the parent's: ${outside.join(', ')}`, 'INVALID_DELEGATION');
+      const nodeId = `delegated:${input.delegationId}`;
+      if ((await this.store.listTasks(ctx, wf.workflowId)).some((t) => t.nodeId === nodeId)) throw new PlatformError('BAD_INPUT', `delegation ${input.delegationId} is already registered under another idempotency key`, 'IDEMPOTENCY_CONFLICT');
+      const nn = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+      const b = input.budget ?? {};
+      const task: TaskRecord = {
+        taskId, tenantId, workflowId: wf.workflowId, workItemId: input.workItemId, nodeId, title: (input.title?.trim() || `delegated by ${parent.taskId}`).slice(0, 500),
+        nodeKind: 'agent', sideEffectClass: se, effectPolicy: parent.effectPolicy,
+        contract: { delegation: { parentTaskId: parent.taskId, delegationId: input.delegationId, depth: Math.max(1, Math.trunc(input.depth ?? 1)), idempotencyKey: input.idempotencyKey, requestedBy: input.requestedBy ?? actorRef(actor) } },
+        status: 'ready', verificationStatus: 'unverified', attempt: 0, maxAttempts: parent.maxAttempts,
+        budget: { tokens: Math.trunc(nn(b.tokens)), usd: nn(b.usd), wallClockSec: Math.trunc(nn(b.wallClockSec)), toolCalls: Math.trunc(nn(b.toolCalls)) }, spent: {},
+        ownershipPaths: paths, priority: parent.priority, blocked: false, dependsOn: [], acceptanceRefs: [], updatedAt: this.clock.now().toISOString(),
+      };
+      if (input.role?.trim()) task.role = input.role.trim();
+      await this.store.insertTasks(ctx, [task]);
+      await this.events.emit({
+        eventType: 'task.delegated_registered', tenantId, workItemId: input.workItemId, taskId, actor: actorRef(actor),
+        payload: { parentTaskId: parent.taskId, delegationId: input.delegationId, workflowId: wf.workflowId, profileHash: wf.profileHash, role: task.role ?? null, depth: (task.contract as DelegationContract).delegation.depth,
+          sideEffectClass: se, ownershipPaths: paths, budget: task.budget, requestedBy: input.requestedBy ?? null },
+        idempotencyKey: `task.delegated_registered:${taskId}`,
+      }, ctx);
+      return { task, created: true };
     }, outer);
   }
 

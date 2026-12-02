@@ -130,5 +130,10 @@ REQ → US → TASK → code → TEST → result.
 - A tenant override cannot express "this role reads nothing" (an empty override resets to the default).
 - The PDF fallback without `pypdf` does not decode font encodings.
 - License data comes from the npm lockfile only; `trial` technologies produce no finding.
-- Nothing schedules `flag_ineffective` yet (only the HTTP endpoint runs it). The stage-gate projector still uses an
-  in-memory cursor; the table exists since 0053.
+- `flag_ineffective` runs with every memory sweep (MSN_LEARNING_FLAG_INEFFECTIVE*) and on demand over HTTP.
+- The stage-gate cursor is persisted in `knowledge.projection_cursors` (0053); until 0053 is applied it falls back to
+  memory.
+- Safety-scan flags of chunks are recomputed at retrieval; `knowledge.chunks.flags` (0053) is not written yet.
+- Every DB pool fails fast: Python `connect_timeout` 5 s, pool wait 10 s, TCP keepalive
+  (`MSN_DB_CONNECT_TIMEOUT_S` / `MSN_DB_POOL_TIMEOUT_S`); Go harness `ConnectTimeout` 5 s. A paused or unreachable
+  Postgres makes calls fail and retry; it no longer hangs tasks.

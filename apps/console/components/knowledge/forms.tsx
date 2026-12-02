@@ -216,7 +216,9 @@ export function AccessRoleEditor({ role, cells }: { role: string; cells: Record<
 type Msg = { ok: boolean; text: string } | null;
 export function LearningActions({ memoryId, scope }: { memoryId: string; scope: string | undefined }) {
   const router = useRouter();
-  const [target, setTarget] = useState(scope === 'project' ? 'tenant' : 'global_msn');
+  // promotion only widens the scope: project → tenant → global_msn
+  const targets = scope === 'global_msn' ? [] : scope === 'tenant' ? ['global_msn'] : ['tenant', 'global_msn'];
+  const [target, setTarget] = useState(targets[0] ?? '');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null);
@@ -233,9 +235,9 @@ export function LearningActions({ memoryId, scope }: { memoryId: string; scope: 
     <div className="flex flex-wrap items-end gap-2">
       <label className="flex flex-col gap-1 text-xs">Reason <input value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={1000} className="w-56" /></label>
       <label className="flex flex-col gap-1 text-xs">Scope
-        <select value={target} onChange={(e) => setTarget(e.target.value)}>{['project', 'tenant', 'global_msn'].filter((s) => s !== scope).map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        <select value={target} onChange={(e) => setTarget(e.target.value)} disabled={!targets.length}>{targets.map((s) => <option key={s} value={s}>{s}</option>)}</select>
       </label>
-      <button type="button" className="btn-secondary" disabled={busy || reason.trim().length < 3} onClick={() => send({ op: 'promote-scope', scope: target }, `Promoted to ${target}`)}>Promote scope</button>
+      <button type="button" className="btn-secondary" disabled={busy || !target || reason.trim().length < 3} onClick={() => send({ op: 'promote-scope', scope: target }, `Promoted to ${target}`)}>Promote scope</button>
       <button type="button" className="btn-secondary" disabled={busy || reason.trim().length < 3} onClick={() => send({ op: 'to-loop-c' }, 'Sent to Loop C')}>Send to Loop C</button>
       {msg ? <p aria-live="polite" role={msg.ok ? undefined : 'alert'} className={`text-xs ${msg.ok ? 'text-emerald-700 dark:text-emerald-300' : 'text-red-700 dark:text-red-300'}`}>{msg.text}</p> : null}
     </div>

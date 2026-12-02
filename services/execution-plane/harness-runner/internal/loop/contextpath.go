@@ -151,10 +151,8 @@ func (c *Controller) journalMemory(ctx context.Context, j *state.Journal, at str
 // failureContext asks the Context Engine for the memory (incl. similar past failures) and tool-result slots after a
 // failure: the failing error is sent as a failed tool result so the engine's failures source and tool digest see it.
 // Returns the rendered slots (framed as the engine framed them) or "".
-//
-// TODO(contract): AssembleRequest has no memory_query yet, so the engine's memory recall is keyed on the task goal,
-// not on the error signature (the old direct Memory.Retrieve used the signature). Needed from the AI service:
-// an additive `string memory_query` on AssembleRequest mapped to AssembleInput.memory_query.
+// The failure signature is the memory query (AssembleRequest.memory_query): the engine's memory recall is keyed on
+// the error, not on the task goal, so similar past failures / anti-patterns are retrieved.
 func (c *Controller) failureContext(ctx context.Context, s *Session, f failure) string {
 	if c.D.Svc.Context == nil || f.err == nil {
 		return ""
@@ -162,7 +160,8 @@ func (c *Controller) failureContext(ctx context.Context, s *Session, f failure) 
 	sig := f.err.Code + ": " + f.err.Message
 	req := c.assembleFor(s, RecentTool{CallID: fmt.Sprintf("failure-%d", s.St.Attempt), Capability: "harness.failure", Output: trunc(sig, maxRecentToolOutput), Turn: s.St.Turn, Failed: true})
 	req.TokenBudget = max(req.TokenBudget/4, 2000)
-	pkg, err := c.D.Svc.Context.Assemble(ctx, req)
+	req.MemoryQuery = failureMemoryQuery(sig)
+	pkg, err := c.assemble(ctx, s, req)
 	if err != nil {
 		c.D.Log.Warn("failure context assembly failed (repair feedback without memory)", "err", err, "task", s.Contract.TaskId)
 		_, _ = s.J.Append(ctx, state.KMemoryRetrieved, map[string]any{"at": "error", "via": "context_engine", "error": err.Error()})
@@ -177,4 +176,12 @@ func (c *Controller) failureContext(ctx context.Context, s *Session, f failure) 
 		fmt.Fprintf(&b, "<msn:context name=%q framing=%q>\n%s\n</msn:context>\n", sl.Name, sl.Framing, sl.Content)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// maxMemoryQuery bounds the failure signature used as the memory query (the AI service caps it at 2000 chars).
+const maxMemoryQuery = 1000
+
+// failureMemoryQuery is the memory retrieval query of a failure: its signature, whitespace-collapsed and bounded.
+func failureMemoryQuery(sig string) string {
+	return trunc(strings.Join(strings.Fields(sig), " "), maxMemoryQuery)
 }

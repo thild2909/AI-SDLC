@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-01T17:00:15+0700",
+  "generated_at": "2026-12-02T16:18:06+0700",
   "totals": {
-    "passed": 1294,
-    "failed": 0,
-    "skipped": 2
+    "passed": 3360,
+    "failed": 10,
+    "skipped": 340
   },
   "suites": [
     {
@@ -11,10 +11,10 @@
       "name": "orchestrator unit",
       "command": "go test -json -count=1 ./...   (in services\\control-plane\\orchestrator)",
       "exit_code": 0,
-      "passed": 40,
+      "passed": 188,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 9.3,
+      "duration_s": 7.1,
       "failures": [],
       "ok": true
     },
@@ -22,23 +22,32 @@
       "lang": "Go",
       "name": "orchestrator integration (Temporal)",
       "command": "go test -json -count=1 -tags integration ./...   (in services\\control-plane\\orchestrator)",
-      "exit_code": 0,
-      "passed": 43,
-      "failed": 0,
+      "exit_code": 1,
+      "passed": 188,
+      "failed": 7,
       "skipped": 0,
-      "duration_s": 31.7,
-      "failures": [],
-      "ok": true
+      "duration_s": 7.5,
+      "failures": [
+        "package github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration failed",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationT1HappyPathViaGRPC",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationT2ApprovalsAndCancel",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationLeaseRecoverySweep",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationProjectRequesterViaGRPC",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationReleaseHappyPathViaGRPC",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationReleaseDeployFailureAutoRollback",
+        "github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/integration TestIntegrationLocalProcessDriverAgainstHTTPServer"
+      ],
+      "ok": false
     },
     {
       "lang": "Go",
       "name": "harness-runner unit",
       "command": "go test -json -count=1 ./...   (in services\\execution-plane\\harness-runner)",
       "exit_code": 0,
-      "passed": 106,
+      "passed": 292,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 7.6,
+      "duration_s": 43.6,
       "failures": [],
       "ok": true
     },
@@ -47,10 +56,10 @@
       "name": "harness-runner integration (Postgres+Docker)",
       "command": "go test -json -count=1 -tags integration ./...   (in services\\execution-plane\\harness-runner)",
       "exit_code": 0,
-      "passed": 112,
+      "passed": 293,
       "failed": 0,
-      "skipped": 0,
-      "duration_s": 8.6,
+      "skipped": 10,
+      "duration_s": 71.6,
       "failures": [],
       "ok": true
     },
@@ -58,35 +67,38 @@
       "lang": "Rust",
       "name": "guard (cargo test)",
       "command": "cargo test   (in services\\execution-plane\\guard)",
-      "exit_code": 0,
-      "passed": 100,
+      "exit_code": 101,
+      "passed": 0,
       "failed": 0,
-      "skipped": 1,
-      "duration_s": 25.0,
+      "skipped": 0,
+      "duration_s": 8.8,
       "failures": [],
-      "ok": true
+      "ok": false
     },
     {
       "lang": "TypeScript",
       "name": "platform (vitest, unit + *.int)",
       "command": "pnpm --filter @msn/platform test",
-      "exit_code": 0,
-      "passed": 94,
-      "failed": 0,
-      "skipped": 0,
-      "duration_s": 20.3,
-      "failures": [],
-      "ok": true
+      "exit_code": 1,
+      "passed": 605,
+      "failed": 1,
+      "skipped": 147,
+      "duration_s": 89.1,
+      "failures": [
+        "@msn/platform@0.1.0 test: `vitest run`",
+        "test/monitoring.test.ts > MonitoringService > opens a sev1 incident with RCA, rollback suggestion and an automatic bug work item; emits events"
+      ],
+      "ok": false
     },
     {
       "lang": "TypeScript",
       "name": "tool-gateway (vitest, unit + *.int)",
       "command": "pnpm --filter @msn/tool-gateway test",
       "exit_code": 0,
-      "passed": 125,
+      "passed": 226,
       "failed": 0,
-      "skipped": 0,
-      "duration_s": 7.9,
+      "skipped": 12,
+      "duration_s": 7.7,
       "failures": [],
       "ok": true
     },
@@ -95,10 +107,10 @@
       "name": "console (vitest)",
       "command": "pnpm --filter @msn/console test",
       "exit_code": 0,
-      "passed": 72,
+      "passed": 345,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 3.0,
+      "duration_s": 7.9,
       "failures": [],
       "ok": true
     },
@@ -106,23 +118,26 @@
       "lang": "Python",
       "name": "ai (offline)",
       "command": "python -m pytest services/intelligence/ai/tests -q -m not integration -p no:cacheprovider",
-      "exit_code": 0,
-      "passed": 431,
-      "failed": 0,
+      "exit_code": 1,
+      "passed": 1082,
+      "failed": 2,
       "skipped": 1,
-      "duration_s": 40.1,
-      "failures": [],
-      "ok": true
+      "duration_s": 108.2,
+      "failures": [
+        "services\\intelligence\\ai\\tests\\architecture\\test_arch_codelinks_service.py::test_real_repo_generation_is_fast",
+        "services\\intelligence\\ai\\tests\\product\\test_agent_runs.py::test_time_budget_aborts_before_the_lm_call"
+      ],
+      "ok": false
     },
     {
       "lang": "Python",
       "name": "ai integration",
       "command": "python -m pytest services/intelligence/ai/tests -q -m integration -p no:cacheprovider",
       "exit_code": 0,
-      "passed": 95,
+      "passed": 0,
       "failed": 0,
-      "skipped": 0,
-      "duration_s": 46.1,
+      "skipped": 164,
+      "duration_s": 343.3,
       "failures": [],
       "ok": true
     },
@@ -131,10 +146,10 @@
       "name": "model-gateway (offline)",
       "command": "python -m pytest services/intelligence/model-gateway -q -m not integration -p no:cacheprovider",
       "exit_code": 0,
-      "passed": 69,
+      "passed": 141,
       "failed": 0,
       "skipped": 0,
-      "duration_s": 27.6,
+      "duration_s": 32.2,
       "failures": [],
       "ok": true
     },
@@ -143,22 +158,10 @@
       "name": "model-gateway integration",
       "command": "python -m pytest services/intelligence/model-gateway -q -m integration -p no:cacheprovider",
       "exit_code": 0,
-      "passed": 1,
+      "passed": 0,
       "failed": 0,
-      "skipped": 0,
-      "duration_s": 9.4,
-      "failures": [],
-      "ok": true
-    },
-    {
-      "lang": "Python",
-      "name": "E2E (tests/e2e, live dev stack)",
-      "command": "python -m pytest tests/e2e -m e2e -v -p no:cacheprovider",
-      "exit_code": 0,
-      "passed": 6,
-      "failed": 0,
-      "skipped": 0,
-      "duration_s": 406.1,
+      "skipped": 6,
+      "duration_s": 41.4,
       "failures": [],
       "ok": true
     }

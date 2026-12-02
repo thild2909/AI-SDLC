@@ -9,7 +9,7 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-002/v1",
-    "tree_sha": "2c28d79e2eb9e0c8a71571fc4ac8bba88ade6a50"
+    "tree_sha": "7cc4fa8abd73ade55f3da172d59187e9aa912145"
   },
   "prompt": "GET /reports/valuation?warehouse=<code> returns a total that differs from finance's spreadsheet by a few\ncents for warehouses with many items. app/services/valuation.py multiplies quantity by unit_cost using float and\nrounds per line. Finance requires: compute with Decimal, sum unrounded line values, round the total once using\nROUND_HALF_EVEN to 2 decimals. unit_cost is stored as an exact 4-decimal TEXT value (the sqlite equivalent of\nNUMERIC(12,4)). Fix the calculation and serialize money values (line `value` and `total`) as strings in the JSON\nresponse (\"1234.50\"), as already documented in docs/api.md.",
   "acceptance_criteria": [

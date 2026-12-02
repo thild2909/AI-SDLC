@@ -78,6 +78,25 @@ describe.skipIf(!up)('gRPC platform services', () => {
     expect(errOf(e).error).toMatchObject({ code: 13, retryable: false });
   });
 
+  it('AddDelegatedTask: ready child of the leased parent, plan hash unchanged, idempotent, other tenant refused (RLS)', async () => {
+    const req = { scope: scope(), workItemId: wi, parentTaskId: tasks.T1, delegationId: `dlg-${wi}`, role: 'qa', title: 'delegated: tests', ownershipPaths: ['src/auth/**'],
+      sideEffectClass: 'SIDE_EFFECT_CLASS_SE1', depth: 1, budget: { tokens: 200, usd: 0.1, wallClockSec: 60, toolCalls: 5 }, idempotencyKey: `wf:${wi}:dlg-1`, requestedBy: 'agent:developer' };
+    const before = structToJson(await h.call(work, 'GetWorkItem', { tenantId: h.tenantA, workItemId: wi }));
+    const a = await h.call(work, 'AddDelegatedTask', req);
+    expect(a).toMatchObject({ created: true });
+    expect(a.taskId).toMatch(/^t_dlg_/);
+    expect(await h.call(work, 'AddDelegatedTask', req)).toEqual({ taskId: a.taskId, created: false });
+    const after = structToJson(await h.call(work, 'GetWorkItem', { tenantId: h.tenantA, workItemId: wi })) as { plan: { profileHash: string }; tasks: Array<{ taskId: string; status: string }> };
+    expect(after.plan.profileHash).toBe((before as { plan: { profileHash: string } }).plan.profileHash);
+    expect(after.tasks.find((t) => t.taskId === a.taskId)).toMatchObject({ status: 'ready' });
+    const foreign = await h.call(work, 'AddDelegatedTask', { ...req, scope: { ...scope(), tenantId: h.tenantB }, idempotencyKey: 'x' }).catch((x) => x);
+    expect((foreign as grpc.ServiceError).code).toBe(5);
+    // the child is leasable (the orchestrator claims it under its own fencing token), then released by cancel
+    const c = await h.call(work, 'ClaimTask', { tenantId: h.tenantA, taskId: a.taskId, holder: 'wf-A', ttlSec: 30 });
+    expect(c.granted).toBe(true);
+    expect((await h.call(work, 'TransitionTask', { tenantId: h.tenantA, taskId: a.taskId, to: 'cancelled', actorKind: 'orchestrator', reason: 'cancelled', fencingToken: c.fencingToken })).code).toBe(OK);
+  });
+
   it('INVARIANT over gRPC: completed only for actor=orchestrator with a gate_summary_hash of passing gates', async () => {
     const tt = (req: Record<string, unknown>) => h.call(work, 'TransitionTask', { tenantId: h.tenantA, taskId: tasks.T1, to: 'completed', fencingToken: token, ...req });
     expect((await tt({ actorKind: 'harness', gateSummaryHash: 'x' })).code).toBe('ERROR_CODE_PERMISSION_DENIED');

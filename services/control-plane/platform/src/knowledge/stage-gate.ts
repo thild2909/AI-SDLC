@@ -16,8 +16,8 @@
  * replayed event converges (same content → `unchanged`). A database failure stops the tenant's run (cursor kept
  * before the event, retried next tick).
  *
- * Cursor: there is no knowledge cursor table yet (see the DDL proposal in the module README / report), so the cursor
- * is in memory, seeded at start from the newest event that already produced a stage-gate version; without one the
+ * Cursor: persisted in knowledge.projection_cursors (migration 0053, PgStageGateCursor; in memory until 0053 is applied),
+ * else seeded from the newest event that already produced a stage-gate version; without one the
  * projector starts at the tenant's chain head unless MSN_KNOWLEDGE_STAGE_GATE_BACKFILL=true.
  */
 import type pino from 'pino';
@@ -374,7 +374,7 @@ export class PgStageGateFacts implements StageGateFacts {
   }
 }
 
-// ------------------------------------------------------------------ cursor (in memory; see the DDL proposal above)
+// ------------------------------------------------------------------ cursor (durable: PgStageGateCursor over the in-memory one)
 export interface StageGateCursorState { lastSeq: number; lastEventId: string | null; projected: number; lastError: string | null; updatedAt: string | null }
 export interface StageGateCursor {
   get(tenantId: string): Promise<StageGateCursorState>;
@@ -401,6 +401,11 @@ export class MemoryStageGateCursor implements StageGateCursor {
     }
     return { ...c };
   }
+  /** Load a persisted state (PgStageGateCursor); never moves an in-memory cursor backwards. */
+  restore(tenantId: string, s: StageGateCursorState): void {
+    const p = this.cursors.get(tenantId);
+    if (!p || s.lastSeq >= p.lastSeq) this.cursors.set(tenantId, s);
+  }
   async save(tenantId: string, c: { lastSeq: number; lastEventId: string | null; projectedDelta: number; lastError: string | null }) {
     const p = this.cursors.get(tenantId) ?? { lastSeq: 0, lastEventId: null, projected: 0, lastError: null, updatedAt: null };
     this.cursors.set(tenantId, { lastSeq: Math.max(p.lastSeq, c.lastSeq), lastEventId: c.lastEventId ?? p.lastEventId, projected: p.projected + c.projectedDelta, lastError: c.lastError, updatedAt: new Date().toISOString() });
@@ -409,6 +414,53 @@ export class MemoryStageGateCursor implements StageGateCursor {
     if (!this.source) return [...this.cursors.keys()];
     const heads = await this.source.heads();
     return [...heads].filter(([t, seq]) => { const c = this.cursors.get(t); return !c || seq > c.lastSeq; }).map(([t]) => t).sort();
+  }
+}
+
+/**
+ * Durable cursor in `knowledge.projection_cursors` (migration 0053) over the in-memory one: a stored row wins over the
+ * seed, every save is upserted. If the table does not exist yet (0053 not applied: SQLSTATE 42P01) it degrades to the
+ * in-memory cursor instead of stopping the projector.
+ */
+export class PgStageGateCursor implements StageGateCursor {
+  private durable = true;
+  private readonly loaded = new Set<string>();
+  constructor(private readonly db: Db, private readonly mem: MemoryStageGateCursor, private readonly log?: Pick<pino.Logger, 'warn'>) {}
+  private missing(e: unknown): boolean {
+    if ((e as { code?: string } | null)?.code !== '42P01') return false;
+    if (this.durable) this.log?.warn('knowledge.projection_cursors missing (apply migration 0053); stage-gate cursor kept in memory');
+    this.durable = false;
+    return true;
+  }
+  async get(tenantId: string): Promise<StageGateCursorState> {
+    if (this.durable && !this.loaded.has(tenantId)) {
+      try {
+        const row = await this.db.withTenant(tenantId, async (tx) => (await tx.query<{ last_seq: string; last_event_id: string | null; projected: string; last_error: string | null; updated_at: Date | string }>(
+          'SELECT last_seq, last_event_id, projected, last_error, updated_at FROM knowledge.projection_cursors WHERE tenant_id = $1', [tenantId])).rows[0]);
+        this.loaded.add(tenantId);
+        if (row) this.mem.restore(tenantId, { lastSeq: Number(row.last_seq), lastEventId: row.last_event_id, projected: Number(row.projected), lastError: row.last_error, updatedAt: new Date(row.updated_at).toISOString() });
+      } catch (e) {
+        if (!this.missing(e)) throw e;
+      }
+    }
+    return this.mem.get(tenantId);
+  }
+  async save(tenantId: string, c: { lastSeq: number; lastEventId: string | null; projectedDelta: number; lastError: string | null }): Promise<void> {
+    await this.mem.save(tenantId, c);
+    if (!this.durable) return;
+    const s = await this.mem.get(tenantId);
+    try {
+      await this.db.withTenant(tenantId, (tx) => tx.query(`INSERT INTO knowledge.projection_cursors (tenant_id, last_seq, last_event_id, projected, last_error, updated_at)
+        VALUES ($1, $2, $3, $4, $5, now())
+        ON CONFLICT (tenant_id) DO UPDATE SET last_seq = GREATEST(knowledge.projection_cursors.last_seq, EXCLUDED.last_seq),
+          last_event_id = COALESCE(EXCLUDED.last_event_id, knowledge.projection_cursors.last_event_id), projected = EXCLUDED.projected,
+          last_error = EXCLUDED.last_error, updated_at = now()`, [tenantId, s.lastSeq, s.lastEventId, s.projected, s.lastError]));
+    } catch (e) {
+      if (!this.missing(e)) throw e;
+    }
+  }
+  pendingTenants(): Promise<string[]> {
+    return this.mem.pendingTenants();
   }
 }
 

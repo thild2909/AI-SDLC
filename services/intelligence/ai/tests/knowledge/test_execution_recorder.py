@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from conftest import KgEnv
 from msn.common.v1 import common_pb2 as cpb
 from msn.harness.v1 import harness_pb2 as hpb
 
@@ -13,6 +12,9 @@ from msn_ai.knowledge.execution import ExecutionRecorder
 from msn_ai.knowledge.rag.embedder import HashingEmbedder
 from msn_ai.knowledge.rag.index import CodeSearchIndex
 from msn_ai.knowledge.service import KnowledgeService
+
+if TYPE_CHECKING:  # annotations only; a plain `from conftest import` resolves to whichever conftest
+    from conftest import KgEnv  # is first on sys.path (tests/learning has one too)
 
 
 def _svc(env: KgEnv) -> KnowledgeService:

@@ -645,6 +645,6 @@ Read-only triage agent for a failed release verification / deploy or a rollback 
   stores the report (deployments → Inbox escalation).
 
 HTTP: `POST /v1/ops/triage` (camelCase `TriageRequest` + optional `mode: rule|model`; read roles or service token +
-`x-msn-tenant`). No gRPC RPC (proto not edited) — requested: `IntelligenceService.TriageDeployment(TriageDeploymentRequest)
-returns (DeploymentTriageReport)`. Env: `MSN_OPS_TRIAGE_MODE` (`model` default, falls back to `rule` without an LLM),
+`x-msn-tenant`). gRPC: `IntelligenceService.TriageDeployment(TriageDeploymentRequest) returns (DeploymentTriageReport)`
+(same agent selection `ops/http.agent_for`, conversion `ops/convert.py`; INVALID_ARGUMENT on a bad request / mode). Env: `MSN_OPS_TRIAGE_MODE` (`model` default, falls back to `rule` without an LLM),
 `MSN_OPS_TRIAGE_MODEL_TIER` (`balanced`). Tests: `tests/ops/` (FakeLLM).

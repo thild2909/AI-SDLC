@@ -15,7 +15,8 @@ import { testConfig, type PlatformConfig } from '../src/config/config.js';
 import { InMemoryOutboxSink } from '../src/events/outbox.js';
 import { GrpcHost } from '../src/modules.js';
 import { loadProtos, serviceCtor } from '../src/grpc/proto.js';
-import { GUARD_CLIENT, INTELLIGENCE_AI, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from '../src/tokens.js';
+import { GUARD_CLIENT, INTELLIGENCE_AI, MEMORY_SOURCES, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from '../src/tokens.js';
+import { SourceChangeNotifier } from '../src/clients/memory-sources.client.js';
 import { uniqueTenant } from './helpers.js';
 
 export const DB_URL = process.env.MSN_DATABASE_URL ?? 'postgresql://msn:msn_dev_password@localhost:15432/msn';
@@ -52,6 +53,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}): Promi
     .overrideProvider(GUARD_CLIENT).useValue(guard)
     .overrideProvider(ORCHESTRATOR_CLIENT).useValue(orchestrator)
     .overrideProvider(INTELLIGENCE_AI).useValue(ai)
+    .overrideProvider(MEMORY_SOURCES).useValue(new SourceChangeNotifier(null)) // no AI MemoryService calls from tests
     .overrideProvider(OUTBOX_SINK).useValue(new InMemoryOutboxSink())
     .compile();
   const app = mod.createNestApplication<NestFastifyApplication>(createAdapter(), { logger: false });

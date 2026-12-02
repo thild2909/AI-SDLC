@@ -54,7 +54,9 @@ Invariants enforced in code and tested:
 - **MCP client** — allowlisted servers only (stdio or Streamable HTTP via `@modelcontextprotocol/sdk`), list tools, call tool; each tool registered as a namespaced capability so policy, validation, breaker and untrusted framing apply.
 - **Web fetch** — every URL and redirect hop is checked with `GuardService.CheckEgress`; HTML → text; login-wall / captcha detection.
 - **Web search** (`src/connectors/web-search.ts`, test `test/web-search.test.ts`) — pluggable `SearchProvider`s, each its own backend (breaker, health evidence, fallback on transient codes only): **SearXNG** JSON API (`/search?format=json`, keyless, self-hostable; the instance must enable the `json` format; health probe `/config`) and **Brave Search API** (`X-Subscription-Token`; health probe = one `count=1` query, so it costs quota per health interval). Provider host goes through the guard egress allow-list (add e.g. `GET searx.internal/**` / `GET api.search.brave.com/**` to `MSN_TOOL_EGRESS_RULES`). URLs normalised (tracking params `utm_*`/`gclid`/`fbclid`…, fragments, credentials stripped) and deduped; ≤ 20 results, snippet ≤ 500 chars; results untrusted (nonce envelope). 429 ⇒ `RATE_LIMITED`, 401/403 ⇒ `PERMISSION_DENIED` (final, no fallback). No cookies, no logged-in scraping (AR10). Search listings skip the login-wall check (a snippet quoting "sign in" is not a wall; `web.fetch` checks the page). No provider configured ⇒ capability stays listed, calls fail `UPSTREAM_BROKEN` with a configuration message, health evidence unhealthy.
-- **Playwright runner proxy** — `browser.qa` forwarded to `POST {MSN_HARNESS_SANDBOX_URL}/v1/browser-qa` (interface only; 412 ⇒ `SANDBOX_NOT_ATTESTED`).
+- **Playwright runner proxy** — `browser.qa` forwarded to `POST {MSN_HARNESS_SANDBOX_URL}/v1/browser-qa` (interface only; 412 ⇒ `SANDBOX_NOT_ATTESTED`),
+  or with `MSN_PLAYWRIGHT_RUNNER=grpc` to `HarnessService.RunBrowserQa` (`GrpcPlaywrightRunner`; FAILED_PRECONDITION ⇒
+  `SANDBOX_NOT_ATTESTED`, INVALID_ARGUMENT ⇒ `BAD_INPUT`, RESOURCE_EXHAUSTED ⇒ `BUSY`/`RATE_LIMITED`, DEADLINE_EXCEEDED ⇒ `TIMEOUT`).
 - Resource GC reapers: delete owned branches / close owned PRs when their TTL expires.
 
 ## Run
@@ -90,6 +92,9 @@ Requires migration `db/postgres/migrations/0016_tools.sql` (idempotency/fencing 
 | `MSN_GH_CLI_ENABLED`, `MSN_GH_CLI_PATH` | `true`, `gh` | gh CLI fallback backend |
 | `MSN_JIRA_BASE_URL`, `MSN_JIRA_EMAIL`, `MSN_JIRA_API_TOKEN` / `MSN_JIRA_BEARER_TOKEN` | — | Jira backend |
 | `MSN_HARNESS_SANDBOX_URL` | — | Playwright runner proxy target |
+| `MSN_PLAYWRIGHT_RUNNER` | `http` | `browser.qa` transport: `http` (`MSN_HARNESS_SANDBOX_URL`) or `grpc` (`HarnessService.RunBrowserQa`) |
+| `MSN_HARNESS_GRPC_ADDR` | — | harness-runner gRPC address (required with `MSN_PLAYWRIGHT_RUNNER=grpc`) |
+| `MSN_HARNESS_BROWSER_QA_TOKEN` | — | bearer sent to `RunBrowserQa` (the harness's `MSN_HARNESS_BROWSER_QA_TOKEN`) |
 | `MSN_WEB_SEARCH_PROVIDERS` | `searxng,brave` | `web.search` provider fallback order (only configured providers are registered) |
 | `MSN_WEB_SEARCH_SEARXNG_URL` | — | SearXNG base URL (keyless) |
 | `MSN_WEB_SEARCH_BRAVE_API_KEY`, `MSN_WEB_SEARCH_BRAVE_URL` | —, `https://api.search.brave.com` | Brave Search API key (header only, never echoed / fingerprinted) and base URL |

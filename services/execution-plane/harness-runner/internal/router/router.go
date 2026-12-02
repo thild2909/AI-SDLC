@@ -5,6 +5,7 @@ package router
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
@@ -82,7 +83,19 @@ type Request struct {
 	TenantID string
 	// Exclude: models that must not be chosen (e.g. the primary model of an ensemble second opinion).
 	Exclude []string
+	// Pin (benchmark model comparison, StartTaskRequest.model_pin): wins over rule + cost-aware routing, never over
+	// the tenant allowlist; nil = route normally.
+	Pin *Pin
 }
+
+// Pin fixes the tier and/or model of a task.
+type Pin struct {
+	Tier  Tier   `json:"tier,omitempty"`
+	Model string `json:"model,omitempty"`
+}
+
+// ValidTier reports whether t is a known tier.
+func ValidTier(t Tier) bool { return t == Fast || t == Balanced || t == Frontier }
 
 // Decision is explainable.
 type Decision struct {
@@ -129,6 +142,9 @@ func (r *Router) Route(q Request) (Decision, error) {
 	table, ok := r.cfg.Models[q.AdapterID]
 	if !ok {
 		return Decision{}, herr.New(herr.BadInput, "no model table configured for adapter %s", q.AdapterID)
+	}
+	if q.Pin != nil && (q.Pin.Tier != "" || q.Pin.Model != "") {
+		return r.routePinned(q, table)
 	}
 	var reasons []string
 	conflicts := 0
@@ -254,6 +270,43 @@ func (r *Router) Route(q Request) (Decision, error) {
 			d.PricePer1M = cc.Blended
 		}
 	}
+	if w, found := r.weightsFor(q.TenantID); found {
+		d.WeightsVersion = w.Version
+	}
+	return d, nil
+}
+
+// routePinned honours a model / tier pin: the pinned model (or the adapter's model of the pinned tier) is used as is
+// — no rule tier, no cost-aware substitution, no fallback to another tier — but the tenant allowlist and exclusions
+// still apply (not allowed ⇒ POLICY_DENY, never a silent substitute that would invalidate a comparison).
+func (r *Router) routePinned(q Request, table map[Tier]string) (Decision, error) {
+	p := q.Pin
+	if p.Tier != "" && !ValidTier(p.Tier) {
+		return Decision{}, herr.New(herr.BadInput, "unknown pinned tier %q (fast | balanced | frontier)", p.Tier)
+	}
+	model, tier := p.Model, p.Tier
+	if model == "" {
+		model = table[tier]
+		if model == "" {
+			return Decision{}, herr.New(herr.BadInput, "adapter %s has no %s model to pin", q.AdapterID, tier)
+		}
+	}
+	if tier == "" {
+		tier = Balanced
+		for _, t := range tiers {
+			if table[t] == model {
+				tier = t
+			}
+		}
+	}
+	if len(r.cfg.AllowedModels) > 0 && !slices.Contains(r.cfg.AllowedModels, model) {
+		return Decision{}, herr.New(herr.PolicyDeny, "pinned model %s is not allowed by the tenant data policy", model)
+	}
+	if slices.Contains(q.Exclude, model) {
+		return Decision{}, herr.New(herr.PolicyDeny, "pinned model %s is excluded for this request", model)
+	}
+	d := Decision{Tier: tier, Model: model, AdapterID: q.AdapterID, Confidence: 0.9, ContextWindow: r.ContextWindow(model),
+		Reasons: []string{fmt.Sprintf("model pin ⇒ %s (%s); rule and cost-aware routing skipped", model, tier)}}
 	if w, found := r.weightsFor(q.TenantID); found {
 		d.WeightsVersion = w.Version
 	}

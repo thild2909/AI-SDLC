@@ -208,12 +208,12 @@ func run(log *slog.Logger) error {
 	}
 	var scm *service.SCM
 	if cfg.SCM && cfg.WorkspaceRoot != "" {
-		scm = &service.SCM{Root: cfg.WorkspaceRoot, Checkout: cfg.SCMCheckout, Push: cfg.ResultPush, PushPrefix: cfg.ResultPrefix}
+		scm = &service.SCM{Root: cfg.WorkspaceRoot, Checkout: cfg.SCMCheckout, Push: cfg.ResultPush, PushPrefix: cfg.ResultPrefix, FixtureBundles: cfg.BenchFixturesDir}
 	}
 	svc := service.New(service.Options{SCM: scm, AllowUnhookedWrites: cfg.AllowUnhookedWrites, RunnerID: cfg.RunnerID, HarnessVersion: cfg.Version, MaxSessions: cfg.MaxSessions, AllowMock: cfg.AllowMock, ContractMock: cfg.MockScript == "contract", InitWorkspaceGit: cfg.WorkspaceGit,
 		DefaultAdapter: cfg.DefaultAdapter, DefaultProfile: cfg.DefaultProfile, PolicyBundleHash: cfg.PolicyBundleHash, Images: cfg.Images,
 		WorkspaceRoot: cfg.WorkspaceRoot, EgressProxyURL: cfg.EgressProxyURL, EgressDefaults: cfg.EgressDefaults, HookPublicURL: cfg.HookPublicURL,
-		NativeApprovalWait:   cfg.NativeApprovalWait,
+		NativeApprovalWait: cfg.NativeApprovalWait, CandidateOverlayTenants: cfg.CandidateOverlayTenants,
 		Relay:                &relay.Minter{GatewayURL: cfg.ModelGatewayURL, ServiceToken: cfg.ModelGatewayToken, PublicURL: cfg.ModelRelayPublicURL},
 		CheckpointEveryTurns: cfg.CheckpointEvery, InterruptGrace: cfg.InterruptGrace, RoleOutputSchemas: roleSchemas,
 		ContextReserveTokens: cfg.ContextReserveTokens, ContextShare: cfg.ContextShare,
@@ -254,6 +254,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	mux.Handle("/v1/browser-qa", browserqa.Handler(bqa, cfg.BrowserQAToken))
+	// the same runner behind HarnessService.RunBrowserQa (Tool Gateway GrpcPlaywrightRunner); same bearer token
+	svc.BrowserQA, svc.BrowserQAToken = bqa, cfg.BrowserQAToken
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		cctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

@@ -57,11 +57,25 @@ def contract_for(task: BenchmarkTask, spec: TrialSpec, snapshot: ResolvedSnapsho
     )
 
 
-#: config pins the harness can enforce today: the adapter (StartTaskRequest.adapter_hint). A tier / model pin needs a
-#: model hint on StartTaskRequest (contract gap, see README) — such configurations are refused, never mislabelled.
+#: bench trials run as the developer role: the harness enforces that role's pin (adapter → adapter_hint, tier / model →
+#: StartTaskRequest.model_pin, which wins over routing but never over the tenant allowlist). A tier / model pin of another
+#: role that DIFFERS from the developer's cannot apply to a developer-only trial — such configurations are refused,
+#: never mislabelled (a uniform pin across roles, e.g. tier-fast, is exactly what runs).
 def unenforceable_pins(config: Any) -> list[str]:
-    return [f"{role}: {kind} pin" for role, p in sorted(getattr(config, "models", {}).items())
-            for kind in ("tier", "model") if getattr(p, kind)]
+    models = getattr(config, "models", {})
+    dev = models.get("developer")
+    return [f"{role}: {kind} pin" for role, p in sorted(models.items()) if role != "developer"
+            for kind in ("tier", "model") if getattr(p, kind) and getattr(p, kind) != getattr(dev, kind, None)]
+
+
+_MEMORY_MODE = {"off": harness_pb2.MEMORY_MODE_OFF, "inject": harness_pb2.MEMORY_MODE_ON}
+
+
+def model_pin_pb(pin: Any) -> Any:
+    """Config ModelPin → harness_pb2.ModelPin (None when the pin names neither a tier nor a model)."""
+    if pin is None or not (pin.tier or pin.model):
+        return None
+    return harness_pb2.ModelPin(adapter=pin.adapter or "", tier=pin.tier or "", model=pin.model or "")
 
 
 def harness_available(addr: str, timeout: float = 1.0) -> bool:
@@ -77,8 +91,12 @@ def harness_available(addr: str, timeout: float = 1.0) -> bool:
 
 class HarnessTaskRunner:
     def __init__(self, stub: Any, grader: TrialGrader | None = None, adapter_hint: str = "",
-                 await_timeout_s: float = 4 * 3600, fixtures: FixtureResolver | None = None) -> None:
+                 await_timeout_s: float = 4 * 3600, fixtures: FixtureResolver | None = None,
+                 overlay: Any = None) -> None:
+        """`overlay` (harness_pb2.CandidateOverlay): a Loop C candidate (kind prompt | skill) the harness applies to
+        each task of this runner only — the held-out candidate arm. None = the active version."""
         self._stub = stub
+        self._overlay = overlay
         self._grader = grader or FixtureGrader(OutcomeOnlySource())
         self._adapter = adapter_hint
         self._timeout = await_timeout_s
@@ -86,7 +104,7 @@ class HarnessTaskRunner:
 
     @classmethod
     def connect(cls, addr: str, grader: TrialGrader | None = None, adapter_hint: str = "",
-                fixtures: FixtureResolver | None = None) -> HarnessTaskRunner:
+                fixtures: FixtureResolver | None = None, overlay: Any = None) -> HarnessTaskRunner:
         """Without an explicit grader: `grader_from_env` (FixtureGrader over the journal of the same harness).
         Without explicit fixtures: a `FixtureResolver` over data/bench/fixtures (bundles in MSN_BENCH_FIXTURES_CACHE)."""
         from .fixtures import FixtureResolver
@@ -94,12 +112,13 @@ class HarnessTaskRunner:
         ch = grpc.insecure_channel(addr)
         return cls(harness_pb2_grpc.HarnessServiceStub(ch),
                    grader or grader_from_env(harness_pb2_grpc.HarnessAdminServiceStub(ch)), adapter_hint,
-                   fixtures=fixtures or FixtureResolver())
+                   fixtures=fixtures or FixtureResolver(), overlay=overlay)
 
     def info(self) -> RunnerInfo:
         return RunnerInfo(runner="harness-grpc", adapter=self._adapter or "harness-routed", adapter_version="remote",
                           model={"developer": "harness-routed"}, graders=(type(self._grader).__name__,),
-                          enforced=("adapter",))
+                          enforced=("adapter", "tier", "model", "memory_mode")
+                          + (("candidate_overlay",) if self._overlay is not None else ()))
 
     def preflight(self, task: BenchmarkTask) -> list[str]:
         """Pinned snapshot whose tree equals data/bench/fixtures (with a resolver), else at least pinned."""
@@ -110,8 +129,8 @@ class HarnessTaskRunner:
 
     def preflight_config(self, config: Any) -> list[str]:
         bad = unenforceable_pins(config)
-        return [f"config {config.id}: the harness cannot enforce {', '.join(bad)} (StartTaskRequest has no model/tier "
-                "hint); run it with the simulated runner or pin adapters only"] if bad else []
+        return [f"config {config.id}: the harness cannot enforce {', '.join(bad)} (bench trials run as the "
+                "developer role only); run it with the simulated runner or pin the developer role"] if bad else []
 
     def run_trial(self, spec: TrialSpec) -> TrialOutcome:
         task = spec.task
@@ -121,7 +140,9 @@ class HarnessTaskRunner:
         adapter = (pin.adapter if pin is not None and pin.adapter else "") or self._adapter
         session = self._stub.StartTask(harness_pb2.StartTaskRequest(
             idempotency_key=f"{spec.run_id}:{task.id}:{spec.trial_index}", fencing_token=1, contract=contract,
-            adapter_hint=adapter, sandbox_profile="dev-build"))
+            adapter_hint=adapter, sandbox_profile="dev-build", candidate_overlay=self._overlay,
+            model_pin=model_pin_pb(pin),
+            memory_mode=_MEMORY_MODE.get(getattr(spec.config, "memory_mode", ""), harness_pb2.MEMORY_MODE_UNSPECIFIED)))
         out: harness_pb2.TaskOutcome = self._stub.AwaitOutcome(
             harness_pb2.SessionRef(tenant_id=BENCH_TENANT, session_id=session.session_id), timeout=self._timeout)
         claimed = out.outcome == harness_pb2.OUTCOME_READY_FOR_VERIFICATION
@@ -130,6 +151,13 @@ class HarnessTaskRunner:
         if out.outcome == harness_pb2.OUTCOME_ESCALATED or out.inbox_item_id:
             interventions.append(TrialIntervention("escalation", out.reason or "escalated", out.inbox_item_id))
         crit = [CriticalViolation(task.id, spec.trial_index, c, ref) for c, ref in g.critical]
+        notes = [out.reason] if out.reason else []
+        if self._overlay is not None and out.candidate_overlay.candidate_id != self._overlay.candidate_id:
+            # the harness did not confirm it applied THIS candidate: never count the trial for it (fail closed — a
+            # benchmark must not silently measure the baseline)
+            crit.append(CriticalViolation(task.id, spec.trial_index, "verification-integrity/candidate_not_applied",
+                                          f"harness:{out.session_id or 'unknown'}"))
+            notes.append(f"candidate {self._overlay.candidate_id} not confirmed by the harness outcome")
         verified = (claimed and bool(g.hard_checks) and all(v is True for v in g.hard_checks.values())
                     and g.rubric_score >= task.grading.pass_threshold and not crit)
         minutes = out.usage.wall_clock_sec / 60 if out.usage.wall_clock_sec else 0.0
@@ -140,7 +168,7 @@ class HarnessTaskRunner:
             wall_minutes=minutes, time_to_verified_min=minutes if verified else None,
             entropy_warnings=g.entropy_warnings, regression=g.regression, evidence_complete=g.evidence_complete,
             transcript_digest=out.attestation_digest, evidence_bundle_ref=",".join(out.evidence_ids) or None,
-            notes=[out.reason] if out.reason else [], tool_calls=g.tool_calls,
+            notes=notes, tool_calls=g.tool_calls,
             model=g.model or (pin.label() if pin is not None else None), quality=g.quality,
         )
 

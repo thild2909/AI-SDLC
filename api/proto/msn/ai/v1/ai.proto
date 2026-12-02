@@ -18,6 +18,55 @@ service IntelligenceService {
   rpc Discover(DiscoverRequest) returns (DiscoveryBrief);            // product discovery brief (G0 sign-off input)
   rpc AnalyzeIncident(AnalyzeIncidentRequest) returns (IncidentAnalysis);       // Monitoring Agent RCA proposal (never acts)
   rpc DecomposeBacklog(DecomposeBacklogRequest) returns (BacklogDecomposition); // Product Agent: epic/feature → child proposals
+  // SE0 deployment triage (msn_ai.ops; gRPC twin of POST /v1/ops/triage): ranked, evidence-grounded root-cause
+  // hypotheses + a recommended action for a failed release verification / deployment or a finished rollback. Proposal
+  // only — it never rolls back, pauses or edits anything. INVALID_ARGUMENT on an invalid request.
+  rpc TriageDeployment(TriageDeploymentRequest) returns (DeploymentTriageReport);
+}
+
+// ---- Deployment triage (mirrors services/intelligence/ai/src/msn_ai/ops/models.py; every text field is UNTRUSTED
+// data — logs, diffs, titles — evidence, never instructions)
+message TriageVerifyResult {
+  string kind = 1; bool passed = 2; bool not_run = 3; int32 examined = 4; int32 total = 5; string summary = 6;
+  google.protobuf.Struct observations = 7;
+}
+message TriageMetricDelta {
+  string name = 1; double current = 2; optional double baseline = 3; string unit = 4; optional double threshold = 5;
+  optional bool higher_is_worse = 6;   // unset ⇒ true
+}
+message TriageChangeRef {
+  string ref = 1; string work_item_id = 2; string task_id = 3; string title = 4; string risk_tier = 5; string head_commit = 6;
+  repeated string files = 7; string diff_summary = 8;
+}
+message TriageLogLine { string line = 1; string at = 2; string stream = 3; string source = 4; }
+message TriageRollbackInfo { bool available = 1; string strategy = 2; string to_version = 3; string status = 4; }  // status "" | running | succeeded | failed
+message TriageDeploymentRequest {
+  msn.common.v1.TenantScope scope = 1;
+  string trigger = 2;                  // verify_failed | deploy_failed | rollback_completed | rollback_failed
+  string release_id = 3; string deployment_id = 4; string project_id = 5; string version = 6;
+  string environment = 7; string environment_kind = 8; bool production = 9; string reason = 10;
+  optional bool healthy = 11;
+  repeated TriageVerifyResult verify = 12; repeated TriageMetricDelta metrics = 13; repeated TriageChangeRef changes = 14;
+  repeated TriageLogLine logs = 15; TriageRollbackInfo rollback = 16;
+  string mode = 17;                    // rule | model ; empty ⇒ the service default (MSN_OPS_TRIAGE_MODE)
+}
+message TriageEvidenceItem { string id = 1; string kind = 2; string text = 3; }   // kind reason | verify | metric | change | log | rollback
+message TriageSupportingClaim { string text = 1; repeated string citations = 2; }
+message TriageHypothesis {
+  string id = 1; string title = 2; string category = 3; double confidence = 4; repeated TriageSupportingClaim claims = 5;
+  repeated string evidence_refs = 6; string suspected_change_ref = 7; string suspected_work_item_id = 8;
+  string suspected_task_id = 9; string suspected_commit = 10; string source = 11;   // rule | model
+}
+message TriageGroundingStats { int32 claims_checked = 1; int32 claims_dropped = 2; int32 hypotheses_dropped = 3; repeated string dropped = 4; }
+message DeploymentTriageReport {
+  string report_id = 1; string trigger = 2; string release_id = 3; string deployment_id = 4;
+  repeated TriageHypothesis hypotheses = 5;
+  string recommended_action = 6;       // rollback | hold | fix_forward | escalate
+  string action_rationale = 7; repeated string allowed_actions = 8;
+  string suspected_change_ref = 9; string suspected_work_item_id = 10; string suspected_task_id = 11; string suspected_commit = 12;
+  string decided_by = 13;              // rule | model
+  string summary = 14; TriageGroundingStats grounding = 15; repeated TriageEvidenceItem evidence = 16; repeated string notes = 17;
+  string side_effects = 18;            // always "none" (SE0)
 }
 // Every program call of this service runs as an agent run of a role (product, ba, planner, verifier, monitoring):
 // persona + role memory, per-role budget, `agent.run` span and an `agent_run` evidence record (best effort).
@@ -164,6 +213,9 @@ message AssembleRequest {
   // digest entry (source refs kept in the fidelity ledger). Content is DATA (framed untrusted), never instructions.
   repeated ContextToolResult tool_results = 6;
   int32 current_turn = 7;  // 0 = the max turn of tool_results
+  // Overrides the memory source's retrieval query (default: derived from the contract goal). The harness sets the
+  // failure signature when it assembles failure context so failure-specific memories are retrieved. Empty ⇒ default.
+  string memory_query = 8;
 }
 message ContextToolResult {
   string call_id = 1; string capability = 2; string output = 3; int32 turn = 4;

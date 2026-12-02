@@ -166,6 +166,12 @@ type TaskRequest struct {
 	Control       *Control
 	// OnSession is called once the live session exists (native hook routing, status snapshots).
 	OnSession func(*Session)
+	// Overlay: a Loop C candidate (prompt / skill) applied to this task only (held-out / shadow evaluation).
+	Overlay *CandidateOverlay
+	// Pin: benchmark model pin (StartTaskRequest.model_pin) — wins over routing, never over the tenant allowlist.
+	Pin *router.Pin
+	// MemoryMode: memory ablation (on | off | shadow; "" = on), see memorymode.go.
+	MemoryMode string
 }
 
 // ResumeRequest resumes from a checkpoint with a strictly higher fencing token.
@@ -254,12 +260,13 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 		d.Log.Warn("model router refresh failed (routing on last-known data)", "err", err, "task", ct.TaskId)
 	}
 	routing, err := d.Router.Route(router.Request{AdapterID: c.Cfg.AdapterID, Role: contract.RoleName(ct.Role), RiskTier: string(tier), BudgetTokens: b.GetTokens(),
-		AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: req.PriorFailures, Hint: c.Cfg.ModelHint, TenantID: ct.Scope.TenantId})
+		AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: req.PriorFailures, Hint: c.Cfg.ModelHint, TenantID: ct.Scope.TenantId, Pin: req.Pin})
 	if err != nil {
 		return Result{}, err
 	}
 	s.St = &LoopState{SessionID: sessionID, AgentRunID: agentRunID, History: []HistoryItem{}, Attributions: []Attribution{}, Routing: routing,
-		DeniedNative: []string{}, EvidenceRefs: []string{}, PendingApprovals: map[string]string{}, Checks: map[string]string{}, StartedAt: state.NormTime(now)}
+		DeniedNative: []string{}, EvidenceRefs: []string{}, PendingApprovals: map[string]string{}, Checks: map[string]string{}, StartedAt: state.NormTime(now),
+		Overlay: req.Overlay, Pin: req.Pin, MemoryMode: req.MemoryMode}
 	s.replayResults = map[string]adapters.ToolResult{}
 	if req.OnSession != nil {
 		req.OnSession(s)
@@ -310,7 +317,7 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 	}
 	// task.start memory hook (docs/06 §5.3): memories are retrieved by the Context Engine per the Memory Requirement
 	// Profile into its budgeted, trust-framed memory slot — one path, no second harness-rendered memory block
-	pkg, err := d.Svc.Context.Assemble(ctx, c.assembleFor(s))
+	pkg, err := c.assemble(ctx, s, c.assembleFor(s))
 	if err != nil {
 		return refuse("context assembly failed: "+err.Error(), herr.UpstreamTransient, "")
 	}
@@ -325,6 +332,15 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 		}
 	}
 	system, brief := c.renderContext(ct, pkg)
+	if o := s.St.Overlay; o != nil {
+		if err := o.Validate(); err != nil {
+			return refuse(err.Error(), herr.BadInput, "")
+		}
+		system += o.systemText()
+		if _, err := s.J.Append(ctx, KCandidateOverlay, o.journal()); err != nil {
+			return Result{}, err
+		}
+	}
 	spec := adapters.SessionSpec{SessionID: sessionID, TenantID: ct.Scope.TenantId, ProjectID: ct.Scope.ProjectId, TaskID: ct.TaskId, AgentRunID: agentRunID,
 		Role: contract.RoleName(ct.Role), Model: routing.Model, SandboxID: s.Attestation.SandboxID, AttestationDigest: s.Attestation.Digest,
 		ContextPackageRef: pkg.PackageId, SystemPrompt: system, PolicyProfile: c.Cfg.PolicyProfile, Workdir: c.Cfg.Workdir, AllowedTools: c.Cfg.AllowedTools, PermissionMode: c.Cfg.PermissionMode}
@@ -729,6 +745,10 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 					"Re-send it as valid JSON with no code fences, exactly in this form:\n" + c.completionExample(s.Contract)
 			}
 		}
+		if st.pendingWorking != "" {
+			st.NextInput.Message = strings.TrimSpace(st.NextInput.Message + "\n\n" + st.pendingWorking)
+			st.pendingWorking = ""
+		}
 		if delegMsg != "" {
 			st.NextInput.Message = strings.TrimSpace(st.NextInput.Message + "\n\n" + delegMsg)
 		}
@@ -850,7 +870,13 @@ func (c *Controller) processTurn(ctx context.Context, s *Session) (*Result, erro
 			if _, err := c.checkpoint(ctx, s, state.CPPreCompaction); err != nil {
 				return nil, err
 			}
+			c.checkpointWorking(ctx, s, "pre_compaction")
 			continue
+		case adapters.EvCompactionComplete:
+			// the agent's context was reset: hand its working state back (Memory Engine working memory)
+			if wm := c.restoreWorking(ctx, s); wm != "" {
+				s.St.pendingWorking = wm
+			}
 		case adapters.EvNeedsInput:
 			id := ""
 			if in := c.D.Svc.Inbox; in != nil {
@@ -1313,6 +1339,11 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 	if _, err := s.J.Append(ctx, kind, jp, idem...); err != nil {
 		return res, err
 	}
+	if pr := pullRequestFacts(callID, capability, tr.Items); tr.OK && isPullRequestCreate(capability) && pr != nil {
+		if _, err := s.J.Append(ctx, state.KPullRequestCreated, pr, "pr-created:"+key); err != nil {
+			return res, err
+		}
+	}
 	var retry *bool
 	if !tr.OK {
 		r := tr.ErrorCode.Retryable()
@@ -1670,6 +1701,10 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		}
 	}
 	compID := c.recordEvidence(ctx, s, "harness_completion", compData)
+	// the accepted change set with per-file status (TaskOutcome.changed_files; graders read it from the journal)
+	if _, err := s.J.Append(ctx, KWorkspaceChanges, workspaceChanges(df.BaseCommit, df.Files)); err != nil {
+		return nil, err
+	}
 	// Code & Reviews: the workspace diff itself (the platform stores it as a CAS artifact → change set + review evidence)
 	unified, truncated := capWorkspaceDiff(df.Unified, maxWorkspaceDiffBytes)
 	diffID := c.recordEvidence(ctx, s, "workspace_diff", map[string]any{"base_commit": df.BaseCommit, "unified_diff": unified, "changed_files": files, "truncated": truncated})
@@ -1821,7 +1856,7 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 		preface = "Test data/fixtures were reset (DATA failure). Do NOT change production code for this failure; re-run the checks."
 	case InjectContext:
 		if d.Svc.Context != nil && len(dec.Refs) > 0 {
-			pkg, err := d.Svc.Context.Assemble(ctx, &aiv1.AssembleRequest{Contract: ct, Profile: "deep", TokenBudget: 8000, TouchedPaths: dec.Refs})
+			pkg, err := c.assemble(ctx, s, &aiv1.AssembleRequest{Contract: ct, Profile: "deep", TokenBudget: 8000, TouchedPaths: dec.Refs})
 			if err == nil {
 				var parts []string
 				for _, sl := range pkg.Slots {
@@ -1836,6 +1871,10 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 			return escalate("inject_context requested but no context could be injected")
 		}
 	case SwitchModel:
+		if st.Pin != nil {
+			// a pinned model (benchmark comparison) is never switched: the run would no longer measure the pinned model
+			return escalate("MODEL failure on pinned model " + st.Routing.Model + " (model pin: no switch)")
+		}
 		tier, _ := contract.TierOf(ct.RiskTier)
 		var prior []string
 		for _, x := range st.Attributions {
@@ -1846,6 +1885,12 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 			AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: prior, ForceEscalate: true, TenantID: ct.Scope.TenantId})
 		if err != nil || rd.Model == st.Routing.Model {
 			return escalate("MODEL failure but no stronger model available (" + st.Routing.Model + ")")
+		}
+		fromPosture, fromKnown := d.Router.Posture(st.Routing.Model)
+		toPosture, toKnown := d.Router.Posture(rd.Model)
+		if fromKnown && toKnown && toPosture < fromPosture {
+			// failover never lowers the data-handling posture: pause for a human instead
+			return escalate(fmt.Sprintf("MODEL failure: %s has a lower data-handling posture (%d < %d); not failing over", rd.Model, toPosture, fromPosture))
 		}
 		ref, err := d.Executor.Checkpoint(ctx, s.H)
 		if err != nil {
@@ -1868,17 +1913,24 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 		if _, err := s.J.Append(ctx, state.KRecoveryApplied, map[string]any{"kind": "model_routed", "from_model": prevModel, "routing": rd}); err != nil {
 			return nil, err
 		}
+		fo := map[string]any{"from_model": prevModel, "to_model": rd.Model, "reason": "MODEL failure"}
+		if fromKnown && toKnown {
+			fo["from_posture"], fo["to_posture"] = fromPosture, toPosture
+		}
+		if _, err := s.J.Append(ctx, state.KModelFailover, fo); err != nil {
+			return nil, err
+		}
 		preface = "Session restarted on model " + rd.Model + " after a MODEL failure."
 		if c.nativeTools() {
 			// a fresh vendor CLI session has no transcript: it needs the task brief again (the workspace is kept)
 			// the new model's budget + the tool results so far (the engine digests the cold ones)
-			if pkg, err := d.Svc.Context.Assemble(ctx, c.assembleFor(s)); err == nil {
+			if pkg, err := c.assemble(ctx, s, c.assembleFor(s)); err == nil {
 				_, brief := c.renderContext(ct, pkg)
 				preface += " Your earlier work is in the workspace; review it before continuing.\n" + brief
 			}
 		}
 	case RebuildContext:
-		pkg, err := d.Svc.Context.Assemble(ctx, c.assembleFor(s))
+		pkg, err := c.assemble(ctx, s, c.assembleFor(s))
 		if err != nil {
 			return escalate("context rebuild failed: " + err.Error())
 		}
@@ -2055,6 +2107,7 @@ func (c *Controller) finish(ctx context.Context, s *Session, outcome Outcome, re
 				return Result{}, err
 			}
 		}
+		c.endWorking(ctx, s)
 		if s.H != nil {
 			_ = d.Executor.Terminate(ctx, s.H, string(outcome)+": "+reason)
 		}

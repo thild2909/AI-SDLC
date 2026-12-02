@@ -136,3 +136,20 @@ def test_relations_traverse_sources_search_access_catalog(client: TestClient) ->
     cat = client.get("/v1/knowledge/catalog", params={"projectId": "p1"}, headers=h("viewer")).json()["items"]
     assert any(x["ref"] == f"ks:{sj['source']['sourceId']}" and x["kind"] == "source:document" for x in cat)
     assert client.get("/v1/knowledge/catalog", params={"kb": "nope"}, headers=h("viewer")).status_code == 400
+
+
+def test_platform_ingest_contract(client: TestClient) -> None:
+    """The platform (src/knowledge/ai.client.ts) sends sourceId + blobSha256 + accessRoles and reads flat fields."""
+    import hashlib
+
+    doc = b"Runbook: restart the worker with `make restart`."
+    body = {"sourceId": "ks_platform_1", "title": "Worker runbook", "kb": "project", "sdlcDomain": "operational",
+            "projectId": "p1", "contentType": "text/plain", "contentBase64": base64.b64encode(doc).decode(),
+            "blobSha256": hashlib.sha256(doc).hexdigest(), "accessRoles": []}
+    r = client.post("/v1/knowledge/sources", json=body, headers=h("member"))
+    assert r.status_code == 201, r.text
+    j = r.json()
+    assert j["sourceId"] == "ks_platform_1" and j["status"] == "indexed" and j["chunkCount"] >= 1
+    assert j["extractor"] and j["error"] is None
+    bad = client.post("/v1/knowledge/sources", json={**body, "blobSha256": "0" * 64}, headers=h("member"))
+    assert bad.status_code == 400 and "blobSha256" in bad.text

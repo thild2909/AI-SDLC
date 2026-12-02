@@ -115,5 +115,8 @@ func NewGRPCClients(ai, platform grpc.ClientConnInterface) Clients {
 		PullRequests: platformv1.NewWorkServiceClient(platform),
 		Merger:       platformv1.NewWorkServiceClient(platform),
 		Projects:     platformv1.NewProjectRunServiceClient(platform),
+		// agent self-delegation: child tasks are registered on the platform (WorkService.AddDelegatedTask); delegation
+		// still needs Sessions (MSN_HARNESS_ADDR) and MSN_WI_DELEGATION=on to be used.
+		DelegatedTasks: NewPlatformDelegatedTasks(platform),
 	}
 }

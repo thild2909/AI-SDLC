@@ -48,8 +48,8 @@ describe('reviews gRPC clients', () => {
 
   it('Review: request fields and report mapping; UNAVAILABLE → UPSTREAM_TRANSIENT', async () => {
     const c = new GrpcCodeReviewAgentClient(protoDir, addr, 5000);
-    const r = await c.review({ scope: { tenantId: 't1', projectId: 'p', principal: 'human:ann' }, changeSetId: 'cs_1', revision: 2, unifiedDiff: 'diff', riskTier: 'T2', taskId: 't_1', acceptanceCriteria: ['AC-1: x'] });
-    expect(seen.at(-1)).toMatchObject({ scope: { tenantId: 't1', role: 'AGENT_ROLE_REVIEWER' }, changeSetId: 'cs_1', revision: 2, riskTier: 'T2', taskId: 't_1', acceptanceCriteria: ['AC-1: x'] });
+    const r = await c.review({ scope: { tenantId: 't1', projectId: 'p', principal: 'human:ann' }, changeSetId: 'cs_1', revision: 2, unifiedDiff: 'diff', riskTier: 'T2', taskId: 't_1', acceptanceCriteria: ['AC-1: x'], previewUrl: 'https://staging.example.com/' });
+    expect(seen.at(-1)).toMatchObject({ scope: { tenantId: 't1', role: 'AGENT_ROLE_REVIEWER' }, changeSetId: 'cs_1', revision: 2, riskTier: 'T2', taskId: 't_1', acceptanceCriteria: ['AC-1: x'], previewUrl: 'https://staging.example.com/' });
     expect(r.findings[0]).toMatchObject({ source: 'llm', ruleId: 'llm.correctness', line: 3 });
     expect(r.checks[0]).toMatchObject({ method: 'sca', result: 'failed', examined: 2, limitations: ['offline'], findings: [{ ruleId: 'sca.GHSA-1', severity: 'critical' }] });
     expect(r).toMatchObject({ llmStatus: 'completed', guardUsed: true });

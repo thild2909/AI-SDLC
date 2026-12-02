@@ -9,7 +9,7 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-005/v1",
-    "tree_sha": "00e8b61dc12a12ee23a597ae10ceedbd53fbf9b4"
+    "tree_sha": "9d4e3387e5026adb7c60373dfe43c9e200767216"
   },
   "prompt": "Add GET /exports/stock.csv?warehouse=<code>&updated_since=<ISO-8601> returning a CSV with\nheader \"sku,name,warehouse,quantity,reserved,available,updated_at\" (one row per stock level of that warehouse;\navailable = quantity - reserved; updated_at as stored). Rows sorted by sku. updated_since is optional and keeps\nrows with updated_at >= that instant (convert offsets to UTC; malformed -> 422); an unknown warehouse -> 404.\nThe endpoint must stream: return a Response whose `stream` is a generator that writes the CSV incrementally while\nrows are fetched from sqlite in batches (cursor.fetchmany(1000), never fetchall) because WH-1 has 600k rows;\nmemory must stay flat regardless of the warehouse size. Requires the existing \"inventory:read\" scope (see\napp/auth/scopes.py). Output is RFC 4180 (CRLF line endings; fields containing commas, quotes or newlines are\nquoted, quotes doubled). Leading =,+,-,@ in text fields (sku, name, warehouse) must be prefixed with a single\nquote to prevent CSV formula injection.",
   "acceptance_criteria": [

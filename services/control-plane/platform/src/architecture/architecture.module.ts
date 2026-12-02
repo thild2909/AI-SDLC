@@ -13,7 +13,8 @@ import { PgEventSink } from '../events/sink.js';
 import { ImpactService } from '../impact/impact.service.js';
 import { InboxService } from '../inbox/inbox.service.js';
 import { FacadeModule, LifecycleModule } from '../modules.js';
-import { LOGGER, PLATFORM_CONFIG } from '../tokens.js';
+import { LOGGER, MEMORY_SOURCES, PLATFORM_CONFIG } from '../tokens.js';
+import type { SourceChangeNotifier } from '../clients/memory-sources.client.js';
 import { GrpcArchitectureAiClient, type ArchitectureAi } from './ai.client.js';
 import { ArchitectureService } from './architecture.service.js';
 import * as M from './model.js';
@@ -86,9 +87,9 @@ export class ArchitectureHooks implements OnModuleInit, OnApplicationShutdown {
   providers: [
     { provide: ARCHITECTURE_AI, inject: [PLATFORM_CONFIG], useFactory: (c: PlatformConfig): ArchitectureAi => new GrpcArchitectureAiClient(c.MSN_PROTO_DIR, c.MSN_ARCH_AI_ADDR, c.MSN_ARCH_AI_DEADLINE_MS) },
     {
-      provide: ArchitectureService, inject: [Db, PgEventSink, InboxService, ARCHITECTURE_AI, LOGGER, { token: ImpactService, optional: true }],
-      useFactory: (db: Db, events: PgEventSink, inbox: InboxService, ai: ArchitectureAi, log: pino.Logger, impact?: ImpactService) =>
-        new ArchitectureService({ db, events, inbox, ai, logger: log, ...(impact ? { impact } : {}) }),
+      provide: ArchitectureService, inject: [Db, PgEventSink, InboxService, ARCHITECTURE_AI, LOGGER, { token: ImpactService, optional: true }, { token: MEMORY_SOURCES, optional: true }],
+      useFactory: (db: Db, events: PgEventSink, inbox: InboxService, ai: ArchitectureAi, log: pino.Logger, impact?: ImpactService, sources?: SourceChangeNotifier) =>
+        new ArchitectureService({ db, events, inbox, ai, logger: log, ...(impact ? { impact } : {}), ...(sources ? { sources } : {}) }),
     },
     ArchitectureHooks,
   ],

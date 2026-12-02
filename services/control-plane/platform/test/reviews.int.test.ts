@@ -93,7 +93,8 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
       return { ok: true, items: [] };
     },
   };
-  const svc = new ReviewService({ store: new PgReviewStore(db), evidence, workflows, workItems, agent, prs, blobs, events });
+  const svc = new ReviewService({ store: new PgReviewStore(db), evidence, workflows, workItems, agent, prs, blobs, events,
+    previewUrl: async (_t, target) => (target.projectId === 'shop' ? 'https://staging.shop.example.com/' : null) });
   const A = uniqueTenant('rva'); const B = uniqueTenant('rvb');
 
   async function taskWorld(tier: RiskTier) {
@@ -242,7 +243,7 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
     expect(run.checks.map((c) => [c.method, c.result, c.boundToTask])).toEqual(['secret_scan', 'sca', 'sast', 'docs_links', 'api_docs_sync'].map((m) => [m, 'passed', t2.task.taskId]));
     expect(run.findings).toHaveLength(1);
     expect(run.findings[0]).toMatchObject({ line: 3, severity: 'low', category: 'style', status: 'open' });
-    expect(agent.calls.at(-1)).toMatchObject({ riskTier: 'T2', taskId: t2.task.taskId, acceptanceCriteria: ['AC-1: AC-1 holds'] }); // the task's acceptance refs
+    expect(agent.calls.at(-1)).toMatchObject({ riskTier: 'T2', taskId: t2.task.taskId, acceptanceCriteria: ['AC-1: AC-1 holds'], previewUrl: 'https://staging.shop.example.com/' }); // the task's acceptance refs + preview (DAST)
     const ev = await evidence.get(A, run.checks[0]!.evidenceId!);
     expect(ev).toMatchObject({ method: 'secret_scan', result: 'passed', authority: 'our_run', confidence: 'observed', subject: { kind: 'task', id: t2.task.taskId }, producer: { principal: 'agent:reviewer' } });
     const after = await svc.evaluateGates(A, csId);

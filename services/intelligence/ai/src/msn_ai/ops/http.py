@@ -2,9 +2,8 @@
 
   POST /v1/ops/triage   TriageRequest (camelCase) [+ "mode": "rule" | "model"]  →  TriageReport (camelCase)
 
-HTTP-only: `IntelligenceService` has no RPC for it (AnalyzeIncident covers monitoring incidents, not release
-verification failures) and api/proto is not edited here. Requested contract: `rpc TriageDeployment(
-TriageDeploymentRequest) returns (DeploymentTriageReport)` mirroring models.py.
+gRPC twin: `IntelligenceService.TriageDeployment` (product/service.py, conversion in convert.py) — same agent
+selection (`agent_for`), same report; the platform uses it when MSN_OPS_TRIAGE_GRPC=1 (HTTP stays the default).
 
 Auth as the other read endpoints (member/lead/admin/approver/auditor, or the platform service token + x-msn-tenant).
 Read-only: the endpoint stores nothing; the caller (platform deployments) persists the report.
@@ -50,6 +49,14 @@ def build_agent(deps: Any, mode: str | None = None) -> Any:
                                  model_tier=cfg.model_tier, **kw)
 
 
+def agent_for(deps: Any, mode: str | None = None) -> Any:
+    """The injected `deps.triage_agent` when it matches the requested mode, else a freshly built agent."""
+    agent = getattr(deps, "triage_agent", None)
+    if agent is None or (mode and mode != agent.mode):
+        agent = build_agent(deps, mode)
+    return agent
+
+
 def mount_triage(app: Any, deps: Any, auth: Any) -> None:
     from fastapi import Depends, HTTPException
 
@@ -59,8 +66,6 @@ def mount_triage(app: Any, deps: Any, auth: Any) -> None:
     def triage(body: TriageBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
         if not p.roles.intersection(_READ_ROLES):
             raise HTTPException(403, f"requires one of {', '.join(_READ_ROLES)}")
-        agent = getattr(deps, "triage_agent", None)
-        if agent is None or (body.mode and body.mode != agent.mode):
-            agent = build_agent(deps, body.mode)
+        agent = agent_for(deps, body.mode)
         req = TriageRequest.model_validate(body.model_dump(exclude={"mode"}))
         return agent.triage(req, tenant_id=p.tenant_id).model_dump(mode="json", by_alias=True)  # type: ignore[no-any-return]

@@ -10,7 +10,8 @@ import { normalizeCandidate, normalizeCandidates, normalizeEffectiveness, normal
 import { AiHttpError, AiNotConnectedError, aiConnection } from './ai';
 import { bearer } from './session';
 
-export const LEARNING_SCOPES = ['project', 'tenant', 'global_msn'] as const;
+/** Promotion targets accepted by the AI service (msn_ai.learning.http PromoteScopeBody.to_scope): scope only widens. */
+export const LEARNING_SCOPES = ['tenant', 'global_msn'] as const;
 export type LearningScope = (typeof LEARNING_SCOPES)[number];
 
 /** Loose by design: the AI service owns the record shape (msn_ai.learning.LearningRecord, camelCase JSON). */
@@ -53,8 +54,9 @@ export const learningApi = {
   list: async (q: LearningQuery = {}) => items(await call<{ items?: LearningRecord[] } | LearningRecord[]>(`/v1/learning${qs({ role: q.role, projectId: q.projectId, status: q.status, q: q.q, limit: q.limit })}`)),
   get: (memoryId: string) => call<LearningRecord>(`/v1/learning/${enc(memoryId)}`),
   promoteScope: (memoryId: string, scope: LearningScope, reason: string) =>
-    call<LearningRecord>(`/v1/learning/${enc(memoryId)}:promote-scope`, { method: 'POST', body: JSON.stringify({ scope, reason }) }),
-  toLoopC: (memoryId: string, reason: string) => call<Record<string, unknown>>(`/v1/learning/${enc(memoryId)}:to-loop-c`, { method: 'POST', body: JSON.stringify({ reason }) }),
+    call<LearningRecord>(`/v1/learning/${enc(memoryId)}:promote-scope`, { method: 'POST', body: JSON.stringify({ toScope: scope, reason }) }),
+  // ToLoopCBody has no reason field (extra=forbid): the reason is a UI confirmation only, the AI service audits the caller.
+  toLoopC: (memoryId: string, _reason: string) => call<Record<string, unknown>>(`/v1/learning/${enc(memoryId)}:to-loop-c`, { method: 'POST', body: JSON.stringify({}) }),
   /** `minInjections` filters out learnings injected fewer times (service default 1). */
   effectiveness: async (minInjections?: number): Promise<LearningEffectiveness[]> =>
     normalizeEffectiveness(await call<unknown>(`/v1/learning/effectiveness${qs({ minInjections })}`)),

@@ -1,9 +1,11 @@
 # mypy: disable-error-code="import-untyped", allow-subclassing-any
 """gRPC IntelligenceService (api/proto/msn/ai/v1/ai.proto): AssessRisk, Clarify, DraftSpec, PlanWork, ReplaySpec,
-Discover, AnalyzeIncident (Monitoring Agent) and DecomposeBacklog (Product Agent). Every program call is an agent run
-of its role (agent_run.py), bound to the request's work item (or incident)."""
+Discover, AnalyzeIncident (Monitoring Agent), DecomposeBacklog (Product Agent) and TriageDeployment (SE0 deployment
+triage, msn_ai.ops). Every program call is an agent run of its role (agent_run.py), bound to the request's work item
+(or incident)."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, NoReturn
 
 import grpc
@@ -38,8 +40,10 @@ def _tenant(scope: common_pb2.TenantScope, context: grpc.ServicerContext, work_i
 
 
 class IntelligenceServicer(ai_pb2_grpc.IntelligenceServiceServicer):
-    def __init__(self, engine: ProductIntelligence) -> None:
+    def __init__(self, engine: ProductIntelligence, triage_agent: Callable[[str | None], Any] | None = None) -> None:
+        """`triage_agent(mode)` → a msn_ai.ops DeploymentTriageAgent (None ⇒ TriageDeployment is UNIMPLEMENTED)."""
         self.engine = engine
+        self.triage_agent = triage_agent
 
     def _tier(self, tenant: str, value: int, request_text: str) -> RiskTier:
         return tier_from_pb(value) or self.engine.assess_risk(tenant, request_text).decision
@@ -177,6 +181,26 @@ class IntelligenceServicer(ai_pb2_grpc.IntelligenceServiceServicer):
             agent_run_id=res.agent_run_id, notes=res.notes)
 
 
+    def TriageDeployment(self, request: ai_pb2.TriageDeploymentRequest,
+                         context: grpc.ServicerContext) -> ai_pb2.DeploymentTriageReport:
+        """SE0 deployment triage (gRPC twin of POST /v1/ops/triage): proposal only — never acts."""
+        from pydantic import ValidationError
+
+        from msn_ai.ops.convert import report_to_pb, request_from_pb
+
+        tenant = _tenant(request.scope, context, subject_kind="deployment", subject_id=request.deployment_id)
+        if self.triage_agent is None:
+            _abort(context, grpc.StatusCode.UNIMPLEMENTED, "deployment triage is not configured")
+        try:
+            req, mode = request_from_pb(request)
+        except ValidationError as exc:
+            _abort(context, grpc.StatusCode.INVALID_ARGUMENT, f"invalid triage request: {exc.errors()[:5]}")
+        if mode not in ("", "rule", "model"):
+            _abort(context, grpc.StatusCode.INVALID_ARGUMENT, f"mode must be rule | model, got {mode!r}")
+        report = self.triage_agent(mode or None).triage(req, tenant_id=tenant)  # type: ignore[misc]
+        return report_to_pb(report, ai_pb2.DeploymentTriageReport())  # type: ignore[no-any-return]
+
+
 def build_engine(deps: Any) -> ProductIntelligence:
     from msn_ai.core.llm import dspy_lm
     from msn_ai.core.settings import get_settings
@@ -196,5 +220,8 @@ def build_engine(deps: Any) -> ProductIntelligence:
 
 
 def register(server: grpc.Server, deps: Any) -> list[str]:
-    ai_pb2_grpc.add_IntelligenceServiceServicer_to_server(IntelligenceServicer(build_engine(deps)), server)
+    from msn_ai.ops.http import agent_for
+
+    ai_pb2_grpc.add_IntelligenceServiceServicer_to_server(
+        IntelligenceServicer(build_engine(deps), triage_agent=lambda mode: agent_for(deps, mode)), server)
     return [ai_pb2.DESCRIPTOR.services_by_name["IntelligenceService"].full_name]

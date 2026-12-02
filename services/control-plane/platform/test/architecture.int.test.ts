@@ -22,7 +22,8 @@ import { PgEventStore } from '../src/events/event-store.js';
 import { InMemoryOutboxSink } from '../src/events/outbox.js';
 import { jsonToStruct } from '../src/grpc/codec.js';
 import { LOADER_OPTIONS } from '../src/grpc/proto.js';
-import { GUARD_CLIENT, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from '../src/tokens.js';
+import { GUARD_CLIENT, MEMORY_SOURCES, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from '../src/tokens.js';
+import { FakeMemorySourceClient, SourceChangeNotifier } from '../src/clients/memory-sources.client.js';
 import { DB_URL, dbAvailable } from './app-harness.js';
 import { uniqueTenant } from './helpers.js';
 
@@ -106,6 +107,10 @@ describe.skipIf(!up)('architecture module (REST + tRPC + Postgres + gRPC Archite
     return (r.json.items as Array<{ inboxItemId: string; package: { action: string; packageHash: string; summary: string; affectedComponents: string[] } }>).find((i) => i.package.action === action);
   };
 
+  const memoryCalls = new FakeMemorySourceClient();
+  const memory = new SourceChangeNotifier(memoryCalls);
+  const sourceRefs = async () => { await memory.settled(); return memoryCalls.calls.map((c) => `${c.kind}:${c.ref}`); };
+
   beforeAll(async () => {
     const base = testConfig();
     ai = await startFakeAi(base.MSN_PROTO_DIR);
@@ -117,6 +122,7 @@ describe.skipIf(!up)('architecture module (REST + tRPC + Postgres + gRPC Archite
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PLATFORM_CONFIG).useValue(cfg).overrideProvider(GUARD_CLIENT).useValue(new FakeGuardClient())
       .overrideProvider(ORCHESTRATOR_CLIENT).useValue(new FakeOrchestratorClient()).overrideProvider(OUTBOX_SINK).useValue(new InMemoryOutboxSink())
+      .overrideProvider(MEMORY_SOURCES).useValue(memory)
       .compile();
     app = mod.createNestApplication<NestFastifyApplication>(createAdapter(), { logger: false });
     await configureApp(app);
@@ -188,12 +194,14 @@ describe.skipIf(!up)('architecture module (REST + tRPC + Postgres + gRPC Archite
     const after = await inject('GET', `/v1/architecture/documents/${id}`, 'tokV');
     expect(after.json.document).toMatchObject({ currentVersion: 1, pendingVersion: null });
     expect(after.json.version).toMatchObject({ status: 'current', decidedBy: 'user:pat' });
+    expect(await sourceRefs()).toEqual(expect.arrayContaining([`spec:${id}`, `spec:${id}@1`])); // memory revalidation trigger
     const v2 = await inject('POST', `/v1/architecture/documents/${id}/versions`, 'tokM', { baseVersion: 1, diagrams: [{ key: 'containers', kind: 'c4_container', title: 'Containers', model: containerModel(true) }] });
     expect(v2.json.saved.status).toBe('pending_approval');
     const item2 = await approvalItem(`architecture:version:${id}@2`);
     expect((await inject('POST', `/v1/inbox/${item2!.inboxItemId}:decide`, 'tokP', { decision: 'reject', rationale: 'not now' })).status).toBe(201);
     const final = await inject('GET', `/v1/architecture/documents/${id}`, 'tokV');
     expect(final.json.document.currentVersion).toBe(1);
+    expect((await sourceRefs()).filter((r) => r === `spec:${id}@2`)).toHaveLength(0); // rejected ⇒ no trigger
     expect(final.json.versions.map((v: { version: number; status: string }) => [v.version, v.status])).toEqual([[2, 'rejected'], [1, 'current']]);
     // lowering the tier of a T2+ document is a lead decision
     expect((await inject('PATCH', `/v1/architecture/documents/${id}`, 'tokM', { riskTier: 'T1' })).status).toBe(403);
@@ -236,6 +244,9 @@ describe.skipIf(!up)('architecture module (REST + tRPC + Postgres + gRPC Archite
     const st = Object.fromEntries(list.json.items.map((a: { adrId: string; status: string }) => [a.adrId, a.status]));
     expect(st).toEqual({ [adr1]: 'superseded', [adr2]: 'accepted' });
     expect((await inject('GET', `/v1/architecture/adrs/${adr1}`, 'tokV')).json.supersededByAdrId).toBe(adr2);
+    const adrCalls = (await sourceRefs()).filter((r) => r.startsWith('adr:'));
+    expect(adrCalls).toEqual([`adr:${adr1}`, 'adr:ADR-1', `adr:${adr2}`, 'adr:ADR-2', `adr:${adr1}`]);
+    expect(memoryCalls.calls.filter((c) => c.kind === 'adr').every((c) => c.projectId === P)).toBe(true);
     const byWi = await trpcQuery('architecture.forWorkItem', { workItemId: wi }, 'tokV');
     expect(byWi.json.result.data.json.adrs.map((a: { adrId: string }) => a.adrId)).toEqual([adr2]);
     expect((await inject('POST', `/v1/architecture/adrs/${adr2}:deprecate`, 'tokM', {})).status).toBe(403);

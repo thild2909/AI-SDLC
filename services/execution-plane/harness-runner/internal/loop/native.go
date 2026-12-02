@@ -116,7 +116,7 @@ func (c *Controller) retryTransient(ctx context.Context, s *Session, e *adapters
 		s.H.VendorSessionID = "" // next turn starts a fresh CLI session (system prompt included)
 		msg := "The previous agent CLI session could not be resumed (" + trunc(e.Message, 200) + "); this is a fresh session. " +
 			"Your earlier changes are in the workspace: review them (git status / git diff) before continuing."
-		if pkg, err := c.D.Svc.Context.Assemble(ctx, c.assembleFor(s)); err == nil {
+		if pkg, err := c.assemble(ctx, s, c.assembleFor(s)); err == nil {
 			_, brief := c.renderContext(s.Contract, pkg)
 			msg += "\n\n" + brief
 		}

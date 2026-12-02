@@ -238,7 +238,9 @@ REST `/v1/admin/**` + public sign-in `/v1/auth/**`; tRPC `admin.*` (`src/trpc/ad
   no work item/task, so resolving it never signals a workflow) + a deployment log line + event `deployment.triage_reported`.
   Proposal only, best effort (background; failures are logged). Env: `MSN_OPS_TRIAGE_URL` (default
   `http://localhost:8090` in local/dev, empty = off; off in test unless `DEPLOYMENT_TRIAGE_CLIENT` is overridden),
-  `MSN_OPS_TRIAGE_TOKEN` (default `MSN_SERVICE_TOKEN`), `MSN_OPS_TRIAGE_TIMEOUT_MS` (60000). Tests: `test/deployment-triage.test.ts`.
+  `MSN_OPS_TRIAGE_TOKEN` (default `MSN_SERVICE_TOKEN`), `MSN_OPS_TRIAGE_TIMEOUT_MS` (60000). `MSN_OPS_TRIAGE_GRPC=1` switches to
+  `msn.ai.v1.IntelligenceService.TriageDeployment` over gRPC (`GrpcDeploymentTriageClient`, address `MSN_OPS_TRIAGE_GRPC_ADDR`,
+  default `MSN_INTELLIGENCE_AI_ADDR`); HTTP stays the default. Tests: `test/deployment-triage.test.ts`, `test/deployment-triage-grpc.test.ts`.
 
 ## Harness operations (`src/harness-ops/`, docs/modules/harness.md)
 

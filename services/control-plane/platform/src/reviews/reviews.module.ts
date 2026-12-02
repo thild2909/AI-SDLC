@@ -26,6 +26,7 @@ import { ReviewService, type ReviewActor } from './reviews.service.js';
 import * as S from './schemas.js';
 import { PgReviewStore } from './store.js';
 import { reviewReadiness } from './readiness.js';
+import { dbPreviewUrlResolver } from './preview.js';
 
 export const REVIEW_AGENT = Symbol('REVIEW_AGENT');
 export const REVIEW_PRS = Symbol('REVIEW_PRS');
@@ -185,9 +186,10 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
     { provide: REVIEW_PRS, inject: [PLATFORM_CONFIG], useFactory: (c: PlatformConfig): PullRequestSource => new GrpcPullRequestSource(c.MSN_PROTO_DIR, c.MSN_REVIEW_TOOL_GATEWAY_ADDR, undefined, c.MSN_TOOL_GATEWAY_GRPC_TOKEN) },
     { provide: PgReviewStore, inject: [Db], useFactory: (db: Db) => new PgReviewStore(db) },
     {
-      provide: ReviewService, inject: [PgReviewStore, EvidenceService, WorkflowService, WorkItemService, REVIEW_AGENT, REVIEW_PRS, BLOB_STORE, PgEventSink, LOGGER, PLATFORM_CONFIG],
-      useFactory: (store: PgReviewStore, evidence: EvidenceService, workflows: WorkflowService, workItems: WorkItemService, agent: CodeReviewAgentClient, prs: PullRequestSource, blobs: BlobStore, events: PgEventSink, log: pino.Logger, cfg: PlatformConfig) =>
-        new ReviewService({ store, evidence, workflows, workItems, agent, prs, blobs, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) }, mergeMethod: cfg.MSN_RESULT_MERGE_METHOD }),
+      provide: ReviewService, inject: [PgReviewStore, EvidenceService, WorkflowService, WorkItemService, REVIEW_AGENT, REVIEW_PRS, BLOB_STORE, PgEventSink, LOGGER, PLATFORM_CONFIG, Db],
+      useFactory: (store: PgReviewStore, evidence: EvidenceService, workflows: WorkflowService, workItems: WorkItemService, agent: CodeReviewAgentClient, prs: PullRequestSource, blobs: BlobStore, events: PgEventSink, log: pino.Logger, cfg: PlatformConfig, db: Db) =>
+        new ReviewService({ store, evidence, workflows, workItems, agent, prs, blobs, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) }, mergeMethod: cfg.MSN_RESULT_MERGE_METHOD,
+          previewUrl: dbPreviewUrlResolver(db) }),
     },
     ReviewsHooks,
   ],

@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import logging
 import re
 from dataclasses import dataclass
@@ -156,6 +157,8 @@ class SourceBody(_Body):
     item_id: str | None = None
     access_roles: list[str] = Field(default_factory=list, max_length=50)
     source_id: str | None = Field(default=None, max_length=120)
+    #: sha256 of the original bytes the platform stored in the BlobStore (integrity check against content_base64)
+    blob_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
 
 class AccessBody(_Body):
@@ -424,6 +427,8 @@ def mount_knowledge(app: Any, deps: Any, auth: Any) -> KnowledgeComponents:
             raise HTTPException(413, f"document exceeds {MAX_BYTES} bytes")
         if not data:
             raise HTTPException(400, "empty document")
+        if body.blob_sha256 is not None and hashlib.sha256(data).hexdigest() != body.blob_sha256:
+            raise HTTPException(400, "blobSha256 does not match the uploaded bytes")
         if body.item_id is not None:
             must_item(p.tenant_id, body.item_id)
         req = IngestRequest(tenant_id=p.tenant_id, title=body.title, data=data, content_type=body.content_type,
@@ -431,8 +436,12 @@ def mount_knowledge(app: Any, deps: Any, auth: Any) -> KnowledgeComponents:
                             project_id=body.project_id, item_id=body.item_id, uri=body.uri,
                             access_roles=body.access_roles, created_by=p.principal, source_id=body.source_id)
         res = k.ingestor.ingest(req)
-        return {"source": camel(res.source.model_dump(mode="json")), "unchanged": res.unchanged,
-                "flaggedChunks": res.flagged_chunks, "warnings": res.warnings}
+        src = res.source
+        # flat fields = the platform ingest contract (src/knowledge/ai.client.ts); `source` = the full record
+        return {"source": camel(src.model_dump(mode="json")), "unchanged": res.unchanged,
+                "flaggedChunks": res.flagged_chunks, "warnings": res.warnings,
+                "sourceId": src.source_id, "status": src.status, "extractor": src.extractor,
+                "chunkCount": src.chunk_count, "error": src.error}
 
     @api.get("/v1/knowledge/sources")
     def sources(projectId: str = "", kb: str = "", domain: str = "", limit: int = 200,

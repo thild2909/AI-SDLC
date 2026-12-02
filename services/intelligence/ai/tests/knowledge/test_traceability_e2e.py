@@ -3,11 +3,10 @@ feedback) + the project / epic / story chain query with gaps."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import grpc
 import pytest
-from conftest import KgEnv
 from google.protobuf import json_format, struct_pb2
 from msn.ai.v1 import ai_pb2
 from msn.common.v1 import common_pb2 as cpb
@@ -20,6 +19,9 @@ from msn_ai.knowledge.model import KgError
 from msn_ai.knowledge.rag.embedder import HashingEmbedder
 from msn_ai.knowledge.rag.index import CodeSearchIndex
 from msn_ai.knowledge.service import KnowledgeService
+
+if TYPE_CHECKING:  # annotations only; a plain `from conftest import` resolves to whichever conftest
+    from conftest import KgEnv  # is first on sys.path (tests/learning has one too)
 
 
 def _svc(env: KgEnv) -> KnowledgeService:

@@ -133,11 +133,16 @@ def test_rubric_dimensions_use_their_own_evidence_with_a_fake_judge() -> None:
 
 
 # ---------------------------------------------------------------- pins, comparison, ablation
-def test_model_pin_configs_load_and_harness_refuses_tier_pins() -> None:
+def test_model_pin_configs_load_and_harness_enforces_developer_pins() -> None:
     assert {"models-claude-code", "models-codex", "tier-fast", "tier-frontier"} <= set(CONFIGS)
     assert CONFIGS["tier-fast"].pin("developer").tier == "fast"  # type: ignore[union-attr]
+    r = HarnessTaskRunner(stub=None, fixtures=FixtureResolver())
+    assert r.preflight_config(CONFIGS["tier-fast"]) == []  # sent as StartTaskRequest.model_pin
+    assert {"tier", "model", "memory_mode"} <= set(r.info().enforced)
+    other = CONFIGS["tier-fast"].model_copy(update={"models": {**CONFIGS["tier-fast"].models,
+                                                               "reviewer": CONFIGS["tier-frontier"].pin("developer")}})
     with pytest.raises(RunnerRefused, match="cannot enforce"):
-        run_benchmark(HarnessTaskRunner(stub=None, fixtures=FixtureResolver()), CONFIGS["tier-fast"], [T["BT-001"]], 1)
+        run_benchmark(r, other, [T["BT-001"]], 1)
 
 
 def test_comparison_side_by_side_and_router_weights_refuse_simulation() -> None:

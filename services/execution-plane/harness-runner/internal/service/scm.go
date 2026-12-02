@@ -37,6 +37,8 @@ type SCM struct {
 	// environment on the runner host authenticate; GIT_TERMINAL_PROMPT=0 never blocks on a prompt.
 	Push       bool
 	PushPrefix string // MSN_HARNESS_RESULT_BRANCH_PREFIX, default "msn/wi-" (must live under "msn/")
+	// FixtureBundles (MSN_HARNESS_BENCH_FIXTURES_DIR): directory of bench fixture git bundles (fixturebundle.go).
+	FixtureBundles string
 }
 
 var safeRefPart = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
@@ -124,8 +126,21 @@ func (m *SCM) IntegrationRepo(ctx context.Context, tenant, workItem, repoRef str
 		return "", herr.Wrap(herr.Internal, err, "integration repo dir")
 	}
 	tmp := p + ".tmp-" + randHex(4)
-	if m.Checkout && repoRef != "" {
-		if _, err := m.git(ctx, "", nil, "clone", "--bare", "--no-tags", repoRef, tmp); err != nil {
+	bundle := m.fixtureBundle(repoRef)
+	if isLocalBundleRef(repoRef) && bundle == "" {
+		return "", herr.New(herr.BadInput, "repo_ref %s is a local bundle outside MSN_HARNESS_BENCH_FIXTURES_DIR", repoRef)
+	}
+	if (m.Checkout && repoRef != "") || bundle != "" {
+		src := repoRef
+		if isLocalBundleRef(repoRef) || !m.Checkout {
+			src = bundle
+		}
+		_, err := m.git(ctx, "", nil, "clone", "--bare", "--no-tags", src, tmp)
+		if err != nil && src != bundle && bundle != "" { // remote fixture repo unreachable: the local bundle
+			_ = os.RemoveAll(tmp)
+			_, err = m.git(ctx, "", nil, "clone", "--bare", "--no-tags", bundle, tmp)
+		}
+		if err != nil {
 			_ = os.RemoveAll(tmp)
 			return "", herr.Wrap(herr.UpstreamBroken, err, "scm checkout of %s", repoRef)
 		}

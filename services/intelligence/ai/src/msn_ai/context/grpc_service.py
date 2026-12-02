@@ -107,7 +107,7 @@ class ContextBuilder:
     def build(self, c: Any, *, profile: str, token_budget: int, delivery: str, touched_paths: list[str],
               task_type: str | None, draft: ResolvedTemplate | None, kind: ManifestKind, run_id: str | None,
               requested_by: str | None, persist: bool, tool_results: list[ToolResultInput] | None = None,
-              current_turn: int | None = None) -> tuple[ContextPackage, ContextManifest]:
+              current_turn: int | None = None, memory_query: str | None = None) -> tuple[ContextPackage, ContextManifest]:
         scope = c.scope
         role = ROLE_FROM_PB.get(c.role) or ROLE_FROM_PB.get(scope.role)
         if role is None or not scope.tenant_id:
@@ -134,6 +134,8 @@ class ContextBuilder:
             skills=bundle.skills, rules=bundle.rules, touched_paths=touched_paths,
             symbols=bundle.symbols, graph_seeds=bundle.graph_seeds, tool_results=tools,
             current_turn=turn, memory_profile_id=c.memory_profile or None, extra=bundle.extra,
+            # AssembleRequest.memory_query (harness: failure signature) overrides the goal-derived retrieval query
+            memory_query=(memory_query or "").strip()[:2000] or None,
             template=tpl))
         manifest = build_manifest(
             pkg, manifest_id=self.engine.ids.next("cm"), tenant_id=scope.tenant_id, project_id=scope.project_id or None,
@@ -178,7 +180,7 @@ class ContextServicer(ai_pb2_grpc.ContextServiceServicer):  # type: ignore[misc]
                 delivery=request.instruction_delivery, touched_paths=list(request.touched_paths), task_type=None,
                 draft=None, kind="build", run_id=_metadata(context, "x-msn-run-id"), requested_by=None, persist=True,
                 tool_results=tool_results_from_pb(request.tool_results),
-                current_turn=int(request.current_turn) or None)
+                current_turn=int(request.current_turn) or None, memory_query=request.memory_query or None)
             self._record_skill_usage(request.contract, pkg)
             rendered = self.engine.render(pkg)
             return package_to_pb(pkg, rendered.system, rendered.prefix)

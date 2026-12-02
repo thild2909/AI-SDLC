@@ -28,7 +28,7 @@ import { HttpClient, type FetchFn } from './connectors/http.js';
 import { JiraBackend } from './connectors/jira.js';
 import { McpConnector, type McpTransportFactory } from './connectors/mcp.js';
 import { TenantMcpTools } from './integrations/tenant-mcp.js';
-import { HttpPlaywrightRunner, PlaywrightBackend, type PlaywrightRunner } from './connectors/playwright.js';
+import { GrpcPlaywrightRunner, HttpPlaywrightRunner, PlaywrightBackend, type PlaywrightRunner } from './connectors/playwright.js';
 import { WebFetchBackend } from './connectors/web-fetch.js';
 import { webSearchBackends } from './connectors/web-search.js';
 import { Metrics } from './metrics.js';
@@ -170,7 +170,9 @@ export async function buildRuntime(config: GatewayConfig, o: RuntimeOverrides = 
   for (const b of searchBackends) gateway.registerBackend(b);
   registry.register(webSearchTool(searchBackends.map((b) => b.id)));
   if (searchBackends[0]!.id === BACKEND_IDS.webSearchUnconfigured) logger.info('web.search: no provider configured (MSN_WEB_SEARCH_SEARXNG_URL / MSN_WEB_SEARCH_BRAVE_API_KEY); capability listed as unavailable');
-  const pwRunner = o.playwrightRunner ?? (config.harnessSandboxUrl ? new HttpPlaywrightRunner(config.harnessSandboxUrl, http) : undefined);
+  // browser.qa: HTTP runner by default; MSN_PLAYWRIGHT_RUNNER=grpc ⇒ HarnessService.RunBrowserQa
+  const pwRunner = o.playwrightRunner ?? (config.harnessGrpc ? new GrpcPlaywrightRunner(config.harnessGrpc.addr, config.harnessGrpc.token)
+    : config.harnessSandboxUrl ? new HttpPlaywrightRunner(config.harnessSandboxUrl, http) : undefined);
   if (pwRunner) gateway.registerBackend(new PlaywrightBackend(pwRunner));
   for (const b of o.extraBackends ?? []) gateway.registerBackend(b);
   // tenant integration registry (admin module): per-tenant jira / github_app / github_actions, env config as fallback

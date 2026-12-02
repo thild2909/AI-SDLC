@@ -6,6 +6,8 @@ import (
 
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	harnessv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/harness/v1"
+	platformv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1"
+	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/domain"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/model"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -13,10 +15,39 @@ import (
 
 // DelegatedTasks registers a delegated child task on the platform: a task row of the work item in status `ready`
 // (leasable by ClaimTask), linked to its parent task, WITHOUT touching the sealed plan (UpsertPlan refuses changes to
-// a started plan). Idempotent by idempotency key. To be backed by a platform WorkService RPC (e.g.
-// AddDelegatedTask); not wired ⇒ every delegation is refused with a clear reason.
+// a started plan). Idempotent by idempotency key. Backed by platform WorkService.AddDelegatedTask
+// (PlatformDelegatedTasks); not wired ⇒ every delegation is refused with a clear reason.
 type DelegatedTasks interface {
 	AddDelegatedTask(ctx context.Context, in model.DelegatedTaskIn) (model.DelegatedTaskOut, error)
+}
+
+// DelegatedTaskRegistrar is the platform WorkService subset behind DelegatedTasks (the generated client satisfies it).
+type DelegatedTaskRegistrar interface {
+	AddDelegatedTask(ctx context.Context, in *platformv1.AddDelegatedTaskRequest, opts ...grpc.CallOption) (*platformv1.AddDelegatedTaskResponse, error)
+}
+
+// PlatformDelegatedTasks implements DelegatedTasks with platform WorkService.AddDelegatedTask.
+type PlatformDelegatedTasks struct{ Work DelegatedTaskRegistrar }
+
+// NewPlatformDelegatedTasks wires WorkService.AddDelegatedTask on the platform connection.
+func NewPlatformDelegatedTasks(conn grpc.ClientConnInterface) *PlatformDelegatedTasks {
+	return &PlatformDelegatedTasks{Work: platformv1.NewWorkServiceClient(conn)}
+}
+
+// AddDelegatedTask maps the activity input onto the platform RPC (idempotent by key on the platform side).
+func (p *PlatformDelegatedTasks) AddDelegatedTask(ctx context.Context, in model.DelegatedTaskIn) (model.DelegatedTaskOut, error) {
+	resp, err := p.Work.AddDelegatedTask(ctx, &platformv1.AddDelegatedTaskRequest{
+		Scope:      &commonv1.TenantScope{TenantId: in.Scope.TenantID, ProjectId: in.Scope.ProjectID, Principal: "orchestrator"},
+		WorkItemId: in.WorkItemID, ParentTaskId: in.ParentTaskID, DelegationId: in.DelegationID, Role: in.Role, Title: in.Title,
+		OwnershipPaths: in.OwnershipPaths, SideEffectClass: domain.SideEffectProto(in.SideEffect), Depth: int32(in.Depth),
+		Budget: &commonv1.Budget{Tokens: in.Budget.Tokens, Usd: in.Budget.USD, WallClockSec: in.Budget.WallClockSec, ToolCalls: in.Budget.ToolCalls,
+			RepairLoops: in.Budget.RepairLoops},
+		IdempotencyKey: in.IdempotencyKey, RequestedBy: in.RequestedBy,
+	})
+	if err != nil {
+		return model.DelegatedTaskOut{}, err
+	}
+	return model.DelegatedTaskOut{TaskID: resp.GetTaskId()}, nil
 }
 
 // Sessions is the HarnessService subset that runs a delegated child (the generated client satisfies it).

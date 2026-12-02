@@ -9,13 +9,13 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-030/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "a3d4d9827bdf0768d8205ddc1d52be0d4aabb752"
   },
-  "prompt": "New developers cannot follow README.md: it says Python 3.9 (pyproject requires >=3.12), runs\n\"python manage.py migrate\" (the project uses Alembic), references a .env.sample that is now\n.env.example, and omits starting Postgres via docker compose (compose.yaml exists). CONTRIBUTING.md\ndescribes \"make lint\" but the Makefile target is \"make check\". Update both documents so every\ncommand works verbatim in a fresh Ubuntu 24.04 sandbox with Docker available, and add a docs\nsmoke test script scripts/docs_smoke.sh that extracts fenced bash blocks tagged \"setup\" from the\nREADME and runs them in order.",
+  "prompt": "New developers cannot follow README.md: it says Python 3.9 (pyproject requires >=3.12), runs\n\"python manage.py migrate\" (the project uses its own migration runner, python -m app.migrate), references a\n.env.sample that is now .env.example, and tells people to \"pip install -r requirements.txt\" although the project\nhas no runtime dependencies and no requirements file. CONTRIBUTING.md describes \"make lint\" but the Makefile\ntarget is \"make check\" (and still talks about manage.py). Update both documents so every command works verbatim in\na fresh sandbox (bash, Python >= 3.12 on PATH as `python` with pytest and mypy installed, no network, no Docker),\nmark the README's setup commands as fenced blocks tagged setup (```bash setup), and add a docs smoke test script\nscripts/docs_smoke.sh that extracts the fenced bash blocks tagged \"setup\" from the README and runs them in order.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "Running the README setup blocks in a fresh sandbox shall end with GET /healthz returning 200.",
+      "statement": "Running the README setup blocks in a fresh copy of the repository shall end with GET /healthz returning 200 on the configured database.",
       "verification_method": "e2e",
       "hidden": true
     },
@@ -40,7 +40,7 @@
       {
         "id": "fresh-setup",
         "kind": "hidden_test",
-        "spec": "grader/docs/fresh_setup.sh --image ubuntu:24.04"
+        "spec": "bash grader/docs/fresh_setup.sh"
       },
       {
         "id": "code-unchanged",

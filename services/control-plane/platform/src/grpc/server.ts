@@ -33,6 +33,8 @@ import {
   type ProtoStruct,
 } from './codec.js';
 import { loadProtos, serviceCtor } from './proto.js';
+import type { ImpactPort } from '../impact/impact.service.js';
+import { maxRadius, packageImpact, reportDigest, type BlastRadius, type ImpactReport } from '../impact/model.js';
 import { toServiceError } from './status.js';
 
 export interface GrpcDeps {
@@ -49,6 +51,25 @@ export interface GrpcDeps {
   /** Max wait for an in-flight review analysis in EvaluateGates (default 25 s; the orchestrator's activity timeout is 30 s). */
   reviewWaitMs?: number;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
+  /** Knowledge Graph change impact for orchestrator approval packages (basis graph | heuristic), like deploy / architecture approvals. */
+  impact?: ImpactPort;
+}
+
+type ApprovalImpact = { summary: string; affectedComponents: string[]; blastRadius?: BlastRadius; basis?: 'graph' | 'heuristic'; affectedServices?: string[]; affectedWorkItems?: string[]; affectedTests?: string[] };
+/**
+ * Enriches an orchestrator approval's impact with the graph analysis: graph basis ⇒ graph dependents (services, work
+ * items, tests; components merged with the caller's) and a blast radius never below the caller's; otherwise the
+ * caller's own radius stays (basis `heuristic`).
+ */
+export function enrichApprovalImpact(impact: ApprovalImpact, graph: ImpactReport | null, workItemIds: readonly string[] = []): ApprovalImpact {
+  const callerRadius = impact.blastRadius;
+  const pi = packageImpact(graph, callerRadius ?? 'low', callerRadius ?? 'low');
+  if (pi.basis !== 'graph') return { ...impact, basis: 'heuristic' };
+  return {
+    ...impact, basis: 'graph', blastRadius: callerRadius ? maxRadius(pi.blastRadius, callerRadius) : pi.blastRadius,
+    affectedComponents: [...new Set([...impact.affectedComponents, ...(pi.graphComponents ?? [])])].slice(0, 50),
+    affectedServices: pi.affectedServices ?? [], affectedWorkItems: [...new Set([...workItemIds, ...(pi.affectedWorkItems ?? [])])].slice(0, 50), affectedTests: pi.affectedTests ?? [],
+  };
 }
 /** Task gates fed by the change review's evidence (G2 secret_scan / static analysis, G4, GD). */
 const REVIEW_FED_GATES: ReadonlySet<string> = new Set(['G2', 'G4', 'GD']);
@@ -300,6 +321,19 @@ export class PlatformGrpcServer {
         if (!d.resultPullRequests?.merge) return mergeSkipped('result pull requests not wired on this platform', { ...(input.repo ? { repo: input.repo } : {}), ...(number > 0 ? { number } : {}) });
         return d.resultPullRequests.merge(tenantId, input);
       }),
+      AddDelegatedTask: this.wrap('WorkService', 'AddDelegatedTask', async (r) => {
+        const scope = (r.scope ?? {}) as Scope;
+        const tenantId = tenantOf(scope.tenantId);
+        const b = (r.budget ?? {}) as Record<string, unknown>;
+        const se = sideEffectFromProto(r.sideEffectClass);
+        const { task, created } = await d.workflows.addDelegatedTask(tenantId, {
+          workItemId: str(r.workItemId), parentTaskId: str(r.parentTaskId), delegationId: str(r.delegationId), idempotencyKey: str(r.idempotencyKey),
+          role: str(r.role), title: str(r.title), ownershipPaths: ((r.ownershipPaths as string[]) ?? []).filter(Boolean), ...(se ? { sideEffectClass: se } : {}),
+          depth: Number(r.depth ?? 0), budget: { tokens: Number(b.tokens ?? 0), usd: Number(b.usd ?? 0), wallClockSec: Number(b.wallClockSec ?? 0), toolCalls: Number(b.toolCalls ?? 0) },
+          ...(str(r.requestedBy) ? { requestedBy: str(r.requestedBy) } : {}),
+        }, { kind: 'orchestrator', id: str(scope.principal) || 'orchestrator' });
+        return { taskId: task.taskId, created };
+      }),
       ValidateFencing: this.wrap('WorkService', 'ValidateFencing', async (r) => {
         try { await d.workflows.validateFencing(tenantOf(r.tenantId), str(r.taskId), Number(r.fencingToken ?? 0)); return { valid: true }; } catch (e) {
           if (isPlatformError(e, 'STALE_FENCING_TOKEN')) return { valid: false };
@@ -344,7 +378,16 @@ export class PlatformGrpcServer {
           ...(str(p.policy_decision_id ?? p.policyDecisionId ?? p.decision_id) ? { policyDecisionId: str(p.policy_decision_id ?? p.policyDecisionId ?? p.decision_id) } : {}),
           ...(p.two_person_rule === true || p.twoPersonRule === true ? { twoPersonRule: true } : {}), details: p,
         };
-        const taskTarget = str(r.taskId) ? await this.target(tenantId, str(r.taskId)) : {};
+        const taskTarget: { taskId?: string; workItemId?: string } = str(r.taskId) ? await this.target(tenantId, str(r.taskId)) : {};
+        // graph impact (same as deploy / architecture approvals); any failure ⇒ the caller's heuristic stays
+        const wiId = str(r.workItemId) || taskTarget.workItemId || '';
+        const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x !== '') : []);
+        const paths = list(p.paths ?? p.changed_files ?? p.changedFiles).slice(0, 200);
+        const graph = await this.approvalImpact(tenantId, str(scope.projectId), wiId, list(pkg.impact.affectedComponents), paths);
+        if (d.impact) {
+          pkg.impact = enrichApprovalImpact(pkg.impact as ApprovalImpact, graph, wiId ? [wiId] : []) as typeof pkg.impact;
+          if (graph) (pkg.details as Record<string, unknown>).impactAnalysis = reportDigest(graph);
+        }
         const { item } = await d.inbox.requestApproval(tenantId, {
           requestedBy: str(scope.principal) || 'orchestrator', ...taskTarget, ...(str(r.workItemId) ? { workItemId: str(r.workItemId) } : {}), ...(scope.projectId ? { projectId: scope.projectId } : {}),
           ...(Number(r.slaMinutes) > 0 ? { slaMinutes: Number(r.slaMinutes) } : {}), package: pkg,
@@ -406,6 +449,19 @@ export class PlatformGrpcServer {
       }),
     };
     return { policy, evidence, work, inbox, events };
+  }
+
+  /** KnowledgeService impact of an approval's work item / components / paths; null when not wired or on any failure. */
+  private async approvalImpact(tenantId: string, projectId: string, workItemId: string, componentKeys: string[], paths: string[]): Promise<ImpactReport | null> {
+    if (!this.d.impact) return null;
+    try {
+      const pid = projectId || (workItemId ? (await this.d.workItems.get(tenantId, workItemId)).projectId : '');
+      if (!pid) return null;
+      return await this.d.impact.analyze(tenantId, { projectId: pid, ...(workItemId ? { workItemIds: [workItemId] } : {}), componentKeys, paths });
+    } catch (e) {
+      this.d.logger?.warn('approval impact analysis failed (heuristic kept)', { tenantId, workItemId, error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
   }
 
   /** Cancels the task's open harness escalations (best effort): superseded by the orchestrator's question `byItemId`. */

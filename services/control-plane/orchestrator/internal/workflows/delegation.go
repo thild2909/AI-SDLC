@@ -296,10 +296,12 @@ func (s *lifecycle) runDelegation(ctx workflow.Context, d *model.DelegationState
 			return
 		}
 		d.GateSummary, d.Summary = sum.SummaryHash, firstNonEmpty(out.Reason, "child task completed (gates passed)")
-		d.Status, d.FencingToken = domain.DelegationCompleted, 0
-		delete(s.delegCancel, d.ID)
+		// Emit before the delegation turns terminal: waiters (parent verification, workflow end) are released by the
+		// status change, and a workflow that ends first would abandon the pending audit event.
 		s.emit(dctx, "delegation.completed", map[string]any{"delegation_id": d.ID, "child_task_id": d.ChildTaskID, "gate_summary_hash": sum.SummaryHash,
 			"evidence_ids": d.EvidenceIDs, "head_commit": d.HeadCommit})
+		d.Status, d.FencingToken = domain.DelegationCompleted, 0
+		delete(s.delegCancel, d.ID)
 	}
 }
 
@@ -315,12 +317,13 @@ func (s *lifecycle) settleDelegation(ctx workflow.Context, d *model.DelegationSt
 			workflow.GetLogger(ctx).Warn("delegated task cancellation failed", "delegation", d.ID, "error", err)
 		}
 	}
+	// Emit before the status turns terminal (see the completed path): the status change releases waiters.
+	s.emit(ctx, "delegation."+status, map[string]any{"delegation_id": d.ID, "child_task_id": d.ChildTaskID, "reason": reason})
 	d.Status, d.Reason, d.FencingToken = status, reason, 0
 	if d.Summary == "" {
 		d.Summary = reason
 	}
 	delete(s.delegCancel, d.ID)
-	s.emit(ctx, "delegation."+status, map[string]any{"delegation_id": d.ID, "child_task_id": d.ChildTaskID, "reason": reason})
 }
 
 // cancelOpenDelegations (compensation / re-plan): every open child is cancelled synchronously.

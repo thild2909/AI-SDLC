@@ -179,6 +179,42 @@ class PresignResponse(_message.Message):
     artifact_ref: str
     def __init__(self, upload_url: _Optional[str] = ..., headers: _Optional[_Mapping[str, str]] = ..., artifact_ref: _Optional[str] = ...) -> None: ...
 
+class AddDelegatedTaskRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "parent_task_id", "delegation_id", "role", "title", "ownership_paths", "side_effect_class", "depth", "budget", "idempotency_key", "requested_by")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    PARENT_TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    DELEGATION_ID_FIELD_NUMBER: _ClassVar[int]
+    ROLE_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    OWNERSHIP_PATHS_FIELD_NUMBER: _ClassVar[int]
+    SIDE_EFFECT_CLASS_FIELD_NUMBER: _ClassVar[int]
+    DEPTH_FIELD_NUMBER: _ClassVar[int]
+    BUDGET_FIELD_NUMBER: _ClassVar[int]
+    IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
+    REQUESTED_BY_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    parent_task_id: str
+    delegation_id: str
+    role: str
+    title: str
+    ownership_paths: _containers.RepeatedScalarFieldContainer[str]
+    side_effect_class: _common_pb2.SideEffectClass
+    depth: int
+    budget: _common_pb2.Budget
+    idempotency_key: str
+    requested_by: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., parent_task_id: _Optional[str] = ..., delegation_id: _Optional[str] = ..., role: _Optional[str] = ..., title: _Optional[str] = ..., ownership_paths: _Optional[_Iterable[str]] = ..., side_effect_class: _Optional[_Union[_common_pb2.SideEffectClass, str]] = ..., depth: _Optional[int] = ..., budget: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ..., idempotency_key: _Optional[str] = ..., requested_by: _Optional[str] = ...) -> None: ...
+
+class AddDelegatedTaskResponse(_message.Message):
+    __slots__ = ("task_id", "created")
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    CREATED_FIELD_NUMBER: _ClassVar[int]
+    task_id: str
+    created: bool
+    def __init__(self, task_id: _Optional[str] = ..., created: _Optional[bool] = ...) -> None: ...
+
 class WorkItemRef(_message.Message):
     __slots__ = ("tenant_id", "work_item_id")
     TENANT_ID_FIELD_NUMBER: _ClassVar[int]

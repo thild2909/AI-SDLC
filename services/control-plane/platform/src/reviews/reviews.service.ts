@@ -18,6 +18,7 @@ import type { EvidenceService } from '../evidence/evidence.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { CodeReviewAgentClient, PullRequestSource, ReviewFindingDto } from './clients.js';
+import type { PreviewUrlResolver } from './preview.js';
 import { mergeSkipped, openResultPullRequest, pullRequestRefOf, type MergeResultDto, type MergeResultInput, type ResultPullRequestDto, type ResultPullRequestInput } from './result-pr.js';
 import { mergePr, readPrChecks, readPrReviews, type CiRead, type PrRef, type PrReviewRead } from './result-merge.js';
 import { ciEvidence, factsDigest, mergeEvidence, prReviewEvidence, type CiFacts, type PrReviewFacts } from '../evidence/pr-evidence.js';
@@ -39,6 +40,8 @@ export interface ReviewServiceDeps {
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
   /** Merge method of the result PR when the workflow names none (MSN_RESULT_MERGE_METHOD, default squash). */
   mergeMethod?: string;
+  /** Preview / staging URL of a change (reviews/preview.ts) → ReviewRequest.preview_url (DAST); absent / null ⇒ no dast check. */
+  previewUrl?: PreviewUrlResolver;
 }
 
 /** Outcome of a result PR refresh (reviews + CI recorded as work-item evidence). */
@@ -564,12 +567,15 @@ export class ReviewService {
       const s = await this.d.evidence.subjectForTask(tenantId, cs.taskId).catch(() => undefined);
       acs = (s?.acceptanceCriteria ?? []).map((a) => `${a.acId}: ${a.statement}`);
     }
+    // the deterministic pass carries the DAST probe (the llm-only supplement does not re-probe)
+    const previewUrl = !input.llmOnly && this.d.previewUrl ? await this.d.previewUrl(tenantId, { projectId: cs.projectId, workItemId: cs.workItemId }).catch(() => null) : null;
     const startedAt = this.now();
     let report: Awaited<ReturnType<CodeReviewAgentClient['review']>> | undefined; let error: string | null = null;
     try {
       report = await this.d.agent.review({
         scope: { tenantId, projectId: cs.projectId, principal: who }, changeSetId: cs.changeSetId, revision: rev.revision, unifiedDiff: rev.unifiedDiff,
         ...(cs.taskId ? { taskId: cs.taskId } : {}), riskTier: cs.riskTier, skipLlm: !!input.skipLlm, acceptanceCriteria: acs, title: cs.title,
+        ...(previewUrl ? { previewUrl } : {}),
       });
     } catch (e) { error = (e as Error).message; }
     return this.tx(tenantId, async (ctx) => {

@@ -9,6 +9,13 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 
 DESCRIPTOR: _descriptor.FileDescriptor
 
+class MemoryMode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+    __slots__ = ()
+    MEMORY_MODE_UNSPECIFIED: _ClassVar[MemoryMode]
+    MEMORY_MODE_ON: _ClassVar[MemoryMode]
+    MEMORY_MODE_OFF: _ClassVar[MemoryMode]
+    MEMORY_MODE_SHADOW: _ClassVar[MemoryMode]
+
 class Outcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
     OUTCOME_UNSPECIFIED: _ClassVar[Outcome]
@@ -18,6 +25,10 @@ class Outcome(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     OUTCOME_REFUSED: _ClassVar[Outcome]
     OUTCOME_FAILED: _ClassVar[Outcome]
     OUTCOME_CANCELLED: _ClassVar[Outcome]
+MEMORY_MODE_UNSPECIFIED: MemoryMode
+MEMORY_MODE_ON: MemoryMode
+MEMORY_MODE_OFF: MemoryMode
+MEMORY_MODE_SHADOW: MemoryMode
 OUTCOME_UNSPECIFIED: Outcome
 OUTCOME_READY_FOR_VERIFICATION: Outcome
 OUTCOME_ESCALATED: Outcome
@@ -25,6 +36,114 @@ OUTCOME_PAUSED: Outcome
 OUTCOME_REFUSED: Outcome
 OUTCOME_FAILED: Outcome
 OUTCOME_CANCELLED: Outcome
+
+class BrowserQaStep(_message.Message):
+    __slots__ = ("action", "selector", "value")
+    ACTION_FIELD_NUMBER: _ClassVar[int]
+    SELECTOR_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    action: str
+    selector: str
+    value: str
+    def __init__(self, action: _Optional[str] = ..., selector: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+
+class BrowserQaVisualSpec(_message.Message):
+    __slots__ = ("baseline_key", "check_id", "threshold", "pixel_tolerance", "update_baseline")
+    BASELINE_KEY_FIELD_NUMBER: _ClassVar[int]
+    CHECK_ID_FIELD_NUMBER: _ClassVar[int]
+    THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    PIXEL_TOLERANCE_FIELD_NUMBER: _ClassVar[int]
+    UPDATE_BASELINE_FIELD_NUMBER: _ClassVar[int]
+    baseline_key: str
+    check_id: str
+    threshold: float
+    pixel_tolerance: int
+    update_baseline: bool
+    def __init__(self, baseline_key: _Optional[str] = ..., check_id: _Optional[str] = ..., threshold: _Optional[float] = ..., pixel_tolerance: _Optional[int] = ..., update_baseline: _Optional[bool] = ...) -> None: ...
+
+class BrowserQaRequest(_message.Message):
+    __slots__ = ("url", "steps", "viewports", "a11y", "tenant_id", "task_id", "timeout_ms", "trace", "visual")
+    URL_FIELD_NUMBER: _ClassVar[int]
+    STEPS_FIELD_NUMBER: _ClassVar[int]
+    VIEWPORTS_FIELD_NUMBER: _ClassVar[int]
+    A11Y_FIELD_NUMBER: _ClassVar[int]
+    TENANT_ID_FIELD_NUMBER: _ClassVar[int]
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    TIMEOUT_MS_FIELD_NUMBER: _ClassVar[int]
+    TRACE_FIELD_NUMBER: _ClassVar[int]
+    VISUAL_FIELD_NUMBER: _ClassVar[int]
+    url: str
+    steps: _containers.RepeatedCompositeFieldContainer[BrowserQaStep]
+    viewports: _containers.RepeatedScalarFieldContainer[int]
+    a11y: bool
+    tenant_id: str
+    task_id: str
+    timeout_ms: int
+    trace: bool
+    visual: BrowserQaVisualSpec
+    def __init__(self, url: _Optional[str] = ..., steps: _Optional[_Iterable[_Union[BrowserQaStep, _Mapping]]] = ..., viewports: _Optional[_Iterable[int]] = ..., a11y: _Optional[bool] = ..., tenant_id: _Optional[str] = ..., task_id: _Optional[str] = ..., timeout_ms: _Optional[int] = ..., trace: _Optional[bool] = ..., visual: _Optional[_Union[BrowserQaVisualSpec, _Mapping]] = ...) -> None: ...
+
+class BrowserQaVisualResult(_message.Message):
+    __slots__ = ("check_id", "baseline_key", "viewport", "status", "passed", "diff_ratio", "diff_pixels", "total_pixels", "threshold", "pixel_tolerance", "size_mismatch", "current_sha256", "baseline_sha256", "diff_ref", "message")
+    CHECK_ID_FIELD_NUMBER: _ClassVar[int]
+    BASELINE_KEY_FIELD_NUMBER: _ClassVar[int]
+    VIEWPORT_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    DIFF_RATIO_FIELD_NUMBER: _ClassVar[int]
+    DIFF_PIXELS_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_PIXELS_FIELD_NUMBER: _ClassVar[int]
+    THRESHOLD_FIELD_NUMBER: _ClassVar[int]
+    PIXEL_TOLERANCE_FIELD_NUMBER: _ClassVar[int]
+    SIZE_MISMATCH_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_SHA256_FIELD_NUMBER: _ClassVar[int]
+    BASELINE_SHA256_FIELD_NUMBER: _ClassVar[int]
+    DIFF_REF_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    check_id: str
+    baseline_key: str
+    viewport: int
+    status: str
+    passed: bool
+    diff_ratio: float
+    diff_pixels: int
+    total_pixels: int
+    threshold: float
+    pixel_tolerance: int
+    size_mismatch: bool
+    current_sha256: str
+    baseline_sha256: str
+    diff_ref: str
+    message: str
+    def __init__(self, check_id: _Optional[str] = ..., baseline_key: _Optional[str] = ..., viewport: _Optional[int] = ..., status: _Optional[str] = ..., passed: _Optional[bool] = ..., diff_ratio: _Optional[float] = ..., diff_pixels: _Optional[int] = ..., total_pixels: _Optional[int] = ..., threshold: _Optional[float] = ..., pixel_tolerance: _Optional[int] = ..., size_mismatch: _Optional[bool] = ..., current_sha256: _Optional[str] = ..., baseline_sha256: _Optional[str] = ..., diff_ref: _Optional[str] = ..., message: _Optional[str] = ...) -> None: ...
+
+class BrowserQaResult(_message.Message):
+    __slots__ = ("viewport", "passed", "failures", "a11y_violations", "screenshot_ref", "console_errors", "trace_ref", "visual_diff", "visual_ref")
+    VIEWPORT_FIELD_NUMBER: _ClassVar[int]
+    PASSED_FIELD_NUMBER: _ClassVar[int]
+    FAILURES_FIELD_NUMBER: _ClassVar[int]
+    A11Y_VIOLATIONS_FIELD_NUMBER: _ClassVar[int]
+    SCREENSHOT_REF_FIELD_NUMBER: _ClassVar[int]
+    CONSOLE_ERRORS_FIELD_NUMBER: _ClassVar[int]
+    TRACE_REF_FIELD_NUMBER: _ClassVar[int]
+    VISUAL_DIFF_FIELD_NUMBER: _ClassVar[int]
+    VISUAL_REF_FIELD_NUMBER: _ClassVar[int]
+    viewport: int
+    passed: bool
+    failures: _containers.RepeatedScalarFieldContainer[str]
+    a11y_violations: int
+    screenshot_ref: str
+    console_errors: _containers.RepeatedScalarFieldContainer[str]
+    trace_ref: str
+    visual_diff: BrowserQaVisualResult
+    visual_ref: str
+    def __init__(self, viewport: _Optional[int] = ..., passed: _Optional[bool] = ..., failures: _Optional[_Iterable[str]] = ..., a11y_violations: _Optional[int] = ..., screenshot_ref: _Optional[str] = ..., console_errors: _Optional[_Iterable[str]] = ..., trace_ref: _Optional[str] = ..., visual_diff: _Optional[_Union[BrowserQaVisualResult, _Mapping]] = ..., visual_ref: _Optional[str] = ...) -> None: ...
+
+class BrowserQaResponse(_message.Message):
+    __slots__ = ("results",)
+    RESULTS_FIELD_NUMBER: _ClassVar[int]
+    results: _containers.RepeatedCompositeFieldContainer[BrowserQaResult]
+    def __init__(self, results: _Optional[_Iterable[_Union[BrowserQaResult, _Mapping]]] = ...) -> None: ...
 
 class ResultHead(_message.Message):
     __slots__ = ("task_id", "platform_task_id", "role", "head_commit")
@@ -89,18 +208,46 @@ class PublishResultResponse(_message.Message):
     def __init__(self, published: _Optional[bool] = ..., branch: _Optional[str] = ..., head_commit: _Optional[str] = ..., base_commit: _Optional[str] = ..., evidence_id: _Optional[str] = ..., change_set_id: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., additions: _Optional[int] = ..., deletions: _Optional[int] = ..., reason: _Optional[str] = ..., pushed_branch: _Optional[str] = ..., push_remote: _Optional[str] = ..., push_error: _Optional[str] = ..., default_branch: _Optional[str] = ..., push_skipped_reason: _Optional[str] = ...) -> None: ...
 
 class StartTaskRequest(_message.Message):
-    __slots__ = ("idempotency_key", "fencing_token", "contract", "adapter_hint", "sandbox_profile")
+    __slots__ = ("idempotency_key", "fencing_token", "contract", "adapter_hint", "sandbox_profile", "candidate_overlay", "model_pin", "memory_mode")
     IDEMPOTENCY_KEY_FIELD_NUMBER: _ClassVar[int]
     FENCING_TOKEN_FIELD_NUMBER: _ClassVar[int]
     CONTRACT_FIELD_NUMBER: _ClassVar[int]
     ADAPTER_HINT_FIELD_NUMBER: _ClassVar[int]
     SANDBOX_PROFILE_FIELD_NUMBER: _ClassVar[int]
+    CANDIDATE_OVERLAY_FIELD_NUMBER: _ClassVar[int]
+    MODEL_PIN_FIELD_NUMBER: _ClassVar[int]
+    MEMORY_MODE_FIELD_NUMBER: _ClassVar[int]
     idempotency_key: str
     fencing_token: int
     contract: _common_pb2.TaskContract
     adapter_hint: str
     sandbox_profile: str
-    def __init__(self, idempotency_key: _Optional[str] = ..., fencing_token: _Optional[int] = ..., contract: _Optional[_Union[_common_pb2.TaskContract, _Mapping]] = ..., adapter_hint: _Optional[str] = ..., sandbox_profile: _Optional[str] = ...) -> None: ...
+    candidate_overlay: CandidateOverlay
+    model_pin: ModelPin
+    memory_mode: MemoryMode
+    def __init__(self, idempotency_key: _Optional[str] = ..., fencing_token: _Optional[int] = ..., contract: _Optional[_Union[_common_pb2.TaskContract, _Mapping]] = ..., adapter_hint: _Optional[str] = ..., sandbox_profile: _Optional[str] = ..., candidate_overlay: _Optional[_Union[CandidateOverlay, _Mapping]] = ..., model_pin: _Optional[_Union[ModelPin, _Mapping]] = ..., memory_mode: _Optional[_Union[MemoryMode, str]] = ...) -> None: ...
+
+class ModelPin(_message.Message):
+    __slots__ = ("adapter", "tier", "model")
+    ADAPTER_FIELD_NUMBER: _ClassVar[int]
+    TIER_FIELD_NUMBER: _ClassVar[int]
+    MODEL_FIELD_NUMBER: _ClassVar[int]
+    adapter: str
+    tier: str
+    model: str
+    def __init__(self, adapter: _Optional[str] = ..., tier: _Optional[str] = ..., model: _Optional[str] = ...) -> None: ...
+
+class CandidateOverlay(_message.Message):
+    __slots__ = ("candidate_id", "kind", "payload", "target")
+    CANDIDATE_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    PAYLOAD_FIELD_NUMBER: _ClassVar[int]
+    TARGET_FIELD_NUMBER: _ClassVar[int]
+    candidate_id: str
+    kind: str
+    payload: _struct_pb2.Struct
+    target: str
+    def __init__(self, candidate_id: _Optional[str] = ..., kind: _Optional[str] = ..., payload: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., target: _Optional[str] = ...) -> None: ...
 
 class TaskSession(_message.Message):
     __slots__ = ("session_id", "task_id", "state", "fencing_token")
@@ -199,7 +346,7 @@ class HarnessEvent(_message.Message):
     def __init__(self, seq: _Optional[int] = ..., session_id: _Optional[str] = ..., type: _Optional[str] = ..., data: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., at: _Optional[str] = ...) -> None: ...
 
 class TaskOutcome(_message.Message):
-    __slots__ = ("session_id", "outcome", "reason", "evidence_ids", "checkpoint_id", "inbox_item_id", "error", "usage", "attestation_digest", "head_commit", "diff_ref", "output_json")
+    __slots__ = ("session_id", "outcome", "reason", "evidence_ids", "checkpoint_id", "inbox_item_id", "error", "usage", "attestation_digest", "head_commit", "diff_ref", "output_json", "tool_calls", "checks", "changed_files", "candidate_overlay")
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
@@ -212,6 +359,10 @@ class TaskOutcome(_message.Message):
     HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
     DIFF_REF_FIELD_NUMBER: _ClassVar[int]
     OUTPUT_JSON_FIELD_NUMBER: _ClassVar[int]
+    TOOL_CALLS_FIELD_NUMBER: _ClassVar[int]
+    CHECKS_FIELD_NUMBER: _ClassVar[int]
+    CHANGED_FILES_FIELD_NUMBER: _ClassVar[int]
+    CANDIDATE_OVERLAY_FIELD_NUMBER: _ClassVar[int]
     session_id: str
     outcome: Outcome
     reason: str
@@ -224,7 +375,41 @@ class TaskOutcome(_message.Message):
     head_commit: str
     diff_ref: str
     output_json: str
-    def __init__(self, session_id: _Optional[str] = ..., outcome: _Optional[_Union[Outcome, str]] = ..., reason: _Optional[str] = ..., evidence_ids: _Optional[_Iterable[str]] = ..., checkpoint_id: _Optional[str] = ..., inbox_item_id: _Optional[str] = ..., error: _Optional[_Union[_common_pb2.Error, _Mapping]] = ..., usage: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ..., attestation_digest: _Optional[str] = ..., head_commit: _Optional[str] = ..., diff_ref: _Optional[str] = ..., output_json: _Optional[str] = ...) -> None: ...
+    tool_calls: _containers.RepeatedCompositeFieldContainer[ToolCallStep]
+    checks: _containers.RepeatedCompositeFieldContainer[CheckResult]
+    changed_files: _containers.RepeatedCompositeFieldContainer[FileChange]
+    candidate_overlay: CandidateOverlay
+    def __init__(self, session_id: _Optional[str] = ..., outcome: _Optional[_Union[Outcome, str]] = ..., reason: _Optional[str] = ..., evidence_ids: _Optional[_Iterable[str]] = ..., checkpoint_id: _Optional[str] = ..., inbox_item_id: _Optional[str] = ..., error: _Optional[_Union[_common_pb2.Error, _Mapping]] = ..., usage: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ..., attestation_digest: _Optional[str] = ..., head_commit: _Optional[str] = ..., diff_ref: _Optional[str] = ..., output_json: _Optional[str] = ..., tool_calls: _Optional[_Iterable[_Union[ToolCallStep, _Mapping]]] = ..., checks: _Optional[_Iterable[_Union[CheckResult, _Mapping]]] = ..., changed_files: _Optional[_Iterable[_Union[FileChange, _Mapping]]] = ..., candidate_overlay: _Optional[_Union[CandidateOverlay, _Mapping]] = ...) -> None: ...
+
+class CheckResult(_message.Message):
+    __slots__ = ("check_id", "command", "call_id", "status", "exit_code", "timed_out", "duration_ms")
+    CHECK_ID_FIELD_NUMBER: _ClassVar[int]
+    COMMAND_FIELD_NUMBER: _ClassVar[int]
+    CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    EXIT_CODE_FIELD_NUMBER: _ClassVar[int]
+    TIMED_OUT_FIELD_NUMBER: _ClassVar[int]
+    DURATION_MS_FIELD_NUMBER: _ClassVar[int]
+    check_id: str
+    command: str
+    call_id: str
+    status: str
+    exit_code: int
+    timed_out: bool
+    duration_ms: int
+    def __init__(self, check_id: _Optional[str] = ..., command: _Optional[str] = ..., call_id: _Optional[str] = ..., status: _Optional[str] = ..., exit_code: _Optional[int] = ..., timed_out: _Optional[bool] = ..., duration_ms: _Optional[int] = ...) -> None: ...
+
+class FileChange(_message.Message):
+    __slots__ = ("status", "path", "additions", "deletions")
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    PATH_FIELD_NUMBER: _ClassVar[int]
+    ADDITIONS_FIELD_NUMBER: _ClassVar[int]
+    DELETIONS_FIELD_NUMBER: _ClassVar[int]
+    status: str
+    path: str
+    additions: int
+    deletions: int
+    def __init__(self, status: _Optional[str] = ..., path: _Optional[str] = ..., additions: _Optional[int] = ..., deletions: _Optional[int] = ...) -> None: ...
 
 class ListSessionsRequest(_message.Message):
     __slots__ = ("tenant_id", "states", "task_id", "work_item_id", "agent_role", "adapter", "page_size", "page_token")

@@ -136,12 +136,16 @@ def fixtures_root(root: Path | None = None) -> Path:
     return (root or data_dir()) / SUBDIR
 
 
+#: local tool caches never belong to a fixture tree (they would silently change the pinned tree_sha)
+_CACHE_DIRS = frozenset({"__pycache__", ".mypy_cache", ".pytest_cache", ".ruff_cache", "node_modules"})
+
+
 def _read_tree(d: Path) -> dict[str, bytes]:
     if not d.is_dir():
         return {}
     out: dict[str, bytes] = {}
     for p in sorted(d.rglob("*")):
-        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
+        if p.is_file() and not _CACHE_DIRS.intersection(p.parts) and p.suffix != ".pyc":
             out[p.relative_to(d).as_posix()] = normalise(p.read_bytes())
     return out
 

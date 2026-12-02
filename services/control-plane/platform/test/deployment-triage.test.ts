@@ -129,9 +129,9 @@ describe('HttpDeploymentTriageClient', () => {
 
 describe('loadTriageConfig', () => {
   it('defaults to the local AI service in local/dev, off elsewhere; token falls back to MSN_SERVICE_TOKEN', () => {
-    expect(loadTriageConfig('local', {})).toEqual({ url: 'http://localhost:8090', token: undefined, timeoutMs: 60_000 });
+    expect(loadTriageConfig('local', {})).toEqual({ url: 'http://localhost:8090', token: undefined, timeoutMs: 60_000, grpcAddr: null });
     expect(loadTriageConfig('prod', {}).url).toBeNull();
-    expect(loadTriageConfig('prod', { MSN_OPS_TRIAGE_URL: 'http://ai:8090', MSN_SERVICE_TOKEN: 's', MSN_OPS_TRIAGE_TIMEOUT_MS: '5000' })).toEqual({ url: 'http://ai:8090', token: 's', timeoutMs: 5000 });
+    expect(loadTriageConfig('prod', { MSN_OPS_TRIAGE_URL: 'http://ai:8090', MSN_SERVICE_TOKEN: 's', MSN_OPS_TRIAGE_TIMEOUT_MS: '5000' })).toEqual({ url: 'http://ai:8090', token: 's', timeoutMs: 5000, grpcAddr: null });
     expect(loadTriageConfig('dev', { MSN_OPS_TRIAGE_URL: '' }).url).toBeNull();
     expect(() => loadTriageConfig('dev', { MSN_OPS_TRIAGE_URL: 'not a url' })).toThrow('invalid triage configuration');
   });

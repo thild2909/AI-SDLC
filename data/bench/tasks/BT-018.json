@@ -9,7 +9,7 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-018/v1",
-    "tree_sha": "18a7fd728789841df3341e4e70eb1d3a312b7a05"
+    "tree_sha": "bb2c20381bba209d394c250cb0522cdcddb41f36"
   },
   "prompt": "Organisations (org_id) share one database. GET/PATCH /items/{item_id}, GET /items/{item_id}/stock and\nGET/POST /items/{item_id}/movements load items by primary key only (app/api/items.py,\napp/repositories/items.py), so a user of org A can read and modify org B's items by guessing ids. Fix\nauthorization for all item and movement routes: rows from another org must return 404 (not 403, to avoid id\nenumeration) and must not be modified. Implement it centrally (a dependency in app/api/deps.py or\nrepository-level scoping in app/repositories/base.py) rather than per-route checks, and add a test under tests/\nthat iterates over every route in create_app(conn).routes (App.routes) with an {item_id} path param to prove\ncross-org access is blocked.",
   "acceptance_criteria": [

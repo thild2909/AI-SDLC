@@ -64,7 +64,18 @@ service WorkService {
   // already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
   // `work_item.result_merged`.
   rpc MergeResultPullRequest(MergeResultPullRequestRequest) returns (MergeResultPullRequestResponse);
+  // Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
+  // plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
+  // profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
+  // task_id, created=false). Audited (event `task.delegated_registered`).
+  rpc AddDelegatedTask(AddDelegatedTaskRequest) returns (AddDelegatedTaskResponse);
 }
+message AddDelegatedTaskRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string parent_task_id = 3; string delegation_id = 4;
+  string role = 5; string title = 6; repeated string ownership_paths = 7; msn.common.v1.SideEffectClass side_effect_class = 8;
+  int32 depth = 9; msn.common.v1.Budget budget = 10; string idempotency_key = 11; string requested_by = 12;
+}
+message AddDelegatedTaskResponse { string task_id = 1; bool created = 2; }
 message WorkItemRef { string tenant_id = 1; string work_item_id = 2; }
 message WorkItemTransition { WorkItemRef ref = 1; string to = 2; string actor_kind = 3; string reason = 4; }
 message UpsertPlanRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; google.protobuf.Struct descriptor = 3; }

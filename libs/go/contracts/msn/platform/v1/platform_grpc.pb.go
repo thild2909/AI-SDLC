@@ -431,6 +431,7 @@ const (
 	WorkService_ValidateFencing_FullMethodName        = "/msn.platform.v1.WorkService/ValidateFencing"
 	WorkService_OpenResultPullRequest_FullMethodName  = "/msn.platform.v1.WorkService/OpenResultPullRequest"
 	WorkService_MergeResultPullRequest_FullMethodName = "/msn.platform.v1.WorkService/MergeResultPullRequest"
+	WorkService_AddDelegatedTask_FullMethodName       = "/msn.platform.v1.WorkService/AddDelegatedTask"
 )
 
 // WorkServiceClient is the client API for WorkService service.
@@ -456,6 +457,11 @@ type WorkServiceClient interface {
 	// already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
 	// `work_item.result_merged`.
 	MergeResultPullRequest(ctx context.Context, in *MergeResultPullRequestRequest, opts ...grpc.CallOption) (*MergeResultPullRequestResponse, error)
+	// Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
+	// plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
+	// profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
+	// task_id, created=false). Audited (event `task.delegated_registered`).
+	AddDelegatedTask(ctx context.Context, in *AddDelegatedTaskRequest, opts ...grpc.CallOption) (*AddDelegatedTaskResponse, error)
 }
 
 type workServiceClient struct {
@@ -546,6 +552,16 @@ func (c *workServiceClient) MergeResultPullRequest(ctx context.Context, in *Merg
 	return out, nil
 }
 
+func (c *workServiceClient) AddDelegatedTask(ctx context.Context, in *AddDelegatedTaskRequest, opts ...grpc.CallOption) (*AddDelegatedTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AddDelegatedTaskResponse)
+	err := c.cc.Invoke(ctx, WorkService_AddDelegatedTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WorkServiceServer is the server API for WorkService service.
 // All implementations must embed UnimplementedWorkServiceServer
 // for forward compatibility.
@@ -569,6 +585,11 @@ type WorkServiceServer interface {
 	// already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
 	// `work_item.result_merged`.
 	MergeResultPullRequest(context.Context, *MergeResultPullRequestRequest) (*MergeResultPullRequestResponse, error)
+	// Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
+	// plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
+	// profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
+	// task_id, created=false). Audited (event `task.delegated_registered`).
+	AddDelegatedTask(context.Context, *AddDelegatedTaskRequest) (*AddDelegatedTaskResponse, error)
 	mustEmbedUnimplementedWorkServiceServer()
 }
 
@@ -602,6 +623,9 @@ func (UnimplementedWorkServiceServer) OpenResultPullRequest(context.Context, *Re
 }
 func (UnimplementedWorkServiceServer) MergeResultPullRequest(context.Context, *MergeResultPullRequestRequest) (*MergeResultPullRequestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method MergeResultPullRequest not implemented")
+}
+func (UnimplementedWorkServiceServer) AddDelegatedTask(context.Context, *AddDelegatedTaskRequest) (*AddDelegatedTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AddDelegatedTask not implemented")
 }
 func (UnimplementedWorkServiceServer) mustEmbedUnimplementedWorkServiceServer() {}
 func (UnimplementedWorkServiceServer) testEmbeddedByValue()                     {}
@@ -768,6 +792,24 @@ func _WorkService_MergeResultPullRequest_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WorkService_AddDelegatedTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AddDelegatedTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkServiceServer).AddDelegatedTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkService_AddDelegatedTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkServiceServer).AddDelegatedTask(ctx, req.(*AddDelegatedTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WorkService_ServiceDesc is the grpc.ServiceDesc for WorkService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -806,6 +848,10 @@ var WorkService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "MergeResultPullRequest",
 			Handler:    _WorkService_MergeResultPullRequest_Handler,
+		},
+		{
+			MethodName: "AddDelegatedTask",
+			Handler:    _WorkService_AddDelegatedTask_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

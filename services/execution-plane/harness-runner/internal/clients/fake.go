@@ -397,6 +397,40 @@ func (f *FakeMemory) CaptureTaskEnd(_ context.Context, r *aiv1.CaptureRequest) (
 	return &aiv1.CaptureResponse{CandidateIds: []string{"mem_cand_1"}}, nil
 }
 
+// FakeWorkingMemory adds working-memory checkpoints to FakeMemory (kept per task, latest restored).
+type FakeWorkingMemory struct {
+	FakeMemory
+	Checkpoints []*aiv1.WorkingCheckpointRequest
+	Restores    int
+	Ended       []string
+}
+
+func (f *FakeWorkingMemory) CheckpointWorking(_ context.Context, r *aiv1.WorkingCheckpointRequest) (*aiv1.WorkingCheckpoint, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Checkpoints = append(f.Checkpoints, r)
+	return &aiv1.WorkingCheckpoint{Found: true, TaskId: r.TaskId, Seq: int32(len(f.Checkpoints)), Label: r.Label, State: r.State}, nil
+}
+
+func (f *FakeWorkingMemory) RestoreWorking(_ context.Context, r *aiv1.WorkingRestoreRequest) (*aiv1.WorkingCheckpoint, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Restores++
+	for i := len(f.Checkpoints) - 1; i >= 0; i-- {
+		if c := f.Checkpoints[i]; c.TaskId == r.TaskId {
+			return &aiv1.WorkingCheckpoint{Found: true, TaskId: c.TaskId, Seq: int32(i + 1), Label: c.Label, State: c.State, Source: "fake"}, nil
+		}
+	}
+	return &aiv1.WorkingCheckpoint{Found: false}, nil
+}
+
+func (f *FakeWorkingMemory) EndWorking(_ context.Context, r *aiv1.WorkingRestoreRequest) (*aiv1.ForgetResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Ended = append(f.Ended, r.TaskId)
+	return &aiv1.ForgetResponse{}, nil
+}
+
 // FakeAttribution is a rule-based attributor (stands in for the Python AttributionService).
 type FakeAttribution struct {
 	mu       sync.Mutex

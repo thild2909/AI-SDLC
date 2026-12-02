@@ -82,6 +82,9 @@ export const EnvSchema = z.object({
   MSN_KNOWLEDGE_ADDR: z.string().default(''),
   /** change impact analysis (src/impact): per-seed KnowledgeService.Impact deadline (approvals fall back to the risk-tier heuristic) */
   MSN_IMPACT_DEADLINE_MS: int(3000),
+  /** memory revalidation trigger (MemoryService.SourceChanged on spec / architecture / ADR approval): address (empty = MSN_INTELLIGENCE_AI_ADDR; `off` disables) + deadline. */
+  MSN_MEMORY_ADDR: z.string().default(''),
+  MSN_MEMORY_SOURCE_DEADLINE_MS: int(5000),
 
   MSN_PROTO_DIR: z.string().default(defaultProtoDir()),
   MSN_GUARD_ADDR: z.string().default('localhost:50091'),
@@ -159,5 +162,5 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
 /** Test helper: config with overrides (no process.env leakage). */
 export function testConfig(over: Record<string, string> = {}): PlatformConfig {
-  return loadConfig({ MSN_ENV: 'test', MSN_NATS_ENABLED: 'false', MSN_BLOB_DRIVER: 'fs', ...over });
+  return loadConfig({ MSN_ENV: 'test', MSN_NATS_ENABLED: 'false', MSN_BLOB_DRIVER: 'fs', MSN_MEMORY_ADDR: 'off', ...over });
 }

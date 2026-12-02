@@ -28,6 +28,7 @@ const (
 	HarnessService_StreamEvents_FullMethodName  = "/msn.harness.v1.HarnessService/StreamEvents"
 	HarnessService_AwaitOutcome_FullMethodName  = "/msn.harness.v1.HarnessService/AwaitOutcome"
 	HarnessService_PublishResult_FullMethodName = "/msn.harness.v1.HarnessService/PublishResult"
+	HarnessService_RunBrowserQa_FullMethodName  = "/msn.harness.v1.HarnessService/RunBrowserQa"
 )
 
 // HarnessServiceClient is the client API for HarnessService service.
@@ -50,6 +51,11 @@ type HarnessServiceClient interface {
 	// item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
 	// Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
 	PublishResult(ctx context.Context, in *PublishResultRequest, opts ...grpc.CallOption) (*PublishResultResponse, error)
+	// browser.qa (Tool Gateway GrpcPlaywrightRunner): Playwright + axe-core in an attested browser-qa sandbox — the gRPC
+	// twin of POST /v1/browser-qa (same validation, runner and evidence). Errors: INVALID_ARGUMENT (bad request),
+	// FAILED_PRECONDITION (no attested sandbox), RESOURCE_EXHAUSTED (busy), DEADLINE_EXCEEDED (timeout),
+	// PERMISSION_DENIED (policy / bad token), UNAVAILABLE (runner / driver failure).
+	RunBrowserQa(ctx context.Context, in *BrowserQaRequest, opts ...grpc.CallOption) (*BrowserQaResponse, error)
 }
 
 type harnessServiceClient struct {
@@ -159,6 +165,16 @@ func (c *harnessServiceClient) PublishResult(ctx context.Context, in *PublishRes
 	return out, nil
 }
 
+func (c *harnessServiceClient) RunBrowserQa(ctx context.Context, in *BrowserQaRequest, opts ...grpc.CallOption) (*BrowserQaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BrowserQaResponse)
+	err := c.cc.Invoke(ctx, HarnessService_RunBrowserQa_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HarnessServiceServer is the server API for HarnessService service.
 // All implementations must embed UnimplementedHarnessServiceServer
 // for forward compatibility.
@@ -179,6 +195,11 @@ type HarnessServiceServer interface {
 	// item's integration repository and record the base..head workspace_diff evidence (subject = the work item).
 	// Idempotent for the same heads; a merge conflict is not an error (published=false + reason).
 	PublishResult(context.Context, *PublishResultRequest) (*PublishResultResponse, error)
+	// browser.qa (Tool Gateway GrpcPlaywrightRunner): Playwright + axe-core in an attested browser-qa sandbox — the gRPC
+	// twin of POST /v1/browser-qa (same validation, runner and evidence). Errors: INVALID_ARGUMENT (bad request),
+	// FAILED_PRECONDITION (no attested sandbox), RESOURCE_EXHAUSTED (busy), DEADLINE_EXCEEDED (timeout),
+	// PERMISSION_DENIED (policy / bad token), UNAVAILABLE (runner / driver failure).
+	RunBrowserQa(context.Context, *BrowserQaRequest) (*BrowserQaResponse, error)
 	mustEmbedUnimplementedHarnessServiceServer()
 }
 
@@ -215,6 +236,9 @@ func (UnimplementedHarnessServiceServer) AwaitOutcome(context.Context, *SessionR
 }
 func (UnimplementedHarnessServiceServer) PublishResult(context.Context, *PublishResultRequest) (*PublishResultResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PublishResult not implemented")
+}
+func (UnimplementedHarnessServiceServer) RunBrowserQa(context.Context, *BrowserQaRequest) (*BrowserQaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunBrowserQa not implemented")
 }
 func (UnimplementedHarnessServiceServer) mustEmbedUnimplementedHarnessServiceServer() {}
 func (UnimplementedHarnessServiceServer) testEmbeddedByValue()                        {}
@@ -392,6 +416,24 @@ func _HarnessService_PublishResult_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HarnessService_RunBrowserQa_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BrowserQaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HarnessServiceServer).RunBrowserQa(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HarnessService_RunBrowserQa_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HarnessServiceServer).RunBrowserQa(ctx, req.(*BrowserQaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HarnessService_ServiceDesc is the grpc.ServiceDesc for HarnessService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -430,6 +472,10 @@ var HarnessService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "PublishResult",
 			Handler:    _HarnessService_PublishResult_Handler,
+		},
+		{
+			MethodName: "RunBrowserQa",
+			Handler:    _HarnessService_RunBrowserQa_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

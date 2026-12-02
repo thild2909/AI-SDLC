@@ -45,9 +45,13 @@ export class HttpKnowledgeAi implements KnowledgeAi {
       throw new KnowledgeAiError(`AI service ingest answered HTTP ${r.status}${typeof d === 'string' ? `: ${d}` : Array.isArray(d) ? ': invalid request' : ''}`, r.status);
     }
     if (!body || typeof body !== 'object') throw new KnowledgeAiError('AI service ingest returned no JSON body', r.status);
+    // flat fields first; the full record under `source` as fallback. Never assume success when the status is missing.
+    const src = (body.source && typeof body.source === 'object' ? body.source : {}) as Record<string, unknown>;
+    const pick = (k: string) => body[k] ?? src[k];
     return {
-      sourceId: str(body.sourceId), status: str(body.status) ?? 'indexed', extractor: str(body.extractor), chunkCount: Number(body.chunkCount ?? 0) || 0,
-      error: str(body.error),
+      sourceId: str(pick('sourceId')), status: str(pick('status')) ?? 'failed', extractor: str(pick('extractor')),
+      chunkCount: Number(pick('chunkCount') ?? 0) || 0,
+      error: str(pick('error')) ?? (str(pick('status')) ? null : 'AI service ingest returned no status'),
     };
   }
 }

@@ -68,6 +68,7 @@ type gwDeployment struct {
 	Health struct {
 		Status string `json:"status"`
 	} `json:"health"`
+	Posture *int `json:"posture"`
 }
 
 var healthRank = map[string]int{"healthy": 3, "degraded": 2, "down": 1, "unconfigured": 0}
@@ -182,6 +183,11 @@ func MergeDeployments(ds []gwDeployment, adapterOf map[string]string) []router.M
 		}
 		if healthRank[d.Health.Status] > healthRank[m.Health] {
 			m.Health = d.Health.Status
+		}
+		// the weakest deployment the gateway may serve the model from bounds its posture
+		if d.Posture != nil && (m.Posture == nil || *d.Posture < *m.Posture) {
+			p := *d.Posture
+			m.Posture = &p
 		}
 		if d.Context != nil && *d.Context > m.ContextWindow {
 			m.ContextWindow = *d.Context

@@ -78,6 +78,13 @@ type LoopState struct {
 	Delegations []DelegationState `json:"delegations,omitempty"`
 	// Ensemble: the second-opinion verdict of an ensemble-verified claim (journaled; nil = not run).
 	Ensemble *EnsembleRecord `json:"ensemble,omitempty"`
+	// Overlay: the Loop C candidate applied to this task only (held-out evaluation; kept across resume)
+	Overlay *CandidateOverlay `json:"candidate_overlay,omitempty"`
+	// Pin / MemoryMode: benchmark model pin and memory ablation mode of this task (kept across resume)
+	Pin        *router.Pin `json:"model_pin,omitempty"`
+	MemoryMode string      `json:"memory_mode,omitempty"`
+	// pendingWorking: restored working memory to hand to the agent with its next input (after a compaction; not persisted)
+	pendingWorking string
 }
 
 // ToolStat aggregates one capability's outcomes in a session.
