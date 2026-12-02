@@ -507,7 +507,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
         <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-4">
           <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">
-            {activeProjectName ? <><span className="text-zinc-500 dark:text-zinc-400">{activeProjectName}</span><span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
+            {activeProjectName && active?.projectId ? <><Link href={`/projects/${encodeURIComponent(active.projectId)}`} className="text-zinc-500 no-underline hover:text-ink hover:underline dark:text-zinc-400 dark:hover:text-zinc-50">{activeProjectName}</Link><span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
             {active?.title ?? 'New conversation'}
           </h1>
           {active ? <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button> : null}

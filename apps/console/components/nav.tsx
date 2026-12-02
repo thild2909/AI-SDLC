@@ -4,13 +4,13 @@
  * Operations groups · Recents = workspace conversations · account footer), collapsible to icons on desktop and a
  * slide-in drawer below md. The AI Workspace renders full-bleed; every other page gets the padded content column.
  */
-import { ChevronRight, Loader2, Menu, PanelLeftClose, PanelLeftOpen, SquarePen, Trash2, X } from 'lucide-react';
+import { ChevronRight, Folder, FolderOpen, Loader2, Menu, PanelLeftClose, PanelLeftOpen, SquarePen, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { NAV_ICONS } from '@/components/icons';
-import { useRecentThreads } from '@/components/workspace/store';
-import { NAV, isActive, type NavGroup } from '@/lib/nav';
+import { useRecentThreads, type RecentThread } from '@/components/workspace/store';
+import { NAV, activeLink, type NavGroup } from '@/lib/nav';
 import { canAccessRoute, visibleNav } from '@/lib/permissions';
 import { trpc } from '@/lib/trpc/react';
 import { UserMenu } from '@/components/user-menu';
@@ -94,7 +94,7 @@ export function AppShell({ owner, subject, mode, roles, children }: ShellProps) 
 
         <div className="scroll-thin flex flex-1 flex-col overflow-y-auto px-2 pb-3">
           {groups.map((g) => {
-            const holdsCurrent = g.links.some((l) => isActive(path, l.href));
+            const holdsCurrent = activeLink(path, g.links) !== null;
             const open = !g.label || collapsed || (openGroups[g.id] ?? holdsCurrent);
             return (
               <div key={g.id} className={g.label ? 'mt-1' : ''}>
@@ -132,7 +132,7 @@ function GroupLinks({ group, path, collapsed, indent, inboxCount }: { group: Nav
     <ul className="space-y-px">
       {group.links.map((l) => {
         const Icon = NAV_ICONS[l.icon];
-        const on = isActive(path, l.href) && !group.links.some((o) => o.href.length > l.href.length && isActive(path, o.href)); // most specific link wins (/context-models vs /context-models/prompt-logs)
+        const on = activeLink(path, group.links) === l.href; // most specific link wins (/context-models vs /context-models/prompt-logs; /reviews → "5. Development")
         const badge = l.href === '/inbox' && inboxCount > 0 ? (inboxCount >= 50 ? '50+' : String(inboxCount)) : null;
         return (
           <li key={l.href}>
@@ -154,36 +154,97 @@ function GroupLinks({ group, path, collapsed, indent, inboxCount }: { group: Nav
   );
 }
 
-/** Workspace conversations, most recent first (stored in this browser, components/workspace/store.ts). */
+const PROJECT_FOLDERS_KEY = 'msn.sidebar.projectFolders';
+
+/**
+ * Workspace conversations, most recent first (stored in this browser, components/workspace/store.ts), Claude-style:
+ * a conversation scoped to a project lives in that project's folder; the rest are listed under Recents.
+ */
 function Recents({ owner, path }: { owner: string; path: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const { items, remove } = useRecentThreads(owner);
+  const projects = trpc.projects.list.useQuery(undefined, { staleTime: 60_000, retry: false });
+  const [folders, setFolders] = useState<Record<string, boolean>>({});
+  useEffect(() => { try { setFolders(JSON.parse(localStorage.getItem(PROJECT_FOLDERS_KEY) ?? '{}') as Record<string, boolean>); } catch { /* ignore */ } }, []);
   const current = path === '/workspace' ? params.get('t') : null;
+  const names = new Map((projects.data?.items ?? []).map((p) => [p.projectId, p.name] as const));
+  // Folders in order of their latest conversation; a project this user cannot see (deleted, no access) falls back to Recents.
+  const byProject = new Map<string, RecentThread[]>();
+  const loose: RecentThread[] = [];
+  for (const t of items) {
+    if (t.projectId && names.has(t.projectId)) byProject.set(t.projectId, [...(byProject.get(t.projectId) ?? []), t]);
+    else loose.push(t);
+  }
+  const onDelete = (t: RecentThread) => { remove(t.id); if (t.id === current) router.replace('/workspace'); };
+  const toggleFolder = (id: string, now: boolean) => setFolders((f) => {
+    const next = { ...f, [id]: !now };
+    try { localStorage.setItem(PROJECT_FOLDERS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+    return next;
+  });
   return (
-    <section aria-labelledby="h-recents" className="mt-2">
-      <p id="h-recents" className="side-label">Recents</p>
-      {items.length === 0 ? (
-        <p className="px-2.5 py-1 text-[12.5px] text-zinc-500 dark:text-zinc-400">Your conversations with the agents show up here.</p>
-      ) : (
-        <ul className="space-y-px">
-          {items.map((t) => (
-            <li key={t.id} className="group relative">
-              <Link href={`/workspace?t=${encodeURIComponent(t.id)}`} aria-current={t.id === current ? 'true' : undefined} title={t.title}
-                className="side-link pr-8">
-                {t.streaming ? <Loader2 className="size-3.5 shrink-0 animate-spin text-brand-600" aria-label="running" /> : null}
-                <span className="truncate">{t.title}</span>
-              </Link>
-              <button type="button" aria-label={`Delete conversation ${t.title}`}
-                onClick={() => { remove(t.id); if (t.id === current) router.replace('/workspace'); }}
-                className="absolute top-1 right-1 rounded-md p-1 text-zinc-400 opacity-0 transition-opacity hover:bg-canvas hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 dark:hover:bg-canvas-dark">
-                <Trash2 className="size-3.5" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+    <>
+      {byProject.size ? (
+        <section aria-labelledby="h-projects" className="mt-2">
+          <p id="h-projects" className="side-label">Projects</p>
+          <ul className="space-y-px">
+            {[...byProject].map(([pid, threads]) => {
+              const holdsCurrent = threads.some((t) => t.id === current);
+              const open = folders[pid] ?? true;
+              const running = threads.some((t) => t.streaming);
+              return (
+                <li key={pid} className="relative">
+                  {/* Claude-style: the name opens the project (its chats + a composer to start one there); the icon folds the folder. */}
+                  <Link href={`/projects/${encodeURIComponent(pid)}`} title={names.get(pid)}
+                    aria-current={path === `/projects/${encodeURIComponent(pid)}` ? 'page' : undefined} className="side-link pl-9">
+                    <span className="flex-1 truncate">{names.get(pid)}</span>
+                    {!open && (holdsCurrent || running) ? <span className="size-1.5 rounded-full bg-brand-500" aria-label={running ? 'running' : 'contains current conversation'} /> : null}
+                  </Link>
+                  <button type="button" onClick={() => toggleFolder(pid, open)} aria-expanded={open}
+                    aria-label={`${open ? 'Collapse' : 'Expand'} ${names.get(pid) ?? 'project'}`}
+                    className="absolute top-1 left-1.5 rounded-md p-1 text-zinc-500 hover:bg-canvas hover:text-ink dark:text-zinc-400 dark:hover:bg-canvas-dark dark:hover:text-zinc-50">
+                    {open ? <FolderOpen className="size-[17px]" strokeWidth={1.75} aria-hidden /> : <Folder className="size-[17px]" strokeWidth={1.75} aria-hidden />}
+                  </button>
+                  {open ? (
+                    <ul className="ml-[18px] space-y-px border-l border-line pl-1.5 dark:border-line-dark">
+                      {threads.map((t) => <ThreadLink key={t.id} t={t} current={current} onDelete={onDelete} />)}
+                    </ul>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+      <section aria-labelledby="h-recents" className="mt-2">
+        <p id="h-recents" className="side-label">Recents</p>
+        {items.length === 0 ? (
+          <p className="px-2.5 py-1 text-[12.5px] text-zinc-500 dark:text-zinc-400">Your conversations with the agents show up here.</p>
+        ) : loose.length === 0 ? (
+          <p className="px-2.5 py-1 text-[12.5px] text-zinc-500 dark:text-zinc-400">Conversations without a project show up here.</p>
+        ) : (
+          <ul className="space-y-px">
+            {loose.map((t) => <ThreadLink key={t.id} t={t} current={current} onDelete={onDelete} />)}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+function ThreadLink({ t, current, onDelete }: { t: RecentThread; current: string | null; onDelete: (t: RecentThread) => void }) {
+  return (
+    <li className="group relative">
+      <Link href={`/workspace?t=${encodeURIComponent(t.id)}`} aria-current={t.id === current ? 'page' : undefined} title={t.title}
+        className="side-link pr-8">
+        {t.streaming ? <Loader2 className="size-3.5 shrink-0 animate-spin text-brand-600" aria-label="running" /> : null}
+        <span className="truncate">{t.title}</span>
+      </Link>
+      <button type="button" aria-label={`Delete conversation ${t.title}`} onClick={() => onDelete(t)}
+        className="absolute top-1 right-1 rounded-md p-1 text-zinc-400 opacity-0 transition-opacity hover:bg-canvas hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 dark:hover:bg-canvas-dark">
+        <Trash2 className="size-3.5" aria-hidden />
+      </button>
+    </li>
   );
 }
 
