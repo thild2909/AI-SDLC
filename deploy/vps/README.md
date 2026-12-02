@@ -17,3 +17,16 @@ Deploy / update:
 Sandboxes: the harness starts sandbox containers through docker.sock on the internal network `msn-aisdlc-sandbox`;
 their only way out is the tinyproxy egress container (`allowlist`: harness hook, model relay, package registries).
 The harness runs as uid 10001 (= sandbox uid) because workspaces are bind-mounted from `${WORKSPACE_DIR}`.
+
+## Continuous deployment (GitHub Actions)
+
+`.github/workflows/deploy-vps.yml` deploys every push to `main`: it pipes `git archive <sha> | gzip` over SSH to the host,
+where the dedicated deploy key is pinned to a forced command (`~/.ssh/authorized_keys`):
+
+    restrict,command="/home/ubuntu/apps/msn-aisdlc/deploy.sh" ssh-ed25519 AAAA… github-actions-deploy@msn-aisdlc
+
+`deploy.sh` unpacks the source (previous tree kept as `src.prev`), copies the files of this directory next to `.env`,
+runs `build.sh`, re-pins the sandbox images, `docker compose up -d` and fails unless every service is healthy. Logs:
+`~/apps/msn-aisdlc/deploys/`. The key can run only `deploy <sha>` and `status` — no shell.
+
+Repository secrets: `VPS_SSH_KEY` (private deploy key), `VPS_SSH_KNOWN_HOSTS` (pinned host key), `VPS_HOST`.
