@@ -26,6 +26,20 @@ func isDesignTask(pt domain.PlannedTask) bool {
 	return pt.Role == "designer" || pt.Role == "database" || (pt.Role == "architect" && pt.OutputContract != "")
 }
 
+// isStageDesignTask (wil-stage-gates): the design tasks of stages 3–4 the requester approves — the design tasks above
+// plus the threat model (security design, T-threat).
+func isStageDesignTask(pt domain.PlannedTask) bool {
+	return isDesignTask(pt) || (pt.Role == "security" && strings.HasPrefix(pt.ID, "T-threat"))
+}
+
+// designStage: 4 for the UI/UX design, 3 for the architecture, data model and security design.
+func designStage(pt domain.PlannedTask) int {
+	if pt.Role == "designer" {
+		return 4
+	}
+	return 3
+}
+
 // designKind names what the reviewer is asked to approve.
 func designKind(pt domain.PlannedTask) string {
 	switch pt.Role {
@@ -33,6 +47,8 @@ func designKind(pt domain.PlannedTask) string {
 		return "UI/UX design"
 	case "database":
 		return "data model"
+	case "security":
+		return "security design (threat model)"
 	}
 	return "interface contract"
 }
@@ -55,7 +71,14 @@ func designChecklist(pt domain.PlannedTask) []string {
 // designReview returns "" when the design may complete (approved, or no review needed), else the requested changes.
 func (s *lifecycle) designReview(ctx workflow.Context, t *domain.TaskState, sum domain.GateSummary, evidence []string) (string, error) {
 	pt, ok := s.plan.Task(t.ID)
-	if !ok || !isDesignTask(pt) || !s.tier.AtLeast(domain.T2) {
+	if !ok {
+		return "", nil
+	}
+	if s.stageGates() {
+		if !isStageDesignTask(pt) {
+			return "", nil
+		}
+	} else if !isDesignTask(pt) || !s.tier.AtLeast(domain.T2) {
 		return "", nil
 	}
 	if workflow.GetVersion(ctx, changeDesignReview, workflow.DefaultVersion, versionDesignReview) < versionDesignReview {
@@ -70,7 +93,7 @@ func (s *lifecycle) designReview(ctx workflow.Context, t *domain.TaskState, sum 
 	if cl := designChecklist(pt); len(cl) > 0 {
 		payload["checklist"] = cl
 	}
-	inbox, err := s.requestApproval(ctx, designReviewAction+":"+t.PlatformID, "SE0", t.PlatformID, payload)
+	inbox, err := s.requestApproval(ctx, designReviewAction+":"+t.PlatformID, "SE0", t.PlatformID, s.stagePackage(designStage(pt), payload))
 	if err != nil {
 		return "", err
 	}
@@ -81,6 +104,9 @@ func (s *lifecycle) designReview(ctx workflow.Context, t *domain.TaskState, sum 
 	s.emit(ctx, "design.reviewed", map[string]any{"task_id": t.PlatformID, "kind": kind, "decision": p.Decision(), "by": p.Actor, "comment": p.Str("comment"), "inbox_item_id": inbox})
 	if p.Decision() == "approved" {
 		return "", nil
+	}
+	if s.stageGates() {
+		s.changeRequest(ctx, designStage(pt), p)
 	}
 	comment := strings.TrimSpace(p.Str("comment"))
 	if comment == "" {

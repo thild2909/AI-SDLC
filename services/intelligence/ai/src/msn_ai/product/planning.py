@@ -7,9 +7,13 @@
 - T3+: planner → architect → critic consensus loop (≤3 rounds) with pre-mortem; findings are repaired by the
   planner deterministically; remaining findings mean consensus NOT agreed (plan approval must be refused).
 - Design specialists (any tier): a database task models persisted data (T-data, data-model@1) whenever the spec has data
-  ACs and a designer task the UI (T-design, ui-spec@1) whenever it has UI ACs. Builder split (T2+): slices split into
-  frontend (UI ACs, after T-design) and backend (API/data/logic ACs, after T-contract / T-data) builders; ambiguous or
-  non-web slices and lower tiers keep the generalist developer.
+  ACs and a designer task the UI (T-design, ui-spec@1) whenever it has UI ACs. SDLC stages are strictly sequential:
+  the data model and the UI spec gate EVERY builder (frontend, backend, integration, ai_engineer, developer, QA, ...),
+  so no code is written before both designs exist. Builder split (T2+): slices split into frontend (UI ACs) and
+  backend (API/data/logic ACs) builders; ambiguous or non-web slices and lower tiers keep the generalist developer.
+- Re-planning (orchestrator ReplanNotePrefix): spec constraints "REPLAN CONTEXT: ..." are planner notes, never product
+  constraints / NFRs; the latest human guidance in them is sealed into the plan (a `revision_guidance=` consensus note
+  that is part of the plan hash) and shown to every builder / QA task (describe.describe_tasks).
 - AI / integration slices (any tier): ACs about LLM/RAG/agents go to the ai_engineer, third-party integrations
   (webhooks, OAuth providers, payment gateways, external APIs, SDKs, sync) to the integration builder.
 - Quality specialists: a test planner (T-test-plan, test-plan@1) at every tier (before the QA automation tasks at T2+);
@@ -27,7 +31,16 @@ from msn_ai.core.teams import ROLE_TEAM, UNSUPERVISED_ROLES, Team, supervisor_id
 from msn_ai.core.vocabulary import AgentRole, RiskTier, SideEffect, at_least
 from msn_ai.decision.profiles import TIER_PROFILES
 
-from .models import AcceptanceCriterion, ConsensusRound, PlannedTask, SpecDraft, TaskBudget, WorkPlan
+from .models import (
+    REVISION_NOTE_PREFIX,
+    AcceptanceCriterion,
+    ConsensusRound,
+    PlannedTask,
+    SpecDraft,
+    TaskBudget,
+    WorkPlan,
+)
+from .requirements import is_replan_note
 from .text import AI_WORDS, API_WORDS, COMPLIANCE_WORDS, DATA_WORDS, INTEGRATION_WORDS, PERF_WORDS, UI_WORDS, slug
 
 SLICE_SIZE = 3
@@ -42,6 +55,28 @@ IMPL_ROLES = frozenset({AgentRole.DEVELOPER, AgentRole.FRONTEND, AgentRole.BACKE
 #: builders that publish the API they actually built (api-spec@1) when their task has API acceptance criteria
 API_SPEC_ROLES = frozenset({AgentRole.BACKEND, AgentRole.INTEGRATION, AgentRole.AI_ENGINEER})
 BUILDER_ROLES = frozenset({*IMPL_ROLES, AgentRole.QA, AgentRole.DEVOPS, AgentRole.DOCS})
+
+#: "... | human guidance (user:x): make the login button blue | ..." inside a REPLAN CONTEXT constraint
+_HUMAN_GUIDANCE = re.compile(r"human guidance(?:\s*\([^)]*\))?\s*:\s*(?P<g>.+?)(?=\s+\|\s+|$)", re.IGNORECASE | re.DOTALL)
+MAX_GUIDANCE_CHARS = 1000
+
+
+def replan_guidance(spec: SpecDraft) -> str:
+    """The latest human guidance of the orchestrator's re-planning notes ("REPLAN CONTEXT: ... | human guidance
+    (user:x): <text>"), "" when there is none."""
+    latest = ""
+    for c in spec.constraints:
+        if is_replan_note(c):
+            for m in _HUMAN_GUIDANCE.finditer(c):
+                if m.group("g").strip():
+                    latest = m.group("g")
+    return " ".join(latest.split())[:MAX_GUIDANCE_CHARS]
+
+
+def without_replan_context(spec: SpecDraft) -> SpecDraft:
+    """The spec without the re-planning notes: they are planner input, never product constraints / NFRs."""
+    kept = [c for c in spec.constraints if not is_replan_note(c)]
+    return spec if len(kept) == len(spec.constraints) else spec.model_copy(update={"constraints": kept})
 
 
 def tier_budget(tier: RiskTier, role: AgentRole) -> TaskBudget:
@@ -100,7 +135,7 @@ def data_acceptance(spec: SpecDraft) -> list[str]:
 def data_model_task(spec: SpecDraft, tier: RiskTier, work_item_id: str, depends_on: Sequence[str] = ()) -> PlannedTask | None:
     """Data modelling (SDLC stage 3) before the builders that touch persistence: changes with data acceptance (any tier)
     criteria get a database task (entities, relations/ERD, indexes, migration plan with `backward_compatible` flags and
-    rollback steps, retention/PII; output data-model@1). Its output contract makes it a gate every non-frontend builder
+    rollback steps, retention/PII; output data-model@1). Its output contract makes it a gate every builder
     depends on; the orchestrator holds it for a design review."""
     refs = data_acceptance(spec)
     if not refs:
@@ -112,13 +147,9 @@ def data_model_task(spec: SpecDraft, tier: RiskTier, work_item_id: str, depends_
 
 
 def gates_builder(gate: PlannedTask, builder: PlannedTask) -> bool:
-    """Whether `builder` must wait for the design gate `gate`: the UI spec does not gate backend builders and the data
-    model does not gate frontend builders (they run in parallel against the interface contract); every other gate
-    (interface contract, threat model) and every other builder role waits as before."""
-    if gate.role is AgentRole.DESIGNER:
-        return builder.role not in (AgentRole.BACKEND, AgentRole.INTEGRATION, AgentRole.AI_ENGINEER)
-    if gate.role is AgentRole.DATABASE:
-        return builder.role is not AgentRole.FRONTEND
+    """Whether `builder` must wait for the design gate `gate`. SDLC stages are strictly sequential: the UI spec
+    (designer) and the data model (database) gate EVERY builder — frontend, backend, integration and ai_engineer
+    included — like the interface contract and the threat model. Only the test plan is narrower: it gates QA only."""
     if gate.role is AgentRole.TEST_PLANNER:
         return builder.role is AgentRole.QA  # the test plan gates QA automation only
     return True
@@ -901,7 +932,10 @@ def with_design(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: s
 def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str,
               planner_label: str = "rule planner") -> WorkPlan:
     """planner → architect → critic, ≤3 rounds. Always run for T3+ (required); for lower tiers one critic pass
-    with repair is applied but consensus is not required."""
+    with repair is applied but consensus is not required. Re-planning notes in the spec are stripped first; their latest
+    human guidance is sealed into the plan as a `revision_guidance=` note (part of the plan hash)."""
+    guidance = replan_guidance(spec)
+    spec = without_replan_context(spec)
     ac_ids = [a.ac_id for a in spec.acceptance]
     required = TIER_PROFILES[tier].planning_consensus
     rounds: list[ConsensusRound] = []
@@ -936,5 +970,7 @@ def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str
         notes.append(MIGRATION_SAFETY_NOTE)
     if required and not agreed:
         notes.append("consensus NOT reached: plan approval must be refused until findings are resolved")
+    if guidance:
+        notes.append(f"{REVISION_NOTE_PREFIX}{guidance}")
     return current.model_copy(update={"consensus_required": required, "consensus_agreed": agreed, "rounds": rounds,
                                       "pre_mortem": pm, "consensus_notes": notes}).sealed()

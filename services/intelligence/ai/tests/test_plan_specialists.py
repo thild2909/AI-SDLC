@@ -65,9 +65,9 @@ def test_slices_split_into_frontend_and_backend_with_layer_gates() -> None:
     assert fe.role is AgentRole.FRONTEND and fe.acceptance_refs == ["AC-1"]
     assert be.role is AgentRole.BACKEND and be.acceptance_refs == ["AC-2", "AC-3"]
     assert fe2.role is AgentRole.FRONTEND and fe2.acceptance_refs == ["AC-4"]
-    # frontend waits for the UI spec (not the data model); backend for the contract + data model (not the UI spec)
-    assert DESIGN_ID in plan.ancestors(fe.id) and DATA_ID not in plan.ancestors(fe.id)
-    assert {"T-contract", DATA_ID} <= plan.ancestors(be.id) and DESIGN_ID not in plan.ancestors(be.id)
+    # SDLC stages are strictly sequential: the UI spec AND the data model gate every builder (frontend and backend)
+    assert {DESIGN_ID, DATA_ID} <= plan.ancestors(fe.id) and {DESIGN_ID, DATA_ID} <= plan.ancestors(fe2.id)
+    assert {"T-contract", DATA_ID, DESIGN_ID} <= plan.ancestors(be.id)
     # layer ownership: disjoint, so the two builders of one slice run in parallel; one backend owns the migrations
     assert not plan.ordered(fe.id, be.id)
     assert any(p.endswith("/ui/**") for p in fe.ownership_paths) and any(p.endswith("/server/**") for p in be.ownership_paths)
@@ -104,8 +104,8 @@ def test_model_plan_is_normalised_with_specialists_and_data_model() -> None:
     by_id = _by_id(out)
     assert by_id["T-ui"].role is AgentRole.FRONTEND and by_id["T-api"].role is AgentRole.BACKEND
     assert DATA_ID in by_id and DESIGN_ID in by_id
-    assert DESIGN_ID in by_id["T-ui"].depends_on and DATA_ID not in by_id["T-ui"].depends_on
-    assert DATA_ID in by_id["T-api"].depends_on and DESIGN_ID not in by_id["T-api"].depends_on
+    assert {DESIGN_ID, DATA_ID} <= set(by_id["T-ui"].depends_on)
+    assert {DESIGN_ID, DATA_ID} <= set(by_id["T-api"].depends_on)
     assert out.consensus_agreed
 
 

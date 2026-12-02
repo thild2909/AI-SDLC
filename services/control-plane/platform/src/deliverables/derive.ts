@@ -10,7 +10,8 @@
 import type { QaReport } from '../evidence/qa-report.js';
 import { CATALOG, STEPS, SUPPORTING, type DeliverableKind, type SourceKind, type StepKey, type StepNo, type SupportingKind } from './catalog.js';
 import {
-  erComment, erToken, escapeHtml, htmlPage, humanize, mdCell, mdList, mdTable, mdText, mdValue, mmId, mmLabel, obj, objs, slug, str, strs,
+  article, capFirst, erComment, erToken, escapeHtml, htmlPage, humanize, humanText, isAssumptionProbe, isFixedEcho, isSuccessMetric, joinWords, mdCell, mdHuman, mdList, mdNumbered, mdTable, mdText, mmId, mmLabel,
+  obj, objs, priorityWords, sentence, slug, str, strs, uniqueTexts,
 } from './render.js';
 import { cells, codeView, dashboardMarkdown, designSystemMarkdown, designSystemSections, themeOf } from './views.js';
 
@@ -124,9 +125,8 @@ function makeCtx(input: DeriveInput): Ctx {
   return { in: input, wi: input.workItem, rank, stopped, latest, all: input.sources, tasks, roles: new Set(tasks.map((t) => t.role)), planKnown: tasks.length > 0, files };
 }
 
-function tasksDone(c: Ctx, roles: Set<string>): boolean {
-  const xs = c.tasks.filter((t) => roles.has(t.role));
-  return xs.length > 0 && xs.every((t) => t.status === 'completed' || t.status === 'cancelled');
+function designDone(c: Ctx, roles: Set<string>): boolean {
+  return c.planKnown && c.tasks.filter((t) => roles.has(t.role)).every((t) => t.status === 'completed' || t.status === 'cancelled');
 }
 function reached(c: Ctx, s: StepNo): boolean {
   switch (s) {
@@ -142,8 +142,10 @@ function passed(c: Ctx, s: StepNo): boolean {
   switch (s) {
     case 1: return c.rank >= 1 || c.latest.spec?.status === 'approved';
     case 2: return c.rank >= 2 || c.planKnown;
-    case 3: return c.rank >= 4 || (c.rank >= 3 && tasksDone(c, DESIGN3_ROLES));
-    case 4: return c.rank >= 4 || (c.rank >= 3 && tasksDone(c, new Set(['designer'])));
+    // design tasks run while the work item is in_progress: the step is passed once its tasks are done, or at once when
+    // the plan has none (nothing to design at this step)
+    case 3: return c.rank >= 4 || (c.rank >= 3 && designDone(c, DESIGN3_ROLES));
+    case 4: return c.rank >= 4 || (c.rank >= 3 && designDone(c, new Set(['designer'])));
     case 5: return c.rank >= 4;
     case 6: return c.rank >= 5 || c.in.qaReport?.verdict === 'passed' && c.rank >= 4;
     case 7: return c.rank >= 7;
@@ -189,7 +191,9 @@ const CI_RE = /(^|\/)\.github\/workflows\/|(^|\/)\.gitlab-ci\.ya?ml$|(^|\/)Jenki
 function migrationFiles(c: Ctx) { return c.files.filter((f) => MIGRATION_RE.test(f.path)); }
 
 // ------------------------------------------------------------------ step 1
-type Req = { id: string; kind: string; text: string; priority: string; source: string; refs: string[] };
+// Steps 1-2 are read by people: plain prose, short sections, numbered lists. Traceability ids (requirement / AC /
+// behaviour / rule codes) stay in each deliverable's structured `data`, never in its markdown.
+type Req = { id: string; kind: string; text: string; priority: string; source: string; refs: string[]; topic: string };
 function requirementsOf(spec: SourceRecord | undefined): Req[] {
   return objs(spec?.data.requirements).map((r) => {
     const id = str(r.id ?? r.requirement_id ?? r.requirementId).trim();
@@ -197,29 +201,54 @@ function requirementsOf(spec: SourceRecord | undefined): Req[] {
     const p = /^(BR|FR|NFR)[-_]/i.exec(id)?.[1]?.toLowerCase();
     const kind = k === 'br' || k === 'business' ? 'business' : k === 'fr' || k === 'functional' ? 'functional' : k === 'nfr' || k === 'non_functional' || k === 'nonfunctional' ? 'non_functional'
       : p === 'br' ? 'business' : p === 'fr' ? 'functional' : p === 'nfr' ? 'non_functional' : '';
-    return { id, kind, text: str(r.text ?? r.statement), priority: str(r.priority), source: str(r.source), refs: strs(r.acceptance_refs ?? r.acceptanceRefs) };
+    return { id, kind, text: str(r.text ?? r.statement), priority: str(r.priority), source: str(r.source), refs: strs(r.acceptance_refs ?? r.acceptanceRefs), topic: str(r.topic ?? r.area ?? r.group ?? r.category).trim() };
   }).filter((r) => r.id && r.text && r.kind);
 }
-const REQ_HEAD = ['ID', 'Requirement', 'Priority', 'Source', 'Acceptance criteria'];
-const reqRows = (xs: Req[], specLabel: string) => xs.map((r) => [r.id, r.text, r.priority || '-', r.source || specLabel, r.refs.join(', ') || '-']);
-const specLabel = (s: SourceRecord) => `spec v${s.version}`;
+/** One requirement line: the plain sentence, then its priority in words. */
+const reqLine = (r: { text: string; priority?: string }) => {
+  const p = priorityWords(r.priority);
+  return `${sentence(mdHuman(r.text))}${p ? ` *Priority: ${p}.*` : ''}`;
+};
+/** Requirements as a numbered list, grouped by topic when the spec gives topics; success metrics split out. */
+function reqBody(xs: Array<{ text: string; priority?: string; topic?: string }>, h = '##'): string {
+  const main = xs.filter((r) => !isSuccessMetric(r.text));
+  const success = uniqueTexts(xs.filter((r) => isSuccessMetric(r.text)).map((r) => sentence(mdHuman(r.text))));
+  const parts: string[] = [];
+  if (main.some((r) => r.topic)) {
+    const topics = [...new Set(main.map((r) => r.topic || 'General'))];
+    for (const t of topics) parts.push(`${h} ${mdText(t)}\n\n${mdNumbered(main.filter((r) => (r.topic || 'General') === t).map(reqLine))}`);
+  } else if (main.length) parts.push(mdNumbered(main.map(reqLine)));
+  if (success.length) parts.push(`${h} Success measures\n\n${mdList(success)}`);
+  return parts.join('\n\n');
+}
+const REQ_INTRO: Record<'business' | 'functional' | 'non_functional', (t: string) => string> = {
+  business: (t) => `The business outcomes "${t}" is expected to deliver, and why they matter to the organisation.`,
+  functional: (t) => `What the solution must do to deliver "${t}". Each item is one capability users or other systems rely on.`,
+  non_functional: (t) => `The quality standards "${t}" must meet, such as performance, security, reliability and compliance.`,
+};
+const goalLine = (spec: SourceRecord | undefined) => { const g = humanText(spec?.data.goal); return g ? ` The overall goal: ${sentence(lcFirst(mdText(g)))}` : ''; };
+/** Lower-cases a capitalised ordinary first word for use mid-sentence (keeps acronyms, "I", names like iOS). */
+const lcFirst = (s: string) => (/^(?:[A-Z][a-z]|[A-HJ-Z]\s)/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
 function requirementsDeliverable(c: Ctx, kind: 'business' | 'functional' | 'non_functional', title: string): Partial_ {
   const spec = c.latest.spec ?? c.latest.prd;
   if (!spec) return absent(c, 1, 'no specification was recorded for the work item');
+  const intro = `# ${title}\n\n${REQ_INTRO[kind](mdText(c.wi.title))}${goalLine(spec)}`;
   const typed = requirementsOf(spec).filter((r) => r.kind === kind);
-  if (typed.length) return ready(`# ${title}\n\n${mdTable(REQ_HEAD, reqRows(typed, specLabel(spec)))}${truncNote(spec)}`, { ...meta(spec), data: typed });
+  if (typed.length) return ready(`${intro}\n\n${reqBody(typed)}${truncNote(spec)}`, { ...meta(spec), data: typed });
   // specs drafted before typed requirements: behaviours (EARS) are the functional, constraints the non-functional ones
   const legacy = kind === 'functional' ? strs(spec.data.behaviors_ears ?? spec.data.behaviors).map((t, i) => ({ id: `FR-B${i + 1}`, text: t }))
     : kind === 'non_functional' ? strs(spec.data.constraints).map((t, i) => ({ id: `NFR-C${i + 1}`, text: t })) : [];
-  if (legacy.length) {
-    const from = kind === 'functional' ? 'behaviour (EARS)' : 'constraint';
-    return ready(`# ${title}\n\n_Derived from the spec ${from}s (the spec has no typed ${title.toLowerCase()})._\n\n${mdTable(REQ_HEAD, legacy.map((r) => [r.id, r.text, '-', `${specLabel(spec)} ${from}`, '-']))}`, { ...meta(spec), data: legacy });
-  }
+  if (legacy.length) return ready(`${intro}\n\n${reqBody(legacy)}`, { ...meta(spec), data: legacy });
   if (kind === 'business') {
     const brief = obj(c.latest.discovery_brief?.data.brief);
     const fromBrief = [str(brief.value_hypothesis), ...strs(brief.success_metrics)].filter(Boolean).map((t, i) => ({ id: `BR-D${i + 1}`, text: t }));
-    if (fromBrief.length) return ready(`# ${title}\n\n_Derived from the discovery brief (value hypothesis, success metrics)._\n\n${mdTable(REQ_HEAD, fromBrief.map((r) => [r.id, r.text, '-', `discovery brief v${c.latest.discovery_brief!.version}`, '-']))}`, { ...meta(c.latest.discovery_brief), data: fromBrief });
+    if (fromBrief.length) {
+      const value = humanText(brief.value_hypothesis);
+      const metrics = uniqueTexts(strs(brief.success_metrics).map((m) => sentence(mdHuman(m))));
+      const body = [value ? mdNumbered([sentence(mdText(value))]) : '', metrics.length ? `## Success measures\n\n${mdList(metrics)}` : ''].filter(Boolean).join('\n\n');
+      return ready(`${intro}\n\n${body}`, { ...meta(c.latest.discovery_brief), data: fromBrief });
+    }
   }
   return passed(c, 1) || spec.status === 'approved' ? { state: 'missing', reason: `the spec (v${spec.version}) states no ${title.toLowerCase()}`, ...meta(spec) } : { state: 'pending', reason: `the spec draft (v${spec.version}) has no ${title.toLowerCase()} yet`, ...meta(spec) };
 }
@@ -229,21 +258,62 @@ function businessRules(c: Ctx): Partial_ {
   if (!spec) return absent(c, 1, 'no specification was recorded for the work item');
   const rules = strs(spec.data.rules);
   if (!rules.length) return na(`the spec (v${spec.version}) states no business rules`);
-  const rows = rules.map((r, i) => {
+  const data = rules.map((r, i) => {
     const m = /^([A-Z][A-Z0-9]*-\d+[A-Za-z0-9]*)\s*[:.)\-–]\s*(.+)$/s.exec(r);
-    return m ? [m[1], m[2], '-', specLabel(spec)] : [`RULE-${i + 1}`, r, '-', specLabel(spec)];
+    return m ? { id: m[1]!, rule: m[2]!, text: r } : { id: `RULE-${i + 1}`, rule: r, text: r };
   });
-  return ready(`# Business Rules\n\n${mdTable(['ID', 'Rule', 'Priority', 'Source'], rows)}`, { ...meta(spec), data: rows.map((r) => ({ id: r[0], rule: r[1] })) });
+  const text = uniqueTexts(rules.map((r) => sentence(mdHuman(r))));
+  return ready(`# Business Rules\n\nThe policies "${mdText(c.wi.title)}" must always respect, whatever the screen or process.\n\n${mdNumbered(text)}`, { ...meta(spec), data });
 }
+
+/** Brief assumptions: strings or { statement, evidence } (behaviour / data = observed, opinion / speculation = to confirm). */
+function briefAssumptions(brief: Record<string, unknown>): { known: string[]; toConfirm: string[] } {
+  const known: string[] = []; const toConfirm: string[] = [];
+  for (const a of Array.isArray(brief.assumptions) ? brief.assumptions : []) {
+    if (typeof a === 'string') { if (a.trim()) toConfirm.push(capFirst(humanText(a).replace(/^Confirm the assumption:\s*/i, ''))); continue; }
+    const o = obj(a); const s = humanText(o.statement ?? o.text);
+    if (!s) continue;
+    (['behaviour', 'behavior', 'data'].includes(str(o.evidence).toLowerCase()) ? known : toConfirm).push(s);
+  }
+  return { known, toConfirm };
+}
+const BRIEF_KNOWN = new Set(['problem', 'users', 'value_hypothesis', 'non_goals', 'success_metrics', 'open_questions', 'jobs', 'current_workflow', 'data_sources', 'decisions_supported', 'assumptions', 'risks', 'limitations', 'params', 'version']);
+const plainList = (xs: unknown[]) => mdList(uniqueTexts(xs.map((x) => sentence(mdHuman(x)))));
 
 function discoveryBrief(c: Ctx): Partial_ {
   const b = c.latest.discovery_brief;
   if (!b) return c.latest.spec ? na('no discovery brief: the tier skips discovery') : absent(c, 1, 'no discovery brief was recorded');
   const d = b.data;
-  const parts = [`# Discovery Brief (round ${str(d.round) || b.version})`, `**Ready:** ${d.ready === true ? 'yes' : 'no'}${str(d.phase) ? ` · **Phase:** ${mdText(d.phase)}` : ''}${str(d.tier) ? ` · **Tier:** ${mdText(d.tier)}` : ''}`,
-    mdValue(obj(d.brief))];
-  if (strs(d.gaps).length) parts.push(`## Open gaps\n\n${mdList(strs(d.gaps))}`);
-  if (strs(d.required_topics).length) parts.push(`## Required topics\n\n${mdList(strs(d.required_topics))}`);
+  const brief = obj(d.brief);
+  const sec = (t: string, body: string) => `## ${t}\n\n${body}`;
+  const parts = [`# Discovery Brief`, `What discovery found out about "${mdText(c.wi.title)}": the problem, who has it, what success looks like and what still needs confirming. ${d.ready === true ? 'Discovery is complete and the work is ready to be specified.' : 'Discovery is still in progress.'}`];
+  parts.push(sec('Problem', sentence(mdHuman(brief.problem)) || sentence(mdHuman(c.wi.description)) || 'The problem has not been described yet.'));
+  const users = uniqueTexts(strs(brief.users).map((u) => lcFirst(mdHuman(u))));
+  const who = [users.length ? `People affected: ${joinWords(users)}.` : 'The people affected have not been identified yet.'];
+  if (strs(brief.jobs).length) who.push(`What they are trying to get done:\n\n${plainList(strs(brief.jobs))}`);
+  if (strs(brief.current_workflow).length) who.push(`How they work today:\n\n${plainList(strs(brief.current_workflow))}`);
+  parts.push(sec('Who is affected', who.join('\n\n')));
+  const goals: string[] = [];
+  if (str(brief.value_hypothesis)) goals.push(sentence(mdHuman(brief.value_hypothesis)));
+  const metrics = strs(brief.success_metrics);
+  goals.push(metrics.length ? `We will know it works when:\n\n${plainList(metrics)}` : 'No success measure has been agreed yet.');
+  parts.push(sec('Goals and success measures', goals.join('\n\n')));
+  if (strs(brief.non_goals).length) parts.push(sec('Out of scope', plainList(strs(brief.non_goals))));
+  if (strs(brief.decisions_supported).length) parts.push(sec('Decisions this supports', plainList(strs(brief.decisions_supported))));
+  if (strs(brief.data_sources).length) parts.push(sec('Data sources', plainList(strs(brief.data_sources))));
+  const { known, toConfirm } = briefAssumptions(brief);
+  if (known.length) parts.push(sec('What we already know', plainList(known)));
+  parts.push(sec('Assumptions to confirm', toConfirm.length ? plainList(toConfirm) : 'None: every assumption is backed by observed behaviour or data.'));
+  const risks = [...strs(brief.risks), ...strs(brief.limitations)];
+  parts.push(sec('Risks', risks.length ? plainList(risks) : 'No specific risks were raised during discovery.'));
+  const open = [...strs(brief.open_questions), ...strs(d.gaps)].filter((q) => !isFixedEcho(q));
+  if (open.length) parts.push(sec('Still to find out', plainList(open)));
+  // any other narrative field the brief carries (strings / string lists only, never a raw object dump)
+  for (const [k, v] of Object.entries(brief)) {
+    if (BRIEF_KNOWN.has(k)) continue;
+    if (typeof v === 'string' && v.trim()) parts.push(sec(humanize(k), sentence(mdHuman(v))));
+    else if (strs(v).length && Array.isArray(v) && v.every((x) => typeof x === 'string')) parts.push(sec(humanize(k), plainList(strs(v))));
+  }
   return ready(parts.join('\n\n'), { ...meta(b), data: d });
 }
 
@@ -253,101 +323,155 @@ function clarifications(c: Ctx): Partial_ {
   const answered = objs(spec.data.answered);
   const open = objs(spec.data.open_questions);
   if (!answered.length && !open.length) return na('no clarification was needed');
-  const parts = ['# Clarifications'];
-  if (answered.length) parts.push(`## Answered\n\n${mdTable(['ID', 'Question', 'Answer'], answered.map((q) => [q.question_id, q.question ?? q.text, q.answer]))}`);
-  if (open.length) parts.push(`## Open questions\n\n${mdTable(['ID', 'Question', 'Blocking', 'Recommended'], open.map((q) => [q.question_id, q.text, q.blocking === true ? 'yes' : 'no', q.recommended]))}`);
+  const seen = new Set<string>();
+  const qa = answered.filter((q) => !isFixedEcho(q.question ?? q.text) && !isFixedEcho(q.answer)).map((q) => ({ q: sentence(mdHuman(q.question ?? q.text)), a: sentence(mdHuman(q.answer)) }))
+    .filter((x) => { const k = x.q.toLowerCase(); if (!x.q || seen.has(k)) return false; seen.add(k); return true; });
+  const still = open.filter((q) => !isFixedEcho(q.text)).map((q) => {
+    const t = sentence(mdHuman(q.text));
+    const extra = [q.blocking === true ? 'This must be answered before the work can go ahead.' : '', str(q.recommended) ? `Suggested answer: ${sentence(mdHuman(q.recommended))}` : ''].filter(Boolean).join(' ');
+    return extra ? `${t} ${extra}` : t;
+  });
+  const parts = ['# Clarifications', `The questions raised while clarifying "${mdText(c.wi.title)}", the answers given, and what is still open.`];
+  parts.push(`## Questions answered\n\n${qa.length ? qa.map((x) => `**Q:** ${x.q}\n\n**A:** ${x.a || 'No answer was recorded.'}`).join('\n\n') : 'No questions have been answered yet.'}`);
+  parts.push(`## Still open\n\n${still.length ? mdList(uniqueTexts(still)) : 'Nothing is open: every question has been answered.'}`);
   return ready(parts.join('\n\n'), { ...meta(spec), data: { answered, open } });
 }
 
 // ------------------------------------------------------------------ step 2
+const METHOD_WORDS: Record<string, string> = {
+  unit_test: 'unit tests', unit: 'unit tests', integration_test: 'integration tests', integration: 'integration tests', api_test: 'API tests', api: 'API tests',
+  e2e: 'end-to-end tests', e2e_test: 'end-to-end tests', visual: 'visual checks', a11y: 'accessibility checks', accessibility: 'accessibility checks',
+  performance_test: 'performance tests', performance: 'performance tests', load_test: 'load tests', security_test: 'security tests', security_scan: 'a security scan',
+  contract_test: 'contract tests', manual: 'a manual review', manual_review: 'a manual review', review: 'a review', static_analysis: 'static analysis',
+};
+const methodWords = (m: string) => METHOD_WORDS[m.toLowerCase()] ?? (/test|check|scan|review/i.test(m) ? m.replace(/[_-]+/g, ' ') : `${m.replace(/[_-]+/g, ' ')} checks`);
+/** Short reader title of a criterion (its stripped statement, cut at a word boundary). */
+function acTitle(a: Record<string, unknown>): { title: string; full: string } {
+  const full = humanText(a.statement ?? a.stmt) || humanText(a.then) || 'Criterion';
+  const one = mdText(full).replace(/\n+/g, ' ').replace(/[.]+$/, '');
+  if (one.length <= 100) return { title: one, full: '' };
+  const cut = one.slice(0, 100).replace(/\s+\S*$/, '');
+  return { title: `${cut}…`, full: sentence(one) };
+}
 function acMarkdown(acs: Array<Record<string, unknown>>): string {
   if (!acs.length) return '_None._';
   return acs.map((a) => {
-    const id = str(a.id ?? a.ac_id ?? a.acId) || 'AC';
-    const g = str(a.given); const w = str(a.when); const t = str(a.then);
-    const lines = [`### ${mdText(id)}`, mdText(a.statement ?? a.stmt)];
-    if (g || w || t) lines.push(`- **Given** ${mdText(g) || '-'}`, `- **When** ${mdText(w) || '-'}`, `- **Then** ${mdText(t) || '-'}`);
-    else lines.push(`- **Given** the system in its current state`, `- **When** the behaviour is exercised`, `- **Then** ${mdText(a.statement ?? a.stmt)}`);
-    const methods = strs(a.verification_methods ?? a.verificationMethods);
-    if (methods.length) lines.push(`- _Verification:_ ${methods.map(mdText).join(', ')}${a.min_proof_level ? ` · min proof P${str(a.min_proof_level).replace(/^P/, '')}` : ''}`);
-    return lines.join('\n');
+    const { title, full } = acTitle(a);
+    const g = mdHuman(a.given); const w = mdHuman(a.when); const t = mdHuman(a.then);
+    const lines = [`### ${title}`];
+    if (full) lines.push(full);
+    if (g || w || t) lines.push([`- **Given** ${lcFirst(g) || 'the system in its normal state'}`, `- **When** ${lcFirst(w) || 'the behaviour is exercised'}`, `- **Then** ${lcFirst(t) || lcFirst(title)}`].join('\n'));
+    const methods = uniqueTexts(strs(a.verification_methods ?? a.verificationMethods).map(methodWords));
+    if (methods.length) lines.push(`Checked by ${joinWords(methods)}.`);
+    return lines.join('\n\n');
   }).join('\n\n');
 }
 
-function prdDoc(c: Ctx, src: SourceRecord, composed: boolean): string {
+function prdDoc(c: Ctx, src: SourceRecord): string {
   const d = src.data;
   const brief = obj(c.latest.discovery_brief?.data.brief);
   const reqs = requirementsOf(src);
   const sec = (title: string, body: string) => `## ${title}\n\n${body}`;
-  const parts = [`# PRD — ${mdText(str(d.title) || c.wi.title)}`];
-  if (composed) parts.push(`_Composed from spec v${src.version}${c.latest.discovery_brief ? ` and discovery brief v${c.latest.discovery_brief.version}` : ''} of work item ${mdText(c.wi.workItemId)}._`);
-  if (str(d.request)) parts.push(sec('Request', mdText(d.request)));
-  if (str(brief.problem)) parts.push(sec('Problem', mdText(brief.problem)));
-  if (strs(brief.users).length) parts.push(sec('Users', mdList(strs(brief.users))));
-  parts.push(sec('Goal', mdText(d.goal) || '_Not stated._'));
-  if (str(brief.value_hypothesis)) parts.push(sec('Value hypothesis', mdText(brief.value_hypothesis)));
-  if (strs(brief.success_metrics).length) parts.push(sec('Success metrics', mdList(strs(brief.success_metrics))));
-  parts.push(sec('Non-goals', mdList(strs(d.non_goals))));
+  const name = mdText(str(d.title) || c.wi.title);
+  const parts = [`# PRD — ${name}`, `What "${name}" should deliver, for whom, and how we will know it works.`];
+  // overview
+  const overview: string[] = [];
+  const goal = sentence(mdHuman(d.goal));
+  overview.push(goal || (str(d.request) ? sentence(mdHuman(d.request)) : 'The goal has not been stated yet.'));
+  if (str(brief.problem)) overview.push(`The problem today: ${sentence(lcFirst(mdHuman(brief.problem)))}`);
+  if (str(brief.value_hypothesis)) overview.push(`Why it matters: ${sentence(lcFirst(mdHuman(brief.value_hypothesis)))}`);
+  parts.push(sec('Overview', overview.join('\n\n')));
+  // scope
+  const inScope = uniqueTexts([...strs(d.in_scope ?? d.scope), ...strs(brief.in_scope)].map((x) => sentence(mdHuman(x))));
+  const outScope = uniqueTexts([...strs(d.non_goals), ...strs(brief.non_goals)].map((x) => sentence(mdHuman(x))));
+  parts.push(sec('Scope', [`### In scope\n\n${inScope.length ? mdList(inScope) : `Everything needed to meet the goal above, as detailed in the requirements below.`}`,
+    `### Out of scope\n\n${outScope.length ? mdList(outScope) : 'Nothing has been explicitly excluded.'}`].join('\n\n')));
+  // users and use cases
+  const users = uniqueTexts(strs(brief.users).map((u) => lcFirst(mdHuman(u))));
+  const cases = uniqueTexts([...strs(brief.jobs), ...strs(d.behaviors_ears ?? d.behaviors)].map((x) => sentence(mdHuman(x))));
+  if (users.length || cases.length) {
+    parts.push(sec('Users and use cases', [users.length ? `Intended users: ${joinWords(users)}.` : '', cases.length ? mdList(cases) : ''].filter(Boolean).join('\n\n')));
+  }
+  // requirements
+  const successFromReqs: string[] = [];
   for (const [k, t] of [['business', 'Business requirements'], ['functional', 'Functional requirements'], ['non_functional', 'Non-functional requirements']] as const) {
     const xs = reqs.filter((r) => r.kind === k);
-    if (xs.length) parts.push(sec(t, mdTable(REQ_HEAD, reqRows(xs, specLabel(src)))));
+    successFromReqs.push(...xs.filter((r) => isSuccessMetric(r.text)).map((r) => r.text));
+    const main = xs.filter((r) => !isSuccessMetric(r.text));
+    if (main.length) parts.push(sec(t, reqBody(main, '###')));
   }
-  if (strs(d.behaviors_ears).length) parts.push(sec('Behaviours (EARS)', mdList(strs(d.behaviors_ears))));
-  if (strs(d.rules).length) parts.push(sec('Business rules', mdList(strs(d.rules))));
-  parts.push(sec('Acceptance criteria', acMarkdown(objs(d.acceptance))));
-  if (strs(d.constraints).length) parts.push(sec('Constraints', mdList(strs(d.constraints))));
-  if (strs(d.assumptions).length) parts.push(sec('Assumptions', mdList(strs(d.assumptions))));
-  const oq = objs(d.open_questions);
-  if (oq.length) parts.push(sec('Open questions', mdList(oq.map((q) => `${str(q.text)}${q.blocking === true ? ' (blocking)' : ''}`))));
+  const rules = strs(d.rules);
+  if (rules.length) parts.push(sec('Business rules', mdNumbered(uniqueTexts(rules.filter((r) => !isSuccessMetric(r)).map((r) => sentence(mdHuman(r)))))));
+  const acs = objs(d.acceptance);
+  if (acs.length) parts.push(sec('Acceptance criteria', `The work is accepted when all of the following hold. The Acceptance Criteria document gives the Given / When / Then of each.\n\n${mdNumbered(acs.map((a) => sentence(acTitle(a).title)))}`));
+  const constraints = strs(d.constraints).filter((x) => !isSuccessMetric(x));
+  if (constraints.length) parts.push(sec('Constraints', mdList(uniqueTexts(constraints.map((x) => sentence(mdHuman(x)))))));
+  const success = uniqueTexts([...strs(brief.success_metrics), ...successFromReqs, ...strs(d.rules).filter(isSuccessMetric), ...strs(d.constraints).filter(isSuccessMetric)].map((x) => sentence(mdHuman(x))));
+  if (success.length) parts.push(sec('Success measures', mdList(success)));
+  const oq = objs(d.open_questions).filter((q) => !isFixedEcho(q.text));
+  const assumptions = uniqueTexts([...strs(d.assumptions), ...oq.filter((q) => isAssumptionProbe(q.text)).map((q) => str(q.text))]
+    .map((x) => sentence(capFirst(mdHuman(x).replace(/^Confirm the assumption:\s*/i, '')))));
+  if (assumptions.length) parts.push(sec('Assumptions', `These are taken as true for now and should be confirmed:\n\n${mdList(assumptions)}`));
+  const real = uniqueTexts(oq.filter((q) => !isAssumptionProbe(q.text)).map((q) => `${sentence(mdHuman(q.text))}${q.blocking === true ? ' This must be answered before the work can go ahead.' : ''}`));
+  if (real.length) parts.push(sec('Open questions', mdList(real)));
   return parts.join('\n\n');
 }
 function prd(c: Ctx): Partial_ {
-  if (c.latest.prd) return ready(prdDoc(c, c.latest.prd, false), { ...meta(c.latest.prd), data: c.latest.prd.data });
-  if (c.latest.spec) return ready(prdDoc(c, c.latest.spec, true), { ...meta(c.latest.spec), source: `composed from spec v${c.latest.spec.version}` });
+  if (c.latest.prd) return ready(prdDoc(c, c.latest.prd), { ...meta(c.latest.prd), data: c.latest.prd.data });
+  if (c.latest.spec) return ready(prdDoc(c, c.latest.spec), { ...meta(c.latest.spec), source: `composed from spec v${c.latest.spec.version}` });
   return absent(c, 2, 'no PRD or specification was recorded');
 }
 
-function backlogRows(c: Ctx) {
+function backlogItems(c: Ctx) {
   const b = c.in.backlog;
-  const rows: unknown[][] = [];
-  if (b?.parent?.parent) rows.push([b.parent.parent.workItemId, b.parent.parent.level, b.parent.parent.title, '-', '-']);
-  if (b?.parent) rows.push([b.parent.workItemId, b.parent.level, b.parent.title, '-', '-']);
-  rows.push([c.wi.workItemId, c.wi.level ?? 'story', `${c.wi.title} (this item)`, c.wi.priority ?? '-', c.wi.status]);
-  for (const ch of b?.children ?? []) rows.push([ch.workItemId, ch.level, ch.title, ch.priority ?? '-', ch.status]);
-  return rows;
+  const items: Array<{ workItemId: string; level: string; title: string; priority: string; status: string; self?: boolean }> = [];
+  if (b?.parent?.parent) items.push({ workItemId: b.parent.parent.workItemId, level: b.parent.parent.level, title: b.parent.parent.title, priority: '-', status: '-' });
+  if (b?.parent) items.push({ workItemId: b.parent.workItemId, level: b.parent.level, title: b.parent.title, priority: '-', status: '-' });
+  items.push({ workItemId: c.wi.workItemId, level: c.wi.level ?? 'story', title: c.wi.title, priority: c.wi.priority ?? '-', status: c.wi.status, self: true });
+  for (const ch of b?.children ?? []) items.push({ workItemId: ch.workItemId, level: ch.level, title: ch.title, priority: ch.priority ?? '-', status: ch.status });
+  return items;
 }
+const words = (s: string) => (s && s !== '-' ? humanize(s).toLowerCase().replace(/^\w/, (x) => x.toUpperCase()) : '-');
 function productBacklog(c: Ctx): Partial_ {
   if (!reached(c, 2)) return absent(c, 2, '');
-  const rows = backlogRows(c);
-  const tasks = c.tasks.length ? `\n\n## Planned work\n\n${mdTable(['Task', 'Role', 'Title', 'Status', 'Acceptance'], c.tasks.map((t) => [t.nodeId ?? t.taskId, t.role, t.title, t.status ?? 'planned', (t.acceptanceRefs ?? []).join(', ')]))}` : '';
-  return ready(`# Product Backlog\n\n${mdTable(['ID', 'Level', 'Title', 'Priority (MoSCoW)', 'Status'], rows)}${tasks}`, { source: 'platform backlog', data: { items: rows.map((r) => ({ workItemId: r[0], level: r[1], title: r[2], priority: r[3], status: r[4] })) } });
+  const items = backlogItems(c);
+  const rows = items.map((i) => [words(i.level), `${i.title}${i.self ? ' (this item)' : ''}`, priorityWords(i.priority) || '-', words(i.status)]);
+  const tasks = c.tasks.length ? `\n\n## Planned work\n\nThe work planned to deliver this item, in order.\n\n${mdTable(['Work', 'Done by', 'Status'], c.tasks.map((t) => [humanText(t.title) || t.title, words(t.role), words(t.status ?? 'planned')]))}` : '';
+  return ready(`# Product Backlog\n\nWhere "${mdText(c.wi.title)}" sits in the backlog, with its priority and progress.\n\n${mdTable(['Level', 'Title', 'Priority', 'Status'], rows)}${tasks}`, {
+    source: 'platform backlog',
+    data: { items: items.map(({ self: _s, ...i }) => i), tasks: c.tasks.map((t) => ({ taskId: t.taskId, nodeId: t.nodeId, role: t.role, title: t.title, status: t.status ?? 'planned', acceptanceRefs: t.acceptanceRefs ?? [] })) },
+  });
 }
 function hierarchy(c: Ctx): Partial_ {
   if (!reached(c, 2)) return absent(c, 2, '');
   const b = c.in.backlog;
   const lines: string[] = [];
   let depth = 0;
-  const line = (level: string, title: string, id: string, extra = '') => lines.push(`${'  '.repeat(depth)}- **${mdText(humanize(level))}:** ${mdText(title)} (\`${mdText(id)}\`)${extra}`);
-  if (b?.parent?.parent) { line(b.parent.parent.level, b.parent.parent.title, b.parent.parent.workItemId); depth++; }
-  if (b?.parent) { line(b.parent.level, b.parent.title, b.parent.workItemId); depth++; }
-  line(c.wi.level ?? 'story', c.wi.title, c.wi.workItemId, ' ← this item');
+  const line = (level: string, title: string, extra = '') => lines.push(`${'  '.repeat(depth)}- **${mdText(humanize(level))}:** ${mdText(title)}${extra}`);
+  if (b?.parent?.parent) { line(b.parent.parent.level, b.parent.parent.title); depth++; }
+  if (b?.parent) { line(b.parent.level, b.parent.title); depth++; }
+  line(c.wi.level ?? 'story', c.wi.title, ' (this item)');
   depth++;
-  for (const ch of b?.children ?? []) line(ch.level, ch.title, ch.workItemId, ` — ${mdText(ch.status)}`);
+  for (const ch of b?.children ?? []) line(ch.level, ch.title, ` (${mdText(humanize(ch.status).toLowerCase())})`);
   const brief = obj(c.latest.discovery_brief?.data.brief);
   const spec = c.latest.spec ?? c.latest.prd;
   let story = '';
   if ((c.wi.level ?? 'story') === 'story' && spec) {
-    const who = strs(brief.users)[0] || 'user';
-    story = `\n\n## User story\n\n> As a ${mdText(who)}, I want ${mdText(str(spec.data.goal) || c.wi.title)}${str(brief.value_hypothesis) ? `, so that ${mdText(brief.value_hypothesis)}` : ''}.\n\n${objs(spec.data.acceptance).length} acceptance criteria (see Acceptance Criteria).`;
+    const who = lcFirst(mdHuman(strs(brief.users)[0] || 'user'));
+    const want = lcFirst(mdHuman(spec.data.goal) || mdText(c.wi.title)).replace(/[.]+$/, '');
+    const why = lcFirst(mdHuman(brief.value_hypothesis)).replace(/[.]+$/, '');
+    const n = objs(spec.data.acceptance).length;
+    story = `\n\n## User story\n\nAs ${article(who)} ${who}, I want this: ${want}${why ? `, so that ${why}` : ''}.${n ? `\n\nIt is done when its ${n} acceptance criteri${n === 1 ? 'on is' : 'a are'} met (see the Acceptance Criteria document).` : ''}`;
   }
-  return ready(`# Epics, Features & User Stories\n\n${lines.join('\n')}${story}`, { source: 'platform backlog', ...(spec ? { version: spec.version } : {}) });
+  const ids = [...(b?.parent?.parent ? [b.parent.parent.workItemId] : []), ...(b?.parent ? [b.parent.workItemId] : []), c.wi.workItemId, ...(b?.children ?? []).map((x) => x.workItemId)];
+  return ready(`# Epics, Features & User Stories\n\nHow "${mdText(c.wi.title)}" fits into the larger product plan.\n\n${lines.join('\n')}${story}`, { source: 'platform backlog', ...(spec ? { version: spec.version } : {}), data: { workItemIds: ids } });
 }
 function acceptanceCriteria(c: Ctx): Partial_ {
   const spec = c.latest.spec ?? c.latest.prd;
   if (!spec) return absent(c, 2, 'no specification was recorded');
   const acs = objs(spec.data.acceptance);
   if (!acs.length) return passed(c, 2) ? { state: 'missing', reason: `the spec (v${spec.version}) has no acceptance criteria`, ...meta(spec) } : { state: 'pending', reason: 'the spec has no acceptance criteria yet', ...meta(spec) };
-  return ready(`# Acceptance Criteria\n\n${acMarkdown(acs)}`, { ...meta(spec), data: acs });
+  return ready(`# Acceptance Criteria\n\nThe conditions "${mdText(c.wi.title)}" must meet to be accepted, each written as Given / When / Then.\n\n${acMarkdown(acs)}`, { ...meta(spec), data: acs });
 }
 
 // ------------------------------------------------------------------ step 3

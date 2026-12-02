@@ -37,7 +37,7 @@ export const STEP8_TITLE: Readonly<Record<string, string>> = {
 export const ENGINEERING_STEPS: readonly EngineeringStep[] = [
   {
     step: 1, slug: 'requirements', title: 'Requirement Analysis', short: 'Requirements',
-    objective: 'Understand exactly what the customer wants to build.', approver: 'BA / PO',
+    objective: 'Understand exactly what the customer wants to build.', approver: 'Requester (approve or request changes)',
     workflow: [
       human('Receive customer inputs (documents, PDFs, meeting notes, emails).'),
       ai('Requirement Agent analyzes the business requirements.'),
@@ -45,89 +45,88 @@ export const ENGINEERING_STEPS: readonly EngineeringStep[] = [
       ai('Generate clarification questions for the BA/PO.'),
       human('BA/PO reviews and confirms the answers.'),
       ai('Standardize and structure the requirements.'),
+      human('The requester approves the requirements or asks for changes; the agents revise until approved.'),
     ],
     deliverables: catalog(1),
     tools: [{ href: '/request', label: 'New request' }, { href: '/backlog', label: 'Requirement sources & backlog' }, { href: '/inbox', label: 'Clarification questions' }],
   },
   {
     step: 2, slug: 'planning', title: 'Product Planning & Specification', short: 'Planning & Spec',
-    objective: 'Transform requirements into actionable development tasks.', approver: 'PO',
+    objective: 'Transform requirements into actionable development tasks.', approver: 'Requester (approve or request changes)',
     workflow: [
       ai('Analyze the functional requirements.'),
       ai('Break requirements down into Epics, Epics into Features.'),
       ai('Generate User Stories and Acceptance Criteria.'),
       ai('Identify dependencies and priorities.'),
-      human('PO reviews and approves the specification.'),
+      human('The requester approves the PRD, backlog and acceptance criteria or asks for changes; the agents revise until approved.'),
     ],
     deliverables: catalog(2),
     tools: [{ href: '/backlog', label: 'Product backlog' }, { href: '/work', label: 'Work items' }, { href: '/inbox', label: 'Spec approvals' }],
   },
   {
     step: 3, slug: 'architecture', title: 'System Architecture & Design', short: 'Architecture',
-    objective: 'Define how the system will be designed and implemented.', approver: 'Architect / Tech Lead',
+    objective: 'Define how the system will be designed and implemented.', approver: 'Requester (approve or request changes)',
     workflow: [
       ai('Architecture Agent analyzes the PRD.'),
       ai('Propose the system architecture.'),
       ai('Design the database / ERD and define the API specifications.'),
       ai('Define the backend / frontend structure and the security architecture.'),
       ai('Generate the Technical Design Document.'),
-      human('Architect / Tech Lead reviews and approves the design.'),
+      human('The requester approves each design (contract, data model, security) or asks for changes; development waits for it.'),
     ],
     deliverables: catalog(3),
     tools: [{ href: '/architecture', label: 'Architecture documents & ADRs' }, { href: '/inbox', label: 'Plan approvals' }],
   },
   {
     step: 4, slug: 'uiux', title: 'UI/UX Design', short: 'UI/UX Design',
-    objective: 'Transform requirements and system designs into actual user interfaces.', approver: 'Designer / PO',
+    objective: 'Transform requirements and system designs into actual user interfaces.', approver: 'Requester (approve or request changes)',
     workflow: [
       ai('Analyze the user stories and identify the user journeys.'),
       ai('Create the information architecture.'),
       ai('Generate wireframes, then UI designs.'),
       ai('Build interactive prototypes.'),
       ai('Validate consistency with the design system.'),
-      human('Designer / PO reviews and approves the designs.'),
+      human('The requester approves the UI/UX design or asks for changes; development waits for it.'),
     ],
     deliverables: catalog(4),
     tools: [{ href: '/work', label: 'Work items (design records)' }],
   },
   {
     step: 5, slug: 'development', title: 'Development & Implementation', short: 'Development',
-    objective: 'Transform designs and technical specifications into source code.', approver: 'Developer / Tech Lead',
+    objective: 'Transform designs and technical specifications into source code.', approver: 'Requester (approve or request changes)',
     workflow: [
       ai('Coding Agent reads the PRD and the Technical Design Document.'),
       ai('Generate the implementation plan; split it into small coding units.'),
       ai('Generate frontend and backend code, database migrations, APIs and integrations.'),
       sys('Run static analysis and linting.'),
       ai('Perform the AI code review.'),
-      human('Developer / Tech Lead reviews and approves the pull request.'),
+      human('The requester approves the implementation or asks for changes; the agents rework it until approved.'),
     ],
     deliverables: catalog(5),
     tools: [{ href: '/reviews', label: 'Code & Reviews' }, { href: '/harness', label: 'Agent runs (harness)' }],
   },
   {
     step: 6, slug: 'testing', title: 'Testing & Quality Assurance', short: 'Testing & QA',
-    objective: 'Ensure the software works correctly, reliably and consistently.', approver: 'QA',
+    objective: 'Ensure the software works correctly, reliably and consistently.', approver: 'Requester (approve or request changes)',
     workflow: [
       ai('Analyze the acceptance criteria.'),
       ai('Generate test scenarios, test cases and unit tests.'),
       sys('Run integration, end-to-end and security tests.'),
       ai('Analyze failures and identify root causes; propose or implement fixes.'),
       sys('Run regression tests.'),
-      human('QA signs off.'),
+      human('The requester signs off QA or asks for changes; the work is fixed and re-tested until approved.'),
     ],
     deliverables: catalog(6),
     tools: [{ href: '/testing', label: 'Testing & QA' }],
   },
   {
     step: 7, slug: 'release', title: 'Deployment & Release', short: 'Deployment',
-    objective: 'Deploy the software to the production environment.', approver: 'Release approver',
+    objective: 'Deploy the software to the production environment.', approver: 'Requester (approve or request changes; SE4 needs a second approver)',
     workflow: [
-      sys('Merge the code into the approved branch; the CI pipeline builds it.'),
-      sys('Execute automated tests, security and dependency scanning.'),
-      sys('Build Docker images and deploy to staging.'),
-      sys('Run smoke tests.'),
-      human('Approve the production deployment.'),
-      sys('Deploy to production; roll back if issues are detected.'),
+      human('The requester approves the release or asks for changes; the work is reworked and re-tested until approved.'),
+      sys('Merge the approved change; the project CI (where configured) builds and tests it.'),
+      human('Assemble a release in Deployments and deploy it to an environment.'),
+      sys('Verify the release (release gates G5 / G6); roll back if verification fails.'),
     ],
     deliverables: catalog(7),
     tools: [{ href: '/deployments', label: 'Releases & deployments' }, { href: '/deployments/environments', label: 'Environments' }],
@@ -158,7 +157,8 @@ const CURRENT: Readonly<Record<string, readonly number[]>> = {
   intake: [1], discovery: [1], clarifying: [1], specified: [2], planned: [3, 4], in_progress: [5], verifying: [6],
   awaiting_approval: [7], releasing: [7], done: [8], rolled_back: [7],
 };
-/** A person is the next actor at this status (answer questions, approve the release). */
+/** A person is the next actor at this status (answer questions, approve the release). Stage approvals at other
+ * statuses come from open Inbox items (StepFacts.waiting). */
 const WAITING = new Set(['clarifying', 'awaiting_approval']);
 
 export type StepState = 'done' | 'current' | 'waiting' | 'pending' | 'stopped';
@@ -169,6 +169,30 @@ export function stepState(status: string, step: number): StepState {
   if (!cur) return 'pending';
   if (cur.includes(step)) return status === 'rolled_back' ? 'stopped' : WAITING.has(status) ? 'waiting' : 'current';
   return step < Math.min(...cur) ? 'done' : 'pending';
+}
+
+/**
+ * What the platform knows of a work item, when loaded: its per-step state from the deliverables view (design steps 3–4
+ * run while the item is `in_progress`, so its status alone cannot tell them from development) and whether a person
+ * has an open Inbox item on it (spec / plan / design / release approval, question, escalation).
+ */
+export interface StepFacts { steps?: ReadonlyMap<number, { state: string }> | undefined; waiting?: boolean | undefined }
+
+/**
+ * A step's state for one work item: the platform's step state when known (steps 1–7), else the status mapping; an
+ * open Inbox item turns the step being worked on into "waiting on a person".
+ */
+export function resolveStepState(status: string, step: number, f: StepFacts = {}): StepState {
+  const base = stepState(status, step);
+  if (base === 'stopped' || step === 8) return base;
+  const p = f.steps?.get(step)?.state;
+  const st: StepState = p === 'done' ? 'done' : p === 'in_progress' ? 'current' : p === 'pending' ? 'pending' : p === 'blocked' ? 'stopped' : base;
+  const personNext = f.waiting || WAITING.has(status);
+  if (st === 'waiting' && !personNext) return 'current';
+  if (st !== 'current' || !personNext) return st;
+  // the person blocks the earliest step in progress (e.g. a design approval holds step 3, not development after it)
+  const first = f.steps ? Math.min(...[...f.steps].filter(([, v]) => v.state === 'in_progress').map(([k]) => k)) : step;
+  return step === first || !Number.isFinite(first) ? 'waiting' : 'current';
 }
 
 /** Steps a work item is in now (empty for rejected / cancelled). */

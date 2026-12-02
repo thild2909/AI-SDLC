@@ -108,6 +108,9 @@ func approvalSummary(action string, se string, pkg map[string]any) string {
 		if n := count(pkg, "gaps"); n > 0 {
 			s += " " + plural(n, "open gap is", "open gaps are") + " listed in the details."
 		}
+	case "development_review":
+		s = "Review the implementation (source code, migrations, APIs, pull request and code review) before testing starts." +
+			" Approving moves the work to Testing & QA; requesting changes sends your feedback to the developers, who revise it and ask you again."
 	case "qa_signoff":
 		s = "Sign off the QA results before the release step. Approving accepts the test results; rejecting sends the work back."
 	case "project.prd":
@@ -123,6 +126,12 @@ func approvalSummary(action string, se string, pkg map[string]any) string {
 	}
 	if r := str(pkg, "reason"); r != "" {
 		s += " Reason: " + clip(r, 300)
+	}
+	if st, ok := pkg["stage"].(int); ok && st > 0 { // wil-stage-gates: the requester approves every SDLC stage
+		s = fmt.Sprintf("Stage %d of 7 · %s: %s", st, str(pkg, "stage_title"), s)
+		if kind != "development_review" {
+			s += " To ask for changes, reject with what should change: the agents revise this stage and ask you again."
+		}
 	}
 	return s
 }

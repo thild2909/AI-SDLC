@@ -222,11 +222,12 @@ describe('autopilot: approvals', () => {
     const mine = await w.inbox.requestApproval(w.tenantId, { ...w.common, requestedBy: 'user:ann', package: pkg(`spec:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T3' } }) });
     const r = await w.decider.sweep(w.tenantId);
     expect(r[0]).toMatchObject({ itemId: mine.item.itemId, outcome: 'skipped' });
-    expect(r[0]!.reason).toMatch(/segregation of duties/);
+    expect(r[0]!.reason).toMatch(/stage gate/);
     await expect(w.inbox.decideApproval(w.tenantId, mine.approval.approvalId, { approver: mintAutopilotPrincipal('user:ann'), decision: 'approved', rationale: 'x', packageHash: mine.approval.packageHash }))
+      .rejects.toMatchObject({ reason: 'NOT_HUMAN' });
+    // the submitter themself at T3: segregation of duties still applies
+    await expect(w.inbox.decideApproval(w.tenantId, mine.approval.approvalId, { approver: { id: 'ann', kind: 'human', roles: ['approver'] }, decision: 'approved', rationale: 'x', packageHash: mine.approval.packageHash }))
       .rejects.toMatchObject({ reason: 'SELF_APPROVAL' });
-    const other = await w.inbox.requestApproval(w.tenantId, { ...w.common, requestedBy: 'user:carl', package: pkg(`plan:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T3' } }) });
-    expect((await w.decider.sweep(w.tenantId)).find((x) => x.itemId === other.item.itemId)).toMatchObject({ outcome: 'decided' });
   });
   it('budget.extend is approved at most N times per task, and harness tool approvals send no orchestrator signal', async () => {
     const w = await world({ maxBudgetExtensions: 1 });

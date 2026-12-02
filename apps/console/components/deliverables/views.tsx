@@ -12,6 +12,7 @@ import {
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Markdown } from '@/components/markdown';
 import { sectionsOf } from '@/lib/deliverable-export';
+import { ResizeHandle, usePanelWidth } from '@/components/resize-handle';
 
 // ====================================================================== document
 export function DocumentView({ markdown, title, meta, outlineOpen }: { markdown: string; title: string; meta?: string | undefined; outlineOpen: boolean }) {
@@ -396,11 +397,12 @@ const STATUS_MARK: Record<string, { t: string; c: string }> = { added: { t: 'A',
 
 export function CodeView({ files, summary }: { files: CodeFile[]; summary?: string | undefined }) {
   const [sel, setSel] = useState(0);
+  const [listW, setListW, resetListW] = usePanelWidth('msn.deliverables.fileListWidth', 256, 180, 560);
   const f = files[Math.min(sel, files.length - 1)];
   if (!files.length) return <div className="p-6"><p className="muted text-sm">{summary ?? 'No files.'}</p></div>;
   return (
     <div className="flex h-full min-h-0">
-      <nav aria-label="Files" className="scroll-thin w-64 shrink-0 overflow-y-auto border-r border-line py-2 font-mono text-[12px] dark:border-line-dark">
+      <nav aria-label="Files" style={{ width: listW }} className="scroll-thin max-w-[60%] shrink-0 overflow-y-auto py-2 font-mono text-[12px]">
         {summary ? <p className="muted mb-2 px-3 font-sans text-xs">{summary}</p> : null}
         <ul>
           {files.map((x, i) => (
@@ -414,6 +416,7 @@ export function CodeView({ files, summary }: { files: CodeFile[]; summary?: stri
           ))}
         </ul>
       </nav>
+      <ResizeHandle value={listW} onChange={setListW} onReset={resetListW} min={180} max={560} label="Resize file list" />
       <div className="scroll-thin min-w-0 flex-1 overflow-auto">
         {f ? (
           <>

@@ -15,8 +15,14 @@ describe('self-approval policy', () => {
     expect(selfApprovalMessage('spec:wi_1', 'T3')).toMatch(/segregation of duties from T3/);
   });
   it('never relaxes the rule for anything else the requester asked for', () => {
-    for (const a of ['release:r1', 'architecture:doc', 'budget:task', 'shell.exec', 'routing:change']) expect(requesterMayApprove(a, 'T0')).toBe(false);
-    expect(selfApprovalMessage('release:r1', 'T1')).toBe('the requester cannot approve their own request');
+    for (const a of ['architecture:doc', 'budget:task', 'shell.exec', 'routing:change', 'deploy:r1:prod']) expect(requesterMayApprove(a, 'T0')).toBe(false);
+    expect(selfApprovalMessage('deploy:r1:prod', 'T1')).toBe('the requester cannot approve their own request');
+  });
+  it('SDLC stage gates are the requester review below the segregation tier', () => {
+    for (const a of ['release:wi', 'design_review:t', 'development_review:wi', 'qa_signoff:wi']) {
+      expect(requesterMayApprove(a, 'T2')).toBe(true);
+      expect(requesterMayApprove(a, 'T3')).toBe(false);
+    }
   });
   it('is configurable: a different tier or off', () => {
     expect(requesterMayApprove('spec:x', 'T2', parseSelfApprovalPolicy('T2'))).toBe(false);

@@ -32,7 +32,7 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
   return (
     <section aria-labelledby="h-sessions">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3 border-b border-line pb-2 dark:border-line-dark">
-        <h2 id="h-sessions" className="text-lg font-semibold">Agent sessions</h2>
+        <h2 id="h-sessions" className="text-title-sm font-semibold">Agent sessions</h2>
         <span className="text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite">{err ? <span className="text-red-700 dark:text-red-400">Refresh failed: {err.message}</span> : q.isFetching ? 'Refreshing…' : 'Updates every 5 seconds'}</span>
       </div>
 
@@ -61,9 +61,9 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
         </p>
       ) : (
         <div className="-mx-4 overflow-x-auto px-4" role="region" aria-label="Agent sessions" tabIndex={0}>
-          <table className="w-full min-w-[820px] border-collapse text-sm">
+          <table className="w-full min-w-[820px] table-fixed border-collapse text-label">
             <caption className="sr-only">Agent sessions</caption>
-            <colgroup><col /><col className="w-40" /><col className="w-44" /><col className="w-16" /><col className="w-32" /><col className="w-24" /></colgroup>
+            <colgroup><col /><col className="w-36" /><col className="w-44" /><col className="w-14" /><col className="w-32" /><col className="w-24" /></colgroup>
             <thead>
               <tr className="border-b border-line text-left text-xs text-zinc-500 dark:border-line-dark dark:text-zinc-400">
                 <th scope="col" className="py-2 pr-4 font-medium">Goal</th>
@@ -78,15 +78,16 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
               const st = sessionStateText(s.state);
               const share = spendShare(s.spent, s.limit);
               return (
-                <tr key={s.sessionId} className="group border-b border-zinc-100 align-top last:border-0 dark:border-zinc-800">
-                  <td className="py-3.5 pr-4">
-                    <Link href={`/harness/sessions/${encodeURIComponent(s.sessionId)}`} className="line-clamp-2 font-medium text-ink no-underline group-hover:underline dark:text-zinc-100" title={s.sessionId}>{s.goal || `Task ${s.taskId}`}</Link>
-                    <p className="muted mt-0.5 text-[13px]">{s.agentRole ? `${s.agentRole} agent` : 'Agent'} on {s.adapter}{/^T[2-4]$/.test(s.riskTier) ? <span className="text-amber-700 dark:text-amber-400">, risk {s.riskTier}</span> : null}</p>
+                <tr key={s.sessionId} className="group border-b border-zinc-100 align-top transition-colors last:border-0 hover:bg-hover/60 dark:border-zinc-800 dark:hover:bg-hover-dark/60">
+                  <td className="py-2.5 pr-4">
+                    {/* goals are often a whole task brief: one line here, the full text on hover and in the session */}
+                    <Link href={`/harness/sessions/${encodeURIComponent(s.sessionId)}`} className="block truncate font-medium text-ink no-underline group-hover:underline dark:text-zinc-100" title={s.goal || s.sessionId}>{goalLine(s.goal) || `Task ${s.taskId}`}</Link>
+                    <p className="mt-0.5 truncate text-caption text-zinc-500 dark:text-zinc-400">{s.agentRole ? `${s.agentRole} agent` : 'Agent'} on {s.adapter}{/^T[2-4]$/.test(s.riskTier) ? <span className="text-amber-700 dark:text-amber-400"> · risk {s.riskTier}</span> : null}</p>
                   </td>
-                  <td className={`py-3.5 pr-4 ${TONE_TEXT[st.tone]}`}>{st.label}{s.live ? <span className="sr-only"> (running now)</span> : null}</td>
-                  <td className="py-3.5 pr-4"><LoopTrack phase={s.loopPhase} live={s.live} /></td>
-                  <td className="py-3.5 pr-4 text-right tabular-nums">{s.turn}{s.repairLoops ? <span className="block text-xs text-amber-700 dark:text-amber-400">{s.repairLoops} repair{s.repairLoops === 1 ? '' : 's'}</span> : null}</td>
-                  <td className="py-3.5 pr-4">
+                  <td className={`py-2.5 pr-4 ${TONE_TEXT[st.tone]}`}>{st.label}{s.live ? <span className="sr-only"> (running now)</span> : null}</td>
+                  <td className="py-2.5 pr-4"><LoopTrack phase={s.loopPhase} live={s.live} /></td>
+                  <td className="py-2.5 pr-4 text-right tabular-nums">{s.turn}{s.repairLoops ? <span className="block text-xs text-amber-700 dark:text-amber-400">{s.repairLoops} repair{s.repairLoops === 1 ? '' : 's'}</span> : null}</td>
+                  <td className="py-2.5 pr-4">
                     {s.spent ? <p className="tabular-nums">{formatDim('usd', s.spent.usd)} <span className="muted text-xs">{formatDim('tokens', s.spent.tokens)} tok</span></p> : <span className="muted">-</span>}
                     {share ? (
                       <span className="mt-1 block h-1 w-24 overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800" title={`${share.pct}% of the ${share.dim === 'usd' ? 'cost' : 'token'} limit`}>
@@ -94,7 +95,7 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
                       </span>
                     ) : null}
                   </td>
-                  <td className="py-3.5 text-right whitespace-nowrap text-zinc-500 dark:text-zinc-400"><time dateTime={s.createdAt} title={formatDateTime(s.createdAt)}>{formatRelative(s.createdAt)}</time></td>
+                  <td className="py-2.5 text-right whitespace-nowrap text-zinc-500 dark:text-zinc-400"><time dateTime={s.createdAt} title={formatDateTime(s.createdAt)}>{formatRelative(s.createdAt)}</time></td>
                 </tr>
               );
             })}</tbody>
@@ -107,4 +108,10 @@ export function SessionsTable({ initial, initialFilter }: { initial: HarnessSess
       </div>
     </section>
   );
+}
+
+/** First meaningful line of a goal, without markdown markers (headings, bullets, emphasis). */
+function goalLine(goal: string | null | undefined): string {
+  const line = (goal ?? '').split('\n').map((l) => l.replace(/^\s*(#{1,6}\s+|[-*+]\s+|\d+[.)]\s+|>\s*)/, '').replace(/[*_`]+/g, '').trim()).find(Boolean) ?? '';
+  return line.length > 160 ? `${line.slice(0, 157)}…` : line;
 }

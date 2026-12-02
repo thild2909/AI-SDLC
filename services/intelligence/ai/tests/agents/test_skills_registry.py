@@ -227,7 +227,7 @@ def test_http_skill_admin_flow(client: Any) -> None:
     r = client.put("/v1/agents/roles/qa/skills", json={"skills": ["test-design", "api-versioning"],
                                                        "expectedVersion": 0}, headers=_h("lead"))
     assert r.status_code == 200 and r.json()["skills"] == ["test-design", "api-versioning"]
-    assert r.json()["removed"] == ["boundary-analysis", "flaky-test-triage"]
+    assert r.json()["removed"] == ["boundary-analysis", "flaky-test-triage", "humanizer"]
     assert client.put("/v1/agents/roles/qa/skills", json={"skills": ["nope"]}, headers=_h("lead")).status_code == 400
     assert client.put("/v1/agents/roles/orchestrator/skills", json={"skills": []}, headers=_h("lead")).status_code == 404
     roles = client.get("/v1/agents/roles", headers=_h("dev")).json()["items"]

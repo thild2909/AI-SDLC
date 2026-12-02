@@ -57,4 +57,4 @@ def test_missing_behaviour_layer_is_derived_from_acceptance_criteria() -> None:
         {"statement": "Reject non-positive amounts", "given": "an account", "when": "a transaction with amount <= 0 is posted",
          "then": "respond 400 with an error message", "verification_methods": ["api_test"]}]}
     s = normalize_draft(raw, RiskTier.T2)
-    assert [b.ears for b in s.behaviours] == ["WHEN a transaction with amount <= 0 is posted THE SYSTEM SHALL respond 400 with an error message"]
+    assert [b.ears for b in s.behaviours] == ["When a transaction with amount <= 0 is posted, respond 400 with an error message."]

@@ -199,12 +199,37 @@ def classify_evidence(statement: str) -> EvidenceKind | None:
 
 
 def probe_for(statement: str, kind: EvidenceKind) -> str:
-    """A Mom Test question: about specific past behaviour, never 'would you use it?'."""
+    """A short, plain question that lets the requester confirm or correct an unvalidated assumption, quoting the
+    statement itself (never a bag of keywords or 'would you use it?')."""
     if kind in VALIDATED_KINDS:
         return ""
-    topic = " ".join(sorted(tokens(statement))[:4]) or "this"
-    return (f"When did this last happen? Walk through the last real case ({topic}): what did people do, what did it "
-            "cost, and what have they already tried or paid to solve it?")
+    st = _clean(statement).rstrip(".!?;: ")
+    return f"Please confirm: {st}. Is this still true, and is anything missing?"
+
+
+#: the request states a decision as settled: such statements are not assumptions to question
+_FIXED = re.compile(r"\b(?:(?:is|are|was|were)\s+(?:now\s+)?final|final\s+decisions?|decisions?\s+(?:is|are)\s+final|"
+                    r"(?:do\s+not|don'?t|never)\s+re-?open|not\s+up\s+for\s+(?:debate|discussion)|non[- ]negotiable|"
+                    r"already\s+(?:decided|agreed|approved)|no\s+(?:further\s+|more\s+)?clarifications?\s+(?:is\s+|are\s+)?"
+                    r"(?:needed|required|necessary))\b", re.IGNORECASE)
+FIXED_DECISION = "requester (stated as a fixed decision)"
+
+
+def _fixed(statement: str, request: str) -> bool:
+    """A statement the requester declared final ("final", "do not reopen"), or any request statement when the request
+    says no clarification is needed / its decisions are final."""
+    if _FIXED.search(statement):
+        return True
+    if not request or not _FIXED.search(request):
+        return False
+    st, req = tokens(statement), tokens(request)
+    return bool(st) and len(st & req) / len(st) >= 0.8
+
+
+def _settle(a: Assumption, request: str) -> Assumption:
+    if a.open and _fixed(a.statement, request):
+        return a.model_copy(update={"risk_accepted_by": FIXED_DECISION, "probe": ""})
+    return a
 
 
 def _stakeholder_role(actor: str) -> StakeholderRole:
@@ -299,8 +324,8 @@ def rule_brief(request: str, answered: Sequence[QA] = ()) -> DiscoveryBrief:
         st = _clean(s)
         if len(st) < 5 or any(a.statement == st for a in assumptions):
             continue
-        assumptions.append(_reconcile(Assumption(id=f"ASM-{len(assumptions) + 1}", statement=st, evidence=kind,
-                                                 probe=probe_for(st, kind)), answered))
+        assumptions.append(_settle(_reconcile(Assumption(id=f"ASM-{len(assumptions) + 1}", statement=st, evidence=kind,
+                                                         probe=probe_for(st, kind)), answered), request))
     return DiscoveryBrief(
         problem=problem, jobs=jobs, stakeholders=stakeholders,
         current_workflow=_uniq([s for s in sents if _WORKFLOW.search(s)]), data_sources=data_sources,
@@ -382,9 +407,11 @@ def assess(brief: DiscoveryBrief, tier: RiskTier, request: str = "", answered: S
 
 
 # ====================================================================== model output → brief (code re-validates)
-def merge_model_brief(rule: DiscoveryBrief, raw: dict[str, object], answered: Sequence[QA] = ()) -> DiscoveryBrief:
+def merge_model_brief(rule: DiscoveryBrief, raw: dict[str, object], answered: Sequence[QA] = (),
+                      request: str = "") -> DiscoveryBrief:
     """Blend a model extraction into the rule brief. The model may ADD content; code re-classifies every assumption's
-    evidence (a model calling an opinion 'validated' is ignored) and re-numbers ids."""
+    evidence (a model calling an opinion 'validated' is ignored) and re-numbers ids. Assumptions the request states as
+    fixed decisions are settled, never questioned."""
     def strs(key: str) -> list[str]:
         v = raw.get(key)
         return [str(x) for x in v] if isinstance(v, list) else []
@@ -411,8 +438,8 @@ def merge_model_brief(rule: DiscoveryBrief, raw: dict[str, object], answered: Se
         if len(st) < 5 or any(a.statement.lower() == st.lower() for a in assumptions):
             continue
         kind = classify_evidence(st) or EvidenceKind.OPINION  # an unevidenced assumption is an opinion
-        assumptions.append(_reconcile(Assumption(id=f"ASM-{len(assumptions) + 1}", statement=st, evidence=kind,
-                                                 probe=probe_for(st, kind)), answered))
+        assumptions.append(_settle(_reconcile(Assumption(id=f"ASM-{len(assumptions) + 1}", statement=st, evidence=kind,
+                                                         probe=probe_for(st, kind)), answered), request))
     return DiscoveryBrief(
         problem=rule.problem or _clean(str(raw.get("problem") or "")), jobs=jobs, stakeholders=stakeholders,
         current_workflow=_uniq([*rule.current_workflow, *strs("current_workflow")]),
@@ -423,26 +450,34 @@ def merge_model_brief(rule: DiscoveryBrief, raw: dict[str, object], answered: Se
 
 
 # ====================================================================== spec integration
-DISCOVERY_OQ_PREFIX = "[discovery]"
+#: open-question text for an unvalidated assumption (the statement is quoted so an answer can be matched back to it)
+ASSUMPTION_QUESTION = "Confirm the assumption: {statement}"
+#: constraint label for a success metric; derive_requirements strips it and files the metric as a business requirement
+SUCCESS_METRIC_PREFIX = "Success metric:"
+
+
+def gap_question(g: DiscoveryGap) -> str:
+    return f"{g.question} Why it matters: {g.why}."
+
+
+def assumption_question(a: Assumption) -> str:
+    return ASSUMPTION_QUESTION.format(statement=a.statement.rstrip(".!?;: "))
 
 
 def apply_discovery(spec: SpecDraft, result: DiscoveryResult) -> SpecDraft:
     """Carry discovery into the spec: gaps + unvalidated assumptions → open questions (blocking from T3), WON'T-have
-    scope → non-goals, success metrics → constraints. Idempotent (re-applying does not duplicate)."""
+    scope → non-goals, success metrics → constraints. Question texts are plain prose for the requester (no tags or
+    evidence labels). Idempotent (re-applying does not duplicate)."""
     blocking = at_least(result.tier, RiskTier.T3)
     have = {q.text for q in spec.open_questions}
     extra: list[OpenQuestion] = []
-    for g in result.gaps:
-        text = f"{DISCOVERY_OQ_PREFIX} {g.question} ({g.why})"
+    for text in [*(gap_question(g) for g in result.gaps), *(assumption_question(a) for a in result.brief.unvalidated())]:
         if text not in have:
-            extra.append(OpenQuestion(id="OQ-0", text=text, owner="product", blocking=blocking))
-    for a in result.brief.unvalidated():
-        text = f"{DISCOVERY_OQ_PREFIX} Validate assumption ({a.evidence.value}): \"{a.statement}\" — {a.probe}"
-        if text not in have:
+            have.add(text)
             extra.append(OpenQuestion(id="OQ-0", text=text, owner="product", blocking=blocking))
     merged = [*spec.open_questions, *extra]
     oqs = [q.model_copy(update={"id": f"OQ-{i}"}) for i, q in enumerate(merged, start=1)]
     non_goals = _uniq([*spec.non_goals, *result.brief.scope.wont], limit=50)
-    metrics = [f"Success metric: {m}" for m in result.brief.success_metrics]
+    metrics = [f"{SUCCESS_METRIC_PREFIX} {m}" for m in result.brief.success_metrics]
     constraints = list(dict.fromkeys([*spec.constraints, *metrics]))
     return spec.model_copy(update={"open_questions": oqs, "non_goals": non_goals, "constraints": constraints})

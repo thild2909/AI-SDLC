@@ -32,6 +32,7 @@
   "skills": [
     "threat-modeling",
     "sast-triage",
-    "dependency-audit"
+    "dependency-audit",
+    "humanizer"
   ]
 }

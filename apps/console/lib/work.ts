@@ -117,3 +117,38 @@ export function projectActivity(items: ReadonlyArray<{ projectId: string; status
   }
   return out;
 }
+
+// ---------------------------------------------------------------- who holds each stage (board columns, activity feed)
+/** Owner of a lifecycle stage: the agent role that works it, a person (human gates), or nobody (finished / closed). */
+export type StageOwner = { kind: 'agent'; role: string; label: string } | { kind: 'person'; label: string } | { kind: 'none'; label: string };
+export const STAGE_OWNER: Record<WorkStatus, StageOwner> = {
+  intake: { kind: 'agent', role: 'product', label: 'Product Agent' },
+  discovery: { kind: 'agent', role: 'ba', label: 'Business Analyst Agent' },
+  clarifying: { kind: 'person', label: 'You' },
+  specified: { kind: 'agent', role: 'planner', label: 'Planner Agent' },
+  planned: { kind: 'agent', role: 'supervisor', label: 'Team Supervisor' },
+  in_progress: { kind: 'agent', role: 'developer', label: 'Developer Agent' },
+  verifying: { kind: 'agent', role: 'verifier', label: 'Verifier Agent' },
+  awaiting_approval: { kind: 'person', label: 'Approver' },
+  releasing: { kind: 'agent', role: 'release', label: 'Release Agent' },
+  done: { kind: 'none', label: 'Shipped' },
+  rolled_back: { kind: 'none', label: 'Rolled back' },
+  rejected: { kind: 'none', label: 'Rejected' },
+  cancelled: { kind: 'none', label: 'Cancelled' },
+};
+export const stageOwner = (status: string): StageOwner => (STAGE_OWNER as Record<string, StageOwner>)[status] ?? { kind: 'none', label: status };
+/** An agent holds the item right now (it moves without anyone acting). */
+export const agentsWorking = (status: string) => stageOwner(status).kind === 'agent';
+
+/** Display name of an event actor (`user:alice`, `agent:developer`, `service:orchestrator`, `system:gates`, …). */
+export function actorLabel(actor: string | null | undefined, roleLabels: Record<string, string> = {}): { label: string; kind: 'person' | 'agent' | 'system' } {
+  const a = actor ?? '';
+  const i = a.indexOf(':');
+  const kind = i < 0 ? '' : a.slice(0, i);
+  const rest = i < 0 ? a : a.slice(i + 1);
+  if (kind === 'user' || kind === 'human') return { label: rest || 'Someone', kind: 'person' };
+  if (kind === 'agent') return { label: roleLabels[rest] ?? `${rest.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())} Agent`, kind: 'agent' };
+  if (kind.startsWith('autopilot')) return { label: 'Autopilot', kind: 'system' };
+  const name = rest.replace(/[-_]/g, ' ').replace(/^./, (c) => c.toUpperCase()) || 'Platform';
+  return { label: name, kind: 'system' };
+}

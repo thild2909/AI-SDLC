@@ -77,16 +77,20 @@ function shift(d: string, n: number) {
 
 export function BarList({ rows, format, label }: { rows: { label: string; value: number; share: number }[]; format?: (v: number) => string; label: string }) {
   return (
-    <ul className="space-y-1.5" aria-label={label}>
-      {rows.map((r) => (
-        <li key={r.label} className="grid grid-cols-[minmax(7rem,12rem)_1fr_3rem] items-center gap-2 text-sm">
-          <span className="truncate" title={r.label}>{r.label}</span>
-          <span aria-hidden="true" className="h-2.5 rounded bg-zinc-200 dark:bg-bubble-dark">
-            <span className="block h-2.5 rounded bg-indigo-600 dark:bg-indigo-400" style={{ width: `${Math.round(r.share * 100)}%` }} />
-          </span>
-          <span className="text-right tabular-nums">{format ? format(r.value) : r.value}</span>
-        </li>
-      ))}
+    <ul className="space-y-0.5" aria-label={label}>
+      {rows.map((r) => {
+        const w = r.share > 0 ? Math.max(1.5, Math.min(100, r.share * 100)) : 0; // a sliver stays visible for small values
+        return (
+          <li key={r.label} className="grid grid-cols-[minmax(6rem,11rem)_minmax(0,1fr)_3.5rem] items-center gap-3 rounded-md px-1.5 py-1 text-label transition-colors hover:bg-hover dark:hover:bg-hover-dark"
+            title={`${r.label}: ${format ? format(r.value) : r.value} (${Math.round(r.share * 100)}%)`}>
+            <span className="truncate text-zinc-700 dark:text-zinc-200">{r.label}</span>
+            <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-zinc-100 dark:bg-white/[0.08]">
+              <span className="block h-full rounded-full bg-brand-600 dark:bg-brand-400" style={{ width: `${w}%` }} />
+            </span>
+            <span className="text-right font-medium tabular-nums text-ink dark:text-zinc-100">{format ? format(r.value) : r.value}</span>
+          </li>
+        );
+      })}
     </ul>
   );
 }

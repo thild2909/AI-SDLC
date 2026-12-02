@@ -214,6 +214,7 @@ func (s *lifecycle) listen(root workflow.Context) {
 
 func (s *lifecycle) run(ctx workflow.Context) error {
 	in := s.in
+	s.stageV = workflow.GetVersion(ctx, changeStageGates, workflow.DefaultVersion, versionStageGates)
 	if s.version >= versionBaseline {
 		s.emit(ctx, "work_item.orchestration_started", map[string]any{"workflow_version": int(s.version)})
 	}
@@ -288,16 +289,45 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 		}
 		return nil
 	}
-	if err := execute(); err != nil {
+	// build = execution + the stage-5 development review (wil-stage-gates): a change request re-plans with the
+	// requester's feedback and builds again until the requester approves.
+	build := func() error {
+		for {
+			if err := execute(); err != nil {
+				return err
+			}
+			rp, err := s.developmentReview(ctx)
+			if err != nil || rp == nil {
+				return err
+			}
+			if err := s.replan(ctx, rp); err != nil {
+				return err
+			}
+		}
+	}
+	if err := build(); err != nil {
 		return err
 	}
 
-	// ---- Verification (QA sign-off GQ, wil-qa-signoff) → release approval.
-	if err := s.verify(ctx, execute); err != nil {
-		return err
-	}
-	if err := s.releaseApproval(ctx); err != nil {
-		return err
+	// ---- Verification (QA sign-off GQ, wil-qa-signoff) → release approval (a change request at stage 7 re-plans,
+	// re-builds and re-tests before the requester is asked again).
+	for {
+		if err := s.verify(ctx, build); err != nil {
+			return err
+		}
+		rp, err := s.releaseApproval(ctx)
+		if err != nil {
+			return err
+		}
+		if rp == nil {
+			break
+		}
+		if err := s.replan(ctx, rp); err != nil {
+			return err
+		}
+		if err := build(); err != nil {
+			return err
+		}
 	}
 	if workflow.GetVersion(ctx, changeMergeResult, workflow.DefaultVersion, versionMergeResult) >= versionMergeResult {
 		if err := s.mergeResult(ctx); err != nil {
@@ -395,7 +425,7 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 			s.gapQs = append(s.gapQs, blocking...)
 			continue
 		}
-		if !prof.HumanSpecApproval {
+		if !prof.HumanSpecApproval && !s.stageGates() {
 			s.emit(ctx, "approval.decided", map[string]any{"action": "spec", "decision": "approved", "decided_by": "rule", "reason": fmt.Sprintf("%s does not require human spec approval", s.tier)})
 			s.recordSpecDeliverable(ctx, deliverableApproved, replay, g1Passed)
 			return nil
@@ -410,7 +440,7 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		if len(spec.Requirements) > 0 { // typed BR/FR/NFR requirements (absent in specs drafted before they existed)
 			pkg["requirements"] = spec.Requirements
 		}
-		inbox, err := s.requestApproval(ctx, "spec:"+in.WorkItemID, "SE0", "", pkg)
+		inbox, err := s.requestApproval(ctx, "spec:"+in.WorkItemID, "SE0", "", s.stagePackage(1, pkg))
 		if err != nil {
 			return err
 		}
@@ -419,12 +449,19 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		if err != nil {
 			return err
 		}
-		if d := p.Decision(); d == "" || d == "approved" {
+		if d := p.Decision(); d == "approved" || (d == "" && !s.stageGates()) {
 			s.emit(ctx, "spec.approved", map[string]any{"spec_id": spec.SpecID, "spec_version": spec.Version, "by": p.Actor})
 			s.recordSpecDeliverable(ctx, deliverableApproved, replay, g1Passed)
 			return nil
 		}
 		s.emit(ctx, "spec.changes_requested", map[string]any{"spec_id": spec.SpecID, "spec_version": spec.Version, "by": p.Actor, "comment": p.Str("comment")})
+		if s.stageGates() { // the requester's change request: revise and ask again until approved
+			fb := s.changeRequest(ctx, 1, p)
+			s.answered = append(s.answered, model.QA{QuestionID: fmt.Sprintf("spec-review-%d", s.stageRound[1]), Question: "Requirements review feedback", Answer: fb})
+			s.phase = model.PhaseClarifying
+			attempt = 0
+			continue
+		}
 		if attempt >= s.opt.MaxSpecAttempts {
 			_ = s.transitionWI(ctx, "rejected", "rejected")
 			return stop(model.StatusRejected, "spec rejected by %s: %s", p.Actor, p.Str("comment"))
@@ -613,15 +650,21 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 		}
 		s.planVer++
 		s.recordPlanDeliverable(ctx, deliverableDraft) // every sealed plan, every tier (wil-deliverables)
-		if !prof.HumanPlanApproval {
+		if s.carryPlan {
+			s.emit(ctx, "approval.decided", map[string]any{"action": "plan", "decision": "approved", "decided_by": "rule", "plan_hash": plan.PlanHash, "reason": "re-plan for the requester's change request: the stage-2 approval carries over"})
+			s.recordPlanDeliverable(ctx, deliverableApproved)
+			return nil
+		}
+		if !prof.HumanPlanApproval && !s.stageGates() {
 			s.emit(ctx, "approval.decided", map[string]any{"action": "plan", "decision": "approved", "decided_by": "rule", "plan_hash": plan.PlanHash, "reason": fmt.Sprintf("%s plans are auto-approved by policy", s.tier)})
 			s.recordPlanDeliverable(ctx, deliverableApproved)
 			return nil
 		}
 		s.phase = model.PhaseAwaitPlanApproval
-		inbox, err := s.requestApproval(ctx, "plan:"+in.WorkItemID, plan.MaxSideEffect(), "", map[string]any{
+		inbox, err := s.requestApproval(ctx, "plan:"+in.WorkItemID, plan.MaxSideEffect(), "", s.stagePackage(2, map[string]any{
 			"plan_id": up.PlanID, "plan_hash": plan.PlanHash, "tasks": plan.Tasks, "consensus_required": plan.ConsensusRequired, "consensus_notes": plan.ConsensusNotes, "tier": string(s.tier),
-		})
+			"spec_version": s.spec.Version, "goal": s.spec.Goal, "acceptance": s.spec.Acceptance,
+		}))
 		if err != nil {
 			return err
 		}
@@ -630,12 +673,21 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 		if err != nil {
 			return err
 		}
-		if d := p.Decision(); d == "" || d == "approved" {
+		if d := p.Decision(); d == "approved" || (d == "" && !s.stageGates()) {
 			s.emit(ctx, "plan.approved", map[string]any{"plan_hash": plan.PlanHash, "by": p.Actor})
 			s.recordPlanDeliverable(ctx, deliverableApproved)
 			return nil
 		}
 		s.emit(ctx, "plan.changes_requested", map[string]any{"plan_hash": plan.PlanHash, "by": p.Actor, "comment": p.Str("comment")})
+		if s.stageGates() { // revise the spec (PRD / acceptance criteria) and the plan with the feedback, ask again
+			fb := s.changeRequest(ctx, 2, p)
+			if err := s.redraftSpec(ctx, fb); err != nil {
+				return err
+			}
+			s.replanNotes = append(s.replanNotes, fmt.Sprintf("stage 2 review round %d | human guidance (%s): %s", s.stageRound[2], p.Actor, fb))
+			attempt = 0
+			continue
+		}
 		if attempt >= s.opt.MaxPlanAttempts {
 			return stop(model.StatusRejected, "plan rejected by %s: %s", p.Actor, p.Str("comment"))
 		}
@@ -702,11 +754,11 @@ func (s *lifecycle) releaseNotVerified(ctx workflow.Context, rel domain.GateSumm
 	return stop(model.StatusReleasePending, "%s", reason)
 }
 
-func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
+func (s *lifecycle) releaseApproval(ctx workflow.Context) (*replanRequest, error) {
 	maxSE := s.plan.MaxSideEffect()
-	if !domain.ReleaseNeedsHumanApproval(s.tier, maxSE) {
+	if !domain.ReleaseNeedsHumanApproval(s.tier, maxSE) && !s.stageGates() {
 		s.emit(ctx, "approval.decided", map[string]any{"action": "release", "decision": "approved", "decided_by": "rule", "reason": fmt.Sprintf("%s at %s for %s does not require human approval", maxSE, s.autonomy, s.tier)})
-		return nil
+		return nil, nil
 	}
 	s.phase = model.PhaseAwaitReleaseApproval
 	var tasks []map[string]any
@@ -714,24 +766,30 @@ func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
 		t := s.tasks[id]
 		tasks = append(tasks, map[string]any{"task_id": t.PlatformID, "status": string(t.Status), "gate_summary_hash": t.GateSummary})
 	}
-	inbox, err := s.requestApproval(ctx, "release:"+s.in.WorkItemID, maxSE, "", map[string]any{
+	inbox, err := s.requestApproval(ctx, "release:"+s.in.WorkItemID, maxSE, "", s.stagePackage(7, map[string]any{
 		"tier": string(s.tier), "side_effect_class": string(maxSE), "plan_hash": s.plan.PlanHash, "tasks": tasks,
 		"two_person_rule": domain.SideEffectRank(maxSE) >= 4, "result": s.resultSummary(),
-	})
+	}))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "release approval")
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if p.Decision() != "approved" && s.stageGates() { // re-plan with the feedback, re-build, re-test, ask again
+		if err := s.transitionWI(ctx, "in_progress", "changes_requested"); err != nil {
+			return nil, err
+		}
+		return stageReplan(7, p.Actor, s.changeRequest(ctx, 7, p)), nil
 	}
 	if p.Decision() != "approved" {
 		_ = s.transitionWI(ctx, "in_progress", "changes_requested")
 		s.emit(ctx, "release.changes_requested", map[string]any{"by": p.Actor, "comment": p.Str("comment")})
-		return stop(model.StatusChangesRequested, "release not approved by %s: %s", p.Actor, p.Str("comment"))
+		return nil, stop(model.StatusChangesRequested, "release not approved by %s: %s", p.Actor, p.Str("comment"))
 	}
 	s.emit(ctx, "approval.decided", map[string]any{"action": "release", "decision": "approved", "decided_by": "human", "by": p.Actor, "inbox_item_id": inbox})
-	return nil
+	return nil, nil
 }
 
 // ======================================================================== shared helpers

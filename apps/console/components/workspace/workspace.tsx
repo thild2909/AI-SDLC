@@ -9,12 +9,13 @@
  * event it applied (`runId` + `cursor` on the message). Only the Stop button cancels the run (DELETE on the server).
  */
 import {
-  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, Layers, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
+  AlertTriangle, ArrowDown, Brain, Check, ChevronRight, CircleDashed, Layers, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { DeliverablesPane } from '@/components/deliverables/pane';
+import { ResizeHandle, usePanelWidth } from '@/components/resize-handle';
 import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
 import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatAttachment, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
@@ -26,7 +27,7 @@ import { parseMode, type AgentMode } from '@/lib/nav';
 import { trpc } from '@/lib/trpc/react';
 import type { CreateWorkItemInput } from '@/lib/trpc/types';
 import { releaseAttachment, toMeta, toWire, useAttachments, type PendingAttachment } from './attachments';
-import { AttachmentChip, Composer, ModeToggle, ProjectSelect } from './controls';
+import { AttachmentChip, Composer, ModeToggle } from './controls';
 import { cancelRun, pickQueued, takeHandoff, useChatOptions, useThreads } from './store';
 import { uid, type AskCard, type DecisionInput, type Proposal, type QueuedPrompt, type Thread, type ToolCall, type UiMessage } from './types';
 import { AskCardView, DecisionCard, ProposalRecoveryActions, cardRail } from './decision-cards';
@@ -50,6 +51,9 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const setMode = (m: AgentMode) => setModeRaw(allowed(m));
   const [projectId, setProjectId] = useState(params.get('project') ?? '');
   const [rightOpen, setRightOpen] = useState(true);
+  // draggable dividers: conversation width next to the deliverables preview, details panel width
+  const [chatW, setChatW, resetChatW] = usePanelWidth('msn.ws.chatWidth', 480, 360, 1000);
+  const [asideW, setAsideW, resetAsideW] = usePanelWidth('msn.ws.asideWidth', 320, 260, 560);
   const [rightTab, setRightTab] = useState<'activity' | 'approvals' | 'context'>('activity');
   const files = useAttachments();
   const { options, update: updateOptions } = useChatOptions();
@@ -58,6 +62,11 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const threadsRef = useRef(threads);
   threadsRef.current = threads;
   const endRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  /** Following the latest message (the reader is at the bottom). A ref so streamed chunks read it without re-renders. */
+  const stickRef = useRef(true);
+  const [atBottom, setAtBottom] = useState(true);
   const bootstrapped = useRef(false);
   /**
    * Several tabs of the workspace share the conversations (localStorage, synced): only one of them — the leader, via
@@ -98,18 +107,22 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     if (q?.trim() || handed.length) { void send(q ?? '', true, handed); return; }
     if (q !== null) router.replace('/workspace');
     if (t && threads.some((x) => x.id === t)) setActiveId(t);
-    else if (threads[0]) setActiveId(threads[0].id);
+    // /workspace?project=X (sidebar folder "+", project page): a new conversation in that project, never another
+    // project's latest chat; plain /workspace reopens the most recent conversation
+    else if (!params.get('project') && params.get('new') !== '1' && threads[0]) setActiveId(threads[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
   // Recents (sidebar) navigate with ?t=; keep the open conversation and the URL in step.
   const tParam = params.get('t');
+  const projectParam = params.get('project');
+  const newParam = params.get('new');
   useEffect(() => {
     if (!ready || !bootstrapped.current) return;
     if (tParam && tParam !== activeId && threads.some((x) => x.id === tParam)) setActiveId(tParam);
-    if (!tParam && activeId && params.get('new') === '1') setActiveId(null);
+    if (!tParam && params.get('new') === '1') { setActiveId(null); setProjectId(projectParam ?? ''); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tParam, ready]);
+  }, [tParam, projectParam, newParam, ready]);
   useEffect(() => {
     if (!ready || !bootstrapped.current) return;
     if (activeId && tParam !== activeId) router.replace(`/workspace?t=${encodeURIComponent(activeId)}`, { scroll: false });
@@ -119,7 +132,38 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   // The open conversation was deleted (sidebar Recents).
   useEffect(() => { if (ready && activeId && !threads.some((t) => t.id === activeId)) setActiveId(null); }, [threads, activeId, ready]);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [active?.messages]);
+  // Follow the answer only while the reader is at the bottom (ChatGPT / Claude): scrolling up to read stops the
+  // auto-scroll and shows a "jump to latest" button; reaching the bottom again (or sending) resumes it.
+  const stickToBottom = useCallback((smooth = false) => {
+    stickRef.current = true;
+    setAtBottom(true);
+    const el = scrollRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+  }, []);
+  // A conversation opened (sidebar, reload): start at its latest message.
+  useEffect(() => { if (active?.id) requestAnimationFrame(() => stickToBottom()); }, [active?.id, stickToBottom]);
+  // Content grows while an answer streams (text, cards, images): keep the bottom in view only when following.
+  useEffect(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const follow = () => { if (stickRef.current) el.scrollTop = el.scrollHeight; };
+    const ro = new ResizeObserver(follow);
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [active?.id]);
+  useEffect(() => { if (stickRef.current) { const el = scrollRef.current; if (el) el.scrollTop = el.scrollHeight; } }, [active?.messages]);
+  /** Any scroll: following again once the reader is back at the bottom. */
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    if (bottom) stickRef.current = true;
+    setAtBottom(bottom);
+  };
+  /** A deliberate move up (wheel, touch, keys) stops following at once, before the next streamed chunk lands. */
+  const releaseStick = () => { stickRef.current = false; };
+  const onKeyScroll = (e: ReactKeyboardEvent) => { if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) releaseStick(); };
   useEffect(() => { if (active) { setMode(active.mode); setProjectId(active.projectId ?? ''); } }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const patchMessage = useCallback((threadId: string, msgId: string, fn: (m: UiMessage) => UiMessage) => {
@@ -137,6 +181,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       if (!content || attached?.length || files.files.length) return;
       enqueue(active.id, { id: uid(), text: content, kind: 'user' });
       setDraft('');
+      stickToBottom(true); // the queued card is at the bottom: show it
       return;
     }
     if (!content && !attached?.length && !files.files.length) return;
@@ -144,6 +189,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     const wire = sending.map(toWire);
     sending.forEach(releaseAttachment);
     setDraft('');
+    stickToBottom(); // a new turn always follows its answer, wherever the reader was
     await startTurn(fresh ? null : active, content, wire, mode, projectId);
   }
 
@@ -395,6 +441,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     upsert(active.id, (t) => ({ ...t, queue: (t.queue ?? []).filter((q) => q.kind === 'user') }));
   };
   // A new conversation does not stop the current answer: it keeps running (and shows up again in Recents).
+  /** A new conversation stays in the open conversation's project (shown in the header, clearable there). */
   const newThread = () => { setActiveId(null); setDraft(''); };
 
   // ── proposals (Supervised mode) ──
@@ -496,7 +543,8 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const allTools = useMemo(() => (active?.messages ?? []).flatMap((m) => m.tools), [active?.messages]);
   const pending = useMemo(() => (active?.messages ?? []).flatMap((m) => m.proposals.filter((p) => p.state === 'pending').map((p) => ({ msgId: m.id, p }))), [active?.messages]);
   const projectList = projects.data?.items ?? [];
-  const activeProjectName = active?.projectId ? projectList.find((p) => p.projectId === active.projectId)?.name : undefined;
+  /** The project of the open conversation, or the one a new conversation will start in (sidebar folder "+", project page). */
+  const projectName = projectId ? projectList.find((p) => p.projectId === projectId)?.name : undefined;
   /** Re-scoping the open conversation moves it into (or out of) that project's folder in the sidebar right away. */
   const changeProject = (v: string) => {
     setProjectId(v);
@@ -578,16 +626,16 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   );
 
   return (
-    <div className="flex h-[calc(100dvh-3rem)] bg-page md:h-dvh dark:bg-page-dark">
+    <div className="flex h-full min-h-0 overflow-hidden bg-content dark:bg-content-dark"
+      style={{ ['--chat-w' as string]: `${chatW}px`, ['--aside-w' as string]: `${asideW}px` }}>
       {/* ── Center: conversation ── */}
-      <section aria-label="Conversation" className={`flex min-w-0 flex-1 flex-col ${preview ? 'xl:w-[clamp(400px,38%,560px)] xl:flex-none' : ''}`}>
+      <section aria-label="Conversation" className={`flex min-w-0 flex-1 flex-col ${preview ? 'xl:w-[min(var(--chat-w),calc(100%-420px))] xl:flex-none' : ''}`}>
         <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-4">
           <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">
-            {activeProjectName && active?.projectId ? <><Link href={`/projects/${encodeURIComponent(active.projectId)}`} className="text-zinc-500 no-underline hover:text-ink hover:underline dark:text-zinc-400 dark:hover:text-zinc-50">{activeProjectName}</Link><span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
+            {projectName && projectId ? <><Link href={`/projects/${encodeURIComponent(projectId)}`} className="text-zinc-500 no-underline hover:text-ink hover:underline dark:text-zinc-400 dark:hover:text-zinc-50">{projectName}</Link>{!active ? <button type="button" onClick={() => changeProject('')} className="ml-0.5 rounded p-0.5 align-middle text-zinc-400 hover:bg-hover hover:text-ink dark:hover:bg-hover-dark dark:hover:text-zinc-50" aria-label={`Start outside ${projectName}`} title="Start this conversation outside the project"><X className="size-3.5" aria-hidden /></button> : null}<span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
             {active?.title ?? 'New conversation'}
           </h1>
           {active ? <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button> : null}
-          <ProjectSelect projects={projectList} value={projectId} onChange={changeProject} loading={projects.isLoading} />
           <ModeToggle mode={mode} onChange={setMode} compact autonomousDisabled={!allowAutonomous} />
           {deliverableIds[0] ? <Link href={`/work/${encodeURIComponent(deliverableIds[0])}/deliverables`} className="btn-ghost text-xs xl:hidden" title="SDLC deliverables"><Layers className="size-4" aria-hidden />Deliverables</Link> : null}
           <button type="button" className="btn-ghost hidden xl:inline-flex" onClick={() => setRightOpen((v) => !v)} aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}>
@@ -601,11 +649,13 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
           </div>
         ) : null}
 
-        <div className="scroll-thin flex-1 overflow-y-auto" aria-live="polite">
+        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={scrollRef} onScroll={onScroll} onWheel={(e) => { if (e.deltaY < 0) releaseStick(); }} onTouchMove={releaseStick} onKeyDown={onKeyScroll}
+          className="scroll-thin flex-1 overflow-y-auto" aria-live="polite">
           {!active ? (
             <EmptyState onPick={(s) => void send(s, true)} mode={mode} />
           ) : (
-            <div className="mx-auto max-w-3xl space-y-7 px-3 py-6 sm:px-4 sm:py-8">
+            <div ref={contentRef} className="mx-auto max-w-3xl space-y-7 px-3 py-6 sm:px-4 sm:py-8">
               {active.messages.map((m, i) => (
                 <MessageBoundary key={m.id}><MessageView m={m} busy={busy} isLast={i === active.messages.length - 1}
                   onDecide={(p, ok, extra) => void decide(m.id, p, ok, extra)} onAnswer={(ask, answers) => answerAsk(m.id, ask, answers)}
@@ -616,6 +666,14 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
               <div ref={endRef} />
             </div>
           )}
+        </div>
+        {active && !atBottom ? (
+          <button type="button" onClick={() => stickToBottom(true)} aria-label="Scroll to the latest message" title="Scroll to the latest message"
+            className="absolute bottom-3 left-1/2 grid size-9 -translate-x-1/2 place-items-center rounded-full border border-line bg-canvas/85 text-zinc-600 shadow-md backdrop-blur transition hover:bg-canvas hover:text-ink dark:border-line-dark dark:bg-canvas-dark/85 dark:text-zinc-300 dark:hover:text-zinc-50">
+            <ArrowDown className="size-4" aria-hidden />
+            {busy ? <span className="absolute -top-0.5 -right-0.5 size-2 animate-pulse rounded-full bg-brand-500" aria-label="Answer still streaming" /> : null}
+          </button>
+        ) : null}
         </div>
 
         <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
@@ -636,11 +694,16 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
 
       {/* ── Right: deliverables preview (conversation drives work items) or activity / approvals / context ── */}
       {preview ? (
-        <div className="hidden min-w-0 flex-1 xl:flex">
+        <ResizeHandle className="hidden xl:block" value={chatW} onChange={setChatW} onReset={resetChatW} min={360} max={1000} grows="left" label="Resize conversation" />
+      ) : rightOpen ? (
+        <ResizeHandle className="hidden xl:block" value={asideW} onChange={setAsideW} onReset={resetAsideW} min={260} max={560} grows="right" label="Resize side panel" />
+      ) : null}
+      {preview ? (
+        <div className="hidden min-h-0 min-w-0 flex-1 overflow-hidden xl:flex">
           <DeliverablesPane workItemIds={deliverableIds} activity={details} activityCount={allTools.length + pending.length} onClose={() => setRightOpen(false)} />
         </div>
       ) : rightOpen ? (
-        <aside aria-label="Execution details" className="hidden w-80 shrink-0 flex-col border-l border-line bg-sidebar xl:flex dark:border-line-dark dark:bg-sidebar-dark">
+        <aside aria-label="Execution details" className="hidden w-[min(var(--aside-w),45%)] shrink-0 flex-col bg-page/60 xl:flex dark:bg-page-dark/60">
           {details}
         </aside>
       ) : null}

@@ -26,7 +26,13 @@ def rule_reconstruct_acs(spec: SpecDraft) -> list[str]:
     for b in spec.behaviours:
         text = b.ears
         up = text.upper()
-        if " SHALL " not in up or VAGUE.search(text):
+        if VAGUE.search(text):
+            continue
+        if " SHALL " not in up:  # readable form "When <condition>, <outcome>."
+            head, sep, tail = text.partition(",")
+            words = head.split(maxsplit=1)
+            if sep and len(words) == 2 and words[0].upper() in ("WHEN", "WHILE", "IF", "WHERE") and tail.strip():
+                out.append(f"when {words[1].strip()} then {tail.strip().rstrip('.')}")
             continue
         cut = up.index(" SHALL ")
         trig = text[:cut]

@@ -22,9 +22,11 @@ const sup: AutonomyContext = { ...req, mode: 'supervised' };
 
 describe('classifyApproval', () => {
   it.each([
-    ['plan:wi1', 'SE0', undefined, 'routine_technical', undefined],
-    ['qa_signoff:wi1', 'SE0', undefined, 'routine_technical', undefined],
-    ['design_review:wi1', 'SE1', undefined, 'reversible_technical', undefined],
+    // SDLC stage gates: always the requester (wil-stage-gates)
+    ['plan:wi1', 'SE0', undefined, 'business_critical', 'requirements'],
+    ['qa_signoff:wi1', 'SE0', undefined, 'business_critical', 'requirements'],
+    ['design_review:wi1', 'SE1', undefined, 'business_critical', 'requirements'],
+    ['development_review:wi1', 'SE0', undefined, 'business_critical', 'requirements'],
     ['deploy:rel1:staging', 'SE2', undefined, 'reversible_technical', undefined],
     ['deploy:rel1:production', 'SE2', undefined, 'business_critical', 'production_release'],
     ['deploy:rel1:prod', 'SE2', undefined, 'business_critical', 'production_release'],
@@ -32,7 +34,8 @@ describe('classifyApproval', () => {
     ['project.budget:E1:1', 'SE3', undefined, 'business_critical', 'financial'],
     ['project.backlog_accept:E1:story', 'SE1', undefined, 'reversible_technical', undefined],
     ['release:wi1', 'SE3', 'T3', 'business_critical', 'production_release'],
-    ['release:wi1', 'SE2', 'T2', 'reversible_technical', undefined],
+    ['release:wi1', 'SE2', 'T0', 'business_critical', 'production_release'],
+    ['merge:wi1', 'SE2', 'T2', 'reversible_technical', undefined],
     ['anything', 'SE4', undefined, 'business_critical', 'irreversible_data'],
   ] as const)('%s (%s, %s) → %s/%s', (action, se, tier, cls, subtype) => {
     const c = classifyApproval({ action, sideEffectClass: se, ...(tier ? { tier } : {}) });
@@ -50,14 +53,14 @@ describe('decideApproval / decideQuestion', () => {
     expect(decideQuestion(sup, { question: 'Which DB?' }).auto).toBe(false);
   });
   it('requester decides technical items, never business-critical ones', () => {
-    expect(decideApproval(req, { action: 'plan:wi1', sideEffectClass: 'SE0' })).toMatchObject({ auto: true });
+    expect(decideApproval(req, { action: 'plan:wi1', sideEffectClass: 'SE0' })).toMatchObject({ auto: false, rule: 'sdlc_stage_gate_requester' });
     expect(decideApproval(req, { action: 'deploy:r:staging', sideEffectClass: 'SE2' })).toMatchObject({ auto: true });
     expect(decideApproval(req, { action: 'deploy:r:production', sideEffectClass: 'SE2' })).toMatchObject({ auto: false, classification: { subtype: 'production_release' } });
     expect(decideApproval(req, { action: 'project.prd:E1', sideEffectClass: 'SE2' }).auto).toBe(false);
     expect(decideApproval(req, { action: 'waive:finding', sideEffectClass: 'SE2' })).toMatchObject({ auto: false, classification: { subtype: 'security_risk' } });
   });
-  it('story spec approval is covered by the PRD confirmation only once the PRD is confirmed', () => {
-    expect(decideApproval(req, { action: 'spec:wi1', sideEffectClass: 'SE0' })).toMatchObject({ auto: true, rule: 'covered_by_prd_confirmation' });
+  it('story spec approval is a stage gate: the requester decides even after the PRD was confirmed', () => {
+    expect(decideApproval(req, { action: 'spec:wi1', sideEffectClass: 'SE0' })).toMatchObject({ auto: false, rule: 'sdlc_stage_gate_requester' });
     expect(decideApproval({ ...req, prdConfirmed: false }, { action: 'spec:wi1', sideEffectClass: 'SE0' }).auto).toBe(false);
   });
   it('questions: business ones (EN + VI) stay with the requester, technical ones are answered', () => {
@@ -130,13 +133,15 @@ describe('AutopilotDecider in requester mode', () => {
     return { inbox, tenantId, wi, signals, decider, decisions, common, pkg, events };
   }
 
-  it('decides technical approvals by policy and logs the decision', async () => {
+  it('decides technical approvals by policy and logs the decision; stage gates stay with the requester', async () => {
     const w = await world(req);
-    const plan = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: w.pkg(`plan:${w.wi.workItemId}`, 'SE0') });
+    const task = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: w.pkg('task:T-1', 'SE0') });
     const [r] = await w.decider.sweep(w.tenantId);
-    expect(r).toMatchObject({ itemId: plan.item.itemId, outcome: 'decided' });
-    expect(w.signals.at(-1)).toMatchObject({ name: 'plan_approved' });
+    expect(r).toMatchObject({ itemId: task.item.itemId, outcome: 'decided' });
     expect(w.decisions).toEqual([expect.objectContaining({ outcome: 'auto_approved', decisionClass: 'routine_technical', mode: 'requester' })]);
+    const plan = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: w.pkg(`plan:${w.wi.workItemId}`, 'SE0') });
+    await w.decider.sweep(w.tenantId);
+    expect((await w.inbox.getItem(w.tenantId, plan.item.itemId)).status).toBe('open');
   });
   it('leaves business-critical items to the requester (asked_user logged once)', async () => {
     const w = await world(req);

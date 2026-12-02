@@ -43,7 +43,7 @@ import { nullEventSink, type EventSink } from '../events/sink.js';
 import type { WorkItemRecord } from '../work/types.js';
 import { AUTOPILOT_REF_PREFIX, mintAutopilotPrincipal } from './autopilot-principal.js';
 import { requiredApprovals, type InboxService } from './inbox.service.js';
-import { AI_AUTHORED_ACTION, requesterMayApprove, type SelfApprovalPolicy } from './self-approval.js';
+import { AI_AUTHORED_ACTION, STAGE_GATE_ACTION, requesterMayApprove, type SelfApprovalPolicy } from './self-approval.js';
 import type { ApprovalPackage, EscalationPayload, InboxItem, QuestionPayload } from './types.js';
 import { classifyEscalation, decideApproval, decideQuestion, type AutonomyContext, type Classification, type DecisionOutcome } from '../project-runs/autonomy.js';
 import type { AutonomyPort } from '../project-runs/autonomy.service.js';
@@ -300,6 +300,7 @@ export class AutopilotDecider {
     const a = item.approvalId ? await this.d.inbox.getApproval(tenantId, item.approvalId) : null;
     if (!a) return { kind: 'skip', reason: 'approval record missing' };
     const pkg = a.package as ApprovalPackage;
+    if (STAGE_GATE_ACTION.test(a.action)) return { kind: 'skip', reason: `${a.action} is an SDLC stage gate: the requester approves it or asks for changes` };
     if (requiredApprovals(a.sideEffectClass, pkg) > 1) {
       return { kind: 'skip', reason: `${a.action} (${a.sideEffectClass}${pkg.twoPersonRule ? ', two-person rule' : ''}) needs two distinct human approvers` };
     }

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { PreviewPane } from './preview-pane';
+import { ResizeHandle, usePanelWidth } from '@/components/resize-handle';
 import { ancestorsOf, browserView, childrenOf, codeLines, commentStyle, fileDownload, mergeFull, tokenize, wholeFile, type CodeLine, type Token, type TokenKind, type TreeNode } from '@/lib/code-browser';
 import { formatRelative } from '@/lib/format';
 import { filePathOf, principalLabel, type ReviewFile } from '@/lib/reviews';
@@ -72,6 +73,7 @@ export function CodeBrowser({ projectId, projectName, changeSets, current, files
   const [active, setActive] = useState<string | null>(start);
   const [line, setLine] = useState<number | null>(null);
   const [sidebar, setSidebar] = useState(false);
+  const [treeW, setTreeW, resetTreeW] = usePanelWidth('msn.code.treeWidth', 288, 200, 560);
   const [copied, setCopied] = useState(false);
   // Open the folders down to the start file and every folder the change set touches (small change sets).
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([...(start ? ancestorsOf(start) : []), ...(paths.length <= 40 ? paths.flatMap(ancestorsOf) : [])]));
@@ -125,7 +127,7 @@ export function CodeBrowser({ projectId, projectName, changeSets, current, files
   };
 
   return (
-    <div className="flex h-[calc(100dvh-3rem)] flex-col bg-canvas md:h-dvh dark:bg-canvas-dark">
+    <div className="flex h-full min-h-0 flex-col bg-canvas dark:bg-canvas-dark">
       {/* Top bar */}
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-2 sm:px-3 dark:border-line-dark">
         <Link href="/reviews" className="btn-ghost !p-1.5" aria-label="All projects" title="All projects"><ChevronLeft aria-hidden className="size-4" /></Link>
@@ -160,7 +162,7 @@ export function CodeBrowser({ projectId, projectName, changeSets, current, files
       {view === 'preview' ? <div className="min-h-0 flex-1"><PreviewPane changeSetId={current.changeSetId} canWrite={canWrite} /></div> : (
       <div className="relative flex min-h-0 flex-1">
         {/* File tree */}
-        <aside aria-label="Files" className={`${sidebar ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-20 w-72 flex-col border-r border-line bg-canvas shadow-float md:static md:flex md:w-64 md:shadow-none lg:w-72 dark:border-line-dark dark:bg-canvas-dark`}>
+        <aside aria-label="Files" style={{ ['--tree-w' as string]: `${treeW}px` }} className={`${sidebar ? 'flex' : 'hidden'} absolute inset-y-0 left-0 z-20 w-72 flex-col border-r border-line bg-canvas shadow-float md:static md:flex md:w-[min(var(--tree-w),50%)] md:border-r-0 md:shadow-none dark:border-line-dark dark:bg-canvas-dark`}>
           <div className="p-2">
             <div className="flex items-center gap-1.5 rounded-lg border border-line px-2 focus-within:ring-2 dark:border-line-dark">
               <Search aria-hidden className="size-3.5 shrink-0 text-zinc-400" />
@@ -192,6 +194,7 @@ export function CodeBrowser({ projectId, projectName, changeSets, current, files
               : <Tree dir="" depth={0} ctx={{ scope, repoRef: ref ?? null, changed: paths, listings, onListing, expanded, toggle, active, open, byPath }} />}
           </nav>
         </aside>
+        <ResizeHandle className="hidden md:block" value={treeW} onChange={setTreeW} onReset={resetTreeW} min={200} max={560} label="Resize file tree" />
         {sidebar ? <button type="button" aria-label="Close files" className="absolute inset-0 z-10 bg-black/20 md:hidden" onClick={() => setSidebar(false)} /> : null}
 
         {/* Editor */}

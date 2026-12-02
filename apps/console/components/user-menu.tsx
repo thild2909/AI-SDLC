@@ -4,7 +4,7 @@
  * security, settings, administration (RBAC), theme (light / dark / system), help, sign out. Opens upward from the sidebar footer; closes on outside click, Escape and navigation.
  * Arrow keys move between items (WAI-ARIA menu pattern).
  */
-import { ChevronRight, CircleUserRound, LifeBuoy, LogIn, LogOut, Monitor, Moon, Settings, Settings2, ShieldCheck, Sparkles, Sun, type LucideIcon } from 'lucide-react';
+import { ChevronRight, ChevronsUpDown, CircleUserRound, LifeBuoy, LogIn, LogOut, Monitor, Moon, Settings, Settings2, ShieldCheck, Sparkles, Sun, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -59,7 +59,7 @@ export function UserMenu({ subject, mode, roles, placement = 'footer' }: { subje
 
   if (!subject) {
     return (
-      <Link href="/login" title="Sign in" className={rail ? 'grid size-9 place-items-center rounded-lg text-zinc-500 hover:bg-rail-accent/70 hover:text-ink dark:text-zinc-400 dark:hover:bg-rail-accent-dark dark:hover:text-zinc-50' : 'side-link'}>
+      <Link href="/login" title="Sign in" className={rail ? 'grid size-9 place-items-center rounded-lg text-zinc-500 hover:bg-rail-accent hover:text-ink dark:text-zinc-400 dark:hover:bg-rail-accent-dark dark:hover:text-zinc-50' : 'side-link'}>
         <LogIn className="size-[18px]" aria-hidden /><span className={rail ? 'sr-only' : ''}>Sign in</span>
       </Link>
     );
@@ -77,10 +77,10 @@ export function UserMenu({ subject, mode, roles, placement = 'footer' }: { subje
 
   const dev = mode === 'dev';
   return (
-    <div ref={root} className={`relative shrink-0 ${rail ? '' : 'p-2'}`}>
+    <div ref={root} className="relative shrink-0">
       {open ? (
         <div ref={menu} role="menu" aria-label="Account" onKeyDown={onKey} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setOpen(false); }}
-          className={`absolute z-50 w-64 animate-fade-in rounded-xl border border-line bg-canvas p-1.5 text-body text-ink shadow-menu dark:border-line-dark dark:bg-[oklch(0.235_0.007_285.885)] dark:text-zinc-100 ${rail ? 'bottom-0 left-full ml-2' : 'bottom-full left-2 mb-1'}`}>
+          className={`absolute z-50 animate-fade-in rounded-xl border border-line bg-canvas p-1.5 text-body text-ink shadow-menu dark:border-line-dark dark:bg-[oklch(0.235_0.007_285.885)] dark:text-zinc-100 ${rail ? 'bottom-0 left-full ml-3 w-64' : 'right-0 bottom-full left-0 mb-1.5'}`}>
           <Item href="/profile" icon={null} trailing={<ChevronRight className="size-4 text-zinc-400" aria-hidden />}>
             <UserAvatar name={name} size="md" />
             <span className="min-w-0 flex-1"><span className="block truncate font-medium">{name}</span><span className="block truncate text-caption text-zinc-500 dark:text-zinc-400">{dev ? `dev token · ${primaryRole(roles)}` : primaryRole(roles)}</span></span>
@@ -124,12 +124,13 @@ export function UserMenu({ subject, mode, roles, placement = 'footer' }: { subje
         </button>
       ) : (
         <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-          className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-hover dark:hover:bg-hover-dark ${open ? 'bg-hover dark:bg-hover-dark' : ''}`}>
-          <UserAvatar name={name} />
+          className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-rail-accent dark:hover:bg-rail-accent-dark ${open ? 'bg-rail-accent dark:bg-rail-accent-dark' : ''}`}>
+          <UserAvatar name={name} size="md" />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body font-medium text-ink dark:text-zinc-50">{name}</span>
             <span className="block truncate text-caption text-zinc-500 dark:text-zinc-400">{dev ? `dev token · ${primaryRole(roles)}` : primaryRole(roles)}</span>
           </span>
+          <ChevronsUpDown className="size-4 shrink-0 text-zinc-400" aria-hidden />
         </button>
       )}
     </div>

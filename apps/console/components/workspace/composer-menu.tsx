@@ -89,7 +89,7 @@ export function PlusMenu(p: PlusMenuProps) {
             <SubItem pos={SUBPOS} icon={FolderKanban} label="Add to project" open={sub === 'project'} name="project" onOpen={openSub} onHover={() => setSub('project')}
               detail={p.projects?.find((x) => x.projectId === p.projectId)?.name}>
               <div role="menu" data-menu="project" aria-label="Project" className={`${MENU} scroll-thin max-h-72 overflow-y-auto`}>
-                <Check_ label="All projects" checked={!p.projectId} onClick={run(() => p.onProject!(''))} />
+                <Check_ label="No project" checked={!p.projectId} onClick={run(() => p.onProject!(''))} />
                 {p.projectsLoading ? <p className="muted px-3 py-2 text-xs">Loading projects…</p> : null}
                 {!p.projectsLoading && !p.projects?.length ? <p className="muted px-3 py-2 text-xs">No projects visible to you.</p> : null}
                 {p.projects?.map((x) => <Check_ key={x.projectId} label={x.name} checked={p.projectId === x.projectId} onClick={run(() => p.onProject!(x.projectId))} />)}

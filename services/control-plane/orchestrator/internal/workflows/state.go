@@ -96,6 +96,13 @@ type lifecycle struct {
 	replans     int
 	replanNotes []string
 
+	// stageV: wil-stage-gates marker (read at the start of run). stageRound counts the requester's change requests per
+	// SDLC stage; carryPlan: a re-plan made for a stage change request keeps the stage-2 approval (the backlog and
+	// acceptance criteria did not change, only the builders' guidance).
+	stageV     workflow.Version
+	stageRound map[int]int
+	carryPlan  bool
+
 	seq int
 
 	cancelRequested bool

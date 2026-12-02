@@ -3,7 +3,11 @@
 Code-owned invariants applied to EVERY draft (rule or model):
 - ≥1 acceptance criterion, each with Given/When/Then, valid verification methods and min proof level ≥ tier floor;
 - methods able to reach the proof level (P3 needs integration/api/e2e/...);
-- behaviours in EARS; ids renumbered (AC-n, BHV-n, OQ-n); unanswered weak dimensions become open questions.
+- behaviours in EARS, written as plain sentences ("When a user requests a reset, the system shall email a link." or
+  "When <when>, <then>."), never upper-case WHEN/SHALL keywords; ids renumbered (AC-n, BHV-n, OQ-n); unanswered weak
+  dimensions become open questions;
+- human-facing statements (acceptance criteria, rules, constraints, behaviours) carry no leaked traceability prefix
+  ("AC-19 (B19, R11): ..."): ids live in their own fields (text.strip_ref_prefix).
 """
 from __future__ import annotations
 
@@ -39,7 +43,9 @@ from .text import (
     WHEN_NO_COMMA,
     extract_ac_statements,
     lines,
+    lower_first,
     sentences,
+    strip_ref_prefix,
 )
 
 
@@ -97,10 +103,22 @@ def split_gwt(statement: str) -> tuple[str, str, str]:
             statement.strip(" ."))
 
 
+def readable_behaviour(when: str, then: str) -> str:
+    """A behaviour as one plain sentence from an acceptance criterion's When/Then: "When <when>, <then>."."""
+    w = re.sub(r"^\s*(?:when|if|whenever|once)\s+", "", when.strip(), flags=re.IGNORECASE).strip(" ,;").rstrip(".")
+    t = re.sub(r"^\s*then\s+", "", then.strip(), flags=re.IGNORECASE).strip(" ,;").rstrip(".")
+    return f"When {lower_first(w)}, {lower_first(t)}."
+
+
 def ears_from(when: str, then: str) -> str:
+    """EARS behaviour in sentence case: "When <when>, the system shall <response>." when the outcome is phrased as a
+    system obligation, otherwise "When <when>, <then>." (no "THE SYSTEM SHALL ensure that ...")."""
     t = then.strip().rstrip(".")
     m = re.match(r"^(?:the system\s+)?(?:shall|should|must|will)\s+(?P<v>.+)$", t, flags=re.IGNORECASE)
-    return f"WHEN {when.strip()} THE SYSTEM SHALL {m.group('v') if m else 'ensure that ' + t}"
+    if m:
+        w = re.sub(r"^\s*(?:when|if|whenever|once)\s+", "", when.strip(), flags=re.IGNORECASE).strip(" ,;").rstrip(".")
+        return f"When {lower_first(w)}, the system shall {m.group('v').strip()}."
+    return readable_behaviour(when, then)
 
 
 def _non_goals(request: str) -> list[str]:
@@ -169,6 +187,7 @@ def rule_draft(request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraf
     acs: list[AcceptanceCriterion] = []
     behaviours: list[Behaviour] = []
     for i, st in enumerate(statements, start=1):
+        st = strip_ref_prefix(st)
         g, w, t = split_gwt(st)
         acs.append(AcceptanceCriterion(ac_id=f"AC-{i}", statement=st, given=g, when=w, then=t,
                                        verification_methods=methods_for(st, tier),  # type: ignore[arg-type]
@@ -189,27 +208,50 @@ def rule_draft(request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraf
                      constraints=constraints)
 
 
-_EARS_LOOSE = re.compile(r"^\s*(?:[-*\u2022]\s*|BHV-\d+[:.)]\s*)?(when|while|if|where|the)\b(.*?)\bshall\b(.*)$",
+_EARS_LOOSE = re.compile(r"^\s*(?:[-*•]\s*|BHV-\d+[:.)]\s*)?(when|while|if|where|the)\b(.*?)\bshall\b(.*)$",
                          re.IGNORECASE | re.DOTALL)
 
 
 def ears_normalize(b: object) -> str:
-    """Model behaviours in natural casing ("When a user ..., the system shall ...") or as {trigger, response} objects
-    become canonical EARS ("WHEN ... THE SYSTEM SHALL ..."); anything without a SHALL stays as is (and is dropped)."""
+    """Model behaviours become one readable EARS sentence: "When a user ..., the system shall ...". Canonical upper-case
+    EARS ("WHEN ... THE SYSTEM SHALL ...") is rewritten in sentence case; {trigger, response} objects are joined the
+    same way; a "When <condition>, <outcome>." sentence without SHALL is kept; anything else stays as is (and is
+    dropped by the Behaviour validator)."""
     if isinstance(b, dict):
         text = str(b.get("ears") or "")
         if not text:
             trig = str(b.get("trigger") or b.get("when") or b.get("condition") or "").strip()
             resp = str(b.get("response") or b.get("then") or b.get("shall") or "").strip()
-            text = f"WHEN {trig} THE SYSTEM SHALL {resp}" if trig and resp else (f"THE SYSTEM SHALL {resp}" if resp else "")
+            if trig and resp:
+                return ears_from(trig, resp)
+            text = f"The system shall {resp.rstrip('.')}." if resp else ""
     else:
         text = str(b)
+    text = strip_ref_prefix(re.sub(r"^\s*[-*•]\s*", "", text))
     m = _EARS_LOOSE.match(text)
     if not m:
         return text.strip()
-    kw, mid, rest = m.group(1).upper(), m.group(2), m.group(3)
-    mid = re.sub(r",?\s*\bthe system\s*$", " THE SYSTEM", mid.rstrip(), flags=re.IGNORECASE)
-    return f"{kw}{mid} SHALL{rest}".strip()
+    kw, mid, rest = m.group(1), m.group(2), m.group(3).strip()
+    rest = re.sub(r"^not\b", "not", rest, flags=re.IGNORECASE)
+    if kw.lower() == "the":
+        subject = " ".join(mid.split()).lower() if mid.strip().upper() == mid.strip() else " ".join(mid.split())
+        out = f"The {subject} shall {rest}"
+    else:
+        cond = mid.strip()
+        subject = ""
+        sm = re.search(r",?\s*\bthe system\s*$", cond, flags=re.IGNORECASE)
+        if sm:
+            cond, subject = cond[:sm.start()], "the system"
+        else:  # "If the token expires, it shall ..." keeps its own subject after the comma
+            parts = cond.rsplit(",", 1)
+            if len(parts) == 2 and parts[1].strip():
+                cond, subject = parts[0], parts[1].strip()
+        cond = cond.strip(" ,")
+        if cond.upper() == cond:  # an all-caps condition is a shouted EARS template, not an acronym
+            cond = cond.lower()
+        out = f"{kw.capitalize()} {cond}, {subject} shall {rest}" if subject else f"{kw.capitalize()} {cond} shall {rest}"
+    out = re.sub(r"\bSHALL NOT\b", "shall not", " ".join(out.split()))
+    return out if out.endswith((".", "!", "?")) else f"{out}."
 
 
 def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
@@ -220,7 +262,7 @@ def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
         level = coerce_level(ProofLevel, a.get("min_proof_level") or proof.value, proof)
         level = level if at_least(level, proof) else proof
         acs.append(AcceptanceCriterion(
-            ac_id=f"AC-{i}", statement=str(a.get("statement", "")), given=str(a.get("given", "")),
+            ac_id=f"AC-{i}", statement=strip_ref_prefix(str(a.get("statement", ""))), given=str(a.get("given", "")),
             when=str(a.get("when", "")), then=str(a.get("then", "")),
             verification_methods=ensure_reaches(ensure_ui_methods(str(a.get("statement", "")), list(a.get("verification_methods") or []), tier), level),  # type: ignore[arg-type]
             min_proof_level=level))
@@ -237,8 +279,7 @@ def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
         for a in acs:
             if a.when.strip() and a.then.strip():
                 try:
-                    behaviours.append(Behaviour(id=f"BHV-{len(behaviours) + 1}",
-                                                ears=f"WHEN {a.when.strip()} THE SYSTEM SHALL {a.then.strip()}"))
+                    behaviours.append(Behaviour(id=f"BHV-{len(behaviours) + 1}", ears=ears_from(a.when, a.then)))
                 except ValueError:
                     continue
     # Code decides what blocks G1, not the model: below T2 a model question is an assumption to record (the draft
@@ -248,9 +289,11 @@ def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
     oqs = [OpenQuestion(id=f"OQ-{i}", text=str(q.get("text", "")), owner=str(q.get("owner") or "product"),
                         blocking=may_block and bool(q.get("blocking", False)))
            for i, q in enumerate(raw.get("open_questions") or [], start=1) if isinstance(q, dict) and q.get("text")]
-    return SpecDraft(goal=str(raw.get("goal", "")), non_goals=[str(x) for x in raw.get("non_goals") or []],
-                     behaviours=behaviours, rules=[str(x) for x in raw.get("rules") or []], acceptance=acs,
-                     open_questions=oqs, constraints=[str(x) for x in raw.get("constraints") or []])
+    return SpecDraft(goal=strip_ref_prefix(str(raw.get("goal", ""))),
+                     non_goals=[strip_ref_prefix(str(x)) for x in raw.get("non_goals") or []],
+                     behaviours=behaviours, rules=[strip_ref_prefix(str(x)) for x in raw.get("rules") or []],
+                     acceptance=acs, open_questions=oqs,
+                     constraints=[strip_ref_prefix(str(x)) for x in raw.get("constraints") or []])
 
 
 def merge_open_questions(spec: SpecDraft, request: str, answered: Sequence[QA], tier: RiskTier) -> SpecDraft:

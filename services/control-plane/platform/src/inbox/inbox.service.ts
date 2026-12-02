@@ -4,7 +4,7 @@
  * escalations. SLA: past `slaDueAt` an open item escalates once per level; past `expiresAt` it expires.
  */
 import type { RiskTier } from '../common/contracts.js';
-import { AI_AUTHORED_ACTION, requesterMayApprove, selfApprovalMessage, type SelfApprovalPolicy } from './self-approval.js';
+import { AI_AUTHORED_ACTION, STAGE_GATE_ACTION, requesterMayApprove, selfApprovalMessage, type SelfApprovalPolicy } from './self-approval.js';
 import { Approval } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import type { Principal, TxContext } from '../common/tx.js';
@@ -194,6 +194,8 @@ export class InboxService {
       this.requireHuman(input.approver);
       // two DISTINCT humans for SE4 / two-person packages: autopilot never takes part (not even as one of the two)
       if (isAutopilotPrincipal(input.approver) && requiredApprovals(a.sideEffectClass, a.package) > 1) throw new PlatformError('PERMISSION_DENIED', `${a.action} needs two distinct human approvers; autopilot cannot decide it`, 'NOT_HUMAN');
+      // SDLC stage gates are decided by the requester, never by the autopilot (Supervised and Autonomous alike)
+      if (isAutopilotPrincipal(input.approver) && STAGE_GATE_ACTION.test(a.action)) throw new PlatformError('PERMISSION_DENIED', `${a.action.split(':')[0]} is an SDLC stage gate: the requester decides it, not the autopilot`, 'NOT_HUMAN');
       const who = principalRef(input.approver);
       const tier = (a.package as { risk?: { tier?: RiskTier } } | undefined)?.risk?.tier;
       if ((who === a.requestedBy || input.approver.id === a.requestedBy) && !requesterMayApprove(a.action, tier, this.opts.selfApproval)) {
@@ -207,7 +209,9 @@ export class InboxService {
       }
       if (a.approver === who) throw new PlatformError('PERMISSION_DENIED', `${who} already approved; SE4 requires a second, different approver`, 'DUPLICATE_APPROVER');
       const authorizer = this.opts.authorizer ?? roleAuthorizer;
-      if (!(await authorizer.canApprove(input.approver, a))) throw new PlatformError('PERMISSION_DENIED', `${who} is not authorised to approve ${a.action}`, 'NOT_AUTHORIZED');
+      // the requester approves their own work item's stages without an approver role (the stage gate is their review)
+      const requesterGate = (who === a.requestedBy || input.approver.id === a.requestedBy) && STAGE_GATE_ACTION.test(a.action);
+      if (!requesterGate && !(await authorizer.canApprove(input.approver, a))) throw new PlatformError('PERMISSION_DENIED', `${who} is not authorised to approve ${a.action}`, 'NOT_AUTHORIZED');
       if (!input.rationale?.trim()) throw new PlatformError('BAD_INPUT', 'a decision rationale is required', 'RATIONALE_REQUIRED');
       if (input.packageHash !== a.packageHash) throw new PlatformError('BAD_INPUT', 'the decision refers to a different approval package (hash mismatch)', 'PACKAGE_MISMATCH');
       const at = this.clock.now().toISOString();

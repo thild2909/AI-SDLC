@@ -1,15 +1,23 @@
 /**
  * Who may approve a request they "requested" themselves.
  *
- * `spec:` / `plan:` approvals are created only by the orchestrator: their content is drafted by the AI (DraftSpec,
- * PlanWork), and `requestedBy` merely records the human who submitted the work item. That human reviewing the AI's
+ * Stage-gate approvals (`spec:`, `plan:`, `design_review:`, `development_review:`, `qa_signoff:`, `release:`) are created
+ * only by the orchestrator: their content is produced by the AI agents, and `requestedBy` merely records the human who submitted the work item. That human reviewing the AI's
  * draft is a genuine independent check of AI output, so the submitter may approve — up to a risk tier. From
  * `independentFromTier` on (default T3) segregation of duties applies: someone other than the submitter must approve
- * high-risk specs / plans. Every other approval keeps the strict rule: the requester never approves their own request.
+ * high-risk stages. Every other approval keeps the strict rule: the requester never approves their own request.
  */
 import { atLeast, type RiskTier } from '../common/contracts.js';
 
-export const AI_AUTHORED_ACTION = /^(spec|plan):/;
+/**
+ * SDLC stage gates (orchestrator wil-stage-gates): the review of each stage's AI-produced deliverables — requirements
+ * (spec), planning (plan), design (design_review), development (development_review), QA (qa_signoff), release
+ * (release), discovery sign-off. The requester (the person who asked for the work) approves them, in Supervised and
+ * Autonomous mode; the autopilot never decides them.
+ */
+export const STAGE_GATE_ACTION = /^(spec|plan|design_review|development_review|qa_signoff|release|discovery_signoff):/;
+/** Approvals whose content is AI-drafted, so the submitter reviewing it is an independent check (= the stage gates). */
+export const AI_AUTHORED_ACTION = STAGE_GATE_ACTION;
 
 export interface SelfApprovalPolicy {
   /** First tier at which the submitter may NOT approve the AI-drafted spec / plan; 'off' = never required. */

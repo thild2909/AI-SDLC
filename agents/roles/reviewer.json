@@ -30,6 +30,7 @@
   "output_schema": "review-verdict@1",
   "skills": [
     "code-review",
-    "architecture-conformance"
+    "architecture-conformance",
+    "humanizer"
   ]
 }

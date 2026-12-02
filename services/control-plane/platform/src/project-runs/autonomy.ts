@@ -59,6 +59,8 @@ export function classifyApproval(input: { action: string; sideEffectClass?: Side
   const routine = (rule: string): Classification => ({ decisionClass: 'routine_technical', rule, reversible: true });
 
   if (se === 'SE4' || input.twoPersonRule) return biz('irreversible_data', 'se4_or_two_person_always_human');
+  // SDLC stage gates (spec, plan, design, development, QA, release): the requester reviews every stage's deliverables
+  if (/^(spec|plan|design_review|development_review|qa_signoff|release|discovery_signoff)$/.test(p)) return biz(p === 'release' ? 'production_release' : 'requirements', 'sdlc_stage_gate_requester', true);
   // project-level business decisions (ProjectLifecycle)
   if (p === PROJECT_ACTIONS.prd || p === 'prd' || p === 'scope') return biz('requirements', 'prd_scope_confirmation', true);
   if (p === PROJECT_ACTIONS.budget || p === 'budget.increase' || /^(cost|purchase|buy|subscription|billing|service\.buy)/.test(p)) return biz('financial', 'spending_needs_requester');
@@ -146,16 +148,13 @@ export function classifyEscalation(input: { reason: string; source?: string }): 
 
 /** The classification table of docs/modules/autonomy.md (rendered by the console). */
 export const AUTONOMY_TABLE: ReadonlyArray<{ action: string; decisionClass: DecisionClass; subtype?: BusinessSubtype; requester: string }> = [
-  { action: 'plan:<work item>', decisionClass: 'routine_technical', requester: 'policy' },
-  { action: 'qa_signoff:<work item> (GQ evidence passing)', decisionClass: 'routine_technical', requester: 'policy' },
+  { action: 'SDLC stage gates: spec / plan / design_review / development_review / qa_signoff / release', decisionClass: 'business_critical', subtype: 'requirements', requester: 'requester (never policy)' },
   { action: 'task:<task> SE0–SE1 / in-sandbox tool calls', decisionClass: 'routine_technical', requester: 'policy' },
   { action: 'technical clarification question', decisionClass: 'routine_technical', requester: 'policy (logged assumption)' },
-  { action: 'design_review:<task>', decisionClass: 'reversible_technical', requester: 'policy' },
   { action: 'project.backlog_accept (decomposition)', decisionClass: 'reversible_technical', requester: 'policy' },
-  { action: 'release:<story> / result PR merge, T0–T2', decisionClass: 'reversible_technical', requester: 'policy' },
+  { action: 'result PR merge, T0–T2', decisionClass: 'reversible_technical', requester: 'policy' },
   { action: 'SE2 / SE3 below T3; story escalations (retry / replan)', decisionClass: 'reversible_technical', requester: 'policy (bounded)' },
   { action: 'project.prd (PRD / scope, once per run)', decisionClass: 'business_critical', subtype: 'requirements', requester: 'human' },
-  { action: 'spec: / discovery_signoff: (stories)', decisionClass: 'business_critical', subtype: 'requirements', requester: 'policy once the PRD is confirmed, else human' },
   { action: 'project-level / business clarification questions', decisionClass: 'business_critical', subtype: 'requirements', requester: 'human' },
   { action: 'budget.extend, project.budget, purchases', decisionClass: 'business_critical', subtype: 'financial', requester: 'human' },
   { action: 'deploy:<release>:<internal / staging env> (SE0–SE2)', decisionClass: 'reversible_technical', requester: 'policy' },

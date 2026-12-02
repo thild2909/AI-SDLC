@@ -30,18 +30,6 @@ export function ModeToggle({ mode, onChange, compact = false, autonomousDisabled
   );
 }
 
-export function ProjectSelect({ projects, value, onChange, loading }: { projects: { projectId: string; name: string }[]; value: string; onChange: (v: string) => void; loading?: boolean }) {
-  return (
-    <label className="inline-flex items-center gap-1 text-xs">
-      <span className="sr-only">Project</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)} className="max-h-8 min-h-8 max-w-40 py-1 pl-2.5 text-xs sm:max-w-48">
-        <option value="">{loading ? 'Loading projects…' : 'All projects'}</option>
-        {projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>)}
-      </select>
-    </label>
-  );
-}
-
 /** Auto-growing prompt box. Enter sends, Shift+Enter adds a line. Optional "+" menu, file attachments (picker, paste, drop). */
 export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBusy = false, placeholder, autoFocus, toolbar, large = false, attachments, onFiles, onRemoveAttachment, notice, onDismissNotice, plus }: {
   value: string; onChange: (v: string) => void; onSubmit: () => void; onStop?: (() => void) | undefined; busy?: boolean;

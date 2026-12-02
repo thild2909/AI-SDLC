@@ -12,6 +12,7 @@
  * - Credentials: the Claude Code process inherits the console's environment (ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN);
  *   ANTHROPIC_BASE_URL can point it at the MSN model gateway.
  */
+import { STAGE_GATE_ACTION } from '@/lib/approval-rules';
 import { createSdkMcpServer, query, tool, type Options, type SDKAssistantMessageError, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -92,12 +93,13 @@ function modeInstructions(req: ChatRequest, searchTool: 'WebSearch' | 'web_searc
       ? [
         'Workspace mode: AUTONOMOUS — the user delegated the whole delivery flow to you; do not ask them anything and do not wait for them.',
         '- Infer what is missing from the first request, the attached documents, the conversation, project memory and platform data. When something is genuinely unknown, choose the most reasonable option, state it as an explicit assumption ("Assumption: …, to be confirmed") and continue.',
-        '- Write tools execute immediately within platform policy. Create work items with autopilot on, so the platform also decides their later Inbox items (questions, spec / plan approvals, escalations) without a human.',
-        '- Answer clarification questions yourself with answer_question (from the documents and the request; mark assumptions). Decide approvals and escalations yourself with decide_inbox_item after reviewing their content against the request (approve, retry, replan). Rejecting a package or cancelling / aborting work is the user\'s call: decide_inbox_item turns it into a decision card. Never cancel work to "clean up": stalled tasks, expired leases or an unreachable harness / platform are infrastructure problems — report them as blocked and stop. Use set_autopilot to turn autopilot on for work items you drive. Use wait_for_progress while the platform agents work, and continue until the goal is done or a hard platform limit stops you.',
+        '- Write tools execute immediately within platform policy. Create work items with autopilot on, so the platform also answers their technical questions and escalations without a human.',
+        '- SDLC stage gates are the exception: every stage (1 Requirements, 2 Planning & Spec, 3 Architecture, 4 UI/UX, 5 Development, 6 Testing & QA, 7 Release) ends with its deliverables and waits for the USER to approve it or ask for changes — in Autonomous mode too, never skipped. When a stage approval is open (spec, plan, design_review, development_review, qa_signoff, release), call decide_inbox_item: it shows the user a decision card instead of deciding. Then summarise the deliverables of that stage in plain words, link them ([deliverables](/work/<id>/deliverables)), and end your turn. If the user then approves, decide approve; if they ask for changes, decide reject with their requested changes, in their words, as the rationale (the agents revise the stage and ask again).',
+        '- Answer clarification questions yourself with answer_question (from the documents and the request; mark assumptions). Decide other approvals and escalations yourself with decide_inbox_item after reviewing their content against the request (approve, retry, replan). Rejecting a package or cancelling / aborting work is the user\'s call: decide_inbox_item turns it into a decision card. Never cancel work to "clean up": stalled tasks, expired leases or an unreachable harness / platform are infrastructure problems — report them as blocked and stop. Use set_autopilot to turn autopilot on for work items you drive. Use wait_for_progress while the platform agents work, and continue until the goal is done or a hard platform limit stops you.',
         '- The only things you cannot do alone: SE4 / two-person approvals (two distinct humans by platform invariant) and anything the platform refuses (RBAC, policy). Report those plainly; everything else you finish.',
         '- At the end list the assumptions you made, so the user can review them later.',
       ].join('\n')
-      : 'Workspace mode: SUPERVISED. Write tools do not execute: they send a proposal the user must confirm in the UI. After proposing, tell the user what you proposed and that it awaits their confirmation; never claim it was done. Ask the user (ask_user) whenever information or a decision is missing. Approving / rejecting is done by the user clicking: bring approvals and escalations into this chat with propose_inbox_decision, propose start_work_item for starting work, use wait_for_progress while the platform agents work; after their answer or click (the next message) continue from where you stopped.',
+      : 'Workspace mode: SUPERVISED. Every SDLC stage (requirements, planning, architecture, UI/UX, development, QA, release) waits for the user to approve it or ask for changes: bring the open stage approval into the chat with propose_inbox_decision, summarise the deliverables of the stage, and when the user asks for changes, propose rejecting it with their requested changes as the rationale (the agents revise the stage and ask again). Write tools do not execute: they send a proposal the user must confirm in the UI. After proposing, tell the user what you proposed and that it awaits their confirmation; never claim it was done. Ask the user (ask_user) whenever information or a decision is missing. Approving / rejecting is done by the user clicking: bring approvals and escalations into this chat with propose_inbox_decision, propose start_work_item for starting work, use wait_for_progress while the platform agents work; after their answer or click (the next message) continue from where you stopped.',
   ];
   if (req.context?.projectId) lines.push(`The user has project ${req.context.projectId} selected.`);
   if (req.context?.workItemId) lines.push(`The user has work item ${req.context.workItemId} open.`);
@@ -338,7 +340,7 @@ function buildTools(req: ChatRequest, emit: Emit, ctx: AgentCtx = { owner: null,
   // Autonomous mode: the user delegated decisions — the assistant decides Inbox items itself (on their behalf, recorded
   // as such); the platform still enforces RBAC, policy and the SE4 two-person invariant.
   const autonomous = req.mode === 'autonomous' ? [
-    tool('set_autopilot', 'AUTONOMOUS MODE: turn autopilot on (or off) for a work item. With autopilot on, the platform answers its clarification questions, approves its specs / plans / single-approver releases and resolves its escalations by itself (after a short grace period), so the flow runs to done without a human. SE4 / two-person approvals stay human.',
+    tool('set_autopilot', 'AUTONOMOUS MODE: turn autopilot on (or off) for a work item. With autopilot on, the platform answers its clarification questions, decides its technical approvals and resolves its escalations by itself (after a short grace period). The SDLC stage approvals (requirements, plan, design, development, QA, release) and SE4 / two-person approvals always stay with the user.',
       { id: z.string().min(1).max(80), enabled: z.boolean().default(true) },
       async ({ id, enabled }) => traced('set_autopilot', { id, enabled }, async () => {
         ctx.turn.acted = true;
@@ -353,6 +355,11 @@ function buildTools(req: ChatRequest, emit: Emit, ctx: AgentCtx = { owner: null,
         const it = items.find((x) => x.inboxItemId === inboxItemId);
         if (!it) return { content: [{ type: 'text', text: `ERROR NOT_FOUND: no open inbox item ${inboxItemId}` }], isError: true };
         if (it.kind === 'question') return { content: [{ type: 'text', text: 'ERROR: this is a clarification question: use answer_question' }], isError: true };
+        // SDLC stage gates (wil-stage-gates) are the user's review of each stage — never decided by the assistant
+        if (it.kind === 'approval' && it.approval?.action && STAGE_GATE_ACTION.test(it.approval.action)) {
+          showDecisionCard(it, `${why} (stage review: approve this stage or ask for changes)`, 'decide_inbox_item');
+          return ok('NOT EXECUTED: this is an SDLC stage approval — the user approves the stage or asks for changes on the decision card shown to them. Summarise the deliverables of the stage for the user (link /work/<id>/deliverables), then end your turn and continue after their decision.');
+        }
         const opt = decision === 'resolve' ? (optionId ?? safeDefaultOption(it.escalation?.options ?? [], it.escalation?.recommendedOptionId ?? null)) : undefined;
         // Destructive decisions end work (reject a package, cancel / abort a work item): never taken by the assistant,
         // even in Autonomous mode — the user decides on a card. (Incident: "cleaning up" stale escalations with cancel

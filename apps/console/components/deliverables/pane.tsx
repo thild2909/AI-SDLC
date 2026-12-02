@@ -93,7 +93,7 @@ export function DeliverablesPane({ workItemIds, activity, activityCount, onClose
   });
 
   return (
-    <section aria-label="Deliverables preview" className={`flex min-w-0 flex-1 flex-col bg-canvas dark:bg-canvas-dark ${expanded ? 'fixed inset-0 z-40' : 'border-l border-line dark:border-line-dark'}`}>
+    <section aria-label="Deliverables preview" className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas dark:bg-canvas-dark ${expanded ? 'fixed inset-0 z-40' : 'border-l border-line dark:border-line-dark'}`}>
       {/* ── header ── */}
       <div className="relative flex h-12 shrink-0 items-center gap-1 border-b border-line px-2 dark:border-line-dark">
         <div className="relative min-w-0 flex-1">
@@ -136,7 +136,7 @@ export function DeliverablesPane({ workItemIds, activity, activityCount, onClose
       {body === 'activity' ? <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 text-sm">{activity}</div> : (
         <>
           {/* ── step rail ── */}
-          <ol className="scroll-thin flex shrink-0 gap-0.5 overflow-x-auto border-b border-line px-2 dark:border-line-dark" aria-label="SDLC steps">
+          <ol className="scroll-thin flex shrink-0 gap-0.5 overflow-x-auto overflow-y-hidden border-b border-line px-2 dark:border-line-dark" aria-label="SDLC steps">
             {(steps.length ? steps : SDLC_STEPS.map((s) => ({ step: s.step, title: s.title, items: [] as DeliverableView[] }))).map((s) => {
               const p = progress(s.items);
               const sel = body === 'preview' && s.step === step?.step;
@@ -144,7 +144,7 @@ export function DeliverablesPane({ workItemIds, activity, activityCount, onClose
               return (
                 <li key={s.step}>
                   <button type="button" onClick={() => pickStep(s.step)} aria-current={sel ? 'step' : undefined} title={SDLC_STEPS[s.step - 1]?.objective}
-                    className={`-mb-px flex items-center gap-1.5 border-b-2 px-2 py-2 text-[12.5px] whitespace-nowrap ${sel ? 'border-ink font-medium text-ink dark:border-zinc-100 dark:text-white' : 'border-transparent text-zinc-500 hover:text-ink dark:text-zinc-400 dark:hover:text-white'}`}>
+                    className={`flex items-center gap-1.5 border-b-2 px-2 py-2 text-[12.5px] whitespace-nowrap ${sel ? 'border-ink font-medium text-ink dark:border-zinc-100 dark:text-white' : 'border-transparent text-zinc-500 hover:text-ink dark:text-zinc-400 dark:hover:text-white'}`}>
                     <span className={`flex size-[18px] items-center justify-center rounded-full text-[10.5px] font-semibold ${done ? 'bg-emerald-600 text-white' : p.ready ? 'bg-brand-500 text-white' : 'bg-zinc-100 text-zinc-500 dark:bg-hover-dark dark:text-zinc-400'}`}>{done ? <Check className="size-3" aria-hidden /> : s.step}</span>
                     {s.title ?? SDLC_STEPS[s.step - 1]?.title}
                     {p.applicable ? <span className="muted tabular-nums">{p.ready}/{p.applicable}</span> : null}

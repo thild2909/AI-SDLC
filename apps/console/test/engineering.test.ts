@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SDLC_STEPS } from '../lib/deliverables';
-import { ENGINEERING_STEPS, currentSteps, recordsHref, stepBySlug, stepState } from '../lib/engineering';
+import { ENGINEERING_STEPS, currentSteps, recordsHref, resolveStepState, stepBySlug, stepState } from '../lib/engineering';
 import { NAV, activeLink } from '../lib/nav';
 import { PIPELINE } from '../lib/work';
 
@@ -51,5 +51,26 @@ describe('Engineering navigation', () => {
     expect(activeLink('/engineering/testing', eng)).toBe('/engineering/testing');
     expect(activeLink('/engineering', eng)).toBe('/engineering');
     expect(activeLink('/settings', eng)).toBeNull();
+  });
+});
+
+describe('resolveStepState (platform facts over the status mapping)', () => {
+  const steps = (m: Record<number, string>) => new Map(Object.entries(m).map(([k, v]) => [Number(k), { state: v }]));
+  it('in_progress while the architect still designs: step 3 is current, not done', () => {
+    const f = { steps: steps({ 3: 'in_progress', 4: 'done', 5: 'in_progress' }) };
+    expect(resolveStepState('in_progress', 3, f)).toBe('current');
+    expect(resolveStepState('in_progress', 4, f)).toBe('done');
+    expect(stepState('in_progress', 3)).toBe('done'); // what the status alone would say
+  });
+  it('an open Inbox item makes the worked step wait on a person (plan / design approval, escalation)', () => {
+    expect(resolveStepState('specified', 2, { waiting: true })).toBe('waiting');
+    expect(resolveStepState('in_progress', 3, { steps: steps({ 3: 'in_progress', 5: 'in_progress' }), waiting: true })).toBe('waiting');
+    expect(resolveStepState('in_progress', 5, { steps: steps({ 3: 'in_progress', 5: 'in_progress' }), waiting: true })).toBe('current');
+    expect(resolveStepState('in_progress', 2, { steps: steps({ 2: 'done' }), waiting: true })).toBe('done');
+  });
+  it('without platform facts it falls back to the status; stopped and step 8 stay status-based', () => {
+    expect(resolveStepState('verifying', 6)).toBe('current');
+    expect(resolveStepState('cancelled', 3, { steps: steps({ 3: 'in_progress' }) })).toBe('stopped');
+    expect(resolveStepState('done', 8)).toBe('current');
   });
 });

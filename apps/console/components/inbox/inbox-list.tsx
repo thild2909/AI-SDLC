@@ -180,7 +180,11 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
   const [missingReason, setMissingReason] = useState<'approve' | 'reject' | null>(null);
   const open = item.status === 'open';
   // the submitter may approve the AI's spec / plan draft below T3 (platform rule); otherwise another person must
-  const isRequester = principal !== null && a.requestedBy.endsWith(principal) && !requesterMayApprove(a.action, p.riskTier);
+  const ownsIt = principal !== null && a.requestedBy.endsWith(principal);
+  const isRequester = ownsIt && !requesterMayApprove(a.action, p.riskTier);
+  // SDLC stage gate (wil-stage-gates): the requester reviews every stage of their work item, no approver role needed
+  const stageGate = AI_AUTHORED_ACTION.test(a.action);
+  const stage = typeof p.details?.stage === 'number' ? { n: p.details.stage as number, title: String(p.details.stage_title ?? '') } : null;
   const alreadyApproved = principal !== null && item.approvalsSoFar.some((x) => x.endsWith(principal));
   const needed = item.requiresTwoPerson ? 2 : 1;
   function submit(e: FormEvent<HTMLFormElement>) {
@@ -199,6 +203,7 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
   return (
     <div className="max-w-2xl space-y-6">
       <div className="space-y-2">
+        {stage ? <p className="eyebrow">Stage {stage.n} of 7{stage.title ? ` · ${stage.title}` : ''}</p> : null}
         <p className="text-[17px] leading-8">{p.summary}</p>
         <p className="text-sm text-zinc-600 dark:text-zinc-400">
           Action <span className="font-mono text-[13px]">{p.action}</span>
@@ -234,7 +239,7 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
       ) : null}
 
       {open ? (
-        !canApprove ? <Closed><p className="muted">Approving needs the approver, lead or admin role.</p></Closed>
+        !canApprove && !(ownsIt && stageGate) ? <Closed><p className="muted">{stageGate ? 'This stage is reviewed by the person who requested the work item.' : 'Approving needs the approver, lead or admin role.'}</p></Closed>
           : isRequester ? (
             <Closed><p className="text-amber-800 dark:text-amber-300">{AI_AUTHORED_ACTION.test(a.action)
               ? `This ${p.riskTier ?? ''} work is high risk, so someone other than its submitter (${a.requestedBy}) must approve it.`
@@ -243,7 +248,7 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
             <form onSubmit={submit} className="space-y-3 border-t border-line pt-5 dark:border-line-dark">
               <label className="flex flex-col gap-1 text-sm">Reason <span className="muted text-xs">Required. Kept in the audit trail.</span>
                 <textarea name="rationale" rows={2} maxLength={2000} onChange={() => setMissingReason(null)} aria-invalid={missingReason !== null} aria-describedby={missingReason ? 'approval-reason-error' : undefined}
-                  placeholder="e.g. Checked the plan and rollback, looks safe to ship." />
+                  placeholder={stageGate ? 'Approve: what you checked. Request changes: what should change. The agents revise this stage and ask you again.' : 'e.g. Checked the plan and rollback, looks safe to ship.'} />
               </label>
               {missingReason ? <p id="approval-reason-error" className="text-sm text-red-700 dark:text-red-400" role="alert">{missingReason === 'approve' ? 'Add a short reason for approving.' : 'Say what needs to change.'}</p> : null}
               <details className="text-sm">

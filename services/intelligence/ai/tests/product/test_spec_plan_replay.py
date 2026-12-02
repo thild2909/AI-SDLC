@@ -24,7 +24,8 @@ def test_rule_draft_four_layers(clear_request: str) -> None:
     s = rule_draft(clear_request, [], RiskTier.T2)
     assert s.goal.startswith("Add password reset")
     assert len(s.acceptance) == 4 and all(a.min_proof_level is ProofLevel.P3 for a in s.acceptance)
-    assert all(b.ears.startswith("WHEN ") and " THE SYSTEM SHALL " in b.ears for b in s.behaviours)
+    # readable EARS sentences: "When <condition>, <outcome>." (no upper-case WHEN / THE SYSTEM SHALL keywords)
+    assert all(b.ears.startswith("When ") and ", " in b.ears and "SHALL" not in b.ears for b in s.behaviours)
     assert "SMS reset" in s.non_goals and any("must not" in r for r in s.rules)
     ac3 = s.acceptance[2]
     assert ac3.when == "an unknown email is submitted" and ac3.then.startswith("the response is 202")

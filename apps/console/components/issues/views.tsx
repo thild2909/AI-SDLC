@@ -84,7 +84,7 @@ export function IssueBoard({ groups, projectName, createHref }: {
   groups: IssueGroup[]; projectName: (id: string) => string; createHref?: string;
 }) {
   return (
-    <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6 md:-mx-8 md:px-8" role="region" aria-label="Board" tabIndex={0}>
+    <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-3 sm:-mx-6 sm:px-6" role="region" aria-label="Board" tabIndex={0}>
       {groups.map((g) => (
         <section key={g.status} aria-label={STAGE_LABEL[g.status]} className="flex w-[280px] shrink-0 flex-col rounded-xl bg-zinc-100/60 p-2 dark:bg-white/[0.03]">
           <header className="mb-2 flex h-7 items-center justify-between gap-2 px-1.5">

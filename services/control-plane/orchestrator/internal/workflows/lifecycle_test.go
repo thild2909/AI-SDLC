@@ -24,6 +24,9 @@ type harness struct {
 	t     *testing.T
 	env   *testsuite.TestWorkflowEnvironment
 	world *fakes.World
+	// stageGates runs the wil-stage-gates version (requester approval at every stage); the other tests pin the legacy
+	// tier-based gates they were written for.
+	stageGates bool
 }
 
 func newHarness(t *testing.T, tier commonv1.RiskTier) *harness {
@@ -56,6 +59,9 @@ func (h *harness) signalAt(d time.Duration, name, actor string, data map[string]
 
 func (h *harness) run(in model.WorkItemInput) model.WorkItemResult {
 	h.t.Helper()
+	if !h.stageGates {
+		h.env.OnGetVersion("wil-stage-gates", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion)
+	}
 	h.env.ExecuteWorkflow(model.WorkItemLifecycleName, in)
 	require.True(h.t, h.env.IsWorkflowCompleted())
 	require.NoError(h.t, h.env.GetWorkflowError())

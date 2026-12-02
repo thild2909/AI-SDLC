@@ -8,16 +8,19 @@ from dspy.utils import DummyLM
 from msn_ai.core.vocabulary import RiskTier
 from msn_ai.product import QA, ProductIntelligence
 from msn_ai.product.discovery import (
-    DISCOVERY_OQ_PREFIX,
+    ASSUMPTION_QUESTION,
     DiscoveryTopic,
     EvidenceKind,
     apply_discovery,
     assess,
     classify_evidence,
+    gap_question,
     merge_model_brief,
     required_topics,
     rule_brief,
 )
+
+ASSUMPTION_PREFIX = ASSUMPTION_QUESTION.split("{")[0]
 
 LOGISTICS = """Build a dashboard to monitor our logistics operations.
 Dispatchers currently track late deliveries manually in an Excel spreadsheet every morning, which is error-prone.
@@ -55,7 +58,9 @@ def test_rule_brief_extracts_discovery_topics() -> None:
     kinds = {a.evidence for a in b.assumptions}
     assert EvidenceKind.DATA in kinds and EvidenceKind.OPINION in kinds
     assert [a.statement for a in b.unvalidated()] == ["I think customers would love a live tracking page too"]
-    assert b.unvalidated()[0].probe.startswith("When did this last happen?")  # past behaviour, not "would you use it"
+    # a short plain question quoting the statement (no keyword soup, no "would you use it")
+    assert b.unvalidated()[0].probe == ("Please confirm: I think customers would love a live tracking page too. "
+                                        "Is this still true, and is anything missing?")
     assert b.phase == "define"
 
 
@@ -86,8 +91,10 @@ def test_apply_discovery_blocking_from_t3_and_idempotent() -> None:
     pi = ProductIntelligence()
     spec = pi.draft_spec(LOGISTICS + "\n- Given a delayed shipment when the dispatcher opens the board then it is "
                                       "listed first", [], RiskTier.T3)
-    disc = [q for q in spec.open_questions if q.text.startswith(DISCOVERY_OQ_PREFIX)]
-    assert len(disc) == 1 and disc[0].blocking and "live tracking page" in disc[0].text
+    disc = [q for q in spec.open_questions if q.text.startswith(ASSUMPTION_PREFIX)]
+    assert len(disc) == 1 and disc[0].blocking
+    assert disc[0].text == "Confirm the assumption: I think customers would love a live tracking page too"
+    assert all("[discovery]" not in q.text and "(opinion)" not in q.text for q in spec.open_questions)
     assert "live customer tracking page" in spec.non_goals
     assert any(c.startswith("Success metric:") and "20%" in c for c in spec.constraints)
     again = apply_discovery(spec, pi.discover(LOGISTICS, [], RiskTier.T3))
@@ -95,13 +102,13 @@ def test_apply_discovery_blocking_from_t3_and_idempotent() -> None:
     assert [q.id for q in again.open_questions] == [f"OQ-{i}" for i in range(1, len(again.open_questions) + 1)]
 
     t1 = pi.draft_spec(LOGISTICS + "\n- Given x when y then the shipment is listed", [], RiskTier.T1)
-    assert all(not q.blocking for q in t1.open_questions if q.text.startswith(DISCOVERY_OQ_PREFIX))
+    assert all(not q.blocking for q in t1.open_questions if q.text.startswith(ASSUMPTION_PREFIX))
 
 
 def test_answers_close_the_loop_without_new_assumptions() -> None:
     pi = ProductIntelligence()
     first = pi.draft_spec(LOGISTICS + "\n- Given x when y then the shipment is listed", [], RiskTier.T3)
-    oq = next(q for q in first.open_questions if q.text.startswith(DISCOVERY_OQ_PREFIX))
+    oq = next(q for q in first.open_questions if q.text.startswith(ASSUMPTION_PREFIX))
     # an opinion as an answer does NOT validate (and is never turned into a new assumption)
     weak = pi.discover(LOGISTICS, [QA(question_id="g1", question=oq.text, answer="I think they really would")],
                        RiskTier.T3)
@@ -121,7 +128,7 @@ def test_answered_gap_question_satisfies_topic() -> None:
     req = "Build a dashboard to monitor our logistics operations."
     res = assess(rule_brief(req), RiskTier.T2, req)
     gap = next(g for g in res.gaps if g.topic is DiscoveryTopic.DATA_SOURCES)
-    qa = QA(question_id="g1-1", question=f"{DISCOVERY_OQ_PREFIX} {gap.question} ({gap.why})",
+    qa = QA(question_id="g1-1", question=gap_question(gap),
             answer="Our carrier partner pushes status updates nightly")
     after = assess(rule_brief(req, [qa]), RiskTier.T2, req, [qa])
     assert DiscoveryTopic.DATA_SOURCES not in {g.topic for g in after.gaps}
@@ -147,3 +154,27 @@ def test_engine_discover_uses_model_then_falls_back() -> None:
     assert any(s.name == "ops manager" and s.role == "approver" for s in res.brief.stakeholders)
     broken = ProductIntelligence(lm=DummyLM([{"discovery": "not json"}] * 3))
     assert broken.discover("Build a logistics dashboard", tier=RiskTier.T1).brief.source == "rule"
+
+
+def test_fixed_decisions_are_never_questioned() -> None:
+    req = ("Add CSV export to the invoices page. I think finance would love a PDF export too, but CSV only is final: "
+           "do not reopen it.")
+    b = rule_brief(req)
+    assert b.assumptions and b.unvalidated() == []
+    assert all(a.risk_accepted_by and not a.probe for a in b.assumptions)
+    # the request as a whole says no clarification is needed: none of its statements becomes a question
+    req2 = "Users would love dark mode. Ship dark mode as described; no clarification is needed."
+    assert rule_brief(req2).unvalidated() == []
+    model = merge_model_brief(rule_brief(req2), {"assumptions": ["Users would love dark mode"]}, request=req2)
+    assert model.unvalidated() == []
+    # without such a statement the opinion is still questioned
+    assert rule_brief("Users would love dark mode. Ship dark mode.").unvalidated()
+
+
+def test_gap_and_assumption_questions_are_plain_prose() -> None:
+    pi = ProductIntelligence()
+    spec = pi.draft_spec("Build a dashboard to monitor our logistics operations.\n- Given x when y then the shipment "
+                         "is listed", [], RiskTier.T3)
+    texts = [q.text for q in spec.open_questions]
+    assert any(t.startswith("What problem does this solve") and "Why it matters:" in t for t in texts)
+    assert not any(t.startswith("[") for t in texts)

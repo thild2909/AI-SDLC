@@ -24,7 +24,7 @@ export default async function WorkItemGraphPage({ params }: { params: Promise<{ 
   if (wi.data.level !== 'story') redirect(`/backlog/${encodeURIComponent(id)}`);
   const w = wi.data;
   return (
-    <div className="flex h-full min-h-[calc(100dvh-3rem)] flex-col md:min-h-dvh">
+    <div className="flex h-full min-h-0 flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-page px-4 py-3 sm:px-6 dark:border-line-dark dark:bg-page-dark">
         <Link href={back} className="btn-ghost !p-1.5" aria-label="Back to work item"><ArrowLeft className="size-4" aria-hidden /></Link>
         <div className="min-w-0 flex-1">

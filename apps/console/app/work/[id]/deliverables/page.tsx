@@ -10,7 +10,7 @@ export default async function WorkItemDeliverablesPage({ params, searchParams }:
   const { id } = await params;
   const kind = first((await searchParams).kind);
   return (
-    <div className="flex h-[calc(100dvh-3rem)] flex-col md:h-dvh">
+    <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-4 pt-3"><BackLink href={`/work/${encodeURIComponent(id)}`} label="Work item" /></div>
       <div className="flex min-h-0 flex-1"><DeliverablesPane workItemIds={[id]} initialKind={kind && /^[a-z_]{2,40}$/.test(kind) ? kind : undefined} /></div>
     </div>

@@ -46,7 +46,12 @@ METHOD_PROOF: dict[str, ProofLevel] = {
     "performance_test": ProofLevel.P3,
 }
 
-EARS_RE = re.compile(r"^(WHEN|WHILE|IF|WHERE|THE)\b.*\bSHALL\b", re.DOTALL)
+#: EARS behaviour, in any casing: "When <trigger>, the system shall <response>." / "The system shall ..." (canonical
+#: "WHEN ... THE SYSTEM SHALL ..." still matches), or the readable "When <condition>, <outcome>." sentence that
+#: spec.ears_from / readable_behaviour build from an acceptance criterion's When/Then. Users read behaviours as
+#: requirements (FR-n), so the readable form is the stored one; there is no separate machine field.
+EARS_RE = re.compile(r"^(?:(?:WHEN|WHILE|IF|WHERE|THE)\b.*\bSHALL\b|(?:WHEN|WHILE|IF|WHERE)\b[^,]*\S,\s*\S)",
+                     re.DOTALL | re.IGNORECASE)
 
 
 class QA(BaseModel):
@@ -130,7 +135,8 @@ class Behaviour(BaseModel):
     @classmethod
     def _ears(cls, v: str) -> str:
         if not EARS_RE.match(v.strip()):
-            raise ValueError("behaviour must be EARS: 'WHEN|WHILE|IF|WHERE ... THE SYSTEM SHALL ...'")
+            raise ValueError("behaviour must be EARS: 'When <trigger>, the system shall <response>.' or "
+                             "'When <condition>, <outcome>.'")
         return v.strip()
 
 
@@ -214,6 +220,9 @@ class PlannedTask(BaseModel):
 ORDERING_FIELDS = frozenset({"priority", "on_critical_path"})
 #: Task fields that never change the sealed plan hash (ordering hints + the human description).
 HASH_EXCLUDED_FIELDS = ORDERING_FIELDS | {"description"}
+#: consensus note carrying the reviewer guidance of a re-plan (planning.consensus). Task descriptions are excluded from
+#: the hash, so the guidance enters the plan hash through this note (it travels in proto consensus_notes).
+REVISION_NOTE_PREFIX = "revision_guidance="
 
 
 class ConsensusRound(BaseModel):
@@ -292,10 +301,18 @@ class WorkPlan(BaseModel):
         used = {d for t in self.tasks for d in t.depends_on}
         return [t.id for t in self.tasks if t.id not in used]
 
+    @property
+    def revision_guidance(self) -> str:
+        """The reviewer's change request this plan was re-planned for ("" for a first plan)."""
+        return next((n[len(REVISION_NOTE_PREFIX):].strip() for n in self.consensus_notes
+                     if n.startswith(REVISION_NOTE_PREFIX)), "")
+
     def compute_hash(self) -> str:
-        body = {"tier": self.risk_tier.value,
-                "tasks": [t.model_dump(mode="json", exclude=set(HASH_EXCLUDED_FIELDS))
-                          for t in sorted(self.tasks, key=lambda t: t.id)]}
+        body: dict[str, object] = {"tier": self.risk_tier.value,
+                                   "tasks": [t.model_dump(mode="json", exclude=set(HASH_EXCLUDED_FIELDS))
+                                             for t in sorted(self.tasks, key=lambda t: t.id)]}
+        if self.revision_guidance:  # a re-plan for new reviewer guidance is a new plan (first plans hash as before)
+            body["revision"] = self.revision_guidance
         return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
     def sealed(self) -> WorkPlan:

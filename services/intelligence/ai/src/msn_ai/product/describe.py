@@ -95,10 +95,24 @@ def rule_description(task: PlannedTask, spec: SpecDraft | None) -> str:
     return " ".join(parts)
 
 
+REVISION_LEAD = "Revision requested by the reviewer:"
+
+
+def revision_paragraph(guidance: str) -> str:
+    return f"{REVISION_LEAD} {_clip(guidance, 600)}"
+
+
 def describe_tasks(plan: WorkPlan, spec: SpecDraft | None = None) -> WorkPlan:
-    """Every task gets a description: the model's (trimmed) when it wrote one, otherwise the rule text."""
+    """Every task gets a description: the model's (trimmed) when it wrote one, otherwise the rule text. A re-plan for
+    reviewer feedback (WorkPlan.revision_guidance) adds a short "Revision requested by the reviewer: ..." paragraph to
+    every task that produces code or tests (planning.BUILDER_ROLES: builders, QA, DevOps, docs)."""
+    from .planning import BUILDER_ROLES  # planning imports models only; keep describe importable on its own
+
+    guidance = plan.revision_guidance
     tasks = []
     for t in plan.tasks:
         desc = _clip(t.description, MAX_DESCRIPTION_CHARS, keep_lines=True) if t.description.strip() else rule_description(t, spec)
+        if guidance and t.role in BUILDER_ROLES and REVISION_LEAD not in desc:
+            desc = f"{desc}\n\n{revision_paragraph(guidance)}"
         tasks.append(t if desc == t.description else t.model_copy(update={"description": desc}))
     return plan.model_copy(update={"tasks": tasks})

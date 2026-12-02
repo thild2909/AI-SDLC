@@ -51,7 +51,7 @@ describe.skipIf(!up)('autopilot e2e', () => {
     expect(evs.map((e) => (e.payload as { enabled: boolean }).enabled)).toEqual([true, false, true]);
   });
 
-  it('the decider answers / approves through the human path (orchestrator signals); SE4 stays open', async () => {
+  it('the decider answers / approves through the human path (orchestrator signals); SE4 and stage gates stay open', async () => {
     const inbox = h.app.get(InboxService);
     const A = h.tenantA;
     const common = { requestedBy: 'user:ann', workItemId: wiId, projectId: prj };
@@ -69,21 +69,21 @@ describe.skipIf(!up)('autopilot e2e', () => {
     });
     const before = h.orchestrator.signals.length;
     const r = await decider.sweep(A);
-    expect(Object.fromEntries(r.map((x) => [x.itemId, x.outcome]))).toEqual({ [q.itemId]: 'decided', [spec.item.itemId]: 'decided', [se4.item.itemId]: 'skipped', [esc.itemId]: 'decided' });
+    expect(Object.fromEntries(r.map((x) => [x.itemId, x.outcome]))).toEqual({ [q.itemId]: 'decided', [spec.item.itemId]: 'skipped', [se4.item.itemId]: 'skipped', [esc.itemId]: 'decided' });
     const sig = h.orchestrator.signals.slice(before);
-    expect(sig.map((s) => s.name).sort()).toEqual(['answer', 'approval_decided', 'spec_approved']);
+    expect(sig.map((s) => s.name).sort()).toEqual(['answer', 'approval_decided']);
     expect(sig.every((s) => s.actor === 'autopilot:user:ann')).toBe(true);
     expect(sig.find((s) => s.name === 'approval_decided')!.payload).toMatchObject({ decision: 'retry', inbox_item_id: esc.itemId });
 
     const a = (await inbox.getApproval(A, spec.approval.approvalId))!;
-    expect(a).toMatchObject({ decision: 'approved', approver: 'autopilot:user:ann' });
+    expect(a.decision).toBeFalsy(); // stage gate: the requester decides
     expect((await inbox.getItem(A, se4.item.itemId)).status).toBe('open');
     expect((await inbox.getItem(A, q.itemId)).response).toMatchObject({ by: 'autopilot:user:ann', optionId: 'b' });
 
     const evs = await h.app.get(PgEventStore).query(A, { workItemId: wiId });
-    expect(evs.filter((e) => e.eventType === 'autopilot.decided')).toHaveLength(3);
-    expect(evs.filter((e) => e.eventType === 'autopilot.skipped')).toHaveLength(1);
+    expect(evs.filter((e) => e.eventType === 'autopilot.decided')).toHaveLength(2);
+    expect(evs.filter((e) => e.eventType === 'autopilot.skipped')).toHaveLength(2);
     await decider.sweep(A); // skipped is recorded once
-    expect((await h.app.get(PgEventStore).query(A, { workItemId: wiId })).filter((e) => e.eventType === 'autopilot.skipped')).toHaveLength(1);
+    expect((await h.app.get(PgEventStore).query(A, { workItemId: wiId })).filter((e) => e.eventType === 'autopilot.skipped')).toHaveLength(2);
   });
 });

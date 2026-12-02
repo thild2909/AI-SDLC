@@ -5,7 +5,7 @@
  * The platform (zod mirror) and the Python model re-validate; their errors are shown verbatim.
  */
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
 import { COMPRESSIONS, editorErrors, RANKINGS, shareTokens, SOURCE_LABELS, totalShare, updateSource, type EditorTemplate } from '@/lib/context-models';
 import { trpc } from '@/lib/trpc/react';
@@ -32,9 +32,9 @@ export function TemplateEditor({ doc, canEdit, previewTaskId }: { doc: EditorTem
 
   return (
     <form className="space-y-6" aria-label={`Edit ${t.template_id}`} onSubmit={(e) => { e.preventDefault(); if (!errors.length) save.mutate({ templateId: t.template_id, doc: t, baseVersion: doc.version, changeNote: note, activate }); }}>
-      <section aria-labelledby="h-tpl-general" className="panel p-5">
-        <h3 id="h-tpl-general" className="text-base">General</h3>
-        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+      <section aria-labelledby="h-tpl-general" className="panel p-4">
+        <h3 id="h-tpl-general" className="text-body font-semibold">General</h3>
+        <div className="mt-3 grid gap-4 sm:grid-cols-3">
           <label className="flex flex-col gap-1 text-sm">Title<input value={t.title} disabled={disabled} onChange={(e) => setT({ ...t, title: e.target.value })} /></label>
           <label className="flex flex-col gap-1 text-sm">Token budget
             <input type="number" min={1024} step={1024} value={t.token_budget} disabled={disabled} onChange={(e) => setT({ ...t, token_budget: Number(e.target.value) })} />
@@ -61,37 +61,43 @@ export function TemplateEditor({ doc, canEdit, previewTaskId }: { doc: EditorTem
       </section>
 
       <section aria-labelledby="h-tpl-sources" className="panel overflow-hidden">
-        <header className="border-b border-line px-5 py-4 dark:border-line-dark">
-          <h3 id="h-tpl-sources" className="text-base">Sources</h3>
-          <p className="muted mt-0.5 text-xs">What goes into the prompt. Higher priority is filled first; each source gets its share of the budget.</p>
+        <header className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-4 py-3 dark:border-line-dark">
+          <div>
+            <h3 id="h-tpl-sources" className="text-body font-semibold">Sources</h3>
+            <p className="mt-0.5 text-caption text-zinc-500 dark:text-zinc-400">What goes into the prompt. Higher priority is filled first; each source gets its share of the budget.</p>
+          </div>
+          <span className="text-caption text-zinc-500 tabular-nums dark:text-zinc-400">{t.sources.filter((x) => x.enabled).length} of {t.sources.length} on</span>
         </header>
-        <div className="overflow-x-auto" role="region" aria-label="Sources" tabIndex={0}>
-          <table className="tbl">
-            <thead><tr><th scope="col" className="pl-5">Source</th><th scope="col">Use</th><th scope="col">Priority</th><th scope="col">Share of budget</th><th scope="col">Ranking</th><th scope="col">Compression</th><th scope="col">Min score</th><th scope="col" className="pr-5">Max items</th></tr></thead>
-            <tbody>{t.sources.map((s) => {
-              const label = SOURCE_LABELS[s.source] ?? s.source;
-              const set = (patch: Parameters<typeof updateSource>[2]) => setT(updateSource(t, s.source, patch));
-              return (
-                <tr key={s.source} className={s.enabled ? '' : 'opacity-60'}>
-                  <th scope="row" className="whitespace-nowrap pl-5 text-left font-medium">{label}{s.required ? <span className="muted block text-xs font-normal">Required</span> : null}</th>
-                  <td><input type="checkbox" aria-label={`${label} enabled`} checked={s.enabled} disabled={disabled || s.source === 'requirement'} onChange={(e) => set({ enabled: e.target.checked })} /></td>
-                  <td><input type="number" aria-label={`${label} priority`} className="w-16" min={1} max={100} value={s.priority} disabled={disabled} onChange={(e) => set({ priority: Number(e.target.value) })} /></td>
-                  <td className="min-w-56">
-                    <div className="flex items-center gap-3">
-                      <input type="range" aria-label={`${label} budget share`} className="flex-1" min={0} max={0.6} step={0.01} value={s.budget_share} disabled={disabled || !s.enabled} onChange={(e) => set({ budget_share: Number(e.target.value) })} />
-                      <span className="w-24 shrink-0 text-right text-xs tabular-nums">{pctOf(s.budget_share)} <span className="muted">· {shareTokens(t, s.budget_share).toLocaleString('en-US')}</span></span>
-                    </div>
-                  </td>
-                  <td><select aria-label={`${label} ranking`} value={s.ranking} disabled={disabled} onChange={(e) => set({ ranking: e.target.value })}>{RANKINGS.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}</select></td>
-                  <td><select aria-label={`${label} compression`} value={s.compression} disabled={disabled || s.source === 'requirement'} onChange={(e) => set({ compression: e.target.value })}>{COMPRESSIONS.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}</select></td>
-                  <td><input type="number" aria-label={`${label} min score`} className="w-20" min={0} max={1} step={0.05} value={s.min_score} disabled={disabled} onChange={(e) => set({ min_score: Number(e.target.value) })} /></td>
-                  <td className="pr-5"><input type="number" aria-label={`${label} max items`} className="w-20" min={1} max={500} value={s.max_items ?? ''} placeholder="Any" disabled={disabled} onChange={(e) => set({ max_items: e.target.value ? Number(e.target.value) : null })} /></td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-        </div>
-        <p className="muted border-t border-line px-5 py-3 text-xs dark:border-line-dark">Share columns show the percentage and the tokens it buys at the default budget.</p>
+        <ul className="divide-y divide-line dark:divide-line-dark">
+          {[...t.sources].sort((x, y) => Number(y.enabled) - Number(x.enabled) || y.priority - x.priority).map((s) => {
+            const label = SOURCE_LABELS[s.source] ?? s.source;
+            const set = (patch: Parameters<typeof updateSource>[2]) => setT(updateSource(t, s.source, patch));
+            const locked = disabled || s.source === 'requirement';
+            return (
+              <li key={s.source} className={`px-4 py-3 transition-opacity ${s.enabled ? '' : 'opacity-60'}`}>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <label className="flex w-56 shrink-0 items-center gap-2.5">
+                    <Switch checked={s.enabled} disabled={locked} onChange={(v) => set({ enabled: v })} label={`${label} enabled`} />
+                    <span className="text-body font-medium">{label}</span>
+                    {s.required ? <span className="rounded bg-zinc-100 px-1 text-micro font-medium text-zinc-600 dark:bg-white/10 dark:text-zinc-300">Required</span> : null}
+                  </label>
+                  <div className="flex min-w-[14rem] flex-1 items-center gap-3">
+                    <input type="range" aria-label={`${label} budget share`} className="flex-1" min={0} max={0.6} step={0.01} value={s.budget_share} disabled={disabled || !s.enabled} onChange={(e) => set({ budget_share: Number(e.target.value) })} />
+                    <span className="w-28 shrink-0 text-right text-label tabular-nums"><span className="font-medium">{pctOf(s.budget_share)}</span> <span className="text-zinc-500 dark:text-zinc-400">· {shareTokens(t, s.budget_share).toLocaleString('en-US')} tok</span></span>
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-5 sm:pl-[3.25rem]">
+                  <Field label="Priority"><input type="number" aria-label={`${label} priority`} min={1} max={100} value={s.priority} disabled={disabled} onChange={(e) => set({ priority: Number(e.target.value) })} /></Field>
+                  <Field label="Ranking"><select aria-label={`${label} ranking`} value={s.ranking} disabled={disabled} onChange={(e) => set({ ranking: e.target.value })}>{RANKINGS.map((r) => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}</select></Field>
+                  <Field label="Compression"><select aria-label={`${label} compression`} value={s.compression} disabled={locked} onChange={(e) => set({ compression: e.target.value })}>{COMPRESSIONS.map((c) => <option key={c} value={c}>{c.charAt(0).toUpperCase() + c.slice(1)}</option>)}</select></Field>
+                  <Field label="Min score"><input type="number" aria-label={`${label} min score`} min={0} max={1} step={0.05} value={s.min_score} disabled={disabled} onChange={(e) => set({ min_score: Number(e.target.value) })} /></Field>
+                  <Field label="Max items"><input type="number" aria-label={`${label} max items`} min={1} max={500} value={s.max_items ?? ''} placeholder="Any" disabled={disabled} onChange={(e) => set({ max_items: e.target.value ? Number(e.target.value) : null })} /></Field>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <p className="border-t border-line bg-zinc-50/60 px-4 py-2.5 text-caption text-zinc-500 dark:border-line-dark dark:bg-white/[0.02] dark:text-zinc-400">Shares show the percentage and the tokens it buys at this template&apos;s budget.</p>
       </section>
 
       {errors.length ? (
@@ -102,8 +108,8 @@ export function TemplateEditor({ doc, canEdit, previewTaskId }: { doc: EditorTem
       ) : null}
 
       {canEdit ? (
-        <div className={`sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-white/95 px-4 py-3 shadow-[0_8px_24px_rgba(0,0,0,0.08)] backdrop-blur dark:border-line-dark dark:bg-bubble-dark/95 ${dirty ? '' : 'opacity-90'}`}>
-          <span className="text-sm font-medium">{dirty ? 'Unsaved changes' : 'No changes'}</span>
+        <div className={`sticky bottom-4 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-canvas/95 px-3 py-2.5 shadow-float backdrop-blur dark:bg-canvas-dark/95 ${dirty ? 'border-brand-400/60 dark:border-brand-500/60' : 'border-line dark:border-line-dark'}`}>
+          <span className="flex items-center gap-2 text-label font-medium">{dirty ? <span className="size-2 rounded-full bg-brand-500" aria-hidden /> : null}{dirty ? 'Unsaved changes' : 'No changes'}</span>
           <label className="flex min-w-48 flex-1 items-center gap-2 text-sm"><span className="sr-only">Change note</span>
             <input className="w-full" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="What changed and why (optional)" />
           </label>
@@ -114,9 +120,9 @@ export function TemplateEditor({ doc, canEdit, previewTaskId }: { doc: EditorTem
         </div>
       ) : <p className="muted text-sm">Read-only. Creating versions needs the lead or admin role.</p>}
 
-      <section aria-labelledby="h-tpl-preview" className="panel p-5">
-        <h3 id="h-tpl-preview" className="text-base">Try it on a task</h3>
-        <p className="muted mt-0.5 text-xs">See what this draft would put in the prompt for a real task. Nothing is saved.</p>
+      <section aria-labelledby="h-tpl-preview" className="panel p-4">
+        <h3 id="h-tpl-preview" className="text-body font-semibold">Try it on a task</h3>
+        <p className="mt-0.5 text-caption text-zinc-500 dark:text-zinc-400">See what this draft would put in the prompt for a real task. Nothing is saved.</p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label className="flex min-w-56 flex-col gap-1 text-sm">Task id<input value={taskId} onChange={(e) => setTaskId(e.target.value)} placeholder="tsk_…" className="font-mono" /></label>
           <button type="button" className="btn-secondary" disabled={!taskId || preview.isPending || errors.length > 0} onClick={() => preview.mutate({ taskId, draft: t, persist: false })}>Preview</button>
@@ -124,5 +130,21 @@ export function TemplateEditor({ doc, canEdit, previewTaskId }: { doc: EditorTem
         </div>
       </section>
     </form>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="flex min-w-0 flex-col gap-1 text-caption text-zinc-500 dark:text-zinc-400 [&>input]:!h-7 [&>input]:w-full [&>input]:text-label [&>select]:!h-7 [&>select]:w-full [&>select]:text-label">{label}{children}</label>;
+}
+
+/** iOS-style toggle for a source's on/off (a real checkbox underneath, so forms and screen readers see it). */
+function Switch({ checked, disabled, onChange, label }: { checked: boolean; disabled: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <span className="relative inline-flex shrink-0">
+      <input type="checkbox" role="switch" aria-label={label} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)}
+        className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer appearance-none rounded-full border-0 bg-transparent p-0 opacity-0 disabled:cursor-not-allowed" />
+      <span aria-hidden className={`h-[18px] w-8 rounded-full transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring ${checked ? 'bg-brand-600 dark:bg-brand-500' : 'bg-zinc-300 dark:bg-zinc-600'} ${disabled ? 'opacity-60' : ''}`} />
+      <span aria-hidden className={`pointer-events-none absolute top-[2px] left-[2px] size-[14px] rounded-full bg-white shadow-sm transition-transform ${checked ? 'translate-x-[14px]' : ''}`} />
+    </span>
   );
 }

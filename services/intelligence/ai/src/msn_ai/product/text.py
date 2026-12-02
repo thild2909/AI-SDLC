@@ -105,3 +105,29 @@ def best_match(item: str, candidates: Iterable[str]) -> tuple[float, str]:
 def slug(text: str, words: int = 3) -> str:
     ws = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in _STOP][:words]
     return "-".join(ws) or "slice"
+
+
+# ------------------------------------------------------------------ human-facing statement hygiene
+#: traceability ids a model echoes from the request into statements: AC-19, AC 1, BR-1, FR-2, NFR-3, BHV-1, OQ-2, ASM-1,
+#: US-4, R11, B01 (B/R need digits right after the letter, so "B2B sales" or "Reports" never match).
+_REF_ID = r"(?:(?:AC|BR|FR|NFR|BHV|OQ|ASM|US|UC|REQ)[-\s]?\d+[a-z]?|[BR]-?\d+[a-z]?)"
+_REF_PREFIX = re.compile(
+    rf"^\s*(?:\[?{_REF_ID}(?:\s*[,/&]\s*{_REF_ID})*\]?\s*(?:\(\s*{_REF_ID}(?:\s*[,/;]\s*{_REF_ID})*\s*\))?"
+    r"\s*(?:[:.)]|\s[-\u2013\u2014])\s*)+", re.IGNORECASE)
+
+
+def strip_ref_prefix(text: str) -> str:
+    """Drop leaked traceability prefixes from a human-facing statement ("AC-19 (B19, R11): Destructive actions …",
+    "R12: …", "B3 - …", "BR-1: …"); ids belong in their own fields, never in the prose. Text without one is unchanged
+    (only surrounding whitespace is trimmed)."""
+    s = (text or "").strip()
+    out = _REF_PREFIX.sub("", s, count=1).strip()
+    return out or s
+
+
+def lower_first(text: str) -> str:
+    """Lower-case the first letter for use inside a sentence, unless the first word is an acronym / code (GET, API)."""
+    s = text.strip()
+    if not s or (len(s) > 1 and (s[1].isupper() or s[1].isdigit())):
+        return s
+    return s[0].lower() + s[1:]

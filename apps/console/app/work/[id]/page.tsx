@@ -14,7 +14,6 @@ import { AutopilotToggle } from '@/components/work/autopilot-toggle';
 import { WorkItemAutoRefresh } from '@/components/work/auto-refresh';
 import { LifecycleHistory, LifecycleRail } from '@/components/work/lifecycle-rail';
 import { LiveTasks } from '@/components/work/live-tasks';
-import { AnsweredQuestion, QuestionCard } from '@/components/work/question-card';
 import { AmendForm, ApprovePlanButton, ApproveSpecButton } from '@/components/work/spec-actions';
 import { requesterMayApprove } from '@/lib/approval-rules';
 import { LEVEL_LABEL, PRIORITY_LABEL, type Level as BacklogLevel, type Priority } from '@/lib/backlog';
@@ -27,6 +26,9 @@ import { api } from '@/lib/server/trpc';
 import { TERMINAL } from '@/lib/timeline';
 import { STAGE_LABEL, nowState, questionsSignature, type NowTone, type WorkStatus } from '@/lib/work';
 import { QaSection } from './qa-section';
+import { ActivityFeed } from '@/components/issues/activity';
+import { HolderBadge } from '@/components/issues/agent';
+import { loadFeedExtras } from '@/components/issues/feed-data';
 import { ResultSection } from './result-section';
 
 export const dynamic = 'force-dynamic';
@@ -74,6 +76,8 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
     settle(client.projects.get.query({ id: w.projectId })),
     tab === 'plan' ? settle(client.architecture.forWorkItem.query({ workItemId: id })) : Promise.resolve(null),
   ]);
+  const extras = tab === 'overview' ? await loadFeedExtras(client, id, null) : null;
+  const feedResult = extras?.result ?? null;
   // what this work item is waiting for right now (open inbox items targeting it)
   const waiting = inbox?.ok ? inbox.data.items.filter((i) => i.workItemId === w.workItemId) : [];
   const me = session?.principalId ?? session?.subject ?? null;
@@ -82,7 +86,6 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
 
   const qs = questions.ok ? questions.data.items : [];
   const openQs = qs.filter((q) => q.status === 'open');
-  const closedQs = qs.filter((q) => q.status !== 'open');
   const now = nowState({
     status: w.status, waitingOnPeople: waiting.length, openQuestions: openQs.length, blockingQuestions: openQs.filter((q) => q.blocking).length,
     tasks: w.tasks, lastReason: w.timeline.at(-1)?.reason ?? null,
@@ -129,7 +132,10 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             <span aria-hidden>·</span>{projectName}
           </p>
         </div>
-        {writer ? <WorkItemActions workItemId={w.workItemId} terminal={terminal} status={w.status} /> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <HolderBadge status={w.status} withName />
+          {writer ? <WorkItemActions workItemId={w.workItemId} terminal={terminal} status={w.status} /> : null}
+        </div>
       </header>
 
       <LifecycleRail transitions={w.timeline} current={w.status} />
@@ -154,7 +160,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
                     const action = i.kind === 'approval'
                       ? (mayApprove ? <Link href="/inbox?kind=approval" className="btn !py-1 text-[13px]">Review in inbox</Link>
                         : <span className="muted text-xs">{mine ? 'You requested it: someone else must approve' : 'Needs an approver'}</span>)
-                      : i.kind === 'question' ? <a href="#questions" className="btn-secondary !py-1 text-[13px]">Answer below</a>
+                      : i.kind === 'question' ? <a href="#questions" className="btn-secondary !h-7 !text-label">Answer below</a>
                         : <Link href="/inbox" className="btn-secondary !py-1 text-[13px]">Retry or cancel</Link>;
                     return (
                       <li key={i.inboxItemId} className="py-3 text-sm">
@@ -193,23 +199,6 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
               )}
             </Block>
 
-            {/* ── Questions ── */}
-            <Block id="questions" title="Questions from the agents" note={qs.length ? `${openQs.length} open · ${closedQs.length} answered` : null}>
-              {!questions.ok ? <ErrorPanel error={questions.error} /> : qs.length === 0 ? <p className="muted text-sm">No questions so far.</p> : (
-                <div className="space-y-4">
-                  {openQs.map((q) => <QuestionCard key={q.questionId} q={q} canAnswer={writer} />)}
-                  {closedQs.length ? (
-                    <details open={!openQs.length} className="panel px-4 py-1">
-                      <summary className="cursor-pointer py-2 text-sm font-medium select-none">{closedQs.length} answered question{closedQs.length === 1 ? '' : 's'}</summary>
-                      <div className="divide-y divide-line border-t border-line dark:divide-line-dark dark:border-line-dark">
-                        {closedQs.map((q) => <AnsweredQuestion key={q.questionId} q={q} />)}
-                      </div>
-                    </details>
-                  ) : null}
-                </div>
-              )}
-            </Block>
-
             {/* ── Requirement sources (backlog attachments) ── */}
             {w.backlog ? (
               <Block id="sources" title="Requirement sources" note={w.backlog.attachments.length ? `${w.backlog.attachments.length} attached` : null}>
@@ -218,9 +207,17 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
               </Block>
             ) : null}
 
-            {/* ── History ── */}
-            <Block id="history" title="History">
-              <LifecycleHistory transitions={w.timeline} current={w.status} />
+            {/* ── Activity: status changes + what the agents produced (questions, plan, result) ── */}
+            <Block id="activity" title="Activity" note={qs.length ? `${openQs.length} open question${openQs.length === 1 ? '' : 's'}` : null}>
+              {!questions.ok ? <ErrorPanel error={questions.error} context="workItems.questions" /> : null}
+              <ActivityFeed transitions={w.timeline} current={w.status} questions={qs} canAnswer={writer}
+                tasks={w.tasks.map((t) => ({ taskId: t.taskId, title: t.title, status: t.status, role: t.role }))} tasksHref={tabHref('tasks')}
+                planApproved={plan?.ok && plan.data.approval ? { by: plan.data.approval.approvedBy, at: plan.data.approval.approvedAt } : null}
+                result={feedResult} />
+              <details className="mt-6">
+                <summary className="cursor-pointer text-label text-zinc-500 select-none dark:text-zinc-400">Full transition log</summary>
+                <div className="mt-3"><LifecycleHistory transitions={w.timeline} current={w.status} /></div>
+              </details>
             </Block>
           </div>
 

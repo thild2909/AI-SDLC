@@ -110,23 +110,30 @@ describe('AutopilotDecider', () => {
     expect(w.signals).toEqual([]);
   });
 
-  it('approves spec:/plan: and single-approver release approvals with the approved_* signals; approver ≠ requester', async () => {
+  it('never decides SDLC stage gates (spec / plan / release …): the requester (a member, no approver role) decides them', async () => {
     const w = await world({ graceSec: 0 });
-    // spec/plan of the submitter below the segregation-of-duties tier (T3 by default); T3 is covered below
-    const spec = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`spec:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T2' } }) });
+    const spec = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`spec:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T1' } }) });
     const plan = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`plan:${w.wi.workItemId}`, 'SE0', { risk: { tier: 'T1' } }) });
-    const rel = await w.inbox.requestApproval(w.tenantId, { ...w.common, requestedBy: 'orchestrator', package: pkg(`release:${w.wi.workItemId}`, 'SE3') });
-    const r = await w.decider.sweep(w.tenantId);
-    expect(r.map((x) => x.outcome)).toEqual(['decided', 'decided', 'decided']);
+    const rel = await w.inbox.requestApproval(w.tenantId, { ...w.common, package: pkg(`release:${w.wi.workItemId}`, 'SE3', { risk: { tier: 'T1' } }) });
+    expect((await w.decider.sweep(w.tenantId)).map((x) => x.outcome)).toEqual(['skipped', 'skipped', 'skipped']);
+    expect(w.signals).toEqual([]);
+    await expect(w.inbox.decideApproval(w.tenantId, spec.approval.approvalId, { approver: mintAutopilotPrincipal('user:ann'), decision: 'approved', rationale: 'x', packageHash: spec.approval.packageHash }))
+      .rejects.toMatchObject({ reason: 'NOT_HUMAN' });
     for (const { approval } of [spec, plan, rel]) {
-      const a = (await w.inbox.getApproval(w.tenantId, approval.approvalId))!;
-      expect(a.decision).toBe('approved');
-      expect(a.approver).toBe('autopilot:user:ann');
-      expect(a.approver).not.toBe(a.requestedBy);
-      expect(a.rationale).toMatch(/^Autopilot \(Autonomous mode, enabled by user:ann\)/);
+      const r = await w.inbox.decideApproval(w.tenantId, approval.approvalId, { approver: ann, decision: 'approved', rationale: 'looks right', packageHash: approval.packageHash });
+      expect(r.approval.decision).toBe('approved');
+      expect(r.approval.approver).toBe('user:ann');
     }
-    expect(w.signals.map((s) => s.name).sort()).toEqual(['approval_decided', 'plan_approved', 'spec_approved']);
-    expect(w.signals.every((s) => s.payload.approved === true)).toBe(true);
+  });
+
+  it('approves single-approver approvals that are not stage gates; approver ≠ requester', async () => {
+    const w = await world({ graceSec: 0 });
+    const task = await w.inbox.requestApproval(w.tenantId, { ...w.common, requestedBy: 'orchestrator', package: pkg('task:T-1', 'SE1') });
+    expect((await w.decider.sweep(w.tenantId)).map((x) => x.outcome)).toEqual(['decided']);
+    const a = (await w.inbox.getApproval(w.tenantId, task.approval.approvalId))!;
+    expect(a.decision).toBe('approved');
+    expect(a.approver).toBe('autopilot:user:ann');
+    expect(a.rationale).toMatch(/^Autopilot \(Autonomous mode, enabled by user:ann\)/);
   });
 
   it('SE4 / two-person approvals stay human: skipped once with an event, and the inbox refuses autopilot as an approver', async () => {

@@ -109,6 +109,18 @@ func (s *lifecycle) qaSignoff(ctx workflow.Context) (*replanRequest, error) {
 		}
 		reasons := qaReasons(gq)
 		if domain.EvaluateGates(gq).Passed {
+			if s.stageGates() && !asked {
+				// stage 6 needs the requester's sign-off at every tier, also when GQ does not ask for one
+				asked = true
+				p, inbox, err := s.askQASignoff(ctx, reasons)
+				if err != nil {
+					return nil, err
+				}
+				s.emit(ctx, "approval.decided", map[string]any{"action": qaSignoffAction, "stage": 6, "decision": p.Decision(), "by": p.Actor, "inbox_item_id": inbox})
+				if !approvedStrict(p) {
+					return stageReplan(6, p.Actor, s.changeRequest(ctx, 6, p)), nil
+				}
+			}
 			s.emit(ctx, "work_item.qa_passed", map[string]any{"reasons": reasons, "summary_hash": gq.SummaryHash})
 			return nil, nil
 		}
@@ -134,21 +146,16 @@ func (s *lifecycle) qaSignoff(ctx workflow.Context) (*replanRequest, error) {
 		}
 		if !asked && qaOnlySignoffMissing(reasons) {
 			asked = true
-			s.phase = model.PhaseAwaitQASignoff
-			inbox, err := s.requestApproval(ctx, qaSignoffAction+":"+s.in.WorkItemID, "SE0", "", map[string]any{
-				"tier": string(s.tier), "plan_hash": s.plan.PlanHash, "qa_report": reasons, "result": s.resultSummary(),
-			})
+			p, inbox, err := s.askQASignoff(ctx, reasons)
 			if err != nil {
 				return nil, err
 			}
-			p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "QA sign-off")
-			if err != nil {
-				return nil, err
-			}
-			s.phase = model.PhaseVerifying
 			s.emit(ctx, "approval.decided", map[string]any{"action": qaSignoffAction, "decision": p.Decision(), "by": p.Actor, "inbox_item_id": inbox})
 			if p.Decision() == "approved" {
 				continue // re-evaluate GQ with the recorded approval
+			}
+			if s.stageGates() { // the requester's change request: re-plan with the feedback, re-build, re-test
+				return stageReplan(6, p.Actor, s.changeRequest(ctx, 6, p)), nil
 			}
 			reasons = append(reasons, fmt.Sprintf("BLOCK QA sign-off rejected by %s: %s", p.Actor, p.Str("comment")))
 		}
@@ -180,6 +187,20 @@ func (s *lifecycle) qaSignoff(ctx workflow.Context) (*replanRequest, error) {
 		asked = false // retry: re-evaluate (findings dispositioned, checks re-run) and ask for the sign-off again
 		waitUntil = time.Time{}
 	}
+}
+
+// askQASignoff requests the QA sign-off (stage 6) and waits for the decision.
+func (s *lifecycle) askQASignoff(ctx workflow.Context, reasons []string) (model.SignalPayload, string, error) {
+	s.phase = model.PhaseAwaitQASignoff
+	inbox, err := s.requestApproval(ctx, qaSignoffAction+":"+s.in.WorkItemID, "SE0", "", s.stagePackage(6, map[string]any{
+		"tier": string(s.tier), "plan_hash": s.plan.PlanHash, "qa_report": reasons, "result": s.resultSummary(),
+	}))
+	if err != nil {
+		return model.SignalPayload{}, "", err
+	}
+	p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "QA sign-off")
+	s.phase = model.PhaseVerifying
+	return p, inbox, err
 }
 
 func (s *lifecycle) qaPollInterval() time.Duration {

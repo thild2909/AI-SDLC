@@ -22,6 +22,9 @@ type replanRequest struct {
 	taskID   string
 	by       string
 	guidance string
+	// stage > 0: the requester's change request at that SDLC stage (wil-stage-gates): no failure re-plan budget is
+	// spent and the stage-2 plan approval carries over.
+	stage int
 }
 
 func (r *replanRequest) Error() string { return "replan requested (" + r.trigger + "): " + r.reason }
@@ -68,7 +71,9 @@ func (s *lifecycle) executeWithReplan(ctx workflow.Context) error {
 // replan: stop the graph thread + cancel the old plan's open tasks, PlanWork with the failure context, critic, seal,
 // approval (planWork), then back to in_progress for a new graph run.
 func (s *lifecycle) replan(ctx workflow.Context, rp *replanRequest) error {
-	s.replans++
+	if rp.stage == 0 {
+		s.replans++
+	}
 	oldHash, oldThread := s.plan.PlanHash, s.threadID
 	s.emit(ctx, "plan.replan_started", map[string]any{
 		"replan": s.replans, "max_replans": s.opt.MaxReplans, "trigger": rp.trigger, "reason": rp.reason, "task_id": rp.taskID,
@@ -87,7 +92,10 @@ func (s *lifecycle) replan(ctx workflow.Context, rp *replanRequest) error {
 	}
 	s.replanNotes = append(s.replanNotes, note)
 
-	if err := s.planWork(ctx); err != nil {
+	s.carryPlan = rp.stage > 0
+	err := s.planWork(ctx)
+	s.carryPlan = false
+	if err != nil {
 		return err
 	}
 	if s.plan.PlanHash == oldHash {

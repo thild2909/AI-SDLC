@@ -126,27 +126,42 @@ describe('deriveDeliverables — a completed work item with every source', () =>
     // the console keys on these
     expect(flat(steps).filter((d) => !d.supporting).map((d) => d.kind)).toEqual([...DELIVERABLE_KINDS]);
   });
-  it('step 1: BR/FR/NFR/rules tables with ids, priority, source; supporting brief + clarifications', () => {
-    expect(item(steps, 'business_requirements').content).toContain('| BR-1 | Reduce support tickets for lost passwords | must | brief |');
-    expect(item(steps, 'functional_requirements').content).toContain('| FR-1 | Send a reset link \\| by e-mail | must | spec v2 | AC-1 |');
-    expect(item(steps, 'non_functional_requirements').content).toContain('NFR-1');
+  it('step 1: BR/FR/NFR/rules as plain numbered lists with priority in words (ids kept in data only); supporting brief + clarifications', () => {
+    expect(item(steps, 'business_requirements').content).toContain('1. Reduce support tickets for lost passwords. *Priority: must have.*');
+    expect(item(steps, 'functional_requirements').content).toContain('1. Send a reset link | by e-mail. *Priority: must have.*');
+    expect(item(steps, 'functional_requirements').data).toMatchObject([{ id: 'FR-1', refs: ['AC-1'] }]);
+    expect(item(steps, 'non_functional_requirements').content).toContain('1. Link delivery within 1 minute. *Priority: should have.*');
     const rules = item(steps, 'business_rules').content!;
-    expect(rules).toContain('| BR-7 | a reset link expires after 30 minutes | - | spec v2 |');
-    expect(rules).toContain('| RULE-2 | Only verified e-mails \\| can reset |');
+    expect(rules).toContain('1. A reset link expires after 30 minutes.');
+    expect(rules).toContain('2. Only verified e-mails | can reset.');
+    expect(rules).not.toContain('BR-7');
+    expect(item(steps, 'business_rules').data).toMatchObject([{ id: 'BR-7' }, { id: 'RULE-2' }]);
     expect(item(steps, 'business_requirements')).toMatchObject({ version: 2, status: 'approved', producedBy: 'product', format: 'markdown', view: 'document' });
     expect(item(steps, 'discovery_brief')).toMatchObject({ state: 'ready', supporting: true });
-    expect(item(steps, 'clarifications').content).toContain('Which channel?');
+    expect(item(steps, 'clarifications').content).toContain('**Q:** Which channel?\n\n**A:** E-mail.');
+    const db = item(steps, 'discovery_brief').content!;
+    for (const h of ['## Problem', '## Who is affected', '## Goals and success measures', '## Assumptions to confirm', '## Risks']) expect(db).toContain(h);
+    expect(db).toContain('People affected: account holder.');
+    expect(db).not.toMatch(/\*\*Value hypothesis\*\*|Required topics/);
   });
   it('step 2: PRD composed from spec + brief, backlog hierarchy, Given/When/Then ACs', () => {
     expect(item(steps, 'prd').content).toMatch(/^# PRD — Reset password/);
-    expect(item(steps, 'prd').content).toContain('## Success metrics');
-    expect(item(steps, 'product_backlog').content).toContain('| wi_ep | epic | Accounts |');
-    expect(item(steps, 'epics_features_stories').content).toContain('As a account holder, I want Users can reset their password, so that fewer tickets');
+    const prdMd = item(steps, 'prd').content!;
+    for (const h of ['## Overview', '## Scope', '### Out of scope', '## Users and use cases', '## Functional requirements', '## Business rules', '## Acceptance criteria', '## Constraints', '## Success measures', '## Open questions']) expect(prdMd).toContain(h);
+    expect(prdMd).not.toMatch(/Composed from|EARS|SHALL/);
+    expect(prdMd).toContain('- When the user requests a reset, e-mail a link.');
+    expect(item(steps, 'product_backlog').content).toContain('| Epic | Accounts | - | - |');
+    expect(item(steps, 'product_backlog').content).not.toContain('wi_ep');
+    expect(item(steps, 'product_backlog').data).toMatchObject({ items: [{ workItemId: 'wi_ep' }, { workItemId: WI }] });
+    expect(item(steps, 'epics_features_stories').content).toContain('As an account holder, I want this: users can reset their password, so that fewer tickets.');
     const ac = item(steps, 'acceptance_criteria').content!;
+    expect(ac).toContain('### The reset page shows an e-mail form');
+    expect(ac).toContain('Checked by end-to-end tests.');
+    expect(ac).not.toMatch(/AC-\d|min proof|Verification/);
     expect(ac).toContain('**Given** a signed-out user');
     expect(ac).toContain('**When** they open the reset page');
     expect(ac).toContain('**Then** an e-mail form is displayed');
-    expect(ac).toContain('**Then** A reset token is stored'); // statement-only AC
+    expect(ac).toContain('### A reset token is stored\n\nChecked by unit tests.'); // statement-only AC: the title is the criterion
   });
   it('step 3: architecture flowchart, ERD erDiagram, API spec, TDD, security design', () => {
     const arch = item(steps, 'architecture_diagram');
@@ -280,6 +295,12 @@ describe('deriveDeliverables — states', () => {
     expect(item(steps, 'business_rules')).toMatchObject({ state: 'not_applicable' });
     expect(steps[3]!.counts).toEqual({ ready: 0, total: 5, notApplicable: 5 });
   });
+  it('in_progress: design steps run until their tasks finish; a step with no planned task is passed at once', () => {
+    const running = bare('in_progress', { tasks: [{ role: 'architect', title: 'contract', status: 'running' }, { role: 'developer', title: 'build', status: 'pending' }] });
+    expect(running.map((s) => s.state).slice(2, 5)).toEqual(['in_progress', 'done', 'in_progress']);
+    const designed = bare('in_progress', { tasks: [{ role: 'architect', title: 'contract', status: 'completed' }, { role: 'developer', title: 'build', status: 'running' }] });
+    expect(designed[2]!.state).toBe('done');
+  });
   it('UI acceptance criteria without a ui-spec yet ⇒ pending, not not_applicable', () => {
     const steps = bare('in_progress', { sources: [src('spec', { acceptance: [{ id: 'AC-1', statement: 'the dashboard page shows totals' }] })], tasks: [{ role: 'designer', title: 'ui', status: 'running' }] });
     expect(item(steps, 'wireframes').state).toBe('pending');
@@ -297,9 +318,64 @@ describe('deriveDeliverables — states', () => {
   });
   it('legacy specs without typed requirements: FR from behaviours, NFR from constraints, BR from the brief', () => {
     const steps = bare('specified', { sources: [src('spec', { goal: 'g', behaviors_ears: ['WHEN x THE system SHALL y'], constraints: ['GDPR'], acceptance: [{ id: 'AC-1', statement: 's' }] }), src('discovery_brief', brief)] });
-    expect(item(steps, 'functional_requirements').content).toContain('| FR-B1 | WHEN x THE system SHALL y |');
-    expect(item(steps, 'non_functional_requirements').content).toContain('| NFR-C1 | GDPR |');
-    expect(item(steps, 'business_requirements').content).toContain('| BR-D1 | fewer tickets |');
+    expect(item(steps, 'functional_requirements').content).toContain('1. When x, y.');
+    expect(item(steps, 'non_functional_requirements').content).toContain('1. GDPR.');
+    expect(item(steps, 'business_requirements').content).toContain('1. Fewer tickets.');
+    expect(item(steps, 'business_requirements').content).toContain('## Success measures\n\n- -30% tickets.');
+    expect(item(steps, 'functional_requirements').data).toMatchObject([{ id: 'FR-B1' }]);
+  });
+  it('steps 1-2 read as plain prose: no traceability codes, tags or EARS leak into the markdown (ids stay in data)', () => {
+    const raw = {
+      goal: 'Analysts can export transactions (goal)', non_goals: ['Live bank APIs…', 'live bank APIs', 'Mobile app'],
+      behaviors_ears: ['WHEN the import fails THE SYSTEM SHALL Notify the owner (BHV-4)'],
+      rules: ['R12: Amounts are stored in cents', 'Success metric: 95% of imports succeed'],
+      constraints: ['GDPR applies (constraint 17)', 'Keep exports under 10 MB per constraint 18'],
+      requirements: [
+        { id: 'FR-1', kind: 'functional', text: 'AC-19 (B19, R11): Users can export a CSV (AC-1, AC-2)', priority: 'must', acceptance_refs: ['AC-1', 'AC-2'] },
+        { id: 'FR-2', kind: 'functional', text: 'FR-2: WHEN a user uploads a file THE SYSTEM SHALL Validate its format (see BHV-3)', priority: 'should' },
+        { id: 'BR-1', kind: 'business', text: 'BR-1: Cut month-end close by a day', priority: 'must' },
+        { id: 'NFR-1', kind: 'non_functional', text: 'NFR-1: Export finishes within 5 s (constraint 17)' },
+      ],
+      acceptance: [{ id: 'AC-19', statement: 'AC-19 (B19, R11): Export includes all rows', given: 'AC-01 (B01): a user with 3 rows', when: 'they export', then: 'the CSV has 3 rows', verification_methods: ['api_test', 'integration_test'], min_proof_level: 3 }],
+      open_questions: [{ question_id: 'q1', text: '[discovery] Validate assumption (opinion): analysts export weekly' }, { question_id: 'q2', text: 'Currency is EUR (final, do not reopen)' }, { question_id: 'q3', text: 'Which file size limit?', blocking: true }],
+      answered: [{ question_id: 'a1', question: 'Format?', answer: 'CSV (AC-3)' }, { question_id: 'a2', question: 'Currency?', answer: 'EUR - final, do not reopen' }],
+    };
+    const rawBrief = { brief: { problem: 'R1: manual exports take hours', users: ['analyst'], value_hypothesis: 'faster close', success_metrics: ['Success metric: export < 5s'], non_goals: ['live bank APIs'],
+      assumptions: [{ statement: '[discovery] analysts export weekly', evidence: 'opinion' }] }, ready: false, gaps: ['[discovery] data owner unknown'], required_topics: ['problem'] };
+    const steps = bare('planned', { sources: [src('spec', raw, { version: 2 }), src('discovery_brief', rawBrief)], workItem: { workItemId: WI, title: 'Export', status: 'planned', level: 'story' } });
+    const md = steps.slice(0, 2).flatMap((s) => s.items).filter((d) => d.state === 'ready').map((d) => `${d.kind}\n${d.content}`).join('\n\n');
+    expect(md).not.toMatch(/\bAC-\d+\b/);
+    expect(md).not.toMatch(/\b(?:BHV|FR|NFR|BR)-\d+/);
+    expect(md).not.toMatch(/\bR1[12]\b|\bB19\b/);
+    expect(md).not.toMatch(/constraint \d+/i);
+    expect(md).not.toMatch(/THE SYSTEM SHALL/i);
+    expect(md).not.toMatch(/\[discovery\]/);
+    expect(md).not.toMatch(/Composed from|do not reopen|Validate assumption|min proof/i);
+    const fr = item(steps, 'functional_requirements').content!;
+    expect(fr).toContain('1. Users can export a CSV. *Priority: must have.*');
+    expect(fr).toContain('2. When a user uploads a file, validate its format. *Priority: should have.*');
+    expect(item(steps, 'functional_requirements').data).toMatchObject([{ id: 'FR-1', refs: ['AC-1', 'AC-2'] }, { id: 'FR-2' }]);
+    const prdMd = item(steps, 'prd').content!;
+    const out = prdMd.split('### Out of scope')[1]!.split('\n## ')[0]!;
+    expect(out.match(/live bank APIs/gi)).toHaveLength(1);
+    expect(out).toContain('Mobile app.');
+    expect(prdMd).toContain('## Success measures\n\n- Export < 5s.\n- 95% of imports succeed.');
+    expect(prdMd).toContain('## Assumptions\n\nThese are taken as true for now and should be confirmed:\n\n- Analysts export weekly.');
+    expect(prdMd).toContain('## Open questions\n\n- Which file size limit? This must be answered before the work can go ahead.');
+    expect(prdMd).toContain('- When the import fails, notify the owner.');
+    expect(prdMd).toContain('- GDPR applies.');
+    const ac = item(steps, 'acceptance_criteria').content!;
+    expect(ac).toContain('### Export includes all rows\n\n- **Given** a user with 3 rows\n- **When** they export\n- **Then** the CSV has 3 rows\n\nChecked by API tests and integration tests.');
+    expect(item(steps, 'acceptance_criteria').data).toMatchObject([{ id: 'AC-19' }]);
+    const cl = item(steps, 'clarifications').content!;
+    expect(cl).toContain('**Q:** Format?\n\n**A:** CSV.');
+    expect(cl).not.toContain('Currency');
+    expect(cl).toContain('Confirm the assumption: analysts export weekly.');
+    const db = item(steps, 'discovery_brief').content!;
+    expect(db).toContain('## Problem\n\nManual exports take hours.');
+    expect(db).toContain('## Assumptions to confirm\n\n- Analysts export weekly.');
+    expect(db).toContain('## Still to find out\n\n- Data owner unknown.');
+    expect(item(steps, 'business_rules').content).toContain('1. Amounts are stored in cents.');
   });
   it('the latest recorded version wins over older versions and over fallbacks; truncated fallbacks are flagged', () => {
     const steps = bare('specified', { sources: [
@@ -309,7 +385,7 @@ describe('deriveDeliverables — states', () => {
       src('design-note', { interface_contract: 'c', modules: ['m'] }, { origin: 'fallback', truncated: true }),
     ] });
     expect(item(steps, 'business_requirements')).toMatchObject({ version: 3, status: 'draft' });
-    expect(item(steps, 'business_requirements').content).toContain('| BR-1 | new |');
+    expect(item(steps, 'business_requirements').content).toContain('1. New.');
     expect(item(steps, 'technical_design_document')).toMatchObject({ truncated: true, source: 'design-note (fallback) v1' });
     expect(item(steps, 'technical_design_document').content).toContain('truncated evidence summary');
   });

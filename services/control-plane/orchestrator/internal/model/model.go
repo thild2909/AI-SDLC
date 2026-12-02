@@ -163,21 +163,22 @@ const (
 
 // Phases (work-item lifecycle, docs/03 §6.1, plus wait states).
 const (
-	PhaseIntake                = "intake"
-	PhaseDiscovery             = "discovery"
-	PhaseAwaitDiscoverySignoff = "awaiting_discovery_signoff"
-	PhaseClarifying            = "clarifying"
-	PhaseSpecifying            = "specifying"
-	PhaseAwaitSpecApproval     = "awaiting_spec_approval"
-	PhasePlanning              = "planning"
-	PhaseAwaitPlanApproval     = "awaiting_plan_approval"
-	PhaseInProgress            = "in_progress"
-	PhaseVerifying             = "verifying"
-	PhaseAwaitQASignoff        = "awaiting_qa_signoff"
-	PhaseAwaitReleaseApproval  = "awaiting_approval"
-	PhaseReleasing             = "releasing"
-	PhaseDone                  = "done"
-	PhaseCompensating          = "compensating"
+	PhaseIntake                 = "intake"
+	PhaseDiscovery              = "discovery"
+	PhaseAwaitDiscoverySignoff  = "awaiting_discovery_signoff"
+	PhaseClarifying             = "clarifying"
+	PhaseSpecifying             = "specifying"
+	PhaseAwaitSpecApproval      = "awaiting_spec_approval"
+	PhasePlanning               = "planning"
+	PhaseAwaitPlanApproval      = "awaiting_plan_approval"
+	PhaseInProgress             = "in_progress"
+	PhaseVerifying              = "verifying"
+	PhaseAwaitQASignoff         = "awaiting_qa_signoff"
+	PhaseAwaitDevelopmentReview = "awaiting_development_review"
+	PhaseAwaitReleaseApproval   = "awaiting_approval"
+	PhaseReleasing              = "releasing"
+	PhaseDone                   = "done"
+	PhaseCompensating           = "compensating"
 )
 
 // WorkItemResult is the workflow result.

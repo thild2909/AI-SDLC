@@ -28,6 +28,8 @@
   "output_schema": "release-package@1",
   "skills": [
     "release-management",
-    "rollback-planning"
+    "rollback-planning",
+    "technical-writing",
+    "humanizer"
   ]
 }

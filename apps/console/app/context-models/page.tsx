@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { BarList, LineChart } from '@/components/charts';
 import { ActivateVersion, ChangeActions, PreviewTask, RoutingChangeForm } from '@/components/context-models/actions';
 import { TemplateEditor } from '@/components/context-models/template-editor';
+import { AgentAvatar } from '@/components/issues/agent';
 import { Badge, DataBlock, Empty, ErrorPanel, Mono, Notice, PageHeader, Panel, PillNav, StatTile, TabNav, Time } from '@/components/ui';
 import { canWrite, hasRole, isAdmin } from '@/lib/auth';
 import {
@@ -66,23 +67,31 @@ async function TemplatesTab({ client, sp, session }: { client: ServerApi; sp: Se
   for (const t of list.data.items) { const r = templateName(t.templateId).role; groups.set(r, [...(groups.get(r) ?? []), t]); }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[15rem_minmax(0,1fr)]">
-      <nav aria-label="Context templates" className="xl:sticky xl:top-6 xl:self-start">
-        <p className="eyebrow mb-2 px-2">Templates · {list.data.items.length}</p>
+    <div className="grid gap-6 lg:grid-cols-[232px_minmax(0,1fr)]">
+      <nav aria-label="Context templates" className="lg:sticky lg:top-0 lg:self-start">
+        <p className="mb-2 flex items-center justify-between px-1 text-caption font-medium text-zinc-500 dark:text-zinc-400">Templates<span className="tabular-nums">{list.data.items.length}</span></p>
         {list.data.items.length === 0 ? <Empty>No context templates.</Empty> : (
-          <div className="scroll-thin space-y-3 xl:max-h-[calc(100dvh-14rem)] xl:overflow-y-auto">
+          <div className="scroll-thin space-y-3 lg:max-h-[calc(100dvh-13rem)] lg:overflow-y-auto lg:pr-1">
             {[...groups.entries()].map(([role, items]) => (
               <div key={role}>
-                <p className="px-2 pb-1 text-xs font-medium text-zinc-500 dark:text-zinc-400">{role}</p>
-                <ul className="space-y-px">
+                <p className="mb-1 px-1 text-caption text-zinc-500 dark:text-zinc-400">{role}</p>
+                <ul className="space-y-1.5">
                   {items.map((t) => {
                     const on = t.templateId === id;
+                    const roleId = t.templateId.split('.')[0];
                     return (
                       <li key={t.templateId}>
-                        <Link href={url({ template: t.templateId })} aria-current={on ? 'page' : undefined}
-                          className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-sm text-ink no-underline hover:no-underline dark:text-zinc-100 ${on ? 'bg-hover font-medium dark:bg-hover-dark' : 'hover:bg-sidebar dark:hover:bg-sidebar-dark'}`}>
-                          <span className="truncate">{templateName(t.templateId).variant}</span>
-                          <span className="muted shrink-0 text-xs tabular-nums">v{t.activeVersion ?? '-'}{t.tenantVersions ? ' · edited' : ''}</span>
+                        <Link href={url({ template: t.templateId })} aria-current={on ? 'page' : undefined} title={t.templateId}
+                          className={`block rounded-lg border px-2.5 py-2 text-ink no-underline transition-colors hover:no-underline dark:text-zinc-100 ${on
+                            ? 'border-brand-400 bg-canvas shadow-card ring-2 ring-brand-500/20 dark:border-brand-500 dark:bg-canvas-dark'
+                            : 'border-line bg-canvas hover:border-zinc-300 dark:border-line-dark dark:bg-canvas-dark dark:hover:border-zinc-600'}`}>
+                          <span className="flex items-center gap-2">
+                            <AgentAvatar role={roleId} size="sm" />
+                            <span className="min-w-0 flex-1 truncate text-label font-medium">{templateName(t.templateId).variant}</span>
+                          </span>
+                          <span className="mt-0.5 flex items-center gap-1 pl-7 text-caption text-zinc-500 dark:text-zinc-400">
+                            <span aria-hidden className="text-faint dark:text-faint-dark">↳</span>v{t.activeVersion ?? '-'} active{t.tenantVersions ? <span className="text-brand-700 dark:text-brand-300"> · edited</span> : null}
+                          </span>
                         </Link>
                       </li>
                     );
@@ -98,17 +107,19 @@ async function TemplatesTab({ client, sp, session }: { client: ServerApi; sp: Se
         const d = detail.data;
         const n = templateName(d.templateId);
         return (
-          <div className="min-w-0 space-y-6">
-            <header className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="eyebrow">{n.role} agent</p>
-                <h2 className="mt-0.5 text-xl font-semibold tracking-tight">{(d.selected.doc as unknown as EditorTemplate).title || `${n.role} · ${n.variant}`}</h2>
-                <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                  <Mono>{d.templateId}</Mono>
-                  <Badge value={d.selected.status} tone={d.selected.status === 'active' ? 'ok' : 'muted'} label={`v${d.selected.version} · ${humanize(d.selected.status)}`} />
-                  <Badge value={d.selected.source} tone="muted" label={d.selected.source === 'default' ? 'Platform default' : 'Edited by tenant'} />
+          <div className="min-w-0 space-y-5">
+            <header className="flex flex-wrap items-center gap-3">
+              <AgentAvatar role={d.templateId.split('.')[0]} size="md" />
+              <div className="min-w-0 flex-1">
+                <h2 className="truncate text-title font-semibold tracking-tight">{(d.selected.doc as unknown as EditorTemplate).title || `${n.role} · ${n.variant}`}</h2>
+                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-caption text-zinc-500 dark:text-zinc-400">
+                  <span>{n.role} agent</span><span aria-hidden>·</span><Mono>{d.templateId}</Mono>
                 </p>
               </div>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <Badge value={d.selected.status} tone={d.selected.status === 'active' ? 'ok' : 'muted'} label={`v${d.selected.version} · ${humanize(d.selected.status)}`} />
+                <Badge value={d.selected.source} tone="muted" label={d.selected.source === 'default' ? 'Platform default' : 'Edited by tenant'} />
+              </span>
             </header>
 
             <TemplateEditor key={`${d.templateId}@${d.selected.version}`} doc={d.selected.doc as unknown as EditorTemplate} canEdit={lead} />
@@ -119,16 +130,16 @@ async function TemplatesTab({ client, sp, session }: { client: ServerApi; sp: Se
                   const prev = all[i + 1];
                   const viewing = v.version === d.selected.version && v.source === d.selected.source;
                   return (
-                    <li key={`${v.source}-${v.version}`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3 ${viewing ? 'bg-sidebar dark:bg-sidebar-dark' : ''}`}>
+                    <li key={`${v.source}-${v.version}`} className={`flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 transition-colors ${viewing ? 'bg-brand-600/[0.04] dark:bg-brand-400/[0.06]' : 'hover:bg-hover/50 dark:hover:bg-hover-dark/50'}`}>
                       <Link href={url({ template: d.templateId, version: String(v.version) })} className="w-12 shrink-0 font-medium tabular-nums text-ink no-underline hover:underline dark:text-zinc-100">v{v.version}</Link>
                       <div className="min-w-0 flex-1 basis-56">
-                        <p className="flex flex-wrap items-center gap-1.5 text-sm">
+                        <p className="flex flex-wrap items-center gap-1.5 text-label">
                           {v.status === 'active' ? <Badge value="active" label="Active" /> : null}
                           <span className="muted text-xs">{v.source === 'default' ? 'Platform default' : 'Tenant'}</span>
                           {viewing ? <span className="muted text-xs">· viewing</span> : null}
                         </p>
-                        <p className="mt-0.5 truncate text-sm">{v.changeNote || <span className="muted">No note</span>}</p>
-                        <p className="muted text-xs">{v.createdBy}{v.createdAt ? <> · <Time iso={v.createdAt} /></> : null}</p>
+                        <p className="mt-0.5 truncate text-label">{v.changeNote || <span className="muted">No note</span>}</p>
+                        <p className="text-caption text-zinc-500 dark:text-zinc-400">{v.createdBy}{v.createdAt ? <> · <Time iso={v.createdAt} /></> : null}</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         {prev ? <Link className="btn-ghost text-xs" href={url({ template: d.templateId, from: String(prev.version), to: String(v.version) })}>Compare with v{prev.version}</Link> : null}

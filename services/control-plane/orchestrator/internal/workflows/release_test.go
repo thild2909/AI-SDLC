@@ -69,6 +69,7 @@ func (h *relHarness) signalAt(d time.Duration, name, actor string, data map[stri
 
 func (h *relHarness) run(wf string, in any) model.ReleaseResult {
 	h.t.Helper()
+	h.env.OnGetVersion("wil-stage-gates", workflow.DefaultVersion, 1).Return(workflow.DefaultVersion) // legacy gates
 	h.env.ExecuteWorkflow(wf, in)
 	require.True(h.t, h.env.IsWorkflowCompleted())
 	require.NoError(h.t, h.env.GetWorkflowError())

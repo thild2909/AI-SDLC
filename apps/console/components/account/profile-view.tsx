@@ -57,10 +57,17 @@ export function ProfileView() {
               <Stat value={`${a.currentStreak} ${a.currentStreak === 1 ? 'day' : 'days'}`} label="Current streak" />
             </dl>
             <Activity daily={a.daily} today={a.today} />
-            <Section id="h-focus" title="What you work on">
-              {a.byKind.length === 0 ? <p className="muted text-sm">Nothing yet: approvals, tasks, reviews and other actions you take appear here.</p> : (
-                <BarList label="Actions by area" rows={a.byKind.map((k) => ({ label: KIND_LABEL[k.kind] ?? k.kind, value: k.count, share: k.count / Math.max(1, a.lifetime) }))} format={(v) => v.toLocaleString('en-US')} />
-              )}
+            <Section id="h-focus" title="What you work on"
+              actions={a.byKind.length ? <span className="text-caption text-zinc-500 tabular-nums dark:text-zinc-400">{a.byKind.length} areas · {a.lifetime.toLocaleString('en-US')} actions</span> : null}>
+              {a.byKind.length === 0 ? <p className="muted text-body">Nothing yet: approvals, tasks, reviews and other actions you take appear here.</p> : (() => {
+                // bars relative to the busiest area (so small areas stay readable), sorted biggest first
+                const top = Math.max(1, ...a.byKind.map((k) => k.count));
+                const rows = [...a.byKind].sort((x, y) => y.count - x.count).map((k) => {
+                  const label = KIND_LABEL[k.kind] ?? k.kind.replace(/[_.-]+/g, ' ');
+                  return { label: label.charAt(0).toUpperCase() + label.slice(1), value: k.count, share: k.count / top };
+                });
+                return <BarList label="Actions by area" rows={rows} format={(v) => v.toLocaleString('en-US')} />;
+              })()}
             </Section>
             <p className="muted text-center text-xs">
               Counts every event you authored in this organization&apos;s audit log{a.firstAt ? <> since {new Date(a.firstAt).toLocaleDateString('en-US')}</> : null}. Days follow {a.timeZone}.

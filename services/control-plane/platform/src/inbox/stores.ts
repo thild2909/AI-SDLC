@@ -120,7 +120,7 @@ export class InMemoryInboxStore implements InboxStore {
     if (!cur || cur.decision !== undefined || cur.approver !== expected) return false;
     // mirror DB CHECKs: approver ≠ requester; SE4 approved needs a distinct second approver
     // (0029: AI-drafted spec:/plan: approvals may be decided by the submitter; the tier rule lives in the service)
-    if (a.approver && a.approver === a.requestedBy && !/^(spec|plan):/.test(a.action)) throw new PlatformError('BAD_INPUT', 'check violated: approver = requester');
+    if (a.approver && a.approver === a.requestedBy && !/^(spec|plan|design_review|development_review|qa_signoff|release|discovery_signoff):/.test(a.action)) throw new PlatformError('BAD_INPUT', 'check violated: approver = requester');
     if (a.decision === 'approved' && a.sideEffectClass === 'SE4' && (!a.secondApprover || a.secondApprover === a.approver)) throw new PlatformError('BAD_INPUT', 'check violated: SE4 needs two distinct approvers');
     this.t(ctx).approvals.set(a.approvalId, c(a)); return true;
   }

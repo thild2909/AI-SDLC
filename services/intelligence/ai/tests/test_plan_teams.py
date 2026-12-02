@@ -101,8 +101,9 @@ def test_t2_test_plan_before_qa_and_supervisors() -> None:
             assert not set(t.depends_on) & members, t.id
     assert "T-sup-qa" in by and set(by["T-sup-qa"].depends_on) == {TEST_PLAN_ID, *(t.id for t in p.tasks if t.role is AgentRole.QA)}
     assert "T-sup-qa" in by["T-review"].depends_on
-    # design gates are human-reviewed: no architecture supervisor, and the frontend still does not wait for the data model
-    assert "T-sup-architecture" not in by and "T-data" not in p.ancestors("T-01-fe")
+    # design gates are human-reviewed: no architecture supervisor; stages are sequential, so the frontend waits for
+    # the data model as well as the UI spec
+    assert "T-sup-architecture" not in by and {"T-data", "T-design"} <= p.ancestors("T-01-fe")
     assert {"T-sup-development", "T-sup-qa"} <= p.ancestors("T-verify")
 
 

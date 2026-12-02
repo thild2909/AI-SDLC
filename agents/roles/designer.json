@@ -33,6 +33,7 @@
     "ux-flows",
     "wireframing",
     "accessibility-review",
-    "gherkin"
+    "gherkin",
+    "humanizer"
   ]
 }

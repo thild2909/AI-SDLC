@@ -40,7 +40,7 @@ from .models import (
     SpecDraft,
     WorkPlan,
 )
-from .planning import consensus, qa_after_builders, rule_plan, tier_budget, with_devops
+from .planning import consensus, qa_after_builders, rule_plan, tier_budget, with_devops, without_replan_context
 from .programs import AmbiguityProgram, ClarifyProgram, DiscoveryProgram, PlanProgram, ReplayProgram, SpecProgram
 from .replay import rule_replay, score_replay, spec_without_acs, spec_without_behaviours
 from .requirements import apply_requirements
@@ -70,7 +70,7 @@ def revision_notes(answered: Sequence[QA]) -> str:
     if not notes:
         return ""
     return ("\n\nRevision notes - consistency findings on your previous draft. Fix every one IN THE SPEC: each "
-            "acceptance criterion must follow from a behaviour (WHEN ... THE SYSTEM SHALL ...) or rule, and every "
+            "acceptance criterion must follow from a behaviour ('When ..., the system shall ...') or rule, and every "
             "behaviour must be covered by an acceptance criterion; reword, add or merge items. These are not new user "
             "requirements:\n- " + "\n- ".join(notes))
 
@@ -208,7 +208,7 @@ class ProductIntelligence:
 
         def run() -> Any:
             pred = DiscoveryProgram()(request=request, answered=_qa_lines(answered))
-            return merge_model_brief(rule, pred.discovery.model_dump(), answered)
+            return merge_model_brief(rule, pred.discovery.model_dump(), answered, request)
 
         brief = self._program("DiscoverProduct", run, query=request) or rule
         return assess(brief, tier, request, answered)
@@ -252,6 +252,9 @@ class ProductIntelligence:
     # ------------------------------------------------------------------ plan
     def plan_work(self, spec: SpecDraft, tier: RiskTier, work_item_id: str,
                   touched_paths: Sequence[str] = ()) -> WorkPlan:
+        # "REPLAN CONTEXT: ..." constraints are planner notes, not product constraints: the planners see the clean spec,
+        # consensus() gets the full one and seals the latest human guidance into the plan (and its hash)
+        full, spec = spec, without_replan_context(spec)
         ac_ids = [a.ac_id for a in spec.acceptance]
 
         def run() -> tuple[WorkPlan, list[str]]:
@@ -275,17 +278,17 @@ class ProductIntelligence:
 
         proposed = self._program("PlanWork", run, query=" ".join([spec.goal, *(a.statement for a in spec.acceptance)]))
         if proposed is None:
-            return consensus(rule_plan(spec, tier, work_item_id, touched_paths), spec, tier, work_item_id)
+            return consensus(rule_plan(spec, tier, work_item_id, touched_paths), full, tier, work_item_id)
         plan, notes = proposed
         try:
             plan = with_devops(plan, spec, tier, touched_paths)  # infra change ⇒ DevOps role, also for model plans
             if not touched_paths:
                 plan = qa_after_builders(plan)  # greenfield: QA tests code that exists
-            out = consensus(plan, spec, tier, work_item_id, planner_label="model planner")
+            out = consensus(plan, full, tier, work_item_id, planner_label="model planner")
         except ValueError as exc:  # repaired model plan invalid (e.g. a dependency cycle) ⇒ rule plan, never a failure
             log.warning("model plan rejected after repair; using the rule plan: %s", str(exc)[:200])
             self.fallbacks.append(f"PlanWork: repair {type(exc).__name__}")
-            return consensus(rule_plan(spec, tier, work_item_id, touched_paths), spec, tier, work_item_id)
+            return consensus(rule_plan(spec, tier, work_item_id, touched_paths), full, tier, work_item_id)
         return out.model_copy(update={"consensus_notes": [*out.consensus_notes, *notes]})
 
     # ------------------------------------------------------------------ replay
