@@ -1,9 +1,9 @@
 'use client';
 /** Workspace conversations, persisted in this browser's localStorage (no server-side chat storage yet). */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { DEFAULT_CHAT_OPTIONS, normalizeOptions, type ChatOptions } from '../../lib/chat';
 import type { PendingAttachment } from './attachments';
-import type { Thread } from './types';
+import type { QueuedPrompt, Thread, UiMessage } from './types';
 
 const LEGACY_KEY = 'msn.workspace.threads.v1';
 /** Per tenant + user, so another account signing in on the same browser never sees these threads. */
@@ -21,7 +21,7 @@ export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
  * and any confirmation in flight were interrupted: never leave a spinner forever, never confirm stale proposals.
  */
 export function recoverThreads(threads: Thread[], now = Date.now()): Thread[] {
-  return threads.map((t) => ({
+  return sanitizeThreads(threads).map((t) => ({
     ...t,
     messages: t.messages.map((m) => {
       // Threads saved before error codes existed: the old interruption text gets its code (→ Retry / Continue).
@@ -43,20 +43,95 @@ export function recoverThreads(threads: Thread[], now = Date.now()): Thread[] {
   }));
 }
 
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Stored conversations come from an older (or newer) page version, or a hand-edited / truncated store: drop what cannot
+ * be rendered and fill missing lists, so a bad entry never crashes the workspace on every load.
+ */
+export function sanitizeThreads(raw: unknown): Thread[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Thread[] = [];
+  for (const t of raw) {
+    if (!isObj(t) || typeof t.id !== 'string' || !Array.isArray(t.messages)) continue;
+    const messages = (t.messages as unknown[]).filter((m): m is Record<string, unknown> => isObj(m) && typeof m.id === 'string' && (m.role === 'user' || m.role === 'assistant'))
+      .map((m) => ({
+        ...m,
+        text: typeof m.text === 'string' ? m.text : '',
+        tools: Array.isArray(m.tools) ? (m.tools as unknown[]).filter(isObj) : [],
+        proposals: Array.isArray(m.proposals) ? (m.proposals as unknown[]).filter((p) => isObj(p) && isObj(p.action) && typeof p.id === 'string') : [],
+        ...(m.asks !== undefined ? { asks: Array.isArray(m.asks) ? (m.asks as unknown[]).filter((a) => isObj(a) && Array.isArray(a.questions)) : [] } : {}),
+      })) as unknown as Thread['messages'];
+    const queue = Array.isArray(t.queue) ? (t.queue as unknown[]).filter((q) => isObj(q) && typeof q.text === 'string' && typeof q.id === 'string') as unknown as Thread['queue'] : undefined;
+    out.push({
+      ...(t as unknown as Thread),
+      title: typeof t.title === 'string' ? t.title : 'Untitled',
+      createdAt: typeof t.createdAt === 'number' ? t.createdAt : 0,
+      updatedAt: typeof t.updatedAt === 'number' ? t.updatedAt : 0,
+      mode: t.mode === 'autonomous' ? 'autonomous' : 'supervised',
+      messages,
+      queue,
+    });
+  }
+  return out;
+}
+
+/** Cancel a server run (Stop / conversation deleted). Retried: a lost cancel would leave the agent working. */
+export async function cancelRun(runId: string): Promise<void> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}`, { method: 'DELETE', keepalive: true });
+      if (r.ok || r.status === 401 || r.status === 403 || r.status === 400) return;
+    } catch { /* retry */ }
+    await new Promise((res) => setTimeout(res, 1_000 * (i + 1)));
+  }
+}
+
+/** A card still waiting for the user (or executing) on this message. */
+export function hasOpenCards(m: UiMessage | undefined): boolean {
+  return !!m && (m.proposals.some((p) => p.state === 'pending' || p.state === 'running') || (m.asks ?? []).some((a) => a.state === 'pending'));
+}
+
+/**
+ * The queued prompt to send now in this conversation, or null: nothing while an answer runs; an automatic
+ * continuation waits until every card of its message is settled; anything queued behind it that is not blocked (a
+ * typed instruction, a recovery) goes first, the continuation stays queued.
+ */
+export function pickQueued(t: Thread): QueuedPrompt | null {
+  if (!t.queue?.length || t.messages.some((m) => m.streaming)) return null;
+  const blocked = (q: QueuedPrompt) => q.kind === 'auto' && !!q.afterMsgId && hasOpenCards(t.messages.find((m) => m.id === q.afterMsgId));
+  return t.queue.find((q) => !blocked(q)) ?? null;
+}
+
+const runningRuns = (t: Thread | undefined) => (t?.messages ?? []).filter((m) => m.streaming && m.runId).map((m) => m.runId!);
+
 function load(owner: string): Thread[] {
   try {
     localStorage.removeItem(LEGACY_KEY); // v1 was shared by every account on this browser
     const raw = localStorage.getItem(keyFor(owner));
-    return recoverThreads(raw ? (JSON.parse(raw) as Thread[]) : []);
+    return recoverThreads(raw ? sanitizeThreads(JSON.parse(raw)) : []);
   } catch { return []; }
 }
 
 export function useThreads(owner: string) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [ready, setReady] = useState(false);
+  /** The last change came from another tab (storage event): do not write it back. */
+  const fromOtherTab = useRef(false);
   useEffect(() => { setThreads(load(owner)); setReady(true); }, [owner]);
+  // Another tab of this browser changed the conversations: take its version, so neither tab overwrites the other's
+  // messages with a stale copy (each tab saves on every change, so the stored copy is always the newest).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== keyFor(owner) || e.newValue === null) return;
+      try { const next = sanitizeThreads(JSON.parse(e.newValue)); fromOtherTab.current = true; setThreads(next); } catch { /* ignore */ }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [owner]);
   useEffect(() => {
     if (!ready) return;
+    if (fromOtherTab.current) { fromOtherTab.current = false; window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner })); return; }
     try { localStorage.setItem(keyFor(owner), JSON.stringify(threads.slice(0, MAX_THREADS))); } catch { /* quota: ignore */ }
     window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
   }, [threads, ready, owner]);
@@ -79,7 +154,10 @@ export function useThreads(owner: string) {
     });
   }, []);
   const create = useCallback((t: Thread) => setThreads((all) => [t, ...all]), []);
-  const remove = useCallback((id: string) => setThreads((all) => all.filter((t) => t.id !== id)), []);
+  const remove = useCallback((id: string) => setThreads((all) => {
+    for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
+    return all.filter((t) => t.id !== id);
+  }), []);
   return { threads, ready, upsert, create, remove };
 }
 
@@ -93,7 +171,7 @@ export function useRecentThreads(owner: string | null, limit = 50) {
     const read = () => {
       try {
         const raw = localStorage.getItem(keyFor(owner));
-        const all = raw ? (JSON.parse(raw) as Thread[]) : [];
+        const all = sanitizeThreads(raw ? JSON.parse(raw) : []);
         setItems(all.slice(0, limit).map((t) => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt, streaming: t.messages.some((m) => m.streaming), projectId: t.projectId || undefined })));
       } catch { setItems([]); }
     };
@@ -108,7 +186,9 @@ export function useRecentThreads(owner: string | null, limit = 50) {
     if (!owner) return;
     try {
       const raw = localStorage.getItem(keyFor(owner));
-      const all = raw ? (JSON.parse(raw) as Thread[]) : [];
+      const all = raw ? sanitizeThreads(JSON.parse(raw)) : [];
+      // Deleting a conversation also stops its answers still running on the server (nobody could see them any more).
+      for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
       localStorage.setItem(keyFor(owner), JSON.stringify(all.filter((t) => t.id !== id)));
     } catch { /* ignore */ }
     window.dispatchEvent(new CustomEvent(THREAD_REMOVE_EVENT, { detail: { owner, id } }));

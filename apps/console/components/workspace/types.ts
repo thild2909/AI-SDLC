@@ -49,7 +49,17 @@ export interface Thread {
   mode: AgentMode;
   projectId?: string | undefined;
   messages: UiMessage[];
+  /**
+   * Prompts waiting for the current answer to finish, sent in order (persisted, so nothing is lost on a page switch or
+   * reload). `user` = typed while the assistant was working; `auto` = the workspace resumes the agent on its own
+   * (all cards of `afterMsgId` settled, or an autonomous answer was cut off).
+   */
+  queue?: QueuedPrompt[] | undefined;
+  /** Autonomous answers cut off by a console restart that were resumed automatically (bounded). */
+  recoveries?: number | undefined;
 }
+
+export interface QueuedPrompt { id: string; text: string; kind: 'user' | 'auto'; /** auto: wait until every card of this message is settled */ afterMsgId?: string | undefined }
 
 export const uid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 

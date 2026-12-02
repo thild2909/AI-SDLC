@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { isTerminal, parseNdjson, type ChatEvent, type WireEvent } from '../lib/chat';
-import { _resetRuns, getRun, startRun, stopRun, subscribe, MAX_ACTIVE_PER_OWNER } from '../lib/server/chat-runs';
+import { _resetRuns, getRun, startRun, stopAllRuns, stopRun, subscribe, MAX_ACTIVE_PER_OWNER } from '../lib/server/chat-runs';
 import { runTurn } from '../lib/server/chat-turn';
 import type { runAssistant } from '../lib/server/assistant';
 
@@ -96,7 +96,13 @@ describe('chat runs (server-side, independent of the browser)', () => {
     await tick();
     expect(getRun('run-eeeeeeee', 'u1')!.events.at(-1)).toMatchObject({ type: 'error', code: 'INTERNAL' });
     for (let i = 0; i < MAX_ACTIVE_PER_OWNER; i++) expect(startRun(`run-ffffff${i}x`, 'u3', manual().exec).ok).toBe(true);
-    expect(startRun('run-gggggggg', 'u3', manual().exec)).toMatchObject({ ok: false, status: 429 });
+    expect(startRun('run-gggggggg', 'u3', manual().exec)).toMatchObject({ ok: false, status: 429, code: 'TOO_MANY_RUNS' });
+    // the way out: stop them all (another user's runs are untouched), then a new answer can start
+    const other = manual();
+    startRun('run-hhhhhhhh', 'u4', other.exec);
+    expect(stopAllRuns('u3')).toBe(MAX_ACTIVE_PER_OWNER);
+    expect(other.aborted).toBe(false);
+    expect(startRun('run-gggggggg', 'u3', manual().exec).ok).toBe(true);
   });
 });
 
@@ -141,5 +147,60 @@ describe('runTurn (autonomous continuation on the server)', () => {
     const run: typeof runAssistant = async (r, emit, signal, ...rest) => { await f.run(r, emit, signal, ...rest); ctrl.abort(); };
     await runTurn(req('autonomous'), () => {}, ctrl.signal, { owner: 'u', tenant: null, run, settings: { allowAutonomous: true } });
     expect(f.seen).toHaveLength(1);
+  });
+
+  const ctx = (run: typeof runAssistant, allow = true) => ({ owner: 'u', tenant: null, run, settings: { allowAutonomous: allow }, rateLimitPauseMs: 0 });
+  const scripted = (rounds: ChatEvent[][]) => {
+    let n = 0;
+    const run: typeof runAssistant = async (_r, emit) => { for (const e of rounds[n++] ?? [{ type: 'done', stopReason: null, model: 'm' }]) emit(e); };
+    return { run, rounds: () => n };
+  };
+  const ev = (outcome: string): ChatEvent => ({ type: 'evaluation', evaluation: { outcome, summary: '', verified: [], openIssues: [] } as never });
+
+  it('autonomous: recoverable errors (step limit, rate limit, transient) resume; the error never reaches the page', async () => {
+    const s = scripted([
+      [{ type: 'error', code: 'MAX_ITERATIONS', message: 'steps' }],
+      [{ type: 'error', code: 'RATE_LIMITED', message: 'busy' }],
+      [ev('achieved'), { type: 'done', stopReason: 'end_turn', model: 'm' }],
+    ]);
+    const out: ChatEvent[] = [];
+    await runTurn(req('autonomous'), (e) => out.push(e), new AbortController().signal, ctx(s.run));
+    expect(s.rounds()).toBe(3);
+    expect(out.some((e) => e.type === 'error')).toBe(false);
+    expect(out.at(-1)!.type).toBe('done');
+  });
+
+  it('autonomous: the cost cap / configuration errors stop and are shown (they need a person)', async () => {
+    for (const code of ['MAX_COST', 'NOT_CONFIGURED', 'FORBIDDEN']) {
+      const s = scripted([[{ type: 'error', code, message: 'x' }]]);
+      const out: ChatEvent[] = [];
+      await runTurn(req('autonomous'), (e) => out.push(e), new AbortController().signal, ctx(s.run));
+      expect(s.rounds()).toBe(1);
+      expect(out.at(-1)).toMatchObject({ type: 'error', code });
+    }
+  });
+
+  it('autonomous: a round that left a card for the user waits for them (no continuation)', async () => {
+    const s = scripted([[{ type: 'ask', id: 'q1', questions: [] }, ev('needs_user'), { type: 'done', stopReason: 'end_turn', model: 'm' }]]);
+    const out: ChatEvent[] = [];
+    await runTurn(req('autonomous'), (e) => out.push(e), new AbortController().signal, ctx(s.run));
+    expect(s.rounds()).toBe(1);
+    expect(out.at(-1)!.type).toBe('done');
+  });
+
+  it('an error without a code (request problem) is not retried', async () => {
+    const s = scripted([[{ type: 'error', message: 'The conversation must end with a user message.' }]]);
+    const out: ChatEvent[] = [];
+    await runTurn(req('autonomous'), (e) => out.push(e), new AbortController().signal, ctx(s.run));
+    expect(s.rounds()).toBe(1);
+    expect(out.at(-1)!.type).toBe('error');
+  });
+
+  it('autonomous: gives up after MAX rounds with the last error shown (Continue is offered)', async () => {
+    const s = scripted(Array.from({ length: 10 }, () => [{ type: 'error', code: 'INTERNAL', message: 'boom' } as ChatEvent]));
+    const out: ChatEvent[] = [];
+    await runTurn(req('autonomous'), (e) => out.push(e), new AbortController().signal, ctx(s.run));
+    expect(s.rounds()).toBe(4); // 1 + MAX_AUTO_ROUNDS
+    expect(out.at(-1)).toMatchObject({ type: 'error', code: 'INTERNAL' });
   });
 });

@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
-import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
+import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatAttachment, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
 import { CONTINUE_PROMPT, codeForHttp, describeTurnFailure, proposalRecovery, retryHistory, toTurns, type TurnErrorCode } from '@/lib/chat-recovery';
 import { describeError } from '@/lib/errors';
 import { humanize } from '@/lib/format';
@@ -25,8 +25,8 @@ import { trpc } from '@/lib/trpc/react';
 import type { CreateWorkItemInput } from '@/lib/trpc/types';
 import { releaseAttachment, toMeta, toWire, useAttachments, type PendingAttachment } from './attachments';
 import { AttachmentChip, Composer, ModeToggle, ProjectSelect } from './controls';
-import { takeHandoff, useChatOptions, useThreads } from './store';
-import { uid, type AskCard, type DecisionInput, type Proposal, type Thread, type ToolCall, type UiMessage } from './types';
+import { cancelRun, pickQueued, takeHandoff, useChatOptions, useThreads } from './store';
+import { uid, type AskCard, type DecisionInput, type Proposal, type QueuedPrompt, type Thread, type ToolCall, type UiMessage } from './types';
 import { AskCardView, DecisionCard, ProposalRecoveryActions, cardRail } from './decision-cards';
 
 const SUGGESTIONS = [
@@ -57,6 +57,23 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   threadsRef.current = threads;
   const endRef = useRef<HTMLDivElement>(null);
   const bootstrapped = useRef(false);
+  /**
+   * Several tabs of the workspace share the conversations (localStorage, synced): only one of them — the leader, via
+   * a Web Lock — re-attaches to running answers and sends queued prompts, so a prompt is never sent twice.
+   */
+  const [leader, setLeader] = useState(false);
+  const leaderRef = useRef(false);
+  leaderRef.current = leader;
+  useEffect(() => {
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (!locks) { setLeader(true); return; }
+    const ctrl = new AbortController();
+    let release = () => {};
+    locks.request(`msn-workspace:${owner}`, { signal: ctrl.signal }, () => new Promise<void>((res) => { release = res; setLeader(true); })).catch(() => undefined);
+    return () => { ctrl.abort(); release(); setLeader(false); };
+  }, [owner]);
+  /** Bumped when a dispatched turn settles, so the queue is looked at again. */
+  const [queueTick, setQueueTick] = useState(0);
 
   const projects = trpc.projects.list.useQuery(undefined, { staleTime: 60_000 });
   const inFlight = trpc.workItems.list.useQuery({ limit: 8, ...(projectId ? { projectId } : {}) }, { refetchInterval: 15_000 });
@@ -107,34 +124,81 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     upsert(threadId, (t) => ({ ...t, updatedAt: Date.now(), messages: t.messages.map((m) => (m.id === msgId ? fn(m) : m)) }));
   }, [upsert]);
 
+  /**
+   * Composer / suggestions / hand-off. While the open conversation's assistant is still working, a typed message is
+   * queued (shown, removable) and sent as soon as the answer ends — the user never has to wait to give the next
+   * instruction. Files need a free composer (their content cannot be kept in the queue).
+   */
   async function send(text: string, fresh = false, attached?: PendingAttachment[]) {
     const content = text.trim();
-    if (busy || (!content && !attached?.length && !files.files.length)) return;
+    if (!fresh && busy && active) {
+      if (!content || attached?.length || files.files.length) return;
+      enqueue(active.id, { id: uid(), text: content, kind: 'user' });
+      setDraft('');
+      return;
+    }
+    if (!content && !attached?.length && !files.files.length) return;
     const sending = attached ?? files.take();
     const wire = sending.map(toWire);
     sending.forEach(releaseAttachment);
-    let thread = fresh ? null : active;
+    setDraft('');
+    await startTurn(fresh ? null : active, content, wire, mode, projectId);
+  }
+
+  /** Append the user's message + a streaming answer to `base` (or a new conversation) and run the turn. */
+  async function startTurn(base: Thread | null, content: string, wire: ChatAttachment[], turnMode: AgentMode, turnProject: string) {
     const userMsg: UiMessage = { id: uid(), role: 'user', text: content, tools: [], proposals: [], ...(wire.length ? { attachments: wire.map(toMeta) } : {}) };
     const asstMsg: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true, status: 'Connecting…', runId: newRunId(), cursor: 0 };
-    if (!thread) {
-      thread = { id: uid(), title: (content || wire.map((a) => a.name).join(', ')).slice(0, 80), createdAt: Date.now(), updatedAt: Date.now(), mode, projectId: projectId || undefined, messages: [userMsg, asstMsg] };
+    let threadId: string;
+    if (!base) {
+      const thread: Thread = { id: uid(), title: (content || wire.map((a) => a.name).join(', ')).slice(0, 80), createdAt: Date.now(), updatedAt: Date.now(), mode: turnMode, projectId: turnProject || undefined, messages: [userMsg, asstMsg] };
       create(thread);
       setActiveId(thread.id);
+      threadId = thread.id;
     } else {
-      upsert(thread.id, (t) => ({ ...t, mode, projectId: projectId || undefined, updatedAt: Date.now(), messages: [...t.messages, userMsg, asstMsg] }));
+      threadId = base.id;
+      upsert(threadId, (t) => ({ ...t, mode: turnMode, projectId: turnProject || undefined, updatedAt: Date.now(), messages: [...t.messages, userMsg, asstMsg] }));
     }
-    setDraft('');
-    const threadId = thread.id;
     // Earlier turns carry file names only; the new message carries the file content.
     const history: ChatTurn[] = [
-      ...toTurns(fresh ? [] : thread.messages),
+      ...toTurns(base ? base.messages : []),
       { role: 'user', text: content, ...(wire.length ? { attachments: wire } : {}) },
     ];
-    await streamTurn(threadId, asstMsg.id, asstMsg.runId!, history);
+    await streamTurn(threadId, asstMsg.id, asstMsg.runId!, history, turnMode, turnProject);
   }
+
+  // ── queue: prompts typed while busy + automatic continuations, persisted on the thread ──
+  const enqueue = useCallback((threadId: string, q: QueuedPrompt) => {
+    upsert(threadId, (t) => {
+      const queue = t.queue ?? [];
+      if (q.kind === 'auto' && queue.some((x) => x.kind === 'auto' && x.afterMsgId === q.afterMsgId)) return t;
+      return { ...t, queue: [...queue, q] };
+    });
+  }, [upsert]);
+  const dequeue = useCallback((threadId: string, id: string) => upsert(threadId, (t) => ({ ...t, queue: (t.queue ?? []).filter((x) => x.id !== id) })), [upsert]);
+  /** Every card of an assistant message is settled → the agent resumes on its own (computed from the latest state). */
+  const continueAfterCards = (threadId: string, msgId: string) =>
+    enqueue(threadId, { id: uid(), kind: 'auto', afterMsgId: msgId, text: 'Continue from where you stopped, using my decisions and answers above.' });
+  const dispatching = useRef(new Set<string>());
+  useEffect(() => {
+    if (!ready || !leader) return;
+    for (const t of threads) {
+      if (dispatching.current.has(t.id)) continue;
+      const item = pickQueued(t);
+      if (!item) continue;
+      dispatching.current.add(t.id);
+      dequeue(t.id, item.id);
+      void startTurn(t, item.text, [], t.mode, t.projectId ?? '').finally(() => { dispatching.current.delete(t.id); setQueueTick((n) => n + 1); });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threads, ready, leader, queueTick]);
 
   /** Apply streamed run events to a message, exactly once each (a reconnect may replay events already applied). */
   const applyWire = useCallback((threadId: string, msgId: string, events: WireEvent[]) => {
+    // An event from a newer server: the page cannot show it (ignored by applyEvent), but the answer keeps going.
+    if (events.some((ev) => !KNOWN_EVENTS.has(ev.type))) setStaleBuild(true);
+    // A turn that completed resets the automatic-recovery budget of the conversation.
+    if (events.some((ev) => ev.type === 'done')) upsert(threadId, (t) => (t.recoveries ? { ...t, recoveries: 0 } : t));
     patchMessage(threadId, msgId, (m) => events.reduce<UiMessage>((acc, ev) => {
       if (ev.type === 'ping') return acc;
       if (typeof ev.seq === 'number') {
@@ -143,7 +207,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       }
       return applyEvent(acc, ev);
     }, m));
-  }, [patchMessage]);
+  }, [patchMessage, upsert]);
 
   const fail = useCallback((threadId: string, msgId: string, code: TurnErrorCode, message: string) => {
     patchMessage(threadId, msgId, (m) => ({ ...m, streaming: false, status: undefined, error: message, errorCode: code }));
@@ -187,16 +251,26 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     while (!ctrl.signal.aborted) {
       let res: Response | null = null;
       try {
-        res = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}?after=${after}`, { signal: ctrl.signal, cache: 'no-store' });
+        res = await fetchHeaders(`/api/chat/runs/${encodeURIComponent(runId)}?after=${after}`, { cache: 'no-store' }, ctrl.signal, 20_000);
       } catch { res = null; }
       if (ctrl.signal.aborted) return;
       if (res?.status === 404) {
-        fail(threadId, msgId, after === 0 ? 'NETWORK' : 'INTERRUPTED', after === 0
-          ? 'The console server could not be reached. Check your connection, then retry.'
-          : 'The answer is no longer on the server (the console was restarted, or it finished too long ago to replay).');
+        if (after === 0) fail(threadId, msgId, 'NETWORK', 'The console server could not be reached. Check your connection, then retry.');
+        else fail(threadId, msgId, 'INTERRUPTED', 'The answer is no longer on the server (the console was restarted, or it finished too long ago to replay).');
+        // Autonomous: the flow must not stop on an infrastructure hiccup — resume it once on its own (bounded per thread).
+        const t = threadsRef.current.find((x) => x.id === threadId);
+        if (t?.mode === 'autonomous' && (t.recoveries ?? 0) < MAX_RECOVERIES) {
+          upsert(threadId, (x) => ({ ...x, recoveries: (x.recoveries ?? 0) + 1 }));
+          enqueue(threadId, { id: uid(), kind: 'auto', text: RECOVER_PROMPT });
+        }
         return;
       }
-      if (res?.status === 401) { fail(threadId, msgId, 'UNAUTHORIZED', 'Your session ended while the answer was running.'); return; }
+      if (res?.status === 401) {
+        // The run keeps working on the server: keep the answer live; it resumes here after signing in again (focus /
+        // visibility re-attaches). Stop and queued messages stay available meanwhile.
+        patchMessage(threadId, msgId, (m) => (m.streaming ? { ...m, status: 'Your session ended. Sign in again (e.g. in a new tab): the answer keeps running on the server and continues here.' } : m));
+        return;
+      }
       if (res && res.ok && res.body) {
         try {
           const r = await pump(threadId, msgId, res, after);
@@ -224,25 +298,28 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
    * Start one assistant turn as server run `runId`, streamed into message `msgId` (already in the thread, streaming).
    * Shared by send, Retry and Continue. Failures are recorded on the message with a code (→ the right recovery actions).
    */
-  async function streamTurn(threadId: string, msgId: string, runId: string, history: ChatTurn[]) {
+  async function streamTurn(threadId: string, msgId: string, runId: string, history: ChatTurn[], turnMode: AgentMode, turnProject: string) {
     const ctrl = new AbortController();
     readers.current.set(msgId, ctrl);
     try {
       let res: Response;
       try {
-        res = await fetch('/api/chat', {
-          method: 'POST', headers: { 'content-type': 'application/json' }, signal: ctrl.signal,
-          body: JSON.stringify({ runId, messages: history, mode, context: { projectId: projectId || undefined }, options: { ...options, webSearch: options.webSearch && !webSearchUnavailable } }),
-        });
+        // Uploading attachments counts before the headers: a generous limit, then the run is looked up instead.
+        res = await fetchHeaders('/api/chat', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ runId, messages: history, mode: turnMode, context: { projectId: turnProject || undefined }, options: { ...options, webSearch: options.webSearch && !webSearchUnavailable } }),
+        }, ctrl.signal, 120_000);
       } catch {
         if (ctrl.signal.aborted) return;
         // The request may have reached the server before the connection broke: follow the run if it exists.
         await follow(threadId, msgId, runId, 0, ctrl);
         return;
       }
+      // A proxy error (502/503/504) can come after the run already started on the console: look for it first.
+      if (res.status >= 502 && res.status <= 504) { await follow(threadId, msgId, runId, 0, ctrl); return; }
       if (!res.ok || !res.body) {
-        const body = await res.json().catch(() => ({})) as { error?: string; title?: string };
-        fail(threadId, msgId, codeForHttp(res.status), body.error ?? body.title ?? `The chat request failed (HTTP ${res.status}).`);
+        const body = await res.json().catch(() => ({})) as { error?: string; title?: string; code?: string };
+        fail(threadId, msgId, codeForHttp(res.status, body.code), body.error ?? body.title ?? `The chat request failed (HTTP ${res.status}).`);
         return;
       }
       let after = 0;
@@ -262,11 +339,13 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   // coming back to this page, when the tab becomes visible again, when the network comes back.
   const resumeAll = useRef(() => {});
   resumeAll.current = () => {
+    if (!leaderRef.current) return;
     for (const t of threadsRef.current) for (const m of t.messages) {
       if (m.role === 'assistant' && m.streaming && m.runId && !readers.current.has(m.id)) void attach(t.id, m.id, m.runId, m.cursor ?? 0);
     }
   };
-  useEffect(() => { if (ready) resumeAll.current(); }, [ready]);
+  // Also when another tab left an answer running (synced in through storage) and when this tab becomes the leader.
+  useEffect(() => { if (ready && leader) resumeAll.current(); }, [ready, leader, threads]);
   useEffect(() => {
     const wake = () => { if (document.visibilityState === 'visible') resumeAll.current(); };
     document.addEventListener('visibilitychange', wake);
@@ -294,11 +373,11 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     const fresh: UiMessage = { id: uid(), role: 'assistant', text: '', tools: [], proposals: [], streaming: true, runId, cursor: 0,
       status: plan.hadAttachments ? 'Retrying (attached files are not kept after sending: re-attach them if needed)…' : 'Retrying…' };
     upsert(threadId, (t) => ({ ...t, updatedAt: Date.now(), messages: [...t.messages.slice(0, idx), fresh, ...t.messages.slice(idx + 1)] }));
-    await streamTurn(threadId, fresh.id, runId, plan.history);
+    await streamTurn(threadId, fresh.id, runId, plan.history, active.mode, active.projectId ?? '');
   }
 
   /** Continue: the agent picks up from its partial work (after a step / cost limit or a cut-off answer). */
-  const continueTurn = () => { if (!busy) void send(CONTINUE_PROMPT); };
+  const continueTurn = () => { void send(CONTINUE_PROMPT); };
 
   /** Stop (the only way an answer is cancelled): cancel the run on the server, then stop reading it. */
   const stop = () => {
@@ -310,6 +389,8 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       if (m.runId) void cancelRun(m.runId);
       patchMessage(active.id, m.id, (x) => ({ ...x, streaming: false, status: undefined, text: x.text || '_Stopped._' }));
     }
+    // Stop means stop: the agent does not resume on its own. Instructions the user typed stay queued (they go next).
+    upsert(active.id, (t) => ({ ...t, queue: (t.queue ?? []).filter((q) => q.kind === 'user') }));
   };
   // A new conversation does not stop the current answer: it keeps running (and shows up again in Recents).
   const newThread = () => { setActiveId(null); setDraft(''); };
@@ -330,18 +411,20 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     if (!approve) {
       setState({ state: 'rejected' });
       note(`Rejected proposal: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}${extra.rationale ? ` (reason: ${extra.rationale})` : ''}`);
-      scheduleContinue(threadId, msgId, p.id);
+      continueAfterCards(threadId, msgId);
       return;
     }
     const attempts = (p.attempts ?? 0) + 1;
     setState({ state: 'running', decision: extra, attempts, result: undefined });
     try {
-      const outcome = await execute(p.action, p.id, extra);
+      // Never mark it failed while the call is still in flight (a retry could apply it twice): say it is slow instead.
+      const slow = setTimeout(() => setState({ result: 'Still waiting for the platform… You can keep chatting meanwhile.' }), SLOW_EXECUTE_MS);
+      const outcome = await execute(p.action, p.id, extra).finally(() => clearTimeout(slow));
       if (!outcome || typeof outcome.result !== 'string') throw new StaleClientError(p.action.kind);
       const { result, href } = outcome;
       setState({ state: 'done', result, ...(href ? { href } : {}) });
       note(`${retry ? 'Retried and executed' : 'Confirmed and executed'}: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)} → ${result}`);
-      scheduleContinue(threadId, msgId, p.id);
+      continueAfterCards(threadId, msgId);
       void utils.workItems.list.invalidate(); void utils.inbox.list.invalidate();
     } catch (e) {
       const stale = e instanceof StaleClientError;
@@ -350,7 +433,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       // The agent is told only once (first failure); retries that fail again just update the card.
       if (!retry) {
         note(`Tried to execute ${ACTION_TITLES[p.action.kind]} but it failed: ${err.title}: ${err.message}`);
-        scheduleContinue(threadId, msgId, p.id);
+        continueAfterCards(threadId, msgId);
       }
     }
   }
@@ -363,23 +446,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     void decide(msgId, p, true, p.decision ?? {}, true);
   };
   /** An expired proposal is never executed: ask the assistant for a fresh one based on the current platform state. */
-  const askAgain = (p: Proposal) => { if (!busy) void send(`Please check the current state and propose this again if it is still needed: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}.`); };
-
-  // ── auto-continue: once every card of an assistant message is settled, the agent resumes on its own ──
-  const [continueWith, setContinueWith] = useState<{ threadId: string; text: string } | null>(null);
-  function scheduleContinue(threadId: string, msgId: string, settledId: string) {
-    const msg = threads.find((t) => t.id === threadId)?.messages.find((x) => x.id === msgId);
-    if (!msg) return;
-    const open = msg.proposals.some((x) => x.id !== settledId && (x.state === 'pending' || x.state === 'running')) || (msg.asks ?? []).some((x) => x.id !== settledId && x.state === 'pending');
-    if (!open) setContinueWith({ threadId, text: 'Continue from where you stopped, using my decisions and answers above.' });
-  }
-  useEffect(() => {
-    if (!continueWith || busy || active?.id !== continueWith.threadId) return;
-    const { text } = continueWith;
-    setContinueWith(null);
-    void send(text);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [continueWith, busy, active?.id, active?.messages]);
+  const askAgain = (p: Proposal) => { void send(`Please check the current state and propose this again if it is still needed: ${ACTION_TITLES[p.action.kind]} ${describeAction(p.action)}.`); };
 
   function answerAsk(msgId: string, ask: AskCard, answers: Record<string, string>) {
     if (!active) return;
@@ -387,7 +454,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     patchMessage(threadId, msgId, (m) => ({ ...m, asks: (m.asks ?? []).map((x) => (x.id === ask.id ? { ...x, state: 'answered', answers } : x)) }));
     const lines = ask.questions.map((q) => `- ${q.text}\n  → ${answers[q.id]?.trim() || '(no answer)'}`).join('\n');
     upsert(threadId, (t) => ({ ...t, messages: [...t.messages, { id: uid(), role: 'user', variant: 'note', text: `My answers:\n${lines}`, tools: [], proposals: [] }] }));
-    scheduleContinue(threadId, msgId, ask.id);
+    continueAfterCards(threadId, msgId);
   }
 
   async function execute(a: ProposedAction, proposalId: string, extra: DecisionInput = {}): Promise<{ result: string; href?: string }> {
@@ -463,11 +530,12 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
           ) : (
             <div className="mx-auto max-w-3xl space-y-7 px-3 py-6 sm:px-4 sm:py-8">
               {active.messages.map((m, i) => (
-                <MessageView key={m.id} m={m} busy={busy} isLast={i === active.messages.length - 1}
+                <MessageBoundary key={m.id}><MessageView m={m} busy={busy} isLast={i === active.messages.length - 1}
                   onDecide={(p, ok, extra) => void decide(m.id, p, ok, extra)} onAnswer={(ask, answers) => answerAsk(m.id, ask, answers)}
-                  onRetry={() => void retryTurn(m.id)} onContinue={continueTurn}
-                  onRetryProposal={(p) => retryProposal(m.id, p)} onAskAgain={askAgain} />
+                  onRetry={() => void retryTurn(m.id)} onContinue={continueTurn} onStopOthers={() => void stopAllMyRuns().then(() => retryTurn(m.id))}
+                  onRetryProposal={(p) => retryProposal(m.id, p)} onAskAgain={askAgain} /></MessageBoundary>
               ))}
+              {(active.queue ?? []).map((q) => <QueuedView key={q.id} q={q} onRemove={() => dequeue(active.id, q.id)} />)}
               <div ref={endRef} />
             </div>
           )}
@@ -476,13 +544,13 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
         <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
           <div className="mx-auto max-w-3xl">
             <Composer
-              value={draft} onChange={setDraft} onSubmit={() => void send(draft)} onStop={stop} busy={busy} autoFocus
+              value={draft} onChange={setDraft} onSubmit={() => void send(draft)} onStop={stop} busy={busy} queueWhileBusy autoFocus
               attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
               plus={{
                 direction: 'up', projects: projectList, projectsLoading: projects.isLoading, projectId, onProject: changeProject,
                 options, onOptions: updateOptions, webSearchUnavailable, ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
               }}
-              placeholder={mode === 'supervised' ? 'Give the AI a task or ask about your delivery… (changes need your confirmation)' : 'Give the AI a task… (autonomous: it will act within policy)'}
+              placeholder={busy ? 'The assistant is working. Type your next instruction: it is queued and sent when this answer finishes (Stop cancels it).' : mode === 'supervised' ? 'Give the AI a task or ask about your delivery… (changes need your confirmation)' : 'Give the AI a task… (autonomous: it will act within policy)'}
             />
             <p className="mt-2 hidden text-center text-xs text-zinc-400 sm:block dark:text-zinc-500">Claude can make mistakes. Verify important results against evidence and gates.</p>
           </div>
@@ -580,15 +648,56 @@ function newRunId(): string {
   return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${uid()}${uid()}`;
 }
 
-/** Cancel a run on the server (retried: a lost Stop would leave the agent working). */
-async function cancelRun(runId: string) {
-  for (let i = 0; i < 3; i++) {
-    try {
-      const r = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}`, { method: 'DELETE', keepalive: true });
-      if (r.ok || r.status === 401 || r.status === 403) return;
-    } catch { /* retry */ }
-    await sleep(1_000 * (i + 1));
+/** Autonomous answers cut off by a console restart that are resumed automatically, per conversation. */
+const MAX_RECOVERIES = 3;
+const RECOVER_PROMPT = 'Your previous answer was cut off (the console server restarted). Check the current platform state and continue from where you stopped; do not repeat steps that already succeeded.';
+/** A confirmed card's platform call slower than this shows a "still waiting" note. */
+const SLOW_EXECUTE_MS = 20_000;
+const KNOWN_EVENTS = new Set<string>(['status', 'plan', 'ask', 'evaluation', 'memory', 'text', 'tool_start', 'tool_result', 'proposal', 'error', 'done', 'continuation', 'stopped', 'ping']);
+
+/**
+ * fetch with a limit on the time to the response headers only (a half-dead connection after a network change hangs
+ * there with no error): the body keeps streaming without a limit and is aborted by `signal` only.
+ */
+async function fetchHeaders(url: string, init: RequestInit, signal: AbortSignal, ms: number): Promise<Response> {
+  const c = new AbortController();
+  const timer = setTimeout(() => c.abort(), ms);
+  signal.addEventListener('abort', () => c.abort(), { once: true });
+  try { return await fetch(url, { ...init, signal: c.signal }); } finally { clearTimeout(timer); }
+}
+
+/** Stop every answer of this user still running on the server (concurrent-answer limit reached). */
+async function stopAllMyRuns(): Promise<void> {
+  await fetch('/api/chat/runs', { method: 'DELETE' }).catch(() => undefined);
+}
+
+/** One message that fails to render (data from another page version) must not take the whole workspace down. */
+class MessageBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  override render() {
+    if (!this.state.failed) return this.props.children;
+    return <p role="alert" className="muted rounded-lg border border-line p-3 text-xs dark:border-line-dark">This message could not be displayed (the page may be out of date: reload it). The conversation continues below.</p>;
   }
+}
+
+/** A prompt waiting for the current answer: typed by the user (queued) or the automatic continuation. */
+function QueuedView({ q, onRemove }: { q: QueuedPrompt; onRemove: () => void }) {
+  if (q.kind === 'auto') {
+    return (
+      <p className="muted flex items-center gap-1.5 text-xs">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        <span className="flex-1">{q.afterMsgId ? 'The assistant continues on its own once every card above is decided or answered.' : 'The assistant resumes on its own after the current answer.'}</span>
+        <button type="button" className="underline underline-offset-2" onClick={onRemove}>Cancel</button>
+      </p>
+    );
+  }
+  return (
+    <div className="flex flex-col items-end gap-1 opacity-70">
+      <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl border border-dashed border-line bg-bubble px-4 py-2.5 text-[15px] leading-7 text-ink sm:max-w-[75%] dark:border-line-dark dark:bg-bubble-dark dark:text-zinc-100">{q.text}</div>
+      <p className="muted flex items-center gap-2 text-xs">Queued: sent when the current answer finishes<button type="button" className="underline underline-offset-2" onClick={onRemove}>Remove</button></p>
+    </div>
+  );
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -614,6 +723,7 @@ function applyEvent(m: UiMessage, e: ChatEvent): UiMessage {
     case 'continuation': return { ...m, status: `Autonomous continuation ${e.round}/${e.max}: the goal is not done yet, continuing…` };
     case 'stopped': return { ...m, streaming: false, status: undefined, text: m.text || '_Stopped._' };
     case 'ping': return m;
+    default: return m; // an event from a newer server: ignored (the page shows the reload banner)
   }
 }
 
@@ -646,10 +756,10 @@ function EmptyState({ onPick, mode }: { onPick: (s: string) => void; mode: Agent
 interface MessageViewProps {
   m: UiMessage; busy: boolean; isLast: boolean;
   onDecide: (p: Proposal, ok: boolean, extra?: DecisionInput) => void; onAnswer: (ask: AskCard, answers: Record<string, string>) => void;
-  onRetry: () => void; onContinue: () => void; onRetryProposal: (p: Proposal) => void; onAskAgain: (p: Proposal) => void;
+  onRetry: () => void; onContinue: () => void; onStopOthers: () => void; onRetryProposal: (p: Proposal) => void; onAskAgain: (p: Proposal) => void;
 }
 
-function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue, onRetryProposal, onAskAgain }: MessageViewProps) {
+function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue, onStopOthers, onRetryProposal, onAskAgain }: MessageViewProps) {
   if (m.variant === 'note') {
     return <p className="muted flex items-start gap-1.5 border-l-2 border-zinc-200 py-0.5 pl-3 text-xs whitespace-pre-line dark:border-zinc-700"><Check className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden /><span className="min-w-0 break-words">{m.text}</span></p>;
   }
@@ -681,7 +791,7 @@ function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue,
         {m.evaluation ? <EvaluationView e={m.evaluation} /> : null}
         {m.memory?.length ? <ul className="space-y-1" aria-label="Memory changes">{m.memory.map((x, i) => <li key={i} className="muted flex items-center gap-1.5 text-xs"><Brain className="size-3.5" aria-hidden />{x.action === 'saved' ? 'Remembered' : 'Forgot'}: <span className="italic">{x.text}</span></li>)}</ul> : null}
         {m.status ? <p className="flex items-center gap-1.5 text-xs text-brand-700 dark:text-brand-300"><Loader2 className="size-3.5 animate-spin" aria-hidden />{m.status}</p> : null}
-        {m.error ? <TurnFailure m={m} busy={busy} isLast={isLast} onRetry={onRetry} onContinue={onContinue} /> : null}
+        {m.error ? <TurnFailure m={m} busy={busy} isLast={isLast} onRetry={onRetry} onContinue={onContinue} onStopOthers={onStopOthers} /> : null}
       </div>
     </div>
   );
@@ -692,7 +802,7 @@ function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue,
  * replaces this answer; Continue lets the agent carry on from its partial work; a fix link where retrying cannot help.
  * Continue is offered on the latest message only (it appends a new turn).
  */
-function TurnFailure({ m, busy, isLast, onRetry, onContinue }: { m: UiMessage; busy: boolean; isLast: boolean; onRetry: () => void; onContinue: () => void }) {
+function TurnFailure({ m, busy, isLast, onRetry, onContinue, onStopOthers }: { m: UiMessage; busy: boolean; isLast: boolean; onRetry: () => void; onContinue: () => void; onStopOthers: () => void }) {
   const f = describeTurnFailure(m.errorCode, !!m.text || m.tools.length > 0);
   const warn = f.tone === 'warn';
   return (
@@ -705,10 +815,11 @@ function TurnFailure({ m, busy, isLast, onRetry, onContinue }: { m: UiMessage; b
           {f.hint ? <p className="mt-1 opacity-80">{f.hint}</p> : null}
         </div>
       </div>
-      {f.retry || (f.continue && isLast) || f.fixHref ? (
+      {f.retry || (f.continue && isLast) || f.fixHref || f.stopOthers ? (
         <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
           {f.retry ? <button type="button" className="btn-secondary !py-1 text-xs" disabled={busy} onClick={onRetry}><RotateCcw className="size-3.5" aria-hidden />Retry</button> : null}
           {f.continue && isLast ? <button type="button" className="btn-secondary !py-1 text-xs" disabled={busy} onClick={onContinue}>Continue</button> : null}
+          {f.stopOthers ? <button type="button" className="btn-secondary !py-1 text-xs" disabled={busy} onClick={onStopOthers}>Stop my other answers and retry</button> : null}
           {f.fixHref ? <Link href={f.fixHref} className="text-xs underline underline-offset-2">{f.fixLabel}</Link> : null}
         </div>
       ) : null}

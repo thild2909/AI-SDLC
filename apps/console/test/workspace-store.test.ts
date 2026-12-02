@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PROPOSAL_TTL_MS, recoverThreads } from '../components/workspace/store';
+import { PROPOSAL_TTL_MS, pickQueued, recoverThreads, sanitizeThreads } from '../components/workspace/store';
 import type { Proposal, Thread } from '../components/workspace/types';
 
 const action = { kind: 'start_work_item', input: { id: 'w1' } } as const;
@@ -40,5 +40,36 @@ describe('recoverThreads', () => {
     expect(m.streaming).toBe(true);
     expect(m.error).toBeUndefined();
     expect(m).toMatchObject({ runId: 'run-12345678', cursor: 7, status: expect.stringMatching(/Reconnecting/) });
+  });
+});
+
+describe('sanitizeThreads (a bad stored entry never crashes the workspace)', () => {
+  it('drops unusable entries and fills missing lists', () => {
+    const out = sanitizeThreads([null, 5, { id: 'x' }, { id: 't', messages: [null, { id: 'm', role: 'assistant' }, { id: 'u', role: 'bot' }, { id: 'p', role: 'assistant', text: 'hi', proposals: [{ id: 'q' }, { id: 'ok', action: { kind: 'start_work_item', input: {} } }] }] }]);
+    expect(out).toHaveLength(1);
+    expect(out[0]!.messages.map((m) => m.id)).toEqual(['m', 'p']);
+    expect(out[0]!.messages[0]).toMatchObject({ text: '', tools: [], proposals: [] });
+    expect(out[0]!.messages[1]!.proposals.map((p) => p.id)).toEqual(['ok']);
+    expect(out[0]!.mode).toBe('supervised');
+    expect(sanitizeThreads({ not: 'an array' })).toEqual([]);
+  });
+});
+
+describe('pickQueued (prompts typed while busy + automatic continuations)', () => {
+  const base = (messages: Thread['messages'], queue: Thread['queue']): Thread => ({ id: 't', title: 't', createdAt: 0, updatedAt: 0, mode: 'supervised', messages, queue });
+  const asst = (extra: Partial<Thread['messages'][number]> = {}) => ({ id: 'a', role: 'assistant' as const, text: '', tools: [], proposals: [], ...extra });
+  it('waits while an answer runs, then sends in order', () => {
+    const q = [{ id: '1', kind: 'user' as const, text: 'next' }, { id: '2', kind: 'user' as const, text: 'after' }];
+    expect(pickQueued(base([asst({ streaming: true })], q))).toBeNull();
+    expect(pickQueued(base([asst()], q))!.id).toBe('1');
+  });
+  it('an automatic continuation waits for the open cards, but a typed instruction goes first', () => {
+    const pending = asst({ proposals: [{ id: 'p', action, rationale: '', state: 'pending' }] });
+    const auto = { id: 'c', kind: 'auto' as const, text: 'continue', afterMsgId: 'a' };
+    expect(pickQueued(base([pending], [auto]))).toBeNull();
+    expect(pickQueued(base([pending], [auto, { id: 'u', kind: 'user', text: 'do X' }]))!.id).toBe('u');
+    expect(pickQueued(base([asst({ proposals: [{ id: 'p', action, rationale: '', state: 'done' }] })], [auto]))!.id).toBe('c');
+    // a recovery prompt (auto, not tied to cards) is not stuck behind a blocked continuation either
+    expect(pickQueued(base([pending], [auto, { id: 'r', kind: 'auto', text: 'recover' }]))!.id).toBe('r');
   });
 });

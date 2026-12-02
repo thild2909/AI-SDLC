@@ -43,8 +43,10 @@ export function ProjectSelect({ projects, value, onChange, loading }: { projects
 }
 
 /** Auto-growing prompt box. Enter sends, Shift+Enter adds a line. Optional "+" menu, file attachments (picker, paste, drop). */
-export function Composer({ value, onChange, onSubmit, onStop, busy, placeholder, autoFocus, toolbar, large = false, attachments, onFiles, onRemoveAttachment, notice, onDismissNotice, plus }: {
+export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBusy = false, placeholder, autoFocus, toolbar, large = false, attachments, onFiles, onRemoveAttachment, notice, onDismissNotice, plus }: {
   value: string; onChange: (v: string) => void; onSubmit: () => void; onStop?: (() => void) | undefined; busy?: boolean;
+  /** While busy, a typed message can still be sent: the caller queues it (files need a free composer). */
+  queueWhileBusy?: boolean;
   placeholder: string; autoFocus?: boolean; toolbar?: ReactNode; large?: boolean;
   attachments?: PendingAttachment[] | undefined;
   onFiles?: ((files: File[]) => void) | undefined;
@@ -65,7 +67,7 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, placeholder,
   }, [value, large]);
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, [autoFocus]);
   const files = attachments ?? [];
-  const canSend = !busy && (!!value.trim() || files.length > 0);
+  const canSend = busy ? queueWhileBusy && !!value.trim() && files.length === 0 : (!!value.trim() || files.length > 0);
   const pickFiles = () => fileRef.current?.click();
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (canSend) onSubmit(); }
@@ -111,6 +113,9 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, placeholder,
       <div className="flex flex-wrap items-center gap-2">
         {plus && onFiles ? <PlusMenu {...plus} onPickFiles={pickFiles} /> : null}
         <div className="flex flex-1 flex-wrap items-center gap-2">{toolbar}</div>
+        {busy && queueWhileBusy && value.trim() ? (
+          <button type="submit" disabled={!canSend} title={files.length ? 'Files can be sent once the current answer finishes' : 'Queue: sent when the current answer finishes'} className="btn-secondary h-8 shrink-0 !rounded-[10px] !px-2.5 text-xs disabled:!opacity-30" aria-label="Queue message"><ArrowUp className="size-3.5" strokeWidth={2.25} aria-hidden />Queue</button>
+        ) : null}
         {busy && onStop ? (
           <button type="button" onClick={onStop} className="btn size-8 shrink-0 !rounded-[10px] !p-0" aria-label="Stop generating"><Square className="size-3.5 fill-current" aria-hidden /></button>
         ) : (

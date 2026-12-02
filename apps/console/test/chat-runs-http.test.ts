@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseNdjson, type ChatEvent, type WireEvent } from '../lib/chat';
 
 const ctl = vi.hoisted(() => ({ emit: null as null | ((e: ChatEvent) => void), end: null as null | (() => void), aborted: false }));
-vi.mock('@/lib/server/session', () => ({ getVerifiedSession: async () => ({ tenant: 't1', subject: 'alice' }) }));
+vi.mock('@/lib/server/session', () => ({
+  getVerifiedSession: async () => ({ tenant: 't1', subject: 'alice' }),
+  bearer: async () => 'Bearer alice-token',
+  withBearer: <T,>(_auth: string | null, fn: () => Promise<T>) => fn(),
+}));
 vi.mock('../lib/server/console-settings', () => ({ readSettings: async () => ({ assistant: { allowAutonomous: true } }) }));
 vi.mock('../lib/server/assistant', () => ({
   runAssistant: (_req: unknown, emit: (e: ChatEvent) => void, signal: AbortSignal) => new Promise<void>((resolve) => {

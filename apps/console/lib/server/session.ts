@@ -1,4 +1,5 @@
 /** Server-side session lookup (server components, route handlers). */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
 import { isOpaqueCredential, SESSION_COOKIE, sessionFrom, type SessionInfo } from '../auth';
@@ -48,8 +49,19 @@ export async function hasStaleSession(): Promise<boolean> {
   try { return (await resolveOpaque(s.token)) === null; } catch { return false; /* platform unreachable: not proof of staleness */ }
 }
 
+/**
+ * Work that outlives its HTTP request (a workspace chat run keeps going after the browser left) runs with the caller's
+ * credential captured at the start, instead of reading the cookie of a request that has already ended.
+ */
+const detachedAuth = new AsyncLocalStorage<{ bearer: string | null }>();
+export function withBearer<T>(auth: string | null, fn: () => Promise<T>): Promise<T> {
+  return detachedAuth.run({ bearer: auth }, fn);
+}
+
 /** Authorization header value for upstream calls (null when unauthenticated). */
 export async function bearer(): Promise<string | null> {
+  const detached = detachedAuth.getStore();
+  if (detached) return detached.bearer;
   const jar = await cookies();
   const s = sessionFrom(process.env, jar.get(SESSION_COOKIE)?.value);
   return s?.token ? `Bearer ${s.token}` : null;

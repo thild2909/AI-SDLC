@@ -12,7 +12,7 @@ import type { ChatTurn } from './chat';
 /** Error codes a failed turn can carry: from the chat stream (`error` event) or set by the client. */
 export type TurnErrorCode =
   | 'INTERRUPTED' | 'NETWORK' | 'RATE_LIMITED' | 'MAX_COST' | 'MAX_ITERATIONS' | 'TRUNCATED' | 'NOT_CONFIGURED'
-  | 'UNAUTHORIZED' | 'FORBIDDEN' | 'BAD_REQUEST' | 'INTERNAL';
+  | 'UNAUTHORIZED' | 'FORBIDDEN' | 'BAD_REQUEST' | 'INTERNAL' | 'TOO_MANY_RUNS';
 
 export interface FailureView {
   title: string;
@@ -22,18 +22,21 @@ export interface FailureView {
   retry: boolean;
   /** Ask the agent to carry on from its partial work (step / cost limit, cut-off output). */
   continue: boolean;
+  /** Offer "Stop my other running answers" (the concurrent-answer limit was reached). */
+  stopOthers?: boolean | undefined;
   /** Where to fix it, when retrying alone cannot help. */
   fixHref: string | null;
   fixLabel: string | null;
   hint: string | null;
 }
 
-const KNOWN = new Set<string>(['INTERRUPTED', 'NETWORK', 'RATE_LIMITED', 'MAX_COST', 'MAX_ITERATIONS', 'TRUNCATED', 'NOT_CONFIGURED', 'UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST', 'INTERNAL']);
+const KNOWN = new Set<string>(['INTERRUPTED', 'NETWORK', 'RATE_LIMITED', 'MAX_COST', 'MAX_ITERATIONS', 'TRUNCATED', 'NOT_CONFIGURED', 'UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST', 'INTERNAL', 'TOO_MANY_RUNS']);
 export const normalizeTurnCode = (code: string | null | undefined): TurnErrorCode => (code && KNOWN.has(code) ? code as TurnErrorCode : 'INTERNAL');
 
 /** Error code for a failed `/api/chat` request (HTTP status or a fetch exception). */
-export function codeForHttp(status: number | null): TurnErrorCode {
+export function codeForHttp(status: number | null, bodyCode?: string | null): TurnErrorCode {
   if (status === null) return 'NETWORK';
+  if (bodyCode === 'TOO_MANY_RUNS') return 'TOO_MANY_RUNS';
   if (status === 429) return 'RATE_LIMITED';
   if (status === 401) return 'UNAUTHORIZED';
   if (status === 403) return 'FORBIDDEN';
@@ -55,6 +58,8 @@ export function describeTurnFailure(code: string | null | undefined, hasPartialA
     case 'UNAUTHORIZED': return { title: 'Your session has ended', tone: 'error', retry: false, continue: false, fixHref: '/api/auth/expired?next=/workspace', fixLabel: 'Sign in again', hint: null };
     case 'FORBIDDEN': return { ...none, title: 'Not allowed', tone: 'error', retry: true, continue: false };
     case 'BAD_REQUEST': return { ...none, title: 'The request was rejected', tone: 'error', retry: true, continue: false, hint: 'Large attachments are a common cause: remove them and retry.' };
+    case 'TOO_MANY_RUNS': return { ...none, title: 'Too many answers running', tone: 'warn', retry: true, continue: false, stopOthers: true,
+      hint: 'Your other answers keep working on the server. Wait for one to finish, or stop them all, then retry.' };
     case 'INTERNAL': return { ...none, title: 'Something went wrong', tone: 'error', retry: true, continue: hasPartialAnswer };
   }
 }

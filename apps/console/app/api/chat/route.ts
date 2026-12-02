@@ -14,7 +14,7 @@ import { ownerKey } from '@/lib/server/assistant-memory-store';
 import { NDJSON_HEADERS, startRun, subscribe } from '@/lib/server/chat-runs';
 import { runTurn } from '@/lib/server/chat-turn';
 import { chatHourLimiter, chatMinuteLimiter } from '@/lib/server/rate-limit';
-import { getVerifiedSession } from '@/lib/server/session';
+import { bearer, getVerifiedSession, withBearer } from '@/lib/server/session';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -81,8 +81,10 @@ export async function POST(req: NextRequest) {
   const runId = parsed.data.runId ?? crypto.randomUUID();
   const owner = who;
   const tenant = session.tenant;
-  const started = startRun(runId, owner, (emit, signal) => runTurn(request, emit, signal, { owner, tenant }));
-  if (!started.ok) return NextResponse.json({ error: started.error }, { status: started.status });
+  // The run outlives this request: its platform calls use the credential captured now, not this request's cookies.
+  const auth = await bearer();
+  const started = startRun(runId, owner, (emit, signal) => withBearer(auth, () => runTurn(request, emit, signal, { owner, tenant })));
+  if (!started.ok) return NextResponse.json({ error: started.error, ...(started.code ? { code: started.code } : {}) }, { status: started.status });
   // A closed connection ends only this subscription (req.signal), never the run.
   return new Response(subscribe(started.run, 0, req.signal), { headers: { ...NDJSON_HEADERS, 'x-msn-run-id': runId, 'x-msn-build': process.env.MSN_BUILD_STAMP ?? '' } });
 }

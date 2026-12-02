@@ -21,7 +21,11 @@ describe('turn failures always leave a way forward', () => {
     expect(describeTurnFailure(null, false).title).toBe('Something went wrong');
   });
   it('maps HTTP failures of /api/chat', () => {
-    expect([null, 429, 401, 403, 413, 500, 502].map(codeForHttp)).toEqual(['NETWORK', 'RATE_LIMITED', 'UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST', 'INTERNAL', 'INTERNAL']);
+    expect([null, 429, 401, 403, 413, 500, 502].map((s) => codeForHttp(s))).toEqual(['NETWORK', 'RATE_LIMITED', 'UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST', 'INTERNAL', 'INTERNAL']);
+  });
+  it('too many running answers offers stopping them (never a dead end)', () => {
+    expect(codeForHttp(429, 'TOO_MANY_RUNS')).toBe('TOO_MANY_RUNS');
+    expect(describeTurnFailure('TOO_MANY_RUNS', false)).toMatchObject({ retry: true, stopOthers: true });
   });
 });
 

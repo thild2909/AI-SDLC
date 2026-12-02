@@ -19,8 +19,10 @@ import { isTerminal } from '../chat';
 
 /** Finished runs stay replayable this long (a user coming back later still gets the end of the answer). */
 export const RETAIN_MS = 6 * 60 * 60_000;
-/** At most this many finished runs are kept (oldest dropped first). */
-export const MAX_FINISHED = 500;
+/** Finished runs kept per user (oldest dropped first), so one busy user never evicts another user's answers. */
+export const MAX_FINISHED_PER_OWNER = 50;
+/** A run never works longer than this (a hung model/tool call or an endless wait loop must not hold a slot forever). */
+export const MAX_RUN_MS = 3 * 60 * 60_000;
 /** Concurrent unfinished runs per user (each one is an agent loop against a paid model). */
 export const MAX_ACTIVE_PER_OWNER = 4;
 /** Events kept per run; a run that exceeds it is stopped (a normal answer is a few thousand events). */
@@ -50,8 +52,20 @@ const reg: Registry = (g[KEY] ??= { runs: new Map(), tombstones: new Map() });
 
 function sweep(now = Date.now()) {
   for (const [id, r] of reg.runs) if (r.finished && r.finishedAt !== null && now - r.finishedAt > RETAIN_MS) reg.runs.delete(id);
-  const finished = [...reg.runs.values()].filter((r) => r.finished).sort((x, y) => (x.finishedAt ?? 0) - (y.finishedAt ?? 0));
-  for (const r of finished.slice(0, Math.max(0, finished.length - MAX_FINISHED))) reg.runs.delete(r.id);
+  const byOwner = new Map<string, Run[]>();
+  for (const r of reg.runs.values()) if (r.finished) byOwner.set(r.owner, [...(byOwner.get(r.owner) ?? []), r]);
+  for (const list of byOwner.values()) {
+    list.sort((x, y) => (x.finishedAt ?? 0) - (y.finishedAt ?? 0));
+    for (const r of list.slice(0, Math.max(0, list.length - MAX_FINISHED_PER_OWNER))) reg.runs.delete(r.id);
+  }
+  // Safety net: a run past its time limit is stopped with a resumable error.
+  for (const r of reg.runs.values()) {
+    if (!r.finished && now - r.createdAt > MAX_RUN_MS) {
+      r.events.push({ type: 'error', code: 'MAX_ITERATIONS', message: `Stopped after ${Math.round(MAX_RUN_MS / 3_600_000)} hours of work on one message. Send "continue" to resume.` });
+      finish(r);
+      r.abort.abort();
+    }
+  }
   for (const [k, t] of reg.tombstones) if (now - t > TOMBSTONE_MS) reg.tombstones.delete(k);
 }
 
@@ -77,7 +91,7 @@ function finish(r: Run) {
   wake(r);
 }
 
-export type StartResult = { ok: true; run: Run } | { ok: false; status: 409 | 429; error: string };
+export type StartResult = { ok: true; run: Run } | { ok: false; status: 409 | 429; error: string; code?: 'TOO_MANY_RUNS' };
 
 /**
  * Start `exec` as run `id` for `owner`. `exec` emits ChatEvents and must return when the signal aborts. The registry
@@ -88,7 +102,7 @@ export function startRun(id: string, owner: string, exec: (emit: Emit, signal: A
   if (reg.runs.has(id)) return { ok: false, status: 409, error: 'this run id is already in use' };
   const active = [...reg.runs.values()].filter((r) => r.owner === owner && !r.finished).length;
   if (active >= MAX_ACTIVE_PER_OWNER) {
-    return { ok: false, status: 429, error: `${active} answers are still running for you. Wait for one to finish or stop it, then send again.` };
+    return { ok: false, status: 429, code: 'TOO_MANY_RUNS', error: `${active} answers are still running for you (possibly in another conversation, tab or browser). Wait for one to finish, or stop them, then send again.` };
   }
   const run: Run = { id, owner, events: [], finished: false, finishedAt: null, createdAt: Date.now(), abort: new AbortController(), listeners: new Set() };
   reg.runs.set(id, run);
@@ -98,6 +112,9 @@ export function startRun(id: string, owner: string, exec: (emit: Emit, signal: A
     return { ok: true, run };
   }
   const emit: Emit = (e) => { if (!run.abort.signal.aborted) push(run, e); };
+  // Time limit, also enforced when nobody calls sweep(): the run is stopped with a resumable error.
+  const limit = setTimeout(() => { if (!run.finished) sweep(); }, MAX_RUN_MS + 1_000);
+  limit.unref?.();
   void (async () => {
     try {
       await exec(emit, run.abort.signal);
@@ -109,6 +126,13 @@ export function startRun(id: string, owner: string, exec: (emit: Emit, signal: A
     }
   })();
   return { ok: true, run };
+}
+
+/** Stop every unfinished run of a user (the way out when the concurrent-run limit is reached). */
+export function stopAllRuns(owner: string): number {
+  let n = 0;
+  for (const r of reg.runs.values()) if (r.owner === owner && !r.finished) { stopRun(r.id, owner); n++; }
+  return n;
 }
 
 /** The run, only for its owner (another user's id behaves as unknown). */
