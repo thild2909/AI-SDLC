@@ -12,7 +12,7 @@ export function middleware(req: NextRequest) {
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV !== 'production';
   const tls = process.env.MSN_ENV === 'staging' || process.env.MSN_ENV === 'prod' || req.headers.get('x-forwarded-proto') === 'https';
-  const csp = buildCsp(nonce, dev, !dev && tls);
+  const csp = buildCsp(nonce, dev, !dev && tls, process.env.MSN_PREVIEW_DOMAIN);
   const path = req.nextUrl.pathname;
   const env = {
     MSN_ENV: process.env.MSN_ENV, MSN_CONSOLE_AUTH_MODE: process.env.MSN_CONSOLE_AUTH_MODE, MSN_DEV_TOKEN: process.env.MSN_DEV_TOKEN,

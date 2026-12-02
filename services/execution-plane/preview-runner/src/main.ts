@@ -15,7 +15,7 @@ const cfg = {
   proxyUrl: process.env.MSN_PREVIEW_EGRESS_PROXY_URL?.trim() || null, uid: num('MSN_PREVIEW_UID', 10001),
   memoryMb: num('MSN_PREVIEW_MEMORY_MB', 2048), cpus: num('MSN_PREVIEW_CPUS', 1.5), pids: num('MSN_PREVIEW_PIDS', 1024),
   maxActive: num('MSN_PREVIEW_MAX_ACTIVE', 3), idleMs: num('MSN_PREVIEW_IDLE_MIN', 30) * 60_000, maxLifeMs: num('MSN_PREVIEW_MAX_LIFE_MIN', 240) * 60_000,
-  buildTimeoutMs: num('MSN_PREVIEW_BUILD_TIMEOUT_MIN', 20) * 60_000, pollMs: 2000,
+  buildTimeoutMs: num('MSN_PREVIEW_BUILD_TIMEOUT_MIN', 20) * 60_000, pollMs: 2000, maxDiskMb: num('MSN_PREVIEW_MAX_DISK_MB', 4096),
 };
 fs.mkdirSync(cfg.root, { recursive: true });
 const docker = new DockerClient(env('MSN_PREVIEW_DOCKER_SOCKET', '/var/run/docker.sock'));

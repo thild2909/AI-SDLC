@@ -7,8 +7,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createApiServer, parseStart } from '../src/api.js';
 import { containerScript, detect, phaseOf, PHASE_MARK, type ProjectFs } from '../src/detect.js';
 import type { ContainerSpec, ContainerState, DockerApi } from '../src/docker.js';
-import { PreviewManager, type Preview } from '../src/manager.js';
-import { ACCESS_COOKIE, createProxyServer, gate, previewIdOf } from '../src/proxy.js';
+import { folderBytes, PreviewManager, writeOwnFile, type Preview } from '../src/manager.js';
+import { ACCESS_COOKIE, ACCESS_PARAM, createProxyServer, gate, hostOnlyCookies, previewIdOf } from '../src/proxy.js';
 import { folderFs, integrationRepo, refPart, validateSource } from '../src/source.js';
 import { signAccess, verifyAccess } from '../src/token.js';
 
@@ -18,6 +18,40 @@ const memFs = (files: Record<string, string>): ProjectFs => ({
   dirs: (p) => [...new Set(Object.keys(files).filter((f) => f.startsWith(`${p}/`)).map((f) => f.slice(p.length + 1).split('/')[0]!).filter((x, _, a) => Object.keys(files).some((f) => f.startsWith(`${p}/${x}/`)) && a))],
 });
 const pkg = (o: object) => JSON.stringify(o);
+
+describe('review fixes', () => {
+  it('access redirects never leave the preview host', () => {
+    const d = { domain: 'preview.example.com', secret: 'z'.repeat(40), now: () => 1000 * 1000, get: () => undefined, touch: () => undefined, consoleOrigin: 'https://c.example.com' };
+    const tok = signAccess(d.secret, 'abcdefgh12', 5000);
+    for (const url of [`/.//evil.com?${ACCESS_PARAM}=${tok}`, `//evil.com/x?${ACCESS_PARAM}=${tok}`, `/\\evil.com?${ACCESS_PARAM}=${tok}`]) {
+      const g = gate(d as never, 'abcdefgh12.preview.example.com', url, undefined);
+      expect(g.ok).toBe(false);
+      const r = (g as { redirect?: string }).redirect!;
+      expect(r.startsWith('/')).toBe(true);
+      expect(r.startsWith('//')).toBe(false);
+      expect(r.startsWith('/\\')).toBe(false);
+    }
+  });
+  it('upstream cookies lose their Domain attribute', () => {
+    expect(hostOnlyCookies(['a=1; Domain=.example.com; Path=/', 'b=2; path=/; domain=example.com; HttpOnly'])).toEqual(['a=1; Path=/', 'b=2; path=/; HttpOnly']);
+    expect(hostOnlyCookies('domain=x; Path=/')).toEqual(['domain=x; Path=/']);
+    expect(hostOnlyCookies(undefined)).toBeUndefined();
+  });
+  it('runner files are written without following planted symlinks; folder size', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pv-'));
+    const outside = path.join(dir, 'outside.txt');
+    fs.writeFileSync(outside, 'keep');
+    const target = path.join(dir, 'serve.mjs');
+    try { fs.symlinkSync(outside, target); } catch { /* no symlink rights (Windows): still checks the plain write */ }
+    writeOwnFile(target, 'own');
+    expect(fs.readFileSync(outside, 'utf8')).toBe('keep');
+    expect(fs.lstatSync(target).isSymbolicLink()).toBe(false);
+    expect(fs.readFileSync(target, 'utf8')).toBe('own');
+    expect(folderBytes(dir)).toBe(7);
+    expect(folderBytes(dir, 2)).toBeGreaterThan(2);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
 
 describe('detect', () => {
   it('vite app: npm ci, build, vite preview on port 3000', () => {

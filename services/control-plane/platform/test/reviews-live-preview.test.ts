@@ -1,3 +1,4 @@
+import { testConfig } from '../src/config/config.js';
 import { describe, expect, it } from 'vitest';
 import { FakeCodeReviewAgent } from '../src/reviews/clients.js';
 import { previewAccessUrl, previewSourceOf, signPreviewAccess, type PreviewRunnerClient, type PreviewSourceDto, type RunnerPreview } from '../src/reviews/live-preview.js';
@@ -74,5 +75,15 @@ describe('ReviewService live preview (fake store + fake runner)', () => {
     const off = new ReviewService(base);
     expect(await off.previewState('t', ann, 'cs1')).toMatchObject({ configured: false, canRun: false, reason: 'the preview runner is not configured on this platform', externalUrl: 'https://staging.example.dev/' });
     await expect(off.startPreview('t', ann, 'cs1')).rejects.toMatchObject({ code: 'BAD_INPUT' });
+  });
+});
+
+describe('live preview config', () => {
+  it('empty compose values mean "not configured", not a crash', () => {
+    const c = testConfig({ MSN_PREVIEW_RUNNER_URL: '', MSN_PREVIEW_API_TOKEN: '', MSN_PREVIEW_ACCESS_SECRET: '', MSN_PREVIEW_DOMAIN: '' });
+    expect(c.MSN_PREVIEW_RUNNER_URL).toBeUndefined();
+    expect(c.MSN_PREVIEW_API_TOKEN).toBeUndefined();
+    expect(c.MSN_PREVIEW_DOMAIN).toBeUndefined();
+    expect(() => testConfig({ MSN_PREVIEW_API_TOKEN: 'short' })).toThrow();
   });
 });

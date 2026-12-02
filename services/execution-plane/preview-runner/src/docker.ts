@@ -49,6 +49,8 @@ export class DockerClient implements DockerApi {
         Binds: s.binds, Tmpfs: s.tmpfs, NetworkMode: s.network, ReadonlyRootfs: true, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges:true'],
         Memory: s.memoryMb * 1024 * 1024, MemorySwap: s.memoryMb * 1024 * 1024, NanoCpus: Math.round(s.cpus * 1e9), PidsLimit: s.pids,
         AutoRemove: false, Init: true,
+        // bounded logs: a chatty app must not fill the host disk (the runner only ever reads the tail)
+        LogConfig: { Type: 'json-file', Config: { 'max-size': '10m', 'max-file': '2' } },
       },
     });
     return (JSON.parse(text) as { Id: string }).Id;

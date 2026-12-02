@@ -52,5 +52,8 @@ describe('auth helpers', () => {
     expect(buildCsp('abc', true)).toContain('unsafe-eval');
     expect(buildCsp('abc')).toContain('upgrade-insecure-requests');
     expect(buildCsp('abc', false, false)).not.toContain('upgrade-insecure-requests');
+    expect(buildCsp('abc')).toContain("frame-src 'self';");
+    expect(buildCsp('abc', false, true, 'preview.example.com')).toContain("frame-src 'self' https://*.preview.example.com;");
+    expect(buildCsp('abc', false, true, "x; script-src *")).toContain("frame-src 'self';");
   });
 });

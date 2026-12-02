@@ -4,6 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 
+/** Optional value where an empty string (compose `KEY: "${UNSET}"`) means unset. */
+const unsetIfEmpty = <T extends z.ZodTypeAny>(t: T) => z.preprocess((v) => (v === '' ? undefined : v), t.optional());
 const bool = (d: boolean) => z.enum(['true', 'false', '1', '0']).optional().transform((v) => (v === undefined ? d : v === 'true' || v === '1'));
 const int = (d: number) => z.coerce.number().int().nonnegative().default(d);
 
@@ -100,10 +102,10 @@ export const EnvSchema = z.object({
    * Live previews (reviews/live-preview.ts): the preview runner's internal API, its bearer token, the HMAC secret of
    * viewer access links (shared with the runner) and the wildcard preview domain. Unset URL ⇒ previews disabled.
    */
-  MSN_PREVIEW_RUNNER_URL: z.string().url().optional(),
-  MSN_PREVIEW_API_TOKEN: z.string().min(24).optional(),
-  MSN_PREVIEW_ACCESS_SECRET: z.string().min(32).optional(),
-  MSN_PREVIEW_DOMAIN: z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/).optional(),
+  MSN_PREVIEW_RUNNER_URL: unsetIfEmpty(z.string().url()),
+  MSN_PREVIEW_API_TOKEN: unsetIfEmpty(z.string().min(24)),
+  MSN_PREVIEW_ACCESS_SECRET: unsetIfEmpty(z.string().min(32)),
+  MSN_PREVIEW_DOMAIN: unsetIfEmpty(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)),
   MSN_PREVIEW_ACCESS_TTL_MIN: int(480),
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),

@@ -28,6 +28,8 @@ export interface PreviewView {
 export interface ManagerConfig {
   root: string; workspaceRoot: string; image: string; network: string; proxyUrl: string | null; uid: number;
   memoryMb: number; cpus: number; pids: number; maxActive: number; idleMs: number; maxLifeMs: number; buildTimeoutMs: number; pollMs: number;
+  /** disk quota of one preview folder (source + dependencies + build output + caches), checked by `sweep`; 0 = none. */
+  maxDiskMb?: number;
 }
 export interface ManagerDeps {
   docker: DockerApi;
@@ -48,6 +50,34 @@ export function httpProbe(host: string, port: number): Promise<boolean> {
     req.on('timeout', () => { req.destroy(); resolve(false); });
     req.on('error', () => resolve(false));
   });
+}
+
+/**
+ * Bytes under `dir`, not following symlinks; stops counting past `cap` (the caller only needs "over the quota or not").
+ */
+export function folderBytes(dir: string, cap = Number.POSITIVE_INFINITY): number {
+  let total = 0;
+  const stack = [dir];
+  while (stack.length && total <= cap) {
+    const d = stack.pop()!;
+    let entries: fs.Dirent[];
+    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { continue; }
+    for (const e of entries) {
+      const f = path.join(d, e.name);
+      if (e.isDirectory()) stack.push(f);
+      else if (e.isFile()) { try { total += fs.lstatSync(f).size; } catch { /* gone */ } }
+    }
+  }
+  return total;
+}
+
+/**
+ * Writes a runner-owned file inside the checked-out source without following anything the repository planted there:
+ * an existing entry (file, folder or symlink) is removed first, and the file is created exclusively.
+ */
+export function writeOwnFile(file: string, content: string): void {
+  fs.rmSync(file, { recursive: true, force: true });
+  fs.writeFileSync(file, content, { flag: 'wx', mode: 0o644 });
 }
 
 export class PreviewManager {
@@ -118,6 +148,7 @@ export class PreviewManager {
       if (ACTIVE.includes(p.status)) {
         if (t - p.createdAt > this.cfg.maxLifeMs) await this.stop(p.id, 'reached the maximum lifetime');
         else if (p.status === 'ready' && t - p.lastAccessAt > this.cfg.idleMs) await this.stop(p.id, 'idle');
+        else if (this.overQuota(p, t)) await this.fail(p, `used more than ${this.cfg.maxDiskMb} MB of disk`);
         else if (p.status === 'ready' && p.containerId) {
           const st = await this.d.docker.inspect(p.containerId).catch(() => null);
           if (!st || !st.running) await this.fail(p, `the app stopped (exit code ${st?.exitCode ?? '?'})`);
@@ -133,8 +164,18 @@ export class PreviewManager {
     return ids.length;
   }
 
+  private readonly diskCheckedAt = new Map<string, number>();
+  /** Disk quota, checked at most every 2 minutes per preview (walking node_modules is not free). */
+  private overQuota(p: Preview, t: number): boolean {
+    const max = this.cfg.maxDiskMb ?? 0;
+    if (!max || t - (this.diskCheckedAt.get(p.id) ?? 0) < 120_000) return false;
+    this.diskCheckedAt.set(p.id, t);
+    const cap = max * 1024 * 1024;
+    return folderBytes(this.dir(p), cap) > cap;
+  }
+
   private dir(p: Preview) { return path.join(this.cfg.root, p.id); }
-  private forget(p: Preview) { this.byId.delete(p.id); if (this.byKey.get(p.key) === p.id) this.byKey.delete(p.key); fs.rmSync(this.dir(p), { recursive: true, force: true }); }
+  private forget(p: Preview) { this.diskCheckedAt.delete(p.id); this.byId.delete(p.id); if (this.byKey.get(p.key) === p.id) this.byKey.delete(p.key); fs.rmSync(this.dir(p), { recursive: true, force: true }); }
   private set(p: Preview, status: PreviewStatus) { if (p.status !== status) { p.status = status; p.updatedAt = this.now(); } }
   private async fail(p: Preview, error: string) {
     if (p.status === 'stopped' || p.status === 'failed') return;
@@ -161,8 +202,9 @@ export class PreviewManager {
     const det = detect(this.d.folderFs(src));
     if (!det.ok) return this.fail(p, det.reason);
     p.plan = det.plan; p.framework = det.plan.framework;
-    fs.writeFileSync(path.join(src, STATIC_SERVER_FILE), STATIC_SERVER_SOURCE);
-    fs.mkdirSync(path.join(src, '.cache'), { recursive: true });
+    writeOwnFile(path.join(src, STATIC_SERVER_FILE), STATIC_SERVER_SOURCE);
+    fs.rmSync(path.join(src, '.cache'), { recursive: true, force: true }); // never a planted symlink
+    fs.mkdirSync(path.join(src, '.cache'));
     await this.makeRoom(p.id);
     const port = det.plan.port;
     const proxy: Record<string, string> = this.cfg.proxyUrl ? { HTTP_PROXY: this.cfg.proxyUrl, HTTPS_PROXY: this.cfg.proxyUrl, http_proxy: this.cfg.proxyUrl, https_proxy: this.cfg.proxyUrl, NO_PROXY: 'localhost,127.0.0.1', no_proxy: 'localhost,127.0.0.1' } : {};

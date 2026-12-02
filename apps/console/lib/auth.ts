@@ -94,7 +94,14 @@ export const canAudit = (s: WithRoles) => can(s, 'audit.reconstruct');
  * Strict CSP with a per-request nonce. `style-src 'unsafe-inline'` is needed for React `style` attributes only.
  * `upgrade-insecure-requests` is added only when served over TLS (staging/prod), so `next start` on plain-HTTP localhost works.
  */
-export function buildCsp(nonce: string, dev = false, upgradeInsecure = !dev): string {
+/** `frame-src` source for live previews (`<id>.<MSN_PREVIEW_DOMAIN>`, each its own origin); null when unset or malformed. */
+export function previewFrameSource(domain: string | undefined): string | null {
+  const d = (domain ?? '').trim().toLowerCase();
+  return /^[a-z0-9.-]+\.[a-z]{2,}$/.test(d) ? `https://*.${d}` : null;
+}
+
+export function buildCsp(nonce: string, dev = false, upgradeInsecure = !dev, previewDomain?: string): string {
+  const preview = previewFrameSource(previewDomain);
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
@@ -103,6 +110,8 @@ export function buildCsp(nonce: string, dev = false, upgradeInsecure = !dev): st
     "img-src 'self' data: blob: https://github.com https://avatars.githubusercontent.com https://www.google.com https://*.gstatic.com",
     "font-src 'self'",
     `connect-src 'self'${dev ? ' ws: wss:' : ''}`,
+    // the code browser frames live previews, which run on their own origin
+    `frame-src 'self'${preview ? ` ${preview}` : ''}`,
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'self'",

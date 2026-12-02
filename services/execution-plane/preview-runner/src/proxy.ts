@@ -59,7 +59,8 @@ export function gate(d: ProxyDeps, host: string | undefined, url: string, cookie
     const v = verifyAccess(d.secret, offered, nowSec);
     if (!v || v.previewId !== id) return { ok: false, status: 401, title: 'Link expired', body: 'Open the preview again from the console.' };
     u.searchParams.delete(ACCESS_PARAM);
-    return { ok: false, status: 302, title: '', body: '', redirect: `${u.pathname}${u.search}`,
+    // a path such as `//evil.com` would be a protocol-relative redirect off the preview host: keep it on this host
+    return { ok: false, status: 302, title: '', body: '', redirect: `/${u.pathname.replace(/^[/\\]+/, '')}${u.search}`,
       setCookie: `${ACCESS_COOKIE}=${offered}; Path=/; Max-Age=${Math.max(60, v.expiresAt - nowSec)}; HttpOnly; Secure; SameSite=Lax` };
   }
   const c = cookieValue(cookieHeader, ACCESS_COOKIE);
@@ -69,6 +70,15 @@ export function gate(d: ProxyDeps, host: string | undefined, url: string, cookie
   if (!p || p.status === 'stopped' || p.status === 'failed') return { ok: false, status: 410, title: 'Preview stopped', body: 'Start it again from the console.' };
   if (p.status !== 'ready' || !p.target) return { ok: false, status: 503, title: 'Preview is starting…', body: `Current step: ${p.status}. This page refreshes on its own.`, refresh: true };
   return { ok: true, id, preview: p };
+}
+
+/**
+ * Upstream cookies stay host-only: a `Domain=` attribute would let preview code set cookies for the parent domain (and
+ * so for the console and other previews).
+ */
+export function hostOnlyCookies(setCookie: string | string[] | undefined): string[] | undefined {
+  if (setCookie === undefined) return undefined;
+  return [setCookie].flat().map((c) => c.split(';').filter((part, i) => i === 0 || !/^\s*domain\s*=/i.test(part)).join(';'));
 }
 
 export function createProxyServer(d: ProxyDeps): http.Server {
@@ -88,6 +98,8 @@ export function createProxyServer(d: ProxyDeps): http.Server {
     const up = http.request({ host: t.host, port: t.port, method: req.method, path: req.url, headers }, (ur) => {
       const h = { ...ur.headers };
       delete h['x-frame-options'];
+      const cookies = hostOnlyCookies(h['set-cookie']);
+      if (cookies) h['set-cookie'] = cookies;
       h['content-security-policy'] = [...[h['content-security-policy']].flat().filter((x): x is string => !!x), `frame-ancestors ${ancestors}`].join(', ');
       // absolute redirects to the container's own host go back through the preview host
       if (typeof h.location === 'string') h.location = h.location.replace(new RegExp(`^https?://(localhost|127\\.0\\.0\\.1|0\\.0\\.0\\.0)(:${t.port})?`), '');

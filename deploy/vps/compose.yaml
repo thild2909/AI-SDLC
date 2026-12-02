@@ -221,7 +221,7 @@ services:
     depends_on: [egress]
     user: "10001:10001"
     group_add: ["${DOCKER_GID}"]
-    networks: [app, sandbox]
+    networks: [app, preview]
     ports: ["127.0.0.1:${PREVIEW_PORT}:8472"]
     environment:
       MSN_PREVIEW_API_PORT: "8471"
@@ -233,7 +233,7 @@ services:
       MSN_PREVIEW_ROOT: "${PREVIEW_DIR}"
       MSN_PREVIEW_WORKSPACE_ROOT: "${WORKSPACE_DIR}"
       MSN_PREVIEW_IMAGE: "${AGENT_IMAGE}"
-      MSN_PREVIEW_NETWORK: msn-aisdlc-sandbox
+      MSN_PREVIEW_NETWORK: msn-aisdlc-preview
       MSN_PREVIEW_EGRESS_PROXY_URL: http://msn-aisdlc-egress:3128
       MSN_PREVIEW_MAX_ACTIVE: "3"
       MSN_PREVIEW_IDLE_MIN: "30"
@@ -273,6 +273,7 @@ services:
       MSN_MODEL_GATEWAY_TOKEN: "${GW_TOKEN_CONSOLE}"
       MSN_CONSOLE_AUTH_MODE: oidc
       MSN_CONSOLE_URL: https://sdlc.mindsupernova.dev
+      MSN_PREVIEW_DOMAIN: "${PREVIEW_DOMAIN}"   # CSP frame-src for the live preview iframe
       MSN_TRUST_PROXY: "1"
       MSN_SEARXNG_URL: http://searxng:8080
       # no Anthropic key on this server: the assistant defaults to DeepSeek (tenant key via the model gateway)
@@ -287,12 +288,14 @@ services:
     <<: *svc
     image: msn/egress-proxy:current
     container_name: msn-aisdlc-egress
-    networks: [app, sandbox]
+    networks: [app, sandbox, preview]
     volumes: ["./allowlist:/etc/tinyproxy/allowlist:ro"]
 
 networks:
   app: {}
   sandbox: { name: msn-aisdlc-sandbox, internal: true }
+  # preview containers (untrusted app code): own internal network, apart from the agent sandboxes; egress proxy only
+  preview: { name: msn-aisdlc-preview, internal: true }
 
 volumes:
   pg-data: {}

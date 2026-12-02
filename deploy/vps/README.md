@@ -39,7 +39,7 @@ read-only mount of `${WORKSPACE_DIR}`) or from a public GitHub repository (pull 
 (Next, Nuxt, Astro, Vite/SvelteKit, Create React App, `start`/`dev` scripts, static `index.html`; a repository can pin
 its own commands in `.msn/preview.json`: `{ "dir", "install", "build", "start", "port" }` or `{ "static": "dist" }`),
 and runs install → build → start in a sandbox container: agent image, uid 10001, read-only root fs, all capabilities
-dropped, CPU / RAM / PID limits, internal `msn-aisdlc-sandbox` network with the egress proxy as the only way out
+dropped, CPU / RAM / PID limits, internal `msn-aisdlc-preview` network (separate from the agent sandboxes) with the egress proxy as the only way out
 (package registries in `allowlist`; anything else the build fetches, e.g. Google Fonts, is blocked).
 
 Each preview is served on its own origin `https://<id>.${PREVIEW_DOMAIN}` (never on the console's origin). The
