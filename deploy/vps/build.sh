@@ -8,6 +8,10 @@ for svc in guard harness-runner orchestrator platform tool-gateway model-gateway
   echo "=== $(date +%T) building $svc"
   docker build -q -f deploy/docker/$svc.Dockerfile --build-arg REVISION=$REV -t msn-aisdlc/$svc:$REV -t msn-aisdlc/$svc:current .
 done
+echo "=== $(date +%T) import smoke test (Python images)"
+smoke() { img=$1; shift; docker run --rm -v "$PWD/deploy/vps/smoke_imports.py:/tmp/smoke.py:ro" --entrypoint python "msn-aisdlc/$img:$REV" /tmp/smoke.py "$@"; }
+smoke model-gateway msn_model_gateway orjson litellm.router msn.guard.v1.guard_pb2_grpc
+smoke ai msn_ai orjson
 echo "=== $(date +%T) sandbox images"
 cid=$(docker create msn-aisdlc/harness-runner:$REV)
 docker cp $cid:/opt/msn/bin/hook-shim tools/sandbox/hook-shim

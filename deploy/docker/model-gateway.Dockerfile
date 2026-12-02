@@ -17,6 +17,7 @@ COPY services/intelligence/ai/pyproject.toml services/intelligence/ai/
 COPY services/intelligence/model-gateway/pyproject.toml services/intelligence/model-gateway/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package msn-model-gateway --no-install-workspace
+COPY libs/python/msn-contracts/ libs/python/msn-contracts/
 COPY services/intelligence/model-gateway/ services/intelligence/model-gateway/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --package msn-model-gateway --no-editable

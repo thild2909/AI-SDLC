@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "MSN Model Gateway: LiteLLM router + MSN plugins (tenant policy, redaction, budgets, ZDR routing)"
 requires-python = ">=3.12"
 dependencies = [
+    "msn-proto",
     "litellm>=1.55",
+    # LiteLLM router imports orjson on the fallback/routing path; it is not a declared litellm dependency
+    "orjson>=3.10",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic>=2.9",
@@ -22,6 +25,9 @@ dependencies = [
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-grpc>=0.66b2",
 ]
+
+[tool.uv.sources]
+msn-proto = { workspace = true }
 
 [dependency-groups]
 dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "respx>=0.21"]
