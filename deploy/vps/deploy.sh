@@ -29,6 +29,9 @@ for f in compose.yaml build.sh model-gateway.json allowlist sdlc.mindsupernova.d
 done
 chmod +x build.sh deploy.sh
 sed -i "s|^REVISION=.*|REVISION=$rev|" .env
+# every key the compose file needs must be in .env (a new service may add one: add it on the server first)
+missing=$(grep -oE '^[A-Z_]+=' src/deploy/vps/.env.example | tr -d = | while read -r k; do grep -q "^$k=" .env || echo "$k"; done)
+[[ -z "$missing" ]] || { echo "missing keys in $APP/.env: $missing" >&2; exit 7; }
 
 # 3. images
 ./build.sh
