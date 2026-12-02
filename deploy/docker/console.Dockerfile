@@ -49,6 +49,8 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 HOM
 WORKDIR /app
 COPY --from=build --chown=65532:65532 /src/apps/console/.next/standalone/ /app/
 COPY --from=build --chown=65532:65532 /src/apps/console/.next/static/ /app/apps/console/.next/static/
+# console state (settings, assistant memory, audit log): owned by the runtime user so a fresh volume mounted here is writable
+RUN mkdir -p /app/apps/console/.data && chown 65532:65532 /app/apps/console/.data
 USER 65532:65532
 EXPOSE 3000
 CMD ["node", "apps/console/server.js"]

@@ -138,6 +138,15 @@ describe('assistant providers (DeepSeek via the Anthropic-compatible API)', () =
     expect(b.ok && b.env.ANTHROPIC_API_KEY).toBe('sk-ant-x');
     expect(b.ok && b.env.ANTHROPIC_BASE_URL).toBeUndefined();
   });
+  it('refuses Claude up front when the server has no Anthropic credential (instead of a bare authentication_failed)', () => {
+    const b = assistantBackend(defaultAssistantSettings(), { MSN_MODEL_GATEWAY_URL: 'http://gw:4000', MSN_MODEL_GATEWAY_TOKEN: 't' }, 'acme');
+    expect(b).toMatchObject({ ok: false, code: 'NOT_CONFIGURED' });
+    expect(!b.ok && b.message).toMatch(/Select DeepSeek/);
+    expect(assistantBackend(defaultAssistantSettings(), { CLAUDE_CODE_USE_BEDROCK: '1' }).ok).toBe(true);
+  });
+  it('defaults the assistant to DeepSeek when MSN_ASSISTANT_PROVIDER=deepseek', () => {
+    expect(defaultAssistantSettings({ MSN_ASSISTANT_PROVIDER: 'deepseek' })).toMatchObject({ provider: 'deepseek' });
+  });
 });
 
 describe('console settings store', () => {

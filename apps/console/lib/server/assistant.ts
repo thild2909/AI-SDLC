@@ -664,7 +664,7 @@ ${ev.delta.text}` : ev.delta.text });
 
 function assistantErrorView(err: SDKAssistantMessageError): { message: string; code: string } {
   switch (err) {
-    case 'authentication_failed': return { code: 'NOT_CONFIGURED', message: 'Model API credentials are missing or invalid. Check ANTHROPIC_API_KEY (Claude) or DEEPSEEK_API_KEY (DeepSeek) on the console server.' };
+    case 'authentication_failed': return { code: 'NOT_CONFIGURED', message: 'Model API credentials were rejected. DeepSeek: check the key stored under Settings → AI providers (or DEEPSEEK_API_KEY on the console server). Claude: check ANTHROPIC_API_KEY on the console server, or select DeepSeek under Settings → Assistant.' };
     case 'billing_error': case 'account_on_hold': case 'oauth_org_not_allowed': return { code: 'FORBIDDEN', message: `Model API refused the request (${err}).` };
     case 'rate_limit': case 'overloaded': return { code: 'RATE_LIMITED', message: 'Model API rate limit reached. Try again in a moment.' };
     case 'invalid_request': case 'model_not_found': return { code: 'BAD_REQUEST', message: `Model API rejected the request (${err}).` };

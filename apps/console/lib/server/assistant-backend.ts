@@ -26,6 +26,10 @@ const ROUTING_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BA
   'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL',
   'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY', 'ANTHROPIC_PROFILE'];
 
+/** Any of these lets Claude Code authenticate to Claude (key, bearer / OAuth token, or a cloud provider route). */
+const ANTHROPIC_CREDENTIAL_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
+
 /** MSN model gateway reachable from the console server (service token named `console` in MSN_MODEL_GATEWAY_SERVICE_TOKENS). */
 export const gatewayConfigured = (env: Env) => !!(env.MSN_MODEL_GATEWAY_URL?.trim() && env.MSN_MODEL_GATEWAY_TOKEN?.trim());
 
@@ -34,6 +38,10 @@ export function assistantBackend(settings: Pick<AssistantSettings, 'provider' | 
   // Interactive chat: a few retries, not Claude Code's long default budget (the user is waiting on the answer).
   const base: Env = { ...env, CLAUDE_AGENT_SDK_CLIENT_APP: 'msn-console/0.1.0', CLAUDE_CODE_MAX_RETRIES: env.CLAUDE_CODE_MAX_RETRIES ?? '3' };
   if (settings.provider === 'anthropic') {
+    // Without any Claude credential the spawned Claude Code fails with a bare `authentication_failed`: say what to fix
+    if (!ANTHROPIC_CREDENTIAL_VARS.some((k) => env[k]?.trim())) {
+      return { ok: false, code: 'NOT_CONFIGURED', message: `Claude (Anthropic) is selected for the Workspace assistant but this console server has no Anthropic credential (${ANTHROPIC_CREDENTIAL_VARS.slice(0, 3).join(' / ')}). Select DeepSeek under Settings → Assistant (it uses the key stored under Settings → AI providers), or set ANTHROPIC_API_KEY on the console server.` };
+    }
     return { ok: true, env: base, model: settings.model, effort: settings.effort, refusalFallback: settings.refusalFallback, endpoint: env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com', via: 'env', headers: {} };
   }
   const key = env[spec.keyEnv]?.trim();
