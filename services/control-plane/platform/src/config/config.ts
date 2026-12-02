@@ -96,6 +96,15 @@ export const EnvSchema = z.object({
   MSN_REVIEW_DEADLINE_MS: int(120_000),
   /** Merge method of the work item result pull request (lifecycle merge gate, wil-merge-result) when the workflow names none. */
   MSN_RESULT_MERGE_METHOD: z.enum(['squash', 'merge', 'rebase']).default('squash'),
+  /**
+   * Live previews (reviews/live-preview.ts): the preview runner's internal API, its bearer token, the HMAC secret of
+   * viewer access links (shared with the runner) and the wildcard preview domain. Unset URL ⇒ previews disabled.
+   */
+  MSN_PREVIEW_RUNNER_URL: z.string().url().optional(),
+  MSN_PREVIEW_API_TOKEN: z.string().min(24).optional(),
+  MSN_PREVIEW_ACCESS_SECRET: z.string().min(32).optional(),
+  MSN_PREVIEW_DOMAIN: z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/).optional(),
+  MSN_PREVIEW_ACCESS_TTL_MIN: int(480),
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),
   MSN_ARCH_AI_DEADLINE_MS: int(180_000), // real frontier models drafting ~8k tokens take 1–2 min
@@ -146,6 +155,9 @@ export const EnvSchema = z.object({
   }
   if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_GRPC_TOKEN)) {
     ctx.addIssue({ code: 'custom', path: ['MSN_GRPC_TOKEN'], message: 'a non-dev gRPC bearer token (≥ 16 chars) is required when MSN_ENV is staging/prod' });
+  }
+  if (c.MSN_PREVIEW_RUNNER_URL && (!c.MSN_PREVIEW_API_TOKEN || !c.MSN_PREVIEW_ACCESS_SECRET || !c.MSN_PREVIEW_DOMAIN)) {
+    ctx.addIssue({ code: 'custom', path: ['MSN_PREVIEW_RUNNER_URL'], message: 'MSN_PREVIEW_API_TOKEN, MSN_PREVIEW_ACCESS_SECRET and MSN_PREVIEW_DOMAIN are required with MSN_PREVIEW_RUNNER_URL' });
   }
   if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_TOOL_GATEWAY_GRPC_TOKEN)) {
     ctx.addIssue({ code: 'custom', path: ['MSN_TOOL_GATEWAY_GRPC_TOKEN'], message: 'the Tool Gateway bearer token (non-dev, ≥ 16 chars) is required when MSN_ENV is staging/prod' });

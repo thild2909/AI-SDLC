@@ -88,6 +88,13 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
         if (args.head === 'msn/wi-ask') return { ok: false, items: [], errorCode: 'APPROVAL_REQUIRED', errorMessage: 'approval required: SE2' };
         return { ok: true, items: [{ number: 21, url: 'https://github.com/acme/app/pull/21', state: 'open', created: prCalls.filter((c) => c.capability === 'pr.publish_result').length === 1 }] };
       }
+      if (capability === 'repo.read') {
+        // head 'h…' is served for listings and package.json only; README.md exists only at the base 'b…'
+        if (args.path === '' && args.ref === 'h'.repeat(40)) return { ok: true, items: [{ type: 'file', path: 'README.md', size: 6 }, { type: 'dir', path: 'src' }] };
+        if (args.path === 'package.json' && args.ref === 'h'.repeat(40)) return { ok: true, items: [{ type: 'file', path: 'package.json', content: '{"name":"app"}\n' }] };
+        if (args.path === 'README.md' && args.ref === 'b'.repeat(40)) return { ok: true, items: [{ type: 'file', path: 'README.md', content: '# app\nmore\n' }] };
+        return { ok: false, items: [], errorCode: 'NOT_FOUND', errorMessage: 'Not Found' };
+      }
       if (capability === 'pr.get') return { ok: true, items: [{ number: 7, title: 'Add rate limit', author: 'octo', url: 'https://github.test/acme/app/pull/7', head_sha: 'h'.repeat(40), base_sha: 'b'.repeat(40) }] };
       if (args.page === 1) return { ok: true, items: [{ filename: 'src/limit.ts', status: 'added', patch: '@@ -0,0 +1,2 @@\n+export const LIMIT = 10;\n+export const WINDOW = 60;' }, { filename: 'README.md', status: 'modified', patch: '@@ -1 +1,2 @@\n # app\n+Rate limit: 10/min' }] };
       return { ok: true, items: [] };
@@ -369,6 +376,19 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
     expect(prCalls.map((c) => c.capability)).toEqual(['pr.get', 'pr.files']);
     const v = await svc.get(A, ann, r.changeSet.changeSetId);
     expect(v.files.map((f) => [f.newPath, f.status])).toEqual([['src/limit.ts', 'added'], ['README.md', 'modified']]);
+  });
+
+  it('code browser: repository tree at the head, files from the diff / repo / base + hunks (repo.read via the gateway)', async () => {
+    const r = await svc.ingestPullRequest(A, ann, { repo: 'acme/app', number: 7, projectId: 'shop' });
+    const id = r.changeSet.changeSetId;
+    expect(await svc.codeTree(A, ann, { id })).toEqual({ available: true, repo: 'acme/app', ref: 'h'.repeat(40), path: '', entries: [{ type: 'dir', path: 'src', size: null }, { type: 'file', path: 'README.md', size: 6 }] });
+    expect(await svc.codeTree(A, ann, { id, path: 'nope' })).toMatchObject({ available: true, entries: [] });
+    expect(await svc.codeFile(A, ann, { id, path: 'src/limit.ts' })).toMatchObject({ available: true, origin: 'diff', content: 'export const LIMIT = 10;\nexport const WINDOW = 60;\n' });
+    expect(await svc.codeFile(A, ann, { id, path: 'package.json' })).toMatchObject({ available: true, origin: 'repo', ref: 'h'.repeat(40), content: '{"name":"app"}\n' });
+    expect(await svc.codeFile(A, ann, { id, path: 'README.md' })).toMatchObject({ available: true, origin: 'reconstructed', ref: 'b'.repeat(40), content: '# app\nRate limit: 10/min\nmore\n' });
+    expect(await svc.codeFile(A, ann, { id, path: 'missing.ts' })).toMatchObject({ available: false });
+    await expect(svc.codeFile(A, ann, { id, path: '../secret' })).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    expect(prCalls.filter((c) => c.capability === 'repo.read').every((c) => c.args.repo === 'acme/app')).toBe(true);
   });
 
   it('traceability: AC × proof level from the evidence module (unexamined ACs stay unexamined)', async () => {

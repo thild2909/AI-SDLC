@@ -1,0 +1,17 @@
+{
+  "name": "@msn/preview-runner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node dist/src/main.js"
+  },
+  "devDependencies": {
+    "@types/node": "22",
+    "typescript": "5",
+    "vitest": "3"
+  }
+}

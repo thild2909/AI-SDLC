@@ -30,7 +30,7 @@ export default async function ChangeSetPage({ params, searchParams }: { params: 
   const viewingOld = d.revision.revision !== cs.currentRevision;
   return (
     <>
-      <BackLink href="/reviews" label="Change sets" />
+      <BackLink href={`/reviews/projects/${encodeURIComponent(cs.projectId)}?cs=${encodeURIComponent(cs.changeSetId)}`} label="Code" />
       <PageHeader title={cs.title}
         subtitle={<span className="flex flex-wrap items-center gap-2"><Badge value={cs.status} /><Level value={cs.riskTier} /><Mono>{cs.changeSetId}</Mono>
           <span>by {principalLabel(cs.author)}</span>{cs.url ? <a href={cs.url} rel="noreferrer noopener" target="_blank">{cs.sourceRef}</a> : <span className="muted">{cs.sourceRef}</span>}</span>} />

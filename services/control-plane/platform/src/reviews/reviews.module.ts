@@ -11,6 +11,7 @@ import { ApiFacade, type Caller } from '../api/facade.js';
 import { AllowService, CallerCtx, noRoute, parse, Roles, splitAction } from '../api/http.js';
 import type { PlatformConfig } from '../config/config.js';
 import { Db } from '../db/db.js';
+import { HttpPreviewRunnerClient, type LivePreviewConfig } from './live-preview.js';
 import type { DomainEvent } from '../events/sink.js';
 import { PgEventSink } from '../events/sink.js';
 import type { BlobStore } from '../evidence/blob.js';
@@ -178,6 +179,20 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
   onApplicationShutdown() { resultPullRequests.bind(undefined); this.unsubscribe?.(); for (const h of this.pending) clearTimeout(h); this.agent.close?.(); this.prs.close?.(); }
 }
 
+/** Live preview runner settings (all-or-nothing, validated by the config schema). */
+function livePreviewOf(cfg: PlatformConfig): LivePreviewConfig | undefined {
+  if (!cfg.MSN_PREVIEW_RUNNER_URL || !cfg.MSN_PREVIEW_API_TOKEN || !cfg.MSN_PREVIEW_ACCESS_SECRET || !cfg.MSN_PREVIEW_DOMAIN) return undefined;
+  return { client: new HttpPreviewRunnerClient(cfg.MSN_PREVIEW_RUNNER_URL, cfg.MSN_PREVIEW_API_TOKEN), domain: cfg.MSN_PREVIEW_DOMAIN,
+    accessSecret: cfg.MSN_PREVIEW_ACCESS_SECRET, accessTtlSec: cfg.MSN_PREVIEW_ACCESS_TTL_MIN * 60 };
+}
+
+/** Repositories connected to a project (core.repositories, tenant RLS). */
+function dbRepositories(db: Db) {
+  return async (tenantId: string, projectId: string) => db.withTenant(tenantId, async (tx) => (await tx.query<{ provider: string; external_ref: string; default_branch: string }>(
+    'SELECT provider, external_ref, default_branch FROM core.repositories WHERE project_id = $1 ORDER BY repo_id', [projectId])).rows
+    .map((r) => ({ provider: String(r.provider), externalRef: String(r.external_ref), defaultBranch: String(r.default_branch ?? '') })));
+}
+
 @Module({
   imports: [LifecycleModule, FacadeModule],
   controllers: [ReviewsController],
@@ -189,7 +204,7 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
       provide: ReviewService, inject: [PgReviewStore, EvidenceService, WorkflowService, WorkItemService, REVIEW_AGENT, REVIEW_PRS, BLOB_STORE, PgEventSink, LOGGER, PLATFORM_CONFIG, Db],
       useFactory: (store: PgReviewStore, evidence: EvidenceService, workflows: WorkflowService, workItems: WorkItemService, agent: CodeReviewAgentClient, prs: PullRequestSource, blobs: BlobStore, events: PgEventSink, log: pino.Logger, cfg: PlatformConfig, db: Db) =>
         new ReviewService({ store, evidence, workflows, workItems, agent, prs, blobs, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) }, mergeMethod: cfg.MSN_RESULT_MERGE_METHOD,
-          previewUrl: dbPreviewUrlResolver(db) }),
+          previewUrl: dbPreviewUrlResolver(db), repositories: dbRepositories(db), livePreview: livePreviewOf(cfg) }),
     },
     ReviewsHooks,
   ],

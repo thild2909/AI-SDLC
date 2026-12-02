@@ -166,7 +166,22 @@ after the release approval.
 tRPC `reviews.*` (console): `list` (status \| active, projectId, taskId, workItemId, needsMyReview), `get` (+ revision),
 `diff`, `traceability`, `security`, `createManual`, `ingestHarness`, `ingestPullRequest`, `openThread`, `reply`,
 `setThreadStatus`, `decide`, `close`, `runAnalysis`, `applyFinding`, `confirmProposal`, `discardProposal`,
-`rejectFinding`, `evaluateGates`.
+`rejectFinding`, `evaluateGates`, `codeTree` (id, path, ref?, revision?), `codeFile` (id, path, ref?, revision?).
+
+Code browser (console `/reviews` → project cards → `/reviews/projects/[projectId]`, `src/reviews/code.ts`): `codeTree`
+lists a repository folder and `codeFile` returns a whole file through the Tool Gateway `repo.read` (reviewer role;
+GitHub credentials stay in the gateway). The repository is the PR's `owner/repo` for `github_pr` change sets, else the
+project's first connected GitHub repository (`core.repositories`). Refs are tried head commit → base commit → default
+branch. Added / deleted files come from the diff; a modified file is read at the head only when it matches the diff's
+new side, else rebuilt from the base with the hunks applied (refused, with a reason, when they do not apply). No
+connected repository / gateway ⇒ `available: false` + reason, and the console shows only the change set's files.
+
+Live preview (console code browser → Preview, `src/reviews/live-preview.ts` + `services/execution-plane/preview-runner`):
+tRPC `preview` (state + signed access link when ready + the project's staging URL), `previewLogs`, `startPreview` /
+`stopPreview` (member+; events `review.preview_started` / `review.preview_stopped`). The runner builds the change
+set's head commit — agent change sets from the work item's harness integration repository, PR change sets from the
+public GitHub repository; pasted diffs cannot run — in a sandbox container and serves it on `<id>.MSN_PREVIEW_DOMAIN`
+behind an HMAC-signed link → host-only cookie. Setup and limits: `deploy/vps/README.md` "Live previews".
 
 REST `/v1/reviews` (users; `@AllowService` routes accept the service token as an **agent**, identity `{agent}` in the body):
 `GET change-sets`, `POST change-sets`, `POST ingest/harness`, `POST ingest/pull-request`, `GET change-sets/{id}` (`?revision=`),

@@ -24,7 +24,7 @@ echo "$rev" > src.new/REVISION
 rm -rf src.prev && { [[ -d src ]] && mv src src.prev || true; } && mv src.new src
 
 # 2. deployment files come from the repo (deploy/vps); .env (secrets) stays on the server
-for f in compose.yaml build.sh model-gateway.json allowlist sdlc.mindsupernova.dev.conf deploy.sh; do
+for f in compose.yaml build.sh model-gateway.json allowlist sdlc.mindsupernova.dev.conf preview.mindsupernova.dev.conf deploy.sh; do
   install -m 0644 "src/deploy/vps/$f" "$APP/$f"
 done
 chmod +x build.sh deploy.sh
@@ -51,7 +51,7 @@ docker compose up -d --remove-orphans
 ok=0
 for i in $(seq 1 36); do
   sleep 5
-  bad=$(for u in platform:8080/readyz tool-gateway:8081/readyz ai:8090/healthz model-gateway:4000/readyz harness-runner:9465/readyz orchestrator:9464/readyz console:3000/api/healthz; do
+  bad=$(for u in platform:8080/readyz tool-gateway:8081/readyz ai:8090/healthz model-gateway:4000/readyz harness-runner:9465/readyz orchestrator:9464/readyz console:3000/api/healthz preview-runner:8471/healthz; do
     c=$(docker run --rm --network msn-aisdlc_app curlimages/curl:latest -s -m 5 -o /dev/null -w '%{http_code}' "http://$u" 2>/dev/null || true)
     [[ "$c" == 200 ]] || echo "$u=$c"; done)
   [[ -z "$bad" ]] && { ok=1; break; }

@@ -118,6 +118,15 @@ services:
       MSN_GRPC_CLIENT_DEADLINE_MS: "10000"
       MSN_INBOX_SWEEP_INTERVAL_MS: "15000"
       MSN_SHUTDOWN_DRAIN_MS: "1000"
+      # Code & Reviews: Code Review Agent + Tool Gateway (PR import, repo.read for the code browser)
+      MSN_REVIEW_AI_ADDR: ai:50051
+      MSN_REVIEW_TOOL_GATEWAY_ADDR: tool-gateway:50081
+      MSN_ARCH_AI_ADDR: ai:50051
+      # Live previews (reviews/live-preview.ts -> preview-runner)
+      MSN_PREVIEW_RUNNER_URL: http://preview-runner:8471
+      MSN_PREVIEW_API_TOKEN: "${PREVIEW_API_TOKEN}"
+      MSN_PREVIEW_ACCESS_SECRET: "${PREVIEW_ACCESS_SECRET}"
+      MSN_PREVIEW_DOMAIN: "${PREVIEW_DOMAIN}"
 
   tool-gateway:
     <<: *svc
@@ -201,6 +210,40 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - "${WORKSPACE_DIR}:${WORKSPACE_DIR}"   # same path inside and outside: sandbox bind mounts use host paths
+
+  # Live previews of change sets (console Code & Reviews -> Preview): builds the change set's commit in a sandbox
+  # container (agent image, sandbox network, egress proxy only, CPU/RAM/PID limits, read-only root fs) and serves it on
+  # <id>.${PREVIEW_DOMAIN} through its proxy (published on 127.0.0.1 for nginx). Reads the harness integration
+  # repositories read-only. Previews stop after 30 min unused / 4 h; at most 3 run at once.
+  preview-runner:
+    <<: *svc
+    image: msn-aisdlc/preview-runner:current
+    depends_on: [egress]
+    user: "10001:10001"
+    group_add: ["${DOCKER_GID}"]
+    networks: [app, sandbox]
+    ports: ["127.0.0.1:${PREVIEW_PORT}:8472"]
+    environment:
+      MSN_PREVIEW_API_PORT: "8471"
+      MSN_PREVIEW_PROXY_PORT: "8472"
+      MSN_PREVIEW_API_TOKEN: "${PREVIEW_API_TOKEN}"
+      MSN_PREVIEW_ACCESS_SECRET: "${PREVIEW_ACCESS_SECRET}"
+      MSN_PREVIEW_DOMAIN: "${PREVIEW_DOMAIN}"
+      MSN_PREVIEW_CONSOLE_ORIGIN: https://sdlc.mindsupernova.dev
+      MSN_PREVIEW_ROOT: "${PREVIEW_DIR}"
+      MSN_PREVIEW_WORKSPACE_ROOT: "${WORKSPACE_DIR}"
+      MSN_PREVIEW_IMAGE: "${AGENT_IMAGE}"
+      MSN_PREVIEW_NETWORK: msn-aisdlc-sandbox
+      MSN_PREVIEW_EGRESS_PROXY_URL: http://msn-aisdlc-egress:3128
+      MSN_PREVIEW_MAX_ACTIVE: "3"
+      MSN_PREVIEW_IDLE_MIN: "30"
+      MSN_PREVIEW_MAX_LIFE_MIN: "240"
+      MSN_PREVIEW_MEMORY_MB: "2048"
+      MSN_PREVIEW_CPUS: "1.5"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - "${WORKSPACE_DIR}:${WORKSPACE_DIR}:ro"   # harness integration repositories (git archive of the change set commit)
+      - "${PREVIEW_DIR}:${PREVIEW_DIR}"          # same path inside and outside: preview containers bind-mount host paths
 
   orchestrator:
     <<: *svc

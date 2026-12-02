@@ -23,6 +23,8 @@ import { mergeSkipped, openResultPullRequest, pullRequestRefOf, type MergeResult
 import { mergePr, readPrChecks, readPrReviews, type CiRead, type PrRef, type PrReviewRead } from './result-merge.js';
 import { ciEvidence, factsDigest, mergeEvidence, prReviewEvidence, type CiFacts, type PrReviewFacts } from '../evidence/pr-evidence.js';
 import { requiredPrApprovals } from '../evidence/qa-report.js';
+import { previewAccessUrl, previewSourceOf, type LivePreviewConfig, type RunnerPreview } from './live-preview.js';
+import { applyHunks, fileText, matchesNewSide, refCandidates, repoOfChangeSet, safeRepoPath, toEntries, wholeSide, type CodeEntry, type RepoRef } from './code.js';
 import { anchorExists, applySuggestedPatch, diffStats, parseUnifiedDiff, renderUnifiedDiff, type DiffFile } from './diff.js';
 import { assertMayDecide, evaluateApproval, principalKey, type ApprovalState, type ReviewDecisionKind, type ReviewerKind } from './rules.js';
 import type {
@@ -42,7 +44,28 @@ export interface ReviewServiceDeps {
   mergeMethod?: string;
   /** Preview / staging URL of a change (reviews/preview.ts) → ReviewRequest.preview_url (DAST); absent / null ⇒ no dast check. */
   previewUrl?: PreviewUrlResolver;
+  /** Repositories connected to a project (core.repositories) → where the code browser reads files from. */
+  repositories?: (tenantId: string, projectId: string) => Promise<RepoRef[]>;
+  /** Live preview runner (MSN_PREVIEW_RUNNER_URL …); absent ⇒ previews report "not configured". */
+  livePreview?: LivePreviewConfig;
 }
+
+/**
+ * Live preview of a change set. `canRun`: the change set has something buildable and the runner is configured;
+ * `accessUrl`: a signed, short-lived link to the running app (only when ready); `externalUrl`: the project's own
+ * staging / preview environment (Deployments), when one is configured.
+ */
+export interface PreviewStateDto {
+  configured: boolean; canRun: boolean; reason: string | null; commit: string | null;
+  preview: RunnerPreview | null; accessUrl: string | null; externalUrl: string | null;
+}
+
+/** Repository tree of a change set (code browser); `available: false` says why the repository cannot be read. */
+export type CodeTreeDto = { available: true; repo: string; ref: string; path: string; entries: CodeEntry[] } | { available: false; reason: string };
+/** Content of one file (code browser). `origin`: repo = read at `ref`; reconstructed = base + hunks; diff = the diff holds it all. */
+export type CodeFileDto =
+  | { available: true; path: string; content: string; binary: boolean; truncated: boolean; origin: 'repo' | 'reconstructed' | 'diff'; ref: string | null }
+  | { available: false; path: string; reason: string };
 
 /** Outcome of a result PR refresh (reviews + CI recorded as work-item evidence). */
 export interface ResultPrRefresh {
@@ -445,6 +468,138 @@ export class ReviewService {
       if (!rev) throw new PlatformError('NOT_FOUND', 'revision not found');
       return { changeSetId, revision: rev.revision, diffSha256: rev.diffSha256, unifiedDiff: rev.unifiedDiff };
     });
+  }
+
+  // ================================================================== code browser
+  /** Repository + refs (head → base → default branch) of a change set revision, or why the code cannot be read. */
+  private async codeSource(tenantId: string, actor: ReviewActor, changeSetId: string, revision?: number) {
+    const { cs, rev, files } = await this.tx(tenantId, async (ctx) => {
+      const cs = await this.requireChangeSet(ctx, changeSetId);
+      const rev = await this.d.store.getRevision(ctx, changeSetId, revision ?? cs.currentRevision);
+      if (!rev) throw new PlatformError('NOT_FOUND', 'revision not found');
+      return { cs, rev, files: await this.d.store.listFiles(ctx, changeSetId, rev.revision) };
+    });
+    const repos = this.d.repositories ? await this.d.repositories(tenantId, cs.projectId).catch(() => []) : [];
+    const where = repoOfChangeSet(cs, repos);
+    const head = rev.headCommit ?? cs.headCommit; const base = rev.baseCommit ?? cs.baseCommit;
+    const reason = !this.d.prs ? 'the Tool Gateway is not configured' : !where ? 'no GitHub repository is connected to this project' : null;
+    const scope = { tenantId, projectId: cs.projectId, principal: actorRef(actor) };
+    return { cs, files, where, reason, scope, head, base, defaultBranch: where?.defaultBranch ?? null };
+  }
+
+  /** `repo.read` at the first ref where the path exists. NOT_FOUND moves on to the next ref; other errors stop. */
+  private async readAt(scope: { tenantId: string; projectId: string; principal: string }, repo: string, path: string, refs: string[]) {
+    let last = 'not found at any ref';
+    for (const ref of refs) {
+      const r = await this.d.prs!.invoke(scope, 'repo.read', { repo, path, ref });
+      if (r.ok) return { ok: true as const, ref, items: r.items };
+      last = r.errorMessage ?? r.errorCode ?? 'unknown error';
+      if (r.errorCode !== 'NOT_FOUND' && r.errorCode !== 'BAD_INPUT') return { ok: false as const, notFound: false, reason: `repo.read failed: ${last}` };
+    }
+    return { ok: false as const, notFound: true, reason: last };
+  }
+
+  async codeTree(tenantId: string, actor: ReviewActor, input: { id: string; path?: string; ref?: string; revision?: number }): Promise<CodeTreeDto> {
+    const path = safeRepoPath(input.path ?? '');
+    const src = await this.codeSource(tenantId, actor, input.id, input.revision);
+    if (src.reason || !src.where) return { available: false, reason: src.reason ?? 'no repository' };
+    const refs = refCandidates(input.ref, src.head, src.base, src.defaultBranch);
+    if (!refs.length) return { available: false, reason: 'no commit or branch is known for this change set' };
+    const r = await this.readAt(src.scope, src.where.repo, path, refs);
+    if (!r.ok) return r.notFound && path ? { available: true, repo: src.where.repo, ref: refs[0]!, path, entries: [] } : { available: false, reason: r.reason };
+    const isFile = r.items.length === 1 && r.items[0]!.type === 'file' && r.items[0]!.path === path;
+    return { available: true, repo: src.where.repo, ref: r.ref, path, entries: isFile ? [] : toEntries(r.items) };
+  }
+
+  async codeFile(tenantId: string, actor: ReviewActor, input: { id: string; path: string; ref?: string; revision?: number }): Promise<CodeFileDto> {
+    const path = safeRepoPath(input.path);
+    if (!path) throw new PlatformError('BAD_INPUT', 'path is required');
+    const src = await this.codeSource(tenantId, actor, input.id, input.revision);
+    const f = src.files.find((x) => (x.newPath ?? x.oldPath) === path);
+    const fromDiff = (content: string): CodeFileDto => ({ available: true, path, ...fileText(content), origin: 'diff', ref: null });
+    if (f?.binary) return { available: true, path, content: '', binary: true, truncated: false, origin: 'diff', ref: null };
+    if (f?.status === 'added') return fromDiff(wholeSide(f, 'new'));
+    if (f?.status === 'deleted') return fromDiff(wholeSide(f, 'old'));
+    if (src.reason || !src.where) return { available: false, path, reason: src.reason ?? 'no repository' };
+    const fileOf = (items: Record<string, unknown>[]) => { const i = items[0]; return i && i.type === 'file' && typeof i.content === 'string' ? i.content : null; };
+
+    if (!f) {
+      const r = await this.readAt(src.scope, src.where.repo, path, refCandidates(input.ref, src.head, src.base, src.defaultBranch));
+      if (!r.ok) return { available: false, path, reason: r.reason };
+      const text = fileOf(r.items);
+      return text === null ? { available: false, path, reason: 'not a file' } : { available: true, path, ...fileText(text), origin: 'repo', ref: r.ref };
+    }
+    // modified / renamed / copied: the head when it matches the diff, else base + hunks.
+    if (src.head) {
+      const r = await this.readAt(src.scope, src.where.repo, path, [src.head]);
+      const text = r.ok ? fileOf(r.items) : null;
+      if (text !== null && matchesNewSide(text, f.hunks)) return { available: true, path, ...fileText(text), origin: 'repo', ref: r.ok ? r.ref : null };
+      if (!r.ok && !r.notFound) return { available: false, path, reason: r.reason };
+    }
+    const oldPath = f.oldPath ?? path;
+    const baseRefs = refCandidates(src.base, src.defaultBranch);
+    if (!baseRefs.length) return { available: false, path, reason: 'no base commit or branch is known for this change set' };
+    const r = await this.readAt(src.scope, src.where.repo, oldPath, baseRefs);
+    if (!r.ok) return { available: false, path, reason: r.reason };
+    const old = fileOf(r.items);
+    const rebuilt = old === null ? null : applyHunks(old, f.hunks);
+    if (rebuilt === null) return { available: false, path, reason: `the change does not apply to ${oldPath} at ${r.ref} (the base has moved on)` };
+    return { available: true, path, ...fileText(rebuilt), origin: 'reconstructed', ref: r.ref };
+  }
+
+  // ================================================================== live preview
+  private async previewContext(tenantId: string, changeSetId: string) {
+    const { cs, head } = await this.tx(tenantId, async (ctx) => {
+      const cs = await this.requireChangeSet(ctx, changeSetId);
+      const rev = await this.d.store.getRevision(ctx, changeSetId, cs.currentRevision);
+      return { cs, head: rev?.headCommit ?? null };
+    });
+    const src = previewSourceOf(cs, head);
+    const externalUrl = this.d.previewUrl ? await this.d.previewUrl(tenantId, { projectId: cs.projectId, workItemId: cs.workItemId }).catch(() => null) : null;
+    return { cs, src, externalUrl, commit: src.ok ? src.source.commit : (head ?? cs.headCommit) };
+  }
+  private previewDto(lp: LivePreviewConfig | undefined, base: { src: ReturnType<typeof previewSourceOf>; externalUrl: string | null; commit: string | null }, preview: RunnerPreview | null): PreviewStateDto {
+    const nowSec = Math.floor(this.clock.now().getTime() / 1000);
+    return {
+      configured: !!lp, canRun: !!lp && base.src.ok, reason: !lp ? 'the preview runner is not configured on this platform' : base.src.ok ? null : base.src.reason,
+      commit: base.commit, preview, accessUrl: lp && preview?.status === 'ready' ? previewAccessUrl(lp, preview.id, nowSec) : null, externalUrl: base.externalUrl,
+    };
+  }
+
+  async previewState(tenantId: string, _actor: ReviewActor, changeSetId: string): Promise<PreviewStateDto> {
+    const lp = this.d.livePreview;
+    const c = await this.previewContext(tenantId, changeSetId);
+    const preview = lp && c.src.ok ? await lp.client.lookup(tenantId, changeSetId, c.src.source.commit) : null;
+    return this.previewDto(lp, c, preview);
+  }
+
+  async startPreview(tenantId: string, actor: ReviewActor, changeSetId: string): Promise<PreviewStateDto> {
+    const lp = this.d.livePreview;
+    if (!lp) throw new PlatformError('BAD_INPUT', 'the preview runner is not configured on this platform');
+    const c = await this.previewContext(tenantId, changeSetId);
+    if (!c.src.ok) throw new PlatformError('BAD_INPUT', c.src.reason);
+    const preview = await lp.client.start(tenantId, changeSetId, c.src.source);
+    await this.tx(tenantId, (ctx) => this.emit(ctx, c.cs, 'review.preview_started', actorRef(actor), { previewId: preview.id, commit: preview.commit, status: preview.status }));
+    return this.previewDto(lp, c, preview);
+  }
+
+  async stopPreview(tenantId: string, actor: ReviewActor, changeSetId: string): Promise<PreviewStateDto> {
+    const lp = this.d.livePreview;
+    if (!lp) throw new PlatformError('BAD_INPUT', 'the preview runner is not configured on this platform');
+    const c = await this.previewContext(tenantId, changeSetId);
+    const cur = c.src.ok ? await lp.client.lookup(tenantId, changeSetId, c.src.source.commit) : null;
+    if (!cur) return this.previewDto(lp, c, null);
+    const preview = await lp.client.stop(tenantId, cur.id);
+    await this.tx(tenantId, (ctx) => this.emit(ctx, c.cs, 'review.preview_stopped', actorRef(actor), { previewId: cur.id, commit: cur.commit }));
+    return this.previewDto(lp, c, preview);
+  }
+
+  async previewLogs(tenantId: string, _actor: ReviewActor, changeSetId: string): Promise<{ logs: string }> {
+    const lp = this.d.livePreview;
+    if (!lp) return { logs: '' };
+    const c = await this.previewContext(tenantId, changeSetId);
+    const cur = c.src.ok ? await lp.client.lookup(tenantId, changeSetId, c.src.source.commit) : null;
+    return { logs: cur ? await lp.client.logs(tenantId, cur.id) : '' };
   }
 
   // ================================================================== threads

@@ -4,7 +4,7 @@ set -euo pipefail
 cd ~/apps/msn-aisdlc/src
 REV=$(cat REVISION)
 export DOCKER_BUILDKIT=1
-for svc in guard harness-runner orchestrator platform tool-gateway model-gateway ai console; do
+for svc in guard harness-runner orchestrator platform tool-gateway model-gateway ai console preview-runner; do
   echo "=== $(date +%T) building $svc"
   docker build -q -f deploy/docker/$svc.Dockerfile --build-arg REVISION=$REV -t msn-aisdlc/$svc:$REV -t msn-aisdlc/$svc:current .
 done

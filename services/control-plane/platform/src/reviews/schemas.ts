@@ -8,6 +8,8 @@ export const ListChangeSetsInput = z.object({
   needsMyReview: z.boolean().optional(), limit: z.number().int().min(1).max(500).optional(),
 });
 export const GetChangeSetInput = z.object({ id: Id, revision: z.number().int().positive().optional() });
+export const CodeTreeInput = z.object({ id: Id, path: z.string().max(1000).optional(), ref: z.string().max(250).optional(), revision: z.number().int().positive().optional() });
+export const CodeFileInput = z.object({ id: Id, path: z.string().min(1).max(1000), ref: z.string().max(250).optional(), revision: z.number().int().positive().optional() });
 export const CreateManualInput = z.object({
   projectId: Id.optional(), taskId: Id.optional(), title: z.string().trim().min(1).max(300), unifiedDiff: z.string().min(1).max(8 * 1024 * 1024),
   baseCommit: z.string().max(64).optional(), headCommit: z.string().max(64).optional(),

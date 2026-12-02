@@ -32,10 +32,11 @@ export interface CodeReviewAgentClient {
 
 export interface ToolInvocation { ok: boolean; items: Record<string, unknown>[]; errorCode?: string; errorMessage?: string; overflowRef?: string }
 /**
+ * `repo.read` serves the code browser (ReviewService.codeTree / codeFile).
  * `pr.publish_result`, `pr.reviews`, `pr.checks` and `pr.merge_result` are SYSTEM-only (principal `system:platform`): the
  * result pull request, its review / CI state and its merge (reviews/result-pr.ts, reviews/result-merge.ts).
  */
-export type GatewayPrCapability = 'pr.get' | 'pr.files' | 'pr.publish_result' | 'pr.reviews' | 'pr.checks' | 'pr.merge_result';
+export type GatewayPrCapability = 'pr.get' | 'pr.files' | 'repo.read' | 'pr.publish_result' | 'pr.reviews' | 'pr.checks' | 'pr.merge_result';
 export interface PullRequestSource {
   invoke(scope: { tenantId: string; projectId?: string; principal: string }, capability: GatewayPrCapability, args: Record<string, unknown>, opts?: { taskId?: string }): Promise<ToolInvocation>;
   close?(): void;

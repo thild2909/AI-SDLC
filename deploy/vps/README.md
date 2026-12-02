@@ -30,3 +30,34 @@ runs `build.sh`, re-pins the sandbox images, `docker compose up -d` and fails un
 `~/apps/msn-aisdlc/deploys/`. The key can run only `deploy <sha>` and `status` — no shell.
 
 Repository secrets: `VPS_SSH_KEY` (private deploy key), `VPS_SSH_KNOWN_HOSTS` (pinned host key), `VPS_HOST`.
+
+## Live previews (`preview-runner`)
+
+Code & Reviews → a project → **Preview** builds the change set's commit and opens the running app in the console. The
+`preview-runner` service takes the commit from the harness integration repository of the work item (agent change sets;
+read-only mount of `${WORKSPACE_DIR}`) or from a public GitHub repository (pull request change sets), detects the stack
+(Next, Nuxt, Astro, Vite/SvelteKit, Create React App, `start`/`dev` scripts, static `index.html`; a repository can pin
+its own commands in `.msn/preview.json`: `{ "dir", "install", "build", "start", "port" }` or `{ "static": "dist" }`),
+and runs install → build → start in a sandbox container: agent image, uid 10001, read-only root fs, all capabilities
+dropped, CPU / RAM / PID limits, internal `msn-aisdlc-sandbox` network with the egress proxy as the only way out
+(package registries in `allowlist`; anything else the build fetches, e.g. Google Fonts, is blocked).
+
+Each preview is served on its own origin `https://<id>.${PREVIEW_DOMAIN}` (never on the console's origin). The
+platform gives a viewer a signed link (8 h); the runner turns it into a host-only cookie. Previews stop after 30 min
+without use or 4 h in total, at most 3 run at once (the least recently used is stopped). Restarting the runner stops
+all previews.
+
+One-time setup on the server:
+
+1. `.env`: `PREVIEW_DIR`, `PREVIEW_PORT`, `PREVIEW_DOMAIN`, `PREVIEW_API_TOKEN` (`openssl rand -hex 24`),
+   `PREVIEW_ACCESS_SECRET` (`openssl rand -hex 32`) — `deploy.sh` refuses to deploy while one is missing.
+2. `sudo mkdir -p "$PREVIEW_DIR" && sudo chown 10001:10001 "$PREVIEW_DIR"` (the runner and the preview containers
+   write there as uid 10001; Docker would otherwise create it owned by root).
+3. DNS: `A  *.preview.mindsupernova.dev → <server IP>`.
+4. Wildcard TLS certificate (DNS-01 challenge), e.g.
+   `sudo certbot certonly --manual --preferred-challenges dns -d '*.preview.mindsupernova.dev' --cert-name preview.mindsupernova.dev`
+   (manual DNS challenges do not renew on their own: use a DNS plugin such as `python3-certbot-dns-cloudflare` for
+   unattended renewal).
+5. `sudo cp ~/apps/msn-aisdlc/preview.mindsupernova.dev.conf /etc/nginx/sites-enabled/ && sudo nginx -t && sudo systemctl reload nginx`.
+
+Without steps 3–5 the build still runs, but the browser cannot open the preview address.

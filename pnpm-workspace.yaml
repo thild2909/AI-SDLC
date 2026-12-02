@@ -1,5 +1,6 @@
 packages:
   - "services/control-plane/platform"
   - "services/control-plane/tool-gateway"
+  - "services/execution-plane/preview-runner"
   - "apps/console"
   - "packages/ts/*"
