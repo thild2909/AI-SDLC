@@ -32,6 +32,9 @@ sed -i "s|^REVISION=.*|REVISION=$rev|" .env
 # every key the compose file needs must be in .env (a new service may add one: add it on the server first)
 missing=$(grep -oE '^[A-Z_]+=' src/deploy/vps/.env.example | tr -d = | while read -r k; do grep -q "^$k=" .env || echo "$k"; done)
 [[ -z "$missing" ]] || { echo "missing keys in $APP/.env: $missing" >&2; exit 7; }
+# secrets that must have a value: an empty one would pass the check above and then crash platform / preview-runner on boot
+empty=$(for k in PREVIEW_API_TOKEN PREVIEW_ACCESS_SECRET; do grep -qE "^$k=.+" .env || echo "$k"; done)
+[[ -z "$empty" ]] || { echo "empty secrets in $APP/.env (generate them, see .env.example): $empty" >&2; exit 7; }
 
 # 3. images
 ./build.sh

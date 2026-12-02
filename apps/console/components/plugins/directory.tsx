@@ -27,7 +27,7 @@ export function useDirectory(category: CategoryId | null) {
     queryKey: ['console', 'plugins', 'directory', category ?? 'all'],
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const r = await fetch(`/api/plugins/directory${category ? `?category=${category}` : ''}`);
+      const r = await fetch(`/api/plugins/directory${category ? `?category=${category}` : ''}`, { signal: AbortSignal.timeout(30_000) });
       if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `HTTP ${r.status}`);
       return (await r.json()) as DirectoryAnswer;
     },

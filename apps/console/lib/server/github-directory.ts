@@ -27,9 +27,19 @@ function headers(): HeadersInit {
   return { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'msn-console-plugin-directory', ...(token ? { authorization: `Bearer ${token}` } : {}) };
 }
 
+let unreachableUntil = 0;
+
 async function gh<T>(path: string): Promise<T | null> {
   if (Date.now() < blockedUntil) throw new Error('GitHub rate limit reached; live data resumes shortly');
-  const r = await fetch(`${API}${path}`, { headers: headers(), signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
+  // GitHub unreachable (egress blocked, DNS, timeout): fail fast for a while instead of waiting TIMEOUT per call per visit
+  if (Date.now() < unreachableUntil) throw new Error('GitHub is not reachable from the console; showing the curated list');
+  let r: Response;
+  try {
+    r = await fetch(`${API}${path}`, { headers: headers(), signal: AbortSignal.timeout(TIMEOUT), cache: 'no-store' });
+  } catch {
+    unreachableUntil = Date.now() + 5 * 60_000;
+    throw new Error('GitHub is not reachable from the console; showing the curated list');
+  }
   if (r.status === 404) return null;
   if (r.status === 403 || r.status === 429) {
     const reset = Number(r.headers.get('x-ratelimit-reset'));
@@ -83,7 +93,8 @@ export async function trendingRepos(category: CategoryId | null, exclude: Set<st
     : ['claude skills in:name,description,topics', 'claude code plugin in:name,description,topics', 'topic:agent-skills'];
   const seen = new Map<string, TrendingRepo>();
   let error: string | null = null;
-  for (const base of queries) {
+  // the searches run in parallel (one slow search must not add its timeout to the others)
+  const lists = await Promise.all(queries.map(async (base) => {
     const q = `${base} fork:false archived:false stars:>=${minStars} pushed:>=${since}`;
     const key = q;
     let list = searches.get(key);
@@ -98,10 +109,11 @@ export async function trendingRepos(category: CategoryId | null, exclude: Set<st
         searches.set(key, list);
       } catch (e) {
         error = (e as Error).message;
-        if (!list) continue; // keep a stale answer when there is one
+        if (!list) return null; // keep a stale answer when there is one
       }
     }
-    for (const t of list.value) if (!exclude.has(t.repo) && !seen.has(t.repo)) seen.set(t.repo, t);
-  }
+    return list;
+  }));
+  for (const list of lists) if (list) for (const t of list.value) if (!exclude.has(t.repo) && !seen.has(t.repo)) seen.set(t.repo, t);
   return { items: [...seen.values()].sort((a, b) => b.stars - a.stars).slice(0, limit), error };
 }
