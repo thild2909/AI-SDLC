@@ -14,7 +14,10 @@ const (
 	SignalRollback = "rollback"
 	// SignalReleaseVerified is sent by ReleaseWorkflow to WorkItemLifecycle after a successful deployment (internal).
 	SignalReleaseVerified = "release_verified"
-	ReleaseActor          = "system:release-workflow"
+	// SignalReleaseRolledBack is sent by ReleaseWorkflow to WorkItemLifecycle when a deployment of a release containing
+	// the work item was rolled back (internal): the item really was rolled back and goes back for rework.
+	SignalReleaseRolledBack = "release_rolled_back"
+	ReleaseActor            = "system:release-workflow"
 )
 
 // ReleaseSignals are the facade signals accepted for release / rollback workflows.

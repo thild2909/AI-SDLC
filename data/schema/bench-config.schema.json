@@ -1,6 +1,60 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://msn.dev/schemas/data/bench-config.schema.json",
+  "$defs": {
+    "ModelPin": {
+      "additionalProperties": false,
+      "description": "What executes one agent role in this arm (at least one field).",
+      "properties": {
+        "adapter": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z][a-z0-9-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Adapter"
+        },
+        "tier": {
+          "anyOf": [
+            {
+              "enum": [
+                "fast",
+                "balanced",
+                "frontier"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tier"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        }
+      },
+      "title": "ModelPin",
+      "type": "object"
+    }
+  },
   "additionalProperties": false,
   "properties": {
     "$schema": {
@@ -8,11 +62,7 @@
       "description": "relative path of this JSON Schema (editor support)"
     },
     "id": {
-      "enum": [
-        "baseline",
-        "harness-enhanced",
-        "full"
-      ],
+      "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
       "title": "Id",
       "type": "string"
     },
@@ -113,6 +163,13 @@
     "model_router": {
       "title": "Model Router",
       "type": "string"
+    },
+    "models": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ModelPin"
+      },
+      "title": "Models",
+      "type": "object"
     }
   },
   "required": [

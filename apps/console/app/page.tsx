@@ -86,14 +86,14 @@ function Widgets({ projects, items, open, kpi }: { projects: number | null; item
     { label: 'Risk alerts', value: fmt(risks), sub: 'escalations + rollbacks/rejections', Icon: ShieldAlert, href: '/inbox?kind=escalation' },
   ];
   return (
-    <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-line bg-line min-[420px]:grid-cols-2 xl:grid-cols-4 dark:border-line-dark dark:bg-line-dark">
+    <ul className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-line bg-line min-[420px]:grid-cols-2 xl:grid-cols-4 dark:border-line-dark dark:bg-line-dark">
       {tiles.map((t) => (
         <li key={t.label} className="bg-canvas dark:bg-canvas-dark">
           <Link href={t.href} className="group flex h-full flex-col gap-2 p-4 text-inherit no-underline transition-colors hover:bg-zinc-50 hover:no-underline dark:hover:bg-white/[0.025]">
             <span className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 dark:text-zinc-400">
               <t.Icon className="size-3.5 shrink-0" strokeWidth={2} aria-hidden /><span className="truncate">{t.label}</span>
             </span>
-            <span className="block font-display text-[28px] leading-8 font-semibold tabular-nums tracking-[-0.02em]">{t.value}</span>
+            <span className="block font-sans text-[28px] leading-8 font-semibold tabular-nums tracking-[-0.02em]">{t.value}</span>
             <span className="muted block truncate text-xs">{t.sub}</span>
           </Link>
         </li>
@@ -151,7 +151,7 @@ function AiActivity({ items, projectNames, now }: { items: WorkItemRow[]; projec
               <span className={`flex min-w-0 items-center gap-1.5 truncate text-xs font-medium ${g.rows.length ? g.accent : 'muted'}`}>
                 <g.Icon className={`size-3.5 ${g.key === 'running' && g.rows.length ? 'animate-spin [animation-duration:2.5s]' : ''}`} aria-hidden />{g.title}
               </span>
-              <span className={`block font-display text-xl font-semibold tabular-nums ${g.rows.length ? '' : 'muted'}`}>{g.rows.length}</span>
+              <span className={`block font-sans text-xl font-semibold tabular-nums ${g.rows.length ? '' : 'muted'}`}>{g.rows.length}</span>
             </li>
           ))}
         </ul>

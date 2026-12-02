@@ -18,6 +18,8 @@ import type { Db, SqlExecutor } from '../db/db.js';
 import type { EventSink } from '../events/sink.js';
 import { principalRef, type InboxService } from '../inbox/inbox.service.js';
 import type { ApprovalPackage } from '../inbox/types.js';
+import type { ImpactPort, ImpactTarget } from '../impact/impact.service.js';
+import { packageImpact, reportDigest, type ImpactReport } from '../impact/model.js';
 import type { ArchitectureAi, AiDraft } from './ai.client.js';
 import { diffVersions, type VersionDiff } from './diff.js';
 import { renderMermaid } from './mermaid.js';
@@ -89,7 +91,11 @@ const DOC_SELECT = `SELECT d.*, (SELECT count(*) FROM arch.diagrams g WHERE g.do
   (SELECT max(v.version) FROM arch.document_versions v WHERE v.document_id = d.document_id AND v.status = 'pending_approval') AS pending_version FROM arch.documents d`;
 const VERSION_SELECT = `SELECT v.*, (SELECT count(*) FROM arch.diagrams g WHERE g.document_id = v.document_id AND g.version = v.version) AS diagram_count FROM arch.document_versions v`;
 
-export interface ArchitectureDeps { db: Db; events: EventSink; inbox: InboxService; ai: ArchitectureAi; logger?: Pick<pino.Logger, 'warn'> }
+export interface ArchitectureDeps {
+  db: Db; events: EventSink; inbox: InboxService; ai: ArchitectureAi; logger?: Pick<pino.Logger, 'warn'>;
+  /** Change impact from the Knowledge Graph for approval packages; absent / no graph data ⇒ risk-tier heuristic. */
+  impact?: ImpactPort;
+}
 
 export class ArchitectureService {
   private stopped = false;
@@ -244,20 +250,33 @@ export class ArchitectureService {
       return { version, status, contentHash, approvalId: null, inboxItemId: null };
     }
     const touched = diff.diagrams.flatMap((g) => [...g.diff.nodes.added, ...g.diff.nodes.removed].map((n) => n.id).concat(g.diff.nodes.changed.map((x) => x.id)));
+    const heuristic = tier === 'T2' ? 'low' as const : tier === 'T3' ? 'medium' as const : 'high' as const;
+    const graph = await this.graphImpact(c.tenantId, { projectId, componentKeys: [...new Set(touched)], ...(v.workItemId ? { workItemIds: [v.workItemId] } : {}) }, tx);
+    const pi = packageImpact(graph, heuristic);
     const pkg: ApprovalPackage = {
       action: `architecture:version:${documentId}@${version}`, sideEffectClass: tier === 'T4' ? 'SE3' : 'SE2',
       impact: {
         summary: `Architecture "${String(doc.title)}" v${version}${current ? ` (vs v${current})` : ''}: diagrams +${diff.totals.diagrams.added}/-${diff.totals.diagrams.removed}/~${diff.totals.diagrams.changed}, nodes +${diff.totals.nodes.added}/-${diff.totals.nodes.removed}/~${diff.totals.nodes.changed}, edges +${diff.totals.edges.added}/-${diff.totals.edges.removed}/~${diff.totals.edges.changed}`,
-        affectedComponents: [...new Set(touched)].slice(0, 50), blastRadius: tier === 'T2' ? 'low' : tier === 'T3' ? 'medium' : 'high',
+        affectedComponents: [...new Set(touched)].slice(0, 50), blastRadius: pi.blastRadius, basis: pi.basis,
+        ...(pi.basis === 'graph' ? { affectedServices: pi.affectedServices ?? [], affectedWorkItems: pi.affectedWorkItems ?? [], affectedTests: pi.affectedTests ?? [] } : {}),
       },
       evidenceIds: [], risk: { tier: tier as 'T2', notes: `T2+ architecture change (${v.source}${v.generator ? ` · ${v.generator}` : ''})` },
       ...(tier === 'T4' ? { twoPersonRule: true } : {}),
-      details: { kind: 'architecture_version', documentId, projectId, version, baseVersion: current || null, contentHash, message: v.message, workItemId: v.workItemId ?? null },
+      details: { kind: 'architecture_version', documentId, projectId, version, baseVersion: current || null, contentHash, message: v.message, workItemId: v.workItemId ?? null, impactAnalysis: reportDigest(graph) },
     };
     const { item, approval: ap } = await this.d.inbox.requestApproval(c.tenantId, { requestedBy: this.actor(c), projectId, title: `Approve architecture change: ${String(doc.title)} v${version}`, package: pkg }, { tenantId: c.tenantId, tx });
     await tx.query('UPDATE arch.document_versions SET approval_id = $3 WHERE document_id = $1 AND version = $2', [documentId, version, ap.approvalId]);
     await this.emit(c, tx, 'architecture.version_approval_requested', this.actor(c), projectId, { documentId, version, approvalId: ap.approvalId, inboxItemId: item.itemId, contentHash, riskTier: tier }, v.workItemId);
     return { version, status, contentHash, approvalId: ap.approvalId, inboxItemId: item.itemId };
+  }
+
+  /** Graph impact for an approval package (inside the caller's transaction for the link lookup); failures ⇒ null (heuristic). */
+  private async graphImpact(tenantId: string, target: ImpactTarget, tx: Tx): Promise<ImpactReport | null> {
+    if (!this.d.impact) return null;
+    try { return await this.d.impact.analyze(tenantId, target, { tx }); } catch (e) {
+      this.d.logger?.warn({ tenantId, err: e instanceof Error ? e.message : String(e) }, 'architecture impact analysis failed (risk-tier heuristic used)');
+      return null;
+    }
   }
 
   private async promote(c: { tenantId: string }, tx: Tx, documentId: string, projectId: string, version: number, previous: number, by: string, approvalId: string | null) {
@@ -392,11 +411,14 @@ export class ArchitectureService {
         if (a.pending_approval_id) throw new PlatformError('BUSY', `ADR ${adrId} already awaits acceptance (approval ${String(a.pending_approval_id)})`, 'PENDING_APPROVAL');
         if (!String(a.decision).trim()) throw new PlatformError('BAD_INPUT', 'an ADR needs a decision before it can be accepted', 'INCOMPLETE');
         const wis = (await this.adrWorkItems(tx, [adrId])).get(adrId) ?? [];
+        const adrGraph = wis.length ? await this.graphImpact(c.tenantId, { projectId, workItemIds: wis }, tx) : null;
+        const adrPi = packageImpact(adrGraph, a.supersedes_adr_id ? 'medium' : 'low');
         const pkg: ApprovalPackage = {
           action: `adr:accept:${adrId}`, sideEffectClass: 'SE1',
           impact: {
             summary: `Accept ADR-${String(a.number)}: ${String(a.title)}${a.supersedes_adr_id ? ` (supersedes ${String(a.supersedes_adr_id)})` : ''}`,
-            affectedComponents: [], blastRadius: a.supersedes_adr_id ? 'medium' : 'low',
+            affectedComponents: adrPi.graphComponents ?? [], blastRadius: adrPi.blastRadius, basis: adrPi.basis,
+            ...(adrPi.basis === 'graph' ? { affectedServices: adrPi.affectedServices ?? [], affectedWorkItems: adrPi.affectedWorkItems ?? [], affectedTests: adrPi.affectedTests ?? [] } : {}),
           },
           evidenceIds: [],
           details: { kind: 'adr_acceptance', adrId, projectId, number: Number(a.number), revision: Number(a.revision), contentHash: String(a.content_hash), supersedesAdrId: strOrNull(a.supersedes_adr_id), workItemIds: wis, reason: input.reason ?? null },

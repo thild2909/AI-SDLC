@@ -1,7 +1,8 @@
 import Link from 'next/link';
-import { ArchiveEnvironmentButton, EnvironmentForm, HealthBadge } from '@/components/deployments/forms';
+import { ArchiveEnvironmentButton, CostPolicyForm, EnvironmentForm, HealthBadge } from '@/components/deployments/forms';
+import { AutoRemediationForm } from '@/components/deployments/auto-remediation';
 import { BackLink, Empty, ErrorPanel, Mono, PageHeader, Section, Time } from '@/components/ui';
-import { canManageEnvironments, protectionSummary, type EnvironmentRow } from '@/lib/deployments';
+import { canManageEnvironments, costSummary, protectionSummary, type EnvironmentRow } from '@/lib/deployments';
 import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/params';
@@ -41,6 +42,7 @@ export default async function Environments({ searchParams }: { searchParams: Pro
       <div className="space-y-6">
         {!envs.ok ? <ErrorPanel error={envs.error} context="deployments.environments.list" /> : envs.data.items.length === 0 ? <Empty>No environments{projectId ? ' in this project' : ''} yet.</Empty> : [...byProject.entries()].map(([pid, list]) => (
           <Section key={pid} title={`${projectName.get(pid) ?? pid}: promotion path`} id={`p-${pid}`}>
+            <div className="mb-3 rounded-lg border border-line p-3 dark:border-line-dark"><p className="mb-2 text-sm font-medium">Cost policy</p><CostPolicyForm projectId={pid} canEdit={manage} /></div>
             <ol className="space-y-3">
               {list.map((e) => (
                 <li key={e.environmentId} className="rounded-lg border border-line p-3 dark:border-line-dark">
@@ -50,7 +52,10 @@ export default async function Environments({ searchParams }: { searchParams: Pro
                       {manage ? <><Link className="btn-ghost" href={`?${new URLSearchParams({ ...(projectId ? { projectId } : {}), edit: e.environmentId }).toString()}#edit-${e.environmentId}`}>Edit</Link><ArchiveEnvironmentButton environmentId={e.environmentId} name={e.name} /></> : null}
                     </div>
                   </div>
-                  <p className="muted text-xs">{protectionSummary(e.protection, e.kind)}{e.description ? ` · ${e.description}` : ''} · updated <Time iso={e.updatedAt} /></p>
+                  <p className="muted text-xs">{protectionSummary(e.protection, e.kind)}{costSummary(e.cost) ? ` · cost ${costSummary(e.cost)}` : ''}{e.targetConfig.dryRun === true ? ' · dry-run' : ''}{e.description ? ` · ${e.description}` : ''} · updated <Time iso={e.updatedAt} /></p>
+                  <details className="mt-2"><summary className="cursor-pointer text-sm font-medium">Automatic rollback on incidents</summary>
+                    <div className="mt-2"><AutoRemediationForm projectId={e.projectId} environmentId={e.environmentId} environmentName={e.name} canEdit={manage} /></div>
+                  </details>
                   {editId === e.environmentId && manage && schemas.ok ? (
                     <div id={`edit-${e.environmentId}`} className="mt-3 border-t border-line pt-3 dark:border-line-dark"><EnvironmentForm projects={projectList} schemas={schemas.data} env={e} /></div>
                   ) : null}

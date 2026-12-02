@@ -59,6 +59,8 @@ export const PERMISSIONS = [
   { id: 'policies.manage', area: 'Policies', label: 'Edit tenant policy settings', roles: ADMIN, source: 'platform' },
   { id: 'audit.reconstruct', area: 'Audit', label: 'Reconstruct executions (events, decisions, tool calls)', roles: ['lead', 'admin', 'auditor'], source: 'platform' },
   { id: 'admin.audit.read', area: 'Administration', label: 'Read the admin audit trail', roles: ['admin', 'auditor'], source: 'platform' },
+  { id: 'audit.exports.verify', area: 'Audit', label: 'List and verify audit-log exports (WORM segments)', roles: ['admin', 'auditor'], source: 'platform' },
+  { id: 'audit.exports.run', area: 'Audit', label: 'Export sealed audit-log segments now', roles: ['admin'], source: 'platform' },
   { id: 'admin.users.manage', area: 'Administration', label: 'Invite, activate, deactivate users; edit profiles; issue password reset links', roles: ADMIN, source: 'platform' },
   { id: 'admin.teams.manage', area: 'Administration', label: 'Manage teams and members', roles: ADMIN, source: 'platform' },
   { id: 'admin.roles.manage', area: 'Administration', label: 'Grant and revoke role bindings', roles: ADMIN, source: 'platform' },
@@ -71,6 +73,8 @@ export const PERMISSIONS = [
   { id: 'releases.approve', area: 'Deployments', label: 'Approve and roll back releases', roles: APPROVE, source: 'console' },
   { id: 'environments.manage', area: 'Deployments', label: 'Manage environments and protection rules', roles: LEAD, source: 'console' },
   { id: 'settings.manage', area: 'Settings', label: 'Change model providers and workspace assistant settings', roles: ADMIN, source: 'console' },
+  { id: 'models.promptlogs.read', area: 'Context & Models', label: 'Read and configure the model gateway prompt/completion log', roles: ADMIN, source: 'console' },
+  { id: 'loopc.manage', area: 'Learning', label: 'Review, approve, adopt and roll back Loop C candidates', roles: ADMIN, source: 'console' },
 ] as const satisfies readonly Permission[];
 
 export type PermissionId = (typeof PERMISSIONS)[number]['id'];
@@ -120,6 +124,8 @@ export const allowedAdminTabs = (who: Principal | null | undefined): AdminTabId[
 const ROUTE_ACCESS: ReadonlyArray<{ prefix: string; allowed: (who: Principal | null | undefined) => boolean; need: string }> = [
   { prefix: '/admin', allowed: (w) => allowedAdminTabs(w).length > 0, need: 'admin or auditor' },
   { prefix: '/audit', allowed: (w) => can(w, 'audit.reconstruct'), need: 'lead, admin or auditor' },
+  { prefix: '/context-models/prompt-logs', allowed: (w) => can(w, 'models.promptlogs.read'), need: 'admin' },
+  { prefix: '/learning/loop-c', allowed: (w) => can(w, 'loopc.manage'), need: 'admin' },
 ];
 
 const matches = (path: string, prefix: string) => path === prefix || path.startsWith(`${prefix}/`);

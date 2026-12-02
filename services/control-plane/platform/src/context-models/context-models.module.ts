@@ -115,7 +115,7 @@ export class ContextModelsHooks implements OnModuleInit, OnApplicationShutdown {
     { provide: CM_CONFIG, useFactory: () => loadContextModelsConfig() },
     { provide: CM_AI, inject: [PLATFORM_CONFIG, CM_CONFIG], useFactory: (p: PlatformConfig, c: ContextModelsConfig): ContextInspectionAi => new GrpcContextInspectionClient(p.MSN_PROTO_DIR, c.MSN_CONTEXT_AI_ADDR, c.MSN_CONTEXT_AI_DEADLINE_MS) },
     { provide: CM_GATEWAY, inject: [CM_CONFIG], useFactory: (c: ContextModelsConfig): ModelGatewayAdmin => new HttpModelGatewayAdmin(c.MSN_MODEL_GATEWAY_URL, c.gatewayToken, c.MSN_MODEL_GATEWAY_TIMEOUT_MS) },
-    { provide: CM_TOOLS, inject: [PLATFORM_CONFIG, CM_CONFIG], useFactory: (p: PlatformConfig, c: ContextModelsConfig): ToolCatalog => new GrpcToolCatalogClient(p.MSN_PROTO_DIR, c.MSN_TOOL_GATEWAY_ADDR, c.MSN_TOOL_GATEWAY_DEADLINE_MS) },
+    { provide: CM_TOOLS, inject: [PLATFORM_CONFIG, CM_CONFIG], useFactory: (p: PlatformConfig, c: ContextModelsConfig): ToolCatalog => new GrpcToolCatalogClient(p.MSN_PROTO_DIR, c.MSN_TOOL_GATEWAY_ADDR, c.MSN_TOOL_GATEWAY_DEADLINE_MS, undefined, p.MSN_TOOL_GATEWAY_GRPC_TOKEN) },
     { provide: CM_USAGE, inject: [Db], useFactory: (db: Db): UsageRepo => new PgUsageRepo(db) },
     {
       provide: ContextModelsService, inject: [Db, PgEventSink, InboxService, CM_AI, CM_GATEWAY, CM_TOOLS, CM_USAGE, CM_CONFIG, LOGGER],

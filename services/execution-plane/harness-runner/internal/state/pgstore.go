@@ -27,6 +27,14 @@ func NewPgStore(ctx context.Context, url string) (*PgStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Fail fast instead of hanging a session: without a connect timeout a dial to an unresponsive server (paused
+	// container / dead host behind a TCP-accepting proxy) only ends when the caller's long-lived context does.
+	if cfg.ConnConfig.ConnectTimeout == 0 { // connect_timeout in the URL wins
+		cfg.ConnConfig.ConnectTimeout = 5 * time.Second
+	}
+	if cfg.HealthCheckPeriod == 0 || cfg.HealthCheckPeriod > 30*time.Second {
+		cfg.HealthCheckPeriod = 30 * time.Second
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err

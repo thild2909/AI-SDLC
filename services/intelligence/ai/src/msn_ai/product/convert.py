@@ -28,6 +28,7 @@ from .models import (
     ClarifyQuestion,
     OpenQuestion,
     PlannedTask,
+    Requirement,
     SpecDraft,
     TaskBudget,
     WorkPlan,
@@ -73,7 +74,10 @@ def spec_to_pb(s: SpecDraft) -> ai_pb2.SpecDraft:
     return ai_pb2.SpecDraft(goal=s.goal, non_goals=s.non_goals, behaviors_ears=[b.ears for b in s.behaviours],
                             rules=s.rules, acceptance=[ac_to_pb(a) for a in s.acceptance],
                             open_questions=[open_question_to_pb(q) for q in s.open_questions],
-                            constraints=s.constraints)
+                            constraints=s.constraints,
+                            requirements=[ai_pb2.Requirement(id=r.id, kind=r.kind, text=r.text, priority=r.priority,
+                                                             acceptance_refs=r.acceptance_refs, source=r.source)
+                                          for r in s.requirements])
 
 
 def spec_from_pb(s: ai_pb2.SpecDraft, tier: RiskTier = RiskTier.T1) -> tuple[SpecDraft, list[str]]:
@@ -89,7 +93,10 @@ def spec_from_pb(s: ai_pb2.SpecDraft, tier: RiskTier = RiskTier.T1) -> tuple[Spe
                         recommended=q.recommended) for i, q in enumerate(s.open_questions, start=1)]
     spec = SpecDraft(goal=s.goal, non_goals=list(s.non_goals), behaviours=behaviours, rules=list(s.rules),
                      acceptance=[ac_from_pb(a, tier) for a in s.acceptance], open_questions=oqs,
-                     constraints=list(s.constraints))
+                     constraints=list(s.constraints),
+                     requirements=[Requirement(id=r.id, kind=r.kind, text=r.text, priority=r.priority,  # type: ignore[arg-type]
+                                               acceptance_refs=list(r.acceptance_refs), source=r.source)
+                                   for r in s.requirements if r.kind in ("business", "functional", "non_functional") and r.text])
     return spec, notes
 
 

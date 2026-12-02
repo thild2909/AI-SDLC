@@ -1,0 +1,38 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "designer",
+  "version": "1.0.0",
+  "model_tier_hint": "frontier",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "standard",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "designer.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "git.read",
+    "web.search",
+    "web.fetch",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "ui-spec@1",
+  "skills": [
+    "ux-flows",
+    "wireframing",
+    "accessibility-review",
+    "gherkin"
+  ]
+}

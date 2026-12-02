@@ -1,0 +1,38 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "backend",
+  "version": "1.0.0",
+  "model_tier_hint": "balanced",
+  "side_effect_ceiling": "SE1",
+  "hooks_profile": "strict",
+  "sandbox_profile": "dev-build",
+  "memory_profile": "backend.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "fs.write",
+    "shell.exec",
+    "git.read",
+    "git.commit",
+    "test.run",
+    "lint.run",
+    "pkg.install",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "git.push",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "web.search"
+  ],
+  "output_schema": "completion-claim@1",
+  "skills": [
+    "tdd",
+    "refactoring",
+    "debugging",
+    "migration-safety"
+  ]
+}

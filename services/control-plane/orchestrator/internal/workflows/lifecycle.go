@@ -44,6 +44,9 @@ const (
 	versionReadOnlyTaskGates = workflow.Version(1)
 	// v2: read-only roles also skip G4 (review) and GD (diff audit): they produce no code diff to review or audit.
 	versionReadOnlyTaskGatesV2 = workflow.Version(2)
+	// v3: no-diff roles (reviewer, security, verifier) skip G4/GD too (their change review is always an empty run), and
+	// a role whose gates are all dropped (read-only at T0) is bound to G1 instead of an empty set that never passes.
+	versionReadOnlyTaskGatesV3 = workflow.Version(3)
 	// wil-graph-inbox-items: a needs_input node whose Inbox item the harness already opened (escalation / in-session
 	// approval) is decided on THAT item (no second "graph interrupt" question); gate approvals (needs_human) become
 	// real approvals with the task's side-effect class; harness escalations count against the task's repair budget
@@ -66,6 +69,33 @@ const (
 	// (outage of 2026-12-01: harness unreachable → leases expired → tasks stuck "leased", lifecycle failed).
 	changeLeaseRecoveryStale  = "wil-lease-recovery-stale"
 	versionLeaseRecoveryStale = workflow.Version(1)
+	// wil-release-pending: release gates that did not pass at `releasing` no longer mean "rolled back". Without a real
+	// rollback (release_rolled_back signal from ReleaseWorkflow) the work item stays `releasing` and the run ends
+	// release_pending with an escalation (a later verified deployment finalizes it); a release_rolled_back signal moves it
+	// to rolled_back (rework possible). Before, a 30-day wait with nothing deployed was recorded as a rollback.
+	changeReleasePending  = "wil-release-pending"
+	versionReleasePending = workflow.Version(1)
+	// wil-publish-blocking: a work item whose builder tasks changed code must have an integrated result (task heads
+	// merged into refs/heads/wi/<id>) before verification/release: a failed or refused publish (merge conflict, harness
+	// down) escalates with retry | cancel instead of releasing nothing. The release approval package shows the result.
+	changePublishBlocking  = "wil-publish-blocking"
+	versionPublishBlocking = workflow.Version(1)
+	// wil-question-carryover: clarification questions beyond the per-round cap (≤4) are carried to the next round
+	// (blocking first) instead of being dropped with the round's gap questions.
+	changeQuestionCarryover  = "wil-question-carryover"
+	versionQuestionCarryover = workflow.Version(1)
+	// wil-pull-request: after the result is published, a result branch the harness pushed to the project's remote
+	// (MSN_HARNESS_RESULT_PUSH) gets its pull request opened / reused through the platform + Tool Gateway (best effort,
+	// never blocking); the PR is part of the release approval package (resultSummary).
+	changePullRequest  = "wil-pull-request"
+	versionPullRequest = workflow.Version(1)
+	// wil-merge-result (SDLC stage 5/7 "human approval before merge"): after the release approval is granted and before
+	// `releasing`, THE result pull request is merged through the platform + Tool Gateway (pr.merge_result, squash by
+	// default), which refuses unless the tier's human PR approvals and CI are satisfied; idempotent when already merged.
+	// A refused / failed merge (conflict, approvals, CI, gateway) escalates with retry | cancel | rework; no PR or nothing
+	// configured is skipped with a recorded reason. The merge commit is part of resultSummary and the done event.
+	changeMergeResult  = "wil-merge-result"
+	versionMergeResult = workflow.Version(1)
 )
 
 // WorkItemLifecycle is the durable work-item lifecycle (docs/03 §6.1, §16; docs/00 §5):
@@ -92,6 +122,11 @@ func WorkItemLifecycle(ctx workflow.Context, in model.WorkItemInput) (model.Work
 	runCtx, cancel := workflow.WithCancel(ctx)
 	s.cancelFn = cancel
 	s.listen(root)
+	if s.delegV = workflow.GetVersion(root, changeDelegation, workflow.DefaultVersion, versionDelegation); s.delegV >= versionDelegation {
+		if err := s.startDelegation(root); err != nil {
+			return s.result(), err
+		}
+	}
 
 	if in.Scope.TenantID == "" || in.WorkItemID == "" || in.Title == "" {
 		s.status, s.reason = model.StatusFailed, "tenant_id, work_item_id and title are required"
@@ -116,7 +151,32 @@ func WorkItemLifecycle(ctx workflow.Context, in model.WorkItemInput) (model.Work
 			s.finish(root, &terminal{status: model.StatusFailed, reason: err.Error()})
 		}
 	}
+	s.consolidateTerminal(root)
 	return s.result(), nil
+}
+
+// wil-terminal-consolidate (SDLC "continuous improvement" loop): memory consolidation used to run only after Done, so
+// lessons from failed / cancelled / rolled-back / changes-requested items that executed work were never consolidated.
+// Now every non-Done outcome with executed tasks consolidates too (best effort, disconnected context).
+const (
+	changeTerminalConsolidate  = "wil-terminal-consolidate"
+	versionTerminalConsolidate = workflow.Version(1)
+)
+
+func (s *lifecycle) consolidateTerminal(root workflow.Context) {
+	if s.status == model.StatusDone || len(s.tasks) == 0 {
+		return
+	}
+	if workflow.GetVersion(root, changeTerminalConsolidate, workflow.DefaultVersion, versionTerminalConsolidate) < versionTerminalConsolidate {
+		return
+	}
+	dctx, _ := workflow.NewDisconnectedContext(root)
+	var cons model.ConsolidateOut
+	if err := workflow.ExecuteActivity(bestEffortCtx(dctx), a.Consolidate, model.ConsolidateIn{Scope: s.in.Scope, Mode: "incremental"}).Get(dctx, &cons); err != nil {
+		workflow.GetLogger(dctx).Warn("memory consolidation failed (best effort)", "error", err)
+		return
+	}
+	s.emit(dctx, "memory.consolidated", map[string]any{"outcome": s.status, "consolidation_job": cons.JobID})
 }
 
 // listen routes every signal into workflow state from a goroutine bound to the non-cancellable root context.
@@ -135,6 +195,11 @@ func (s *lifecycle) listen(root workflow.Context) {
 			var p model.SignalPayload
 			c.Receive(gctx, &p)
 			s.releaseVerified = append(s.releaseVerified, p)
+		})
+		sel.AddReceive(workflow.GetSignalChannel(gctx, model.SignalReleaseRolledBack), func(c workflow.ReceiveChannel, _ bool) {
+			var p model.SignalPayload
+			c.Receive(gctx, &p)
+			s.releaseRolledBack = append(s.releaseRolledBack, p)
 		})
 		sel.AddReceive(workflow.GetSignalChannel(gctx, model.SignalLeaseExpired), func(c workflow.ReceiveChannel, _ bool) {
 			var e model.LeaseExpiredSignal
@@ -160,53 +225,84 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 	}
 	s.tier, s.autonomy = risk.Tier, risk.Autonomy
 	s.emit(ctx, "risk.assessed", map[string]any{"tier": string(risk.Tier), "autonomy": string(risk.Autonomy), "decided_by": risk.DecidedBy, "reasons": risk.Reasons})
-	if err := s.transitionWI(ctx, "discovery", "triaged"); err != nil {
-		return err
-	}
-	s.phase = model.PhaseDiscovery
-	if err := s.transitionWI(ctx, "clarifying", "discovery_complete"); err != nil {
-		return err
+	rework := in.Rework != nil
+	if rework {
+		if err := s.startRework(ctx); err != nil {
+			return err
+		}
+	} else {
+		if err := s.transitionWI(ctx, "discovery", "triaged"); err != nil {
+			return err
+		}
+		s.phase = model.PhaseDiscovery
+		if err := s.discover(ctx); err != nil { // discovery brief; G0 sign-off from T3 (wil-discovery-signoff)
+			return err
+		}
+		if err := s.transitionWI(ctx, "clarifying", s.discoveryTransitionReason()); err != nil {
+			return err
+		}
 	}
 
 	// ---- Discovery & clarification → spec (G1) → human spec approval.
 	if err := s.specify(ctx); err != nil {
 		return err
 	}
-	if err := s.transitionWI(ctx, "specified", "g1_passed"); err != nil {
-		return err
+	if !rework {
+		if err := s.transitionWI(ctx, "specified", "g1_passed"); err != nil {
+			return err
+		}
 	}
 
 	// ---- Plan (contract-first, consensus T3+) → seal in platform → plan approval.
 	if err := s.planWork(ctx); err != nil {
 		return err
 	}
-	if err := s.transitionWI(ctx, "planned", "plan_approved"); err != nil {
-		return err
+	if !rework { // a rework run plans and executes while the work item stays in_progress
+		if err := s.transitionWI(ctx, "planned", "plan_approved"); err != nil {
+			return err
+		}
+		if err := s.transitionWI(ctx, "in_progress", "execution_started"); err != nil {
+			return err
+		}
 	}
 
 	// ---- Execution: LangGraph feature graph; orchestrator owns leases + completion.
-	if err := s.transitionWI(ctx, "in_progress", "execution_started"); err != nil {
-		return err
-	}
 	s.phase = model.PhaseInProgress
 	s.replanV = workflow.GetVersion(ctx, changeReplan, workflow.DefaultVersion, versionReplan)
-	if err := s.executeWithReplan(ctx); err != nil {
-		return err
+	execute := func() error {
+		s.phase = model.PhaseInProgress
+		if err := s.executeWithReplan(ctx); err != nil {
+			return err
+		}
+		if workflow.GetVersion(ctx, changePublishResult, workflow.DefaultVersion, versionPublishResult) >= versionPublishResult {
+			if workflow.GetVersion(ctx, changePublishBlocking, workflow.DefaultVersion, versionPublishBlocking) >= versionPublishBlocking {
+				if err := s.publishResultRequired(ctx); err != nil {
+					return err
+				}
+			} else {
+				s.publishResult(ctx)
+			}
+			if workflow.GetVersion(ctx, changePullRequest, workflow.DefaultVersion, versionPullRequest) >= versionPullRequest {
+				s.openPullRequest(ctx)
+			}
+		}
+		return nil
 	}
-	if workflow.GetVersion(ctx, changePublishResult, workflow.DefaultVersion, versionPublishResult) >= versionPublishResult {
-		s.publishResult(ctx)
+	if err := execute(); err != nil {
+		return err
 	}
 
-	// ---- Verification → release approval.
-	s.phase = model.PhaseVerifying
-	if err := s.transitionWI(ctx, "verifying", "tasks_completed"); err != nil {
-		return err
-	}
-	if err := s.transitionWI(ctx, "awaiting_approval", "verification_passed"); err != nil {
+	// ---- Verification (QA sign-off GQ, wil-qa-signoff) → release approval.
+	if err := s.verify(ctx, execute); err != nil {
 		return err
 	}
 	if err := s.releaseApproval(ctx); err != nil {
 		return err
+	}
+	if workflow.GetVersion(ctx, changeMergeResult, workflow.DefaultVersion, versionMergeResult) >= versionMergeResult {
+		if err := s.mergeResult(ctx); err != nil {
+			return err
+		}
 	}
 
 	// ---- Releasing: G5/G6 release verification → done.
@@ -224,6 +320,9 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 		}
 	}
 	if ev := domain.EvaluateGates(rel); !ev.Passed {
+		if workflow.GetVersion(ctx, changeReleasePending, workflow.DefaultVersion, versionReleasePending) >= versionReleasePending {
+			return s.releaseNotVerified(ctx, rel, ev)
+		}
 		_ = s.transitionWI(ctx, "rolled_back", "rollback")
 		s.emit(ctx, "work_item.rolled_back", map[string]any{"gates": rel.Results, "summary": ev.FailureSummary()})
 		return stop(model.StatusRolledBack, "release verification failed (%s)", ev.FailureSummary())
@@ -239,7 +338,11 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 	if err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.Consolidate, model.ConsolidateIn{Scope: in.Scope, Mode: "incremental"}).Get(ctx, &cons); err != nil {
 		workflow.GetLogger(ctx).Warn("memory consolidation failed (best effort)", "error", err)
 	}
-	s.emit(ctx, "work_item.done", map[string]any{"tier": string(s.tier), "release_gate_summary_hash": rel.SummaryHash, "plan_hash": s.plan.PlanHash, "consolidation_job": cons.JobID})
+	done := map[string]any{"tier": string(s.tier), "release_gate_summary_hash": rel.SummaryHash, "plan_hash": s.plan.PlanHash, "consolidation_job": cons.JobID}
+	if m := s.mergedSummary(); m != nil {
+		done["merged"] = m
+	}
+	s.emit(ctx, "work_item.done", done)
 	return nil
 }
 
@@ -255,7 +358,8 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 		s.phase = model.PhaseSpecifying
 		var spec model.Spec
 		specID := "SPEC-" + in.WorkItemID
-		if err := workflow.ExecuteActivity(aiCtx(ctx), a.DraftSpec, model.DraftSpecIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Request: s.request(), Answered: s.answered, Tier: s.tier, SpecID: specID, Version: int32(attempt)}).Get(ctx, &spec); err != nil {
+		s.specVer++
+		if err := workflow.ExecuteActivity(aiCtx(ctx), a.DraftSpec, model.DraftSpecIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Request: s.request(), Answered: s.answered, Tier: s.tier, SpecID: specID, Version: s.specVer}).Get(ctx, &spec); err != nil {
 			return err
 		}
 		var replay model.ReplayOut
@@ -294,10 +398,16 @@ func (s *lifecycle) specify(ctx workflow.Context) error {
 			return nil
 		}
 		s.phase = model.PhaseAwaitSpecApproval
-		inbox, err := s.requestApproval(ctx, "spec:"+in.WorkItemID, "SE0", "", map[string]any{
+		pkg := map[string]any{
 			"spec_id": spec.SpecID, "spec_version": spec.Version, "goal": spec.Goal, "acceptance": spec.Acceptance, "non_goals": spec.NonGoals,
+			// the approver sees the whole spec, not only goal + ACs (behaviours, business rules, constraints / NFRs, open questions)
+			"behaviors": spec.Behaviors, "rules": spec.Rules, "constraints": spec.Constraints, "open_questions": spec.OpenQuestions,
 			"replay_score": replay.Score, "g1_summary_hash": g1.SummaryHash, "tier": string(s.tier),
-		})
+		}
+		if len(spec.Requirements) > 0 { // typed BR/FR/NFR requirements (absent in specs drafted before they existed)
+			pkg["requirements"] = spec.Requirements
+		}
+		inbox, err := s.requestApproval(ctx, "spec:"+in.WorkItemID, "SE0", "", pkg)
 		if err != nil {
 			return err
 		}
@@ -366,7 +476,17 @@ func (s *lifecycle) clarify(ctx workflow.Context) error {
 			qs = []model.Question{{QuestionID: fmt.Sprintf("clarify-%d", s.rounds), Blocking: true, Dimension: "ambiguity",
 				Text: fmt.Sprintf("The request is still ambiguous (score %.2f > %.2f for %s). Please add the missing detail.", s.ambiguity, s.threshold, s.tier)}}
 		}
-		qs = capQuestions(qs, domain.MaxQuestionsPerRound)
+		if workflow.GetVersion(ctx, changeQuestionCarryover, workflow.DefaultVersion, versionQuestionCarryover) >= versionQuestionCarryover {
+			var rest []model.Question
+			qs, rest = splitQuestions(qs, domain.MaxQuestionsPerRound)
+			for _, q := range rest {
+				if q.Blocking {
+					s.gapQs = append(s.gapQs, q) // asked next round (the AI re-proposes non-blocking ones if still relevant)
+				}
+			}
+		} else {
+			qs = capQuestions(qs, domain.MaxQuestionsPerRound)
+		}
 		var asked []model.AskedQuestion
 		if err := workflow.ExecuteActivity(platformCtx(ctx), a.AskQuestions, model.AskIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Questions: qs, SLAMinutes: domain.Profile(s.tier).InboxSLAMinutes}).Get(ctx, &asked); err != nil {
 			return err
@@ -394,6 +514,21 @@ func capQuestions(qs []model.Question, n int) []model.Question {
 		}
 	}
 	return out
+}
+
+// splitQuestions is capQuestions that also returns the questions left out (in their original order).
+func splitQuestions(qs []model.Question, n int) (kept, rest []model.Question) {
+	kept = capQuestions(qs, n)
+	in := map[string]bool{}
+	for _, q := range kept {
+		in[q.QuestionID] = true
+	}
+	for _, q := range qs {
+		if !in[q.QuestionID] {
+			rest = append(rest, q)
+		}
+	}
+	return kept, rest
 }
 
 // waitAnswers waits for every question to be answered. On timeout with partial answers it proceeds (the AI rescores);
@@ -455,7 +590,7 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 			continue
 		}
 		var up model.UpsertPlanOut
-		if err := workflow.ExecuteActivity(platformCtx(ctx), a.UpsertPlan, model.UpsertPlanIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: s.tier, SpecID: s.spec.SpecID, SpecVer: s.spec.Version, Plan: plan}).Get(ctx, &up); err != nil {
+		if err := workflow.ExecuteActivity(platformCtx(ctx), a.UpsertPlan, model.UpsertPlanIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: s.tier, SpecID: s.spec.SpecID, SpecVer: s.spec.Version, Plan: plan, PlanRound: s.planRound()}).Get(ctx, &up); err != nil {
 			return err
 		}
 		s.plan, s.planID = plan, up.PlanID
@@ -506,17 +641,24 @@ func (s *lifecycle) awaitReleaseVerified(ctx workflow.Context, rel *domain.GateS
 	deadline := workflow.Now(ctx).Add(s.opt.ReleaseVerifyTimeout)
 	s.emit(ctx, "work_item.awaiting_release", map[string]any{"gates": rel.Results, "timeout": s.opt.ReleaseVerifyTimeout.String()})
 	seen := len(s.releaseVerified)
+	rolled := len(s.releaseRolledBack)
+	pendingV := workflow.GetVersion(ctx, changeReleasePending, workflow.DefaultVersion, versionReleasePending) >= versionReleasePending
 	for !domain.EvaluateGates(*rel).Passed {
 		remaining := deadline.Sub(workflow.Now(ctx))
 		if remaining <= 0 {
 			return nil
 		}
-		ok, err := s.await(ctx, []string{model.SignalReleaseVerified}, remaining, func() bool { return len(s.releaseVerified) > seen })
+		ok, err := s.await(ctx, []string{model.SignalReleaseVerified}, remaining, func() bool {
+			return len(s.releaseVerified) > seen || (pendingV && len(s.releaseRolledBack) > rolled)
+		})
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return nil
+		}
+		if pendingV && len(s.releaseRolledBack) > rolled {
+			return nil // a deployment containing this item was rolled back: releaseNotVerified settles it
 		}
 		p := s.releaseVerified[len(s.releaseVerified)-1]
 		seen = len(s.releaseVerified)
@@ -528,6 +670,26 @@ func (s *lifecycle) awaitReleaseVerified(ctx workflow.Context, rel *domain.GateS
 		s.emit(ctx, "work_item.release_verified", map[string]any{"release_id": p.Str("release_id"), "deployment_id": p.Str("deployment_id"), "environment_id": p.Str("environment_id"), "passed": domain.EvaluateGates(*rel).Passed})
 	}
 	return nil
+}
+
+// releaseNotVerified settles a work item whose release gates did not pass (wil-release-pending): a real rollback of a
+// deployment containing it → rolled_back (rework possible); otherwise nothing was rolled back — the item stays
+// `releasing` (a later verified deployment finalizes it) and a human is paged.
+func (s *lifecycle) releaseNotVerified(ctx workflow.Context, rel domain.GateSummary, ev domain.GateEvaluation) error {
+	if n := len(s.releaseRolledBack); n > 0 {
+		p := s.releaseRolledBack[n-1]
+		note := fmt.Sprintf("release %s deployment %s rolled back: %s", p.Str("release_id"), p.Str("deployment_id"), p.Str("reason"))
+		_ = s.transitionWI(ctx, "rolled_back", "rollback")
+		s.emit(ctx, "work_item.rolled_back", map[string]any{"gates": rel.Results, "summary": ev.FailureSummary(), "release_id": p.Str("release_id"), "deployment_id": p.Str("deployment_id"), "reason": p.Str("reason")})
+		return stop(model.StatusRolledBack, "%s", note)
+	}
+	reason := fmt.Sprintf("release gates not passed (%s): no verified deployment within %s", ev.FailureSummary(), s.opt.ReleaseVerifyTimeout)
+	if !domain.ReleaseNeedsDeployment(s.tier) {
+		reason = fmt.Sprintf("pre-production release gates not passed (%s)", ev.FailureSummary())
+	}
+	s.escalate(ctx, s.in.WorkItemID, reason, map[string]any{"gates": rel.Results, "work_item_status": "releasing"})
+	s.emit(ctx, "work_item.release_pending", map[string]any{"gates": rel.Results, "summary": ev.FailureSummary()})
+	return stop(model.StatusReleasePending, "%s", reason)
 }
 
 func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
@@ -544,7 +706,7 @@ func (s *lifecycle) releaseApproval(ctx workflow.Context) error {
 	}
 	inbox, err := s.requestApproval(ctx, "release:"+s.in.WorkItemID, maxSE, "", map[string]any{
 		"tier": string(s.tier), "side_effect_class": string(maxSE), "plan_hash": s.plan.PlanHash, "tasks": tasks,
-		"two_person_rule": domain.SideEffectRank(maxSE) >= 4,
+		"two_person_rule": domain.SideEffectRank(maxSE) >= 4, "result": s.resultSummary(),
 	})
 	if err != nil {
 		return err
@@ -778,6 +940,7 @@ func (s *lifecycle) compensate(root workflow.Context, status, reason string) {
 // Pending tasks are only marked cancelled in the mirror unless includePending (re-plan: the work item stays open, so
 // the old plan's never-started tasks are cancelled on the platform too).
 func (s *lifecycle) stopExecution(ctx workflow.Context, reason string, includePending bool) {
+	s.cancelOpenDelegations(ctx, reason)
 	if s.threadID != "" {
 		_ = workflow.ExecuteActivity(bestEffortCtx(ctx), a.ResumeGraph, model.ResumeGraphIn{TenantID: s.in.Scope.TenantID, ThreadID: s.threadID, Input: map[string]any{"command": "cancel", "reason": reason}}).Get(ctx, nil)
 	}
@@ -804,6 +967,9 @@ func (s *lifecycle) terminalWorkItemState(status string) (to, reason string) {
 	case "done", "rejected", "cancelled", "rolled_back":
 		return "", "" // already settled by the flow that stopped
 	case "releasing":
+		if status == model.StatusReleasePending {
+			return "", "" // nothing was deployed or rolled back: the item stays releasing (wil-release-pending)
+		}
 		return "rolled_back", "rollback"
 	}
 	if status == model.StatusChangesRequested {
@@ -815,4 +981,35 @@ func (s *lifecycle) terminalWorkItemState(status string) (to, reason string) {
 		return "rejected", "rejected"
 	}
 	return "cancelled", "cancelled"
+}
+
+// ======================================================================== rework
+
+// startRework begins a rework run (model.ReworkInput): the work item is in_progress (release changes requested) or
+// rolled_back (rolled_back → in_progress "rework"); the feedback becomes an answered change request, so the spec is
+// re-drafted with it (clarification may ask more), then re-planned under a new plan round and executed again.
+func (s *lifecycle) startRework(ctx workflow.Context) error {
+	rw := s.in.Rework
+	s.wiStatus = rw.FromStatus
+	if rw.FromStatus == "rolled_back" {
+		if err := s.transitionWI(ctx, "in_progress", "rework"); err != nil {
+			return err
+		}
+	}
+	s.wiStatus = "in_progress"
+	// spec versions of a rework round never collide with earlier runs (spec_replay evidence is keyed by version)
+	s.specVer = int32(rw.Round) * 100
+	s.answered = append(s.answered, model.QA{QuestionID: fmt.Sprintf("rework-%d", rw.Round),
+		Question: fmt.Sprintf("Change request (rework round %d after %s)", rw.Round, rw.FromStatus), Answer: rw.Feedback})
+	s.emit(ctx, "work_item.rework_started", map[string]any{"round": rw.Round, "from_status": rw.FromStatus, "requested_by": rw.RequestedBy, "feedback": rw.Feedback})
+	return nil
+}
+
+// planRound is the platform plan round: rework round × 100 + re-plans of this run (0 = the work item's first plan).
+func (s *lifecycle) planRound() int {
+	r := s.replans
+	if s.in.Rework != nil {
+		r += s.in.Rework.Round * 100
+	}
+	return r
 }

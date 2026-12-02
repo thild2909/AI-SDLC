@@ -72,6 +72,9 @@ func (s *lifecycle) execute(ctx workflow.Context) error {
 			snap = out.Snapshot
 		case model.GraphCompleted:
 			s.resultNodes = append([]model.GraphNode{}, snap.Nodes...)
+			if s.delegV >= versionDelegation {
+				s.resultNodes = append(s.resultNodes, s.delegatedResultNodes()...)
+			}
 			if domain.AllCompleted(s.plan, s.tasks) {
 				s.emit(ctx, "graph.completed", map[string]any{"thread_id": s.threadID})
 				return nil
@@ -242,6 +245,11 @@ func (s *lifecycle) grantLease(ctx workflow.Context, t *domain.TaskState) (map[s
 	if ok, why := domain.CanLease(s.plan, s.tasks, t.ID); !ok {
 		return nil, why, nil
 	}
+	if s.delegV >= versionDelegation {
+		if why := s.delegatedPathConflict(t); why != "" {
+			return nil, why, nil
+		}
+	}
 	if t.Status == domain.TaskLeased && t.FencingToken > 0 {
 		return map[string]any{"task_id": t.PlatformID, "fencing_token": t.FencingToken, "expires_at": t.LeaseExpiresAt}, "", nil
 	}
@@ -263,9 +271,11 @@ func (s *lifecycle) grantLease(ctx workflow.Context, t *domain.TaskState) (map[s
 // taskGates: the gates task t must pass (versioned: read-only roles skip G2/G3 from wil-read-only-task-gates v1 on,
 // and G4/GD as well from v2 on).
 func (s *lifecycle) taskGates(ctx workflow.Context, t *domain.TaskState) []string {
-	v := workflow.GetVersion(ctx, changeReadOnlyTaskGates, workflow.DefaultVersion, versionReadOnlyTaskGatesV2)
+	v := workflow.GetVersion(ctx, changeReadOnlyTaskGates, workflow.DefaultVersion, versionReadOnlyTaskGatesV3)
 	pt, _ := s.plan.Task(t.ID)
 	switch {
+	case v >= versionReadOnlyTaskGatesV3:
+		return domain.RoleTaskGates(s.tier, pt.Role)
 	case v >= versionReadOnlyTaskGatesV2:
 		return domain.ReadOnlyTaskGatesFor(s.tier, pt.Role)
 	case v >= versionReadOnlyTaskGates:
@@ -286,12 +296,40 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 	if t.Status != domain.TaskLeased || t.FencingToken <= 0 {
 		return map[string]any{"verdict": "rejected", "reason": fmt.Sprintf("completion claim for %s without a live lease (status %s)", t.ID, t.Status)}, nil
 	}
+	if s.delegV >= versionDelegation {
+		if open := s.openDelegationsOf(t.PlatformID); len(open) > 0 {
+			// a parent is never verified before its delegated sub-tasks finished (completed / failed / cancelled)
+			s.emit(ctx, "task.verification_deferred", map[string]any{"task_id": t.PlatformID, "open_delegations": open})
+			return map[string]any{"verdict": "rejected", "reason": fmt.Sprintf("task %s has open delegated sub-tasks %v", t.ID, open)}, nil
+		}
+	}
 	t.Status = domain.TaskVerifying
 	var sum domain.GateSummary
 	if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: s.in.Scope, TaskID: t.PlatformID, WorkItemID: s.in.WorkItemID, Tier: s.tier, Gates: s.taskGates(ctx, t)}).Get(ctx, &sum); err != nil {
 		return nil, err
 	}
 	ev := domain.EvaluateGates(sum)
+	if ev.Passed {
+		changes, err := s.designReview(ctx, t, sum, n.EvidenceIDs)
+		if err != nil {
+			return nil, err
+		}
+		if changes != "" {
+			// design changes requested: a revised design (new harness session, new lease) — not a repair attempt
+			t.LastFailure = changes
+			if err := s.transitionTask(ctx, t, domain.TaskNeedsFix, "design_changes_requested", ""); err != nil {
+				return nil, err
+			}
+			t.Status, t.FencingToken, t.LeaseExpiresAt = domain.TaskNeedsFix, 0, ""
+			s.emit(ctx, "task.needs_fix", map[string]any{"task_id": t.PlatformID, "attempt": t.Attempt, "max_attempts": t.MaxAttempts, "failure": changes})
+			return map[string]any{"verdict": "needs_fix", "attempt": t.Attempt, "guidance": changes, "failures": []string{changes}}, nil
+		}
+		// team supervisor (wil-team-supervisor): members its review marks needs_fix go back to THEIR repair loop
+		reopen, err := s.teamReview(ctx, t, n)
+		if err != nil || reopen != nil {
+			return reopen, err
+		}
+	}
 	if ev.Passed {
 		if err := s.transitionTask(ctx, t, domain.TaskCompleted, "gates_passed", sum.SummaryHash); err != nil {
 			return nil, err

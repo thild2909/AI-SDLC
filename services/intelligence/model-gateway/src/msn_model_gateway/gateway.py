@@ -41,6 +41,8 @@ from .metering import (
 )
 from .metrics import GatewayMetrics
 from .overrides import ActiveOverride, effective_config, effective_policy
+from .modelstats import InMemoryQualityStore, InMemoryTaskOutcomes, QualityStore, TaskOutcomes
+from .promptlog import CaptureInput, PromptLogger
 from .persistence import InMemoryOverrideStore, InMemoryUsageLedger, OverrideStore, UsageLedger, UsageRow, UsageStatus
 from .ratelimit import RateLimiter
 from .redaction import Redactor, RedactionReport, redact_text
@@ -105,6 +107,9 @@ class RequestCtx:
     est_tokens: int = 0
     recorded: bool = False
     router: Any = None
+    #: prompt log (opt-in, promptlog.py): redacted request fields + completion text, set once the call is routed
+    log_request: dict[str, Any] | None = None
+    log_completion: str | None = None
 
     @property
     def allowed(self) -> dict[str, Candidate]:
@@ -139,8 +144,13 @@ class Gateway:
     def __init__(self, cfg: GatewayConfig, *, usage: UsageStore, events: EventSink, redactor: Redactor,
                  metrics: GatewayMetrics | None = None, clock: Callable[[], float] = time.time,
                  environ: dict[str, str] | None = None, ledger: UsageLedger | None = None,
-                 overrides: OverrideStore | None = None, credentials: CredentialService | None = None) -> None:
+                 overrides: OverrideStore | None = None, credentials: CredentialService | None = None,
+                 prompt_log: PromptLogger | None = None) -> None:
         self.cfg = cfg
+        self.prompt_log = prompt_log
+        #: model comparison inputs (admin `/admin/models/*`); app.py swaps in the Postgres twins
+        self.quality: QualityStore = InMemoryQualityStore()
+        self.task_outcomes: TaskOutcomes = InMemoryTaskOutcomes()
         self.usage = usage
         self.events = events if isinstance(events, CompositeEventSink) else CompositeEventSink([events])
         self.redactor = redactor
@@ -471,6 +481,12 @@ class Gateway:
             await self.ledger.record(row)
         except Exception as e:  # noqa: BLE001 - never fail a call because of the ledger
             log.error("usage ledger record failed", error=str(e)[:200])
+        if ctx is not None and ctx.log_request is not None and self.prompt_log is not None:
+            await self.prompt_log.capture(CaptureInput(
+                tenant_id=tenant, policy=ctx.policy, request_id=row.request_id, endpoint=row.endpoint,
+                requested_model=row.requested_model, status=status, request=ctx.log_request, completion=ctx.log_completion,
+                deployment=row.deployment, attribution={**attrib, **({"task_id": ctx.task_id} if ctx.task_id else {})},
+                stream=stream, request_redactions=ctx.redaction.total))
 
     async def _record_failure(self, endpoint: Endpoint, principal: Principal, body: dict[str, Any],
                               ctx: RequestCtx | None, e: GatewayError) -> None:
@@ -551,6 +567,7 @@ class Gateway:
         body = await self._redact(ctx, body, ("messages",))
         stream = body.get("stream") is True
         self._reject_stream_if_redacting(ctx, stream)
+        ctx.log_request = {"messages": body["messages"]}
         client_wants_usage = bool((body.get("stream_options") or {}).get("include_usage"))
         params = {k: v for k, v in body.items() if k in CHAT_PARAMS}
         if stream:
@@ -566,6 +583,7 @@ class Gateway:
                 for m, t in zip(msgs, texts, strict=True):
                     if m.get("content"):
                         m["content"] = t
+            ctx.log_completion = "\n".join(t for t in texts if t)
             await self.meter(ctx, Usage.from_openai(resp.usage), stream=False)
             return Result(self._headers(ctx), body=out)
         texts: list[str] = []
@@ -585,6 +603,7 @@ class Gateway:
         body = await self._redact(ctx, body, ("messages", "system"))
         stream = body.get("stream") is True
         self._reject_stream_if_redacting(ctx, stream)
+        ctx.log_request = {"messages": body["messages"], "system": body.get("system")}
         params = {k: v for k, v in body.items() if k in MESSAGES_PARAMS}
         md = body.get("metadata")
         if isinstance(md, dict) and isinstance(md.get("user_id"), str):
@@ -600,6 +619,7 @@ class Gateway:
             if ctx.policy.redact_response:
                 for b, t in zip(blocks, texts, strict=True):
                     b["text"] = t
+            ctx.log_completion = "\n".join(t for t in texts if t)
             await self.meter(ctx, Usage.from_anthropic(out.get("usage")), stream=False)
             return Result(self._headers(ctx), body=out)
         texts: list[str] = []
@@ -676,6 +696,7 @@ class Gateway:
                 self._release(ctx)
                 if texts:  # count only: redact_response tenants never reach a stream (_reject_stream_if_redacting)
                     self._response_scan(ctx, ["".join(texts)])
+                ctx.log_completion = "".join(texts) if texts is not None else None
                 await self.meter(ctx, usage, stream=True, outcome=outcome)
 
         return Result(headers, stream=body())

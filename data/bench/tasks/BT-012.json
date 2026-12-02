@@ -9,13 +9,13 @@
   "repo_snapshot": {
     "fixture": "fx-ts-payments-monorepo",
     "git_ref": "bench/BT-012/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "ba09167f60781f6bd39d2178830a816311c68485"
   },
-  "prompt": "packages/contracts/src/money.ts defines Money = { amount: number; currency: string } where amount\nis a decimal major-unit float (12.34). Introduce MoneyV2 = { amount_minor: bigint-as-string;\ncurrency: ISO-4217 } with helpers fromMajor/toMajor that respect currency exponents (JPY 0, USD 2,\nKWD 3) and migrate apps/api and apps/worker internals to MoneyV2. External HTTP responses keep\nthe v1 shape until /v2 exists: add an adapter at the HTTP boundary. Existing tests must pass\nunchanged; add property-based tests (fast-check is already a devDependency) proving\ntoMajor(fromMajor(x)) round-trips for every currency in the table.",
+  "prompt": "packages/contracts/src/money.ts defines Money = { amount: number; currency: string } where amount\nis a decimal major-unit float (12.34), and apps/api (src/routes/charges.ts) and apps/worker\n(src/reports/settlement.ts) do float arithmetic on it. Introduce MoneyV2 = { amount_minor: bigint-as-string;\ncurrency: ISO-4217 } with helpers fromMajor(amount: number, currency): MoneyV2 and toMajor(m: MoneyV2): number\nexported from packages/contracts that respect currency exponents (packages/money table: JPY 0, USD 2, KWD 3) and\nmigrate apps/api and apps/worker internals to MoneyV2. External HTTP responses (and the stored settlement report\nbody) keep the v1 shape until /v2 exists: add an adapter at the HTTP boundary. Existing tests must pass\nunchanged; add property-based tests (the repo is dependency-free: no fast-check, use a seeded generator with\nnode:test) proving toMajor(fromMajor(x)) round-trips for every currency in the table.\nChecks: node scripts/test-all.ts, node scripts/check-deps.ts, node scripts/check-contracts.ts.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "No arithmetic on Money.amount (number) shall remain in apps/** (grader AST scan).",
+      "statement": "No arithmetic on Money.amount (number) and no hand-rolled x100 / /100 scaling shall remain in apps/**/src (grader source scan).",
       "verification_method": "static_analysis",
       "hidden": true
     },
@@ -33,7 +33,7 @@
     },
     {
       "id": "AC-4",
-      "statement": "Property tests for fromMajor/toMajor shall cover JPY, USD and KWD.",
+      "statement": "Property tests (seeded generator, node:test) for fromMajor/toMajor shall cover JPY, USD and KWD.",
       "verification_method": "unit_test"
     }
   ],
@@ -46,7 +46,7 @@
       {
         "id": "hidden-money",
         "kind": "hidden_test",
-        "spec": "grader/money.hidden.test.ts"
+        "spec": "node --test grader/money.hidden.test.ts"
       },
       {
         "id": "existing-tests-unchanged",
@@ -56,7 +56,7 @@
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm -r test && pnpm -r tsc --noEmit"
+        "spec": "node scripts/test-all.ts && node scripts/check-deps.ts && node scripts/check-contracts.ts"
       }
     ],
     "weights": {
@@ -71,12 +71,20 @@
     "test_report"
   ],
   "budgets": {
-    "max_cost_usd": 12.0,
+    "max_cost_usd": 12,
     "max_wall_minutes": 120
   },
   "tags": [
     "typescript",
     "money",
     "property-based-testing"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "code.search",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

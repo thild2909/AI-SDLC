@@ -25,6 +25,7 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
   }
   const r = res.data;
   const envs = await settle(client.deployments.environments.list.query({ projectId: r.projectId }));
+  const baselines = await settle(client.versions.baselines.query({ releaseId: r.releaseId }));
   const actions = releaseActions(r, session?.roles ?? []);
   const targets = envs.ok ? submitTargets(envs.data.items, r.releaseId) : [];
   const current = r.deployments.find((d) => d.deploymentId === r.currentDeploymentId) ?? null;
@@ -149,6 +150,13 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
                     <p><Badge value={a.decision ?? 'pending'} tone={a.decision === 'pending' ? 'warn' : undefined} /> <span className="font-medium">{a.environmentName}</span> · {approvalProgress(a)}</p>
                     <p className="muted text-xs">requested by {a.requestedBy ?? '-'} · <Time iso={a.requestedAt} />{a.decision === 'pending' ? <> · expires <Time iso={a.expiresAt} /></> : null}{a.inboxItemId ? <> · <Link href="/inbox?kind=approval">Inbox</Link></> : null}</p>
                     {a.decisions.length ? <ul className="mt-1 ml-4 list-disc">{a.decisions.map((d, i) => <li key={i}><span className="font-medium">{d.approver}</span> {d.decision} <Time iso={d.decidedAt} />: “{d.rationale}”</li>)}</ul> : null}
+                    {a.cost?.requiresApproval ? (
+                      <div className="mt-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs dark:border-amber-700 dark:bg-amber-950" role="note" aria-label="Cost approval">
+                        <p className="font-medium">Cost approval required</p>
+                        <ul className="ml-4 list-disc">{a.cost.reasons.map((x, i) => <li key={i}>{x}</li>)}</ul>
+                        {a.cost.notes.length ? <p className="muted">{a.cost.notes.join(' · ')}</p> : null}
+                      </div>
+                    ) : a.cost ? <p className="muted text-xs">{a.cost.summary}</p> : null}
                     {a.riskSummary ? <details className="mt-1"><summary className="cursor-pointer text-xs">Risk summary</summary><DataBlock value={a.riskSummary} /></details> : null}
                   </li>
                 ))}
@@ -168,6 +176,30 @@ export default async function ReleasePage({ params, searchParams }: { params: Pr
                 ))}
               </ul>
             )}
+          </Section>
+
+          <Section title="Baseline" id="baseline">
+            {!baselines.ok ? <p className="muted text-sm">Baseline unavailable ({baselines.error.message}).</p>
+              : baselines.data.items.length === 0 ? <Empty>No baseline yet. It is captured when the release is released.</Empty> : (
+                <ul className="space-y-4 text-sm">
+                  {baselines.data.items.map((b) => (
+                    <li key={b.baselineId}>
+                      <p><Badge value={b.intact ? 'passed' : 'failed'} label={b.intact ? 'intact' : 'hash mismatch'} /> revision {b.releaseRevision} <span className="muted text-xs"><Time iso={b.capturedAt} /> by {b.capturedBy}</span></p>
+                      <p className="muted text-xs">snapshot <Mono>{b.snapshotHash.slice(0, 16)}…</Mono></p>
+                      <ul className="mt-1 ml-4 list-disc text-xs">
+                        {b.snapshot.workItems.map((w) => (
+                          <li key={w.workItemId}>
+                            <span className="mono">{w.workItemId}</span>: spec {w.spec ? <>{w.spec.specId} v{w.spec.version} ({w.spec.status})</> : <span className="muted">none</span>}
+                            {w.designs.length ? <> · {w.designs.map((d) => `${d.schema} v${d.version}`).join(', ')}</> : null}
+                          </li>
+                        ))}
+                        {b.snapshot.architecture.map((a) => <li key={a.documentId}>architecture {a.title} v{a.version}</li>)}
+                      </ul>
+                      {b.snapshot.gaps.length ? <details className="mt-1"><summary className="cursor-pointer text-xs">Gaps ({b.snapshot.gaps.length})</summary><ul className="ml-4 list-disc text-xs">{b.snapshot.gaps.map((g, i) => <li key={i}>{g}</li>)}</ul></details> : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
           </Section>
         </div>
       </div>

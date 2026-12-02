@@ -27,6 +27,7 @@ import type { SpecService } from '../work/specs.service.js';
 import type { DeploymentService } from '../deployments/deployments.service.js';
 import { releaseServiceHandlers } from '../deployments/grpc.js';
 import type { ReviewReadiness } from '../reviews/readiness.js';
+import { mergeSkipped, type ResultPullRequests } from '../reviews/result-pr.js';
 import {
   OK_ERROR, autonomyFromProto, decidedByToProto, errorToProto, jsonToStruct, proofToProto, riskTierFromProto, roleFromProto, sideEffectFromProto, structToJson,
   type ProtoStruct,
@@ -43,23 +44,54 @@ export interface GrpcDeps {
   usage?: Pick<UsageAccrual, 'append'>;
   /** Rendezvous with the async change review (reviews/readiness.ts) before task gates are evaluated. */
   reviewReadiness?: Pick<ReviewReadiness, 'awaitTask'>;
+  /** SDLC stage 5: the work item result pull request (reviews/result-pr.ts) behind WorkService.OpenResultPullRequest. */
+  resultPullRequests?: Pick<ResultPullRequests, 'open'> & Partial<Pick<ResultPullRequests, 'refresh' | 'merge'>>;
   /** Max wait for an in-flight review analysis in EvaluateGates (default 25 s; the orchestrator's activity timeout is 30 s). */
   reviewWaitMs?: number;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
 }
 /** Task gates fed by the change review's evidence (G2 secret_scan / static analysis, G4, GD). */
 const REVIEW_FED_GATES: ReadonlySet<string> = new Set(['G2', 'G4', 'GD']);
-type Scope = { tenantId?: string; projectId?: string; principal?: string; role?: string };
+export type Scope = { tenantId?: string; projectId?: string; principal?: string; role?: string };
 type Req = Record<string, unknown>;
 const ACTOR_KINDS: readonly ActorKind[] = ['orchestrator', 'harness', 'agent', 'human', 'system'];
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const HARNESS_EVIDENCE_KINDS = new Set(['sandbox_attestation', 'check_result', 'entropy_report', 'harness_completion', 'workspace_diff']);
+/**
+ * `{kind:'discovery_brief', work_item_id, tier, round, ready, phase, gaps[], required_topics[], brief_topics[]}` from the
+ * Go orchestrator (wil-g0-evaluation) → G0 input evidence (subject + verification binding = the work item). params hold
+ * only the tier, so every sign-off round's brief is a new version of the same lineage (the latest one speaks); the open
+ * gaps become `DISCOVERY_GAP` limitations and the topic coverage the evidence coverage. A brief with open gaps (or one the
+ * AI did not mark ready) is `blocked` — never a pass (docs/00 §4 inv. 3).
+ */
+export function discoveryBriefEvidence(raw: Record<string, unknown>, scope: Scope, principal: string): { input: EvidenceInputLike; bind: Array<{ kind: string; id: string; role: 'verification' }> } {
+  const wi = str(raw.work_item_id);
+  if (!wi) throw new PlatformError('BAD_INPUT', 'discovery_brief evidence requires work_item_id');
+  const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x)).filter((x) => x.trim() !== '') : []);
+  const gaps = list(raw.gaps); const required = list(raw.required_topics);
+  const ready = raw.ready === true && gaps.length === 0;
+  const gapTopics = new Set(gaps.map((g) => g.split(':')[0]!.trim()));
+  const covered = required.filter((t) => !gapTopics.has(t)).length;
+  const round = Number(raw.round ?? 0);
+  return {
+    input: {
+      tenantId: str(scope.tenantId), projectId: str(scope.projectId) || 'unknown', subject: { kind: 'work_item', id: wi }, operation: 'discovery_brief', method: 'discovery_brief',
+      params: { tier: str(raw.tier) }, result: ready ? 'passed' : 'blocked', confidence: 'derived', authority: 'outside_service', producer: { principal },
+      ...(required.length ? { coverage: { status: ready ? 'complete' as const : 'partial' as const, examined: covered, total: required.length } } : {}),
+      limitations: gaps.map((g) => ({ code: 'DISCOVERY_GAP', message: g })),
+      links: [`work_item:${wi}`, `round:${Number.isFinite(round) ? round : 0}`, ...(str(raw.phase) ? [`phase:${str(raw.phase)}`] : [])],
+      summary: `discovery brief round ${round}: ${ready ? 'ready' : `${gaps.length} open gap(s)`}; topics ${list(raw.brief_topics).join(', ') || '-'}`,
+    },
+    bind: [{ kind: TargetKind.WORK_ITEM, id: wi, role: 'verification' }],
+  };
+}
+
 const isHarnessEvidence = (raw: Record<string, unknown>) => raw.produced_by === 'harness' && HARNESS_EVIDENCE_KINDS.has(str(raw.kind));
 /** Check methods (P3) whose task-level run (no `:<AC>` suffix) is bound as proof to every AC of the task. */
 const TASK_WIDE_AC_PROOF_METHODS: ReadonlySet<string> = new Set(['integration_test', 'api_test', 'e2e']);
 /** Diagnosis keys only the harness sets on its escalations (controller.escalate): marks them `origin: 'harness'`. */
 const HARNESS_DIAGNOSIS_KEYS = ['agent_run_id', 'session_id'] as const;
-const ESCALATION_LABELS: Record<string, string> = { retry: 'Retry', cancel: 'Cancel', replan: 'Re-plan' };
+const ESCALATION_LABELS: Record<string, string> = { retry: 'Retry', cancel: 'Cancel', replan: 'Re-plan', rework: 'Rework' };
 const camel = (s: string) => s.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
 
 function tenantOf(t: unknown): string {
@@ -78,10 +110,16 @@ function camelize(o: Record<string, unknown>): Record<string, unknown> {
   return out;
 }
 
+export type UnaryWrap = <T>(method: string, fn: (req: Req) => Promise<T>) => grpc.handleUnaryCall<Req, T>;
+
 export class PlatformGrpcServer {
   private server?: grpc.Server;
   private port = 0;
+  private readonly extra: Array<{ path: string; make: (wrap: UnaryWrap) => Record<string, unknown> }> = [];
   constructor(private readonly d: GrpcDeps, private readonly protoDir: string) {}
+
+  /** Modules add their own services before start (project-runs: msn.platform.v1.ProjectRunService). Same auth + metrics. */
+  register(path: string, make: (wrap: UnaryWrap) => Record<string, unknown>): void { this.extra.push({ path, make }); }
 
   get boundPort() { return this.port; }
 
@@ -165,6 +203,10 @@ export class PlatformGrpcServer {
           const ready = await this.d.reviewReadiness.awaitTask(tenantOf(scope.tenantId), str(r.taskId), this.d.reviewWaitMs ?? 25_000);
           if (!ready) this.d.logger?.warn('review analysis still running after the wait; evaluating gates without it', { taskId: str(r.taskId) });
         }
+        // GQ of a work item reads the result PR's human approvals + CI (stage 5/7): refresh them from GitHub first
+        if (!str(r.taskId) && str(r.workItemId) && (!gates.length || gates.includes('GQ')) && d.resultPullRequests?.refresh) {
+          await d.resultPullRequests.refresh(tenantOf(scope.tenantId), str(r.workItemId));
+        }
         const checkResults = checks.length ? await d.evidence.checkStatuses(tenantOf(scope.tenantId), str(r.taskId), checks) : [];
         if (!gates.length && checks.length) {
           return { gates: checkResults.map((c) => ({ gate: c.gate, status: c.status, proofLevel: 0, evidenceIds: c.evidenceIds, reasons: c.reasons })), allPassed: checkResults.every((c) => c.status === 'passed'), summaryHash: '' };
@@ -235,6 +277,28 @@ export class PlatformGrpcServer {
           if (isPlatformError(e) && e.reason === 'LEASE_HELD') return { granted: false, fencingToken: 0, expiresAt: '' };
           throw e;
         }
+      }),
+      OpenResultPullRequest: this.wrap('WorkService', 'OpenResultPullRequest', async (r) => {
+        const scope = (r.scope ?? {}) as Scope;
+        const tenantId = tenantOf(scope.tenantId);
+        const workItemId = str(r.workItemId);
+        if (!workItemId) throw new PlatformError('BAD_INPUT', 'work_item_id is required');
+        const input = { workItemId, remote: str(r.remote), branch: str(r.branch), ...(str(r.baseBranch) ? { baseBranch: str(r.baseBranch) } : {}),
+          ...(str(r.headCommit) ? { headCommit: str(r.headCommit) } : {}), ...(str(r.title) ? { title: str(r.title) } : {}), ...(str(r.body) ? { body: str(r.body) } : {}) };
+        if (!d.resultPullRequests) return { opened: false, number: 0, url: '', state: '', repo: '', created: false, skippedReason: 'result pull requests not wired on this platform' };
+        return d.resultPullRequests.open(tenantId, input);
+      }),
+      MergeResultPullRequest: this.wrap('WorkService', 'MergeResultPullRequest', async (r) => {
+        const scope = (r.scope ?? {}) as Scope;
+        const tenantId = tenantOf(scope.tenantId);
+        const workItemId = str(r.workItemId);
+        if (!workItemId) throw new PlatformError('BAD_INPUT', 'work_item_id is required');
+        const tier = riskTierFromProto(r.tier);
+        const number = Number(r.number ?? 0);
+        const input = { workItemId, ...(str(r.repo) ? { repo: str(r.repo) } : {}), ...(number > 0 ? { number } : {}), ...(str(r.headCommit) ? { headCommit: str(r.headCommit) } : {}),
+          ...(str(r.mergeMethod) ? { mergeMethod: str(r.mergeMethod) } : {}), ...(tier ? { tier } : {}) };
+        if (!d.resultPullRequests?.merge) return mergeSkipped('result pull requests not wired on this platform', { ...(input.repo ? { repo: input.repo } : {}), ...(number > 0 ? { number } : {}) });
+        return d.resultPullRequests.merge(tenantId, input);
       }),
       ValidateFencing: this.wrap('WorkService', 'ValidateFencing', async (r) => {
         try { await d.workflows.validateFencing(tenantOf(r.tenantId), str(r.taskId), Number(r.fencingToken ?? 0)); return { valid: true }; } catch (e) {
@@ -468,6 +532,7 @@ export class PlatformGrpcServer {
         bind: [{ kind: TargetKind.WORK_ITEM, id: wi, role: 'verification' }],
       };
     }
+    if (raw.kind === 'discovery_brief') return discoveryBriefEvidence(raw, scope, principal);
     const x = camelize(raw);
     const bindings = Array.isArray(x.bindings) ? (x.bindings as Array<Record<string, unknown>>).map((b) => camelize(b)).map((b) => ({ kind: str(b.targetKind), id: str(b.targetId), role: (str(b.role) || 'proof') as 'proof' })) : [];
     delete x.bindings; delete x.kind; delete x.idempotencyKey;
@@ -488,6 +553,10 @@ export class PlatformGrpcServer {
     if (this.d.deployments) {
       const rel = releaseServiceHandlers(this.d.deployments, (m, fn) => this.wrap('ReleaseService', m, fn), (fn) => this.inband(fn));
       server.addService(serviceCtor(protos, 'msn.platform.v1.ReleaseService').service, rel as unknown as grpc.UntypedServiceImplementation);
+    }
+    for (const x of this.extra) {
+      const svc = x.path.split('.').pop() ?? x.path;
+      server.addService(serviceCtor(protos, x.path).service, x.make((m, fn) => this.wrap(svc, m, (req) => fn(req))) as unknown as grpc.UntypedServiceImplementation);
     }
     this.port = await new Promise<number>((resolve, reject) => server.bindAsync(`${host}:${port}`, grpc.ServerCredentials.createInsecure(), (e, p) => (e ? reject(e) : resolve(p))));
     this.server = server;

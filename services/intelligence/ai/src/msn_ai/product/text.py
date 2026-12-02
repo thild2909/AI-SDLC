@@ -27,8 +27,26 @@ CONSTRAINT_WORDS = re.compile(r"\b\d+(\.\d+)?\s?(ms|s|sec|seconds|minutes|%|mb|g
 RULE_WORDS = re.compile(r"\b(must|must not|never|only|always|shall not|cannot|may not|at most|at least)\b", re.IGNORECASE)
 NON_GOAL = re.compile(r"^\s*(?:[-*•]\s*)?(?:non[- ]goals?|out of scope|not in scope)\s*[:\-]\s*(?P<x>.+)$", re.IGNORECASE)
 API_WORDS = re.compile(r"\b(api|endpoint|http|request|response|status code|rest|grpc|graphql|4\d\d|5\d\d)\b", re.IGNORECASE)
-UI_WORDS = re.compile(r"\b(page|screen|button|click|form|ui|modal|dialog|view|browser)\b", re.IGNORECASE)
+UI_WORDS = re.compile(r"\b(page|screen|button|click|form|ui|modal|dialog|view|browser|màn hình|giao diện|nút|biểu mẫu|trang)\b", re.IGNORECASE)
 DATA_WORDS = re.compile(r"\b(database|db|table|persist\w*|store[sd]?|saved?|queue|cache|migration)\b", re.IGNORECASE)
+#: LLM / RAG / agent / AI-workflow work (ai_engineer). "model" only with an AI qualifier ("data model" is the database's).
+AI_WORDS = re.compile(r"\b(llms?|rag|embeddings?|prompts?|vector(?:\s+(?:store|db|database|search|index))?|"
+                      r"(?:ai|llm|chat|autonomous)\s+agents?|agentic|chat\s?bots?|gpt\w*|openai|anthropic|claude|"
+                      r"(?:ai|ml|language|llm|embedding|foundation|generative)\s+models?|fine[- ]tun\w*|"
+                      r"semantic\s+search|retrieval[- ]augmented|summari[sz]e[sd]?\s+with\s+ai|generative\s+ai|genai)\b",
+                      re.IGNORECASE)
+#: third-party integrations (integration role)
+INTEGRATION_WORDS = re.compile(r"\b(webhooks?|oauth2?|openid(?:\s+connect)?|sso|payment\s+gateways?|stripe|paypal|"
+                               r"braintree|adyen|third[- ]party|external\s+(?:apis?|services?|systems?|providers?)|"
+                               r"sdks?|sync(?:s|ing|hroni[sz]\w*)?|twilio|sendgrid|salesforce|hubspot|slack|zapier|"
+                               r"connectors?)\b", re.IGNORECASE)
+#: privacy / personal data / access control / audit (compliance review)
+COMPLIANCE_WORDS = re.compile(r"\b(personal\s+(?:data|information)|pii|gdpr|ccpa|hipaa|consent|retention|permissions?|"
+                              r"audit\w*|privacy|data\s+subjects?|right\s+to\s+(?:be\s+forgotten|erasure)|"
+                              r"anonymi[sz]\w*|pseudonymi[sz]\w*|rbac|access\s+control|role[- ]based)\b", re.IGNORECASE)
+#: measurable non-functional targets (performance scenarios in the test plan)
+PERF_WORDS = re.compile(r"\b(latency|throughput|p9\d|response\s+time|load|concurrent\s+users|rps|req/s|"
+                        r"\d+(?:\.\d+)?\s?(?:ms|s|seconds|rps))\b", re.IGNORECASE)
 
 _STOP = frozenset(["a", "an", "the", "and", "or", "of", "to", "in", "on", "for", "with", "by", "at", "from", "as", "is", "are", "be", "been", "being", "it", "this", "that", "these", "those", "then", "than", "when", "while", "if", "where", "shall", "should", "must", "will", "can", "may", "system", "user", "users", "given", "into", "onto", "via", "not", "no"])
 

@@ -1,0 +1,28 @@
+{{- /* RuntimeClasses for sandbox pods (ADR-005): kata, kata-fc (microVM) and gvisor (container isolation). Handlers are
+       installed on the sandbox node group (label msn.ai/sandbox-runtime=kata, taint msn.ai/sandbox=true:NoSchedule,
+       deploy/terraform/modules/eks); `scheduling` pins every pod using a class to those nodes and tolerates the taint. */ -}}
+{{- $rc := .Values.runtimeClasses }}
+{{- if $rc.create }}
+{{- range $rc.classes }}
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "msn.commonLabels" $ | nindent 4 }}
+handler: {{ .handler }}
+{{- with .overhead }}
+overhead:
+  podFixed:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+scheduling:
+  nodeSelector:
+    {{- toYaml (.nodeSelector | default $rc.scheduling.nodeSelector) | nindent 4 }}
+  {{- with (.tolerations | default $rc.scheduling.tolerations) }}
+  tolerations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- end }}

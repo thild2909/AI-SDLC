@@ -1,0 +1,249 @@
+# Release: build + push all 8 service images plus the browser-qa sandbox image, sign them with cosign (keyless,
+# GitHub OIDC), generate an SPDX SBOM per
+# image (Syft via anchore/sbom-action, also attached as a signed cosign attestation), then open a GitOps PR that bumps
+# image tags/digests in deploy/helm/msn-control/values.yaml and deploy/helm/msn-exec/values.yaml.
+#
+# Registry: GHCR by default (ghcr.io/<owner>/msn-<service>). For Amazon ECR set repository variables
+#   REGISTRY            = <account>.dkr.ecr.<region>.amazonaws.com
+#   IMAGE_NAMESPACE     = <account>.dkr.ecr.<region>.amazonaws.com/<optional-prefix>   (images: <ns>/msn-<service>)
+#   AWS_REGION          = <region>
+#   AWS_RELEASE_ROLE_ARN = arn:aws:iam::<account>:role/<github-oidc-release-role>
+# Optional secret GITOPS_TOKEN (fine-grained PAT / GitHub App token with contents+pull-requests write) so the bump PR
+# triggers CI; with the default GITHUB_TOKEN, workflows do not run on the created PR. Also enable
+# "Allow GitHub Actions to create and approve pull requests" in the repository settings.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. v1.2.3); images are tagged without the leading v'
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      namespace: ${{ steps.meta.outputs.namespace }}
+      registry: ${{ steps.meta.outputs.registry }}
+      ecr: ${{ steps.meta.outputs.ecr }}
+    steps:
+      - name: Resolve version and registry
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          OWNER: ${{ github.repository_owner }}
+          VAR_REGISTRY: ${{ vars.REGISTRY }}
+          VAR_NAMESPACE: ${{ vars.IMAGE_NAMESPACE }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then raw="$INPUT_VERSION"; else raw="$REF_NAME"; fi
+          if ! [[ "$raw" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::version must look like v1.2.3 (got '$raw')"; exit 1
+          fi
+          version="${raw#v}"
+          registry="${VAR_REGISTRY:-ghcr.io}"
+          if [ -n "$VAR_NAMESPACE" ]; then namespace="$VAR_NAMESPACE"; else namespace="ghcr.io/${OWNER}"; fi
+          namespace="$(tr '[:upper:]' '[:lower:]' <<<"$namespace")"
+          ecr=false; case "$registry" in *.dkr.ecr.*.amazonaws.com) ecr=true;; esac
+          {
+            echo "version=$version"
+            echo "namespace=$namespace"
+            echo "registry=$registry"
+            echo "ecr=$ecr"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing $version to $namespace/msn-<service> (registry $registry, ecr=$ecr)" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish ${{ matrix.service }}
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # GHCR push
+      id-token: write # cosign keyless signing + AWS OIDC
+    strategy:
+      fail-fast: true
+      matrix:
+        service: [platform, tool-gateway, console, orchestrator, harness-runner, guard, ai, model-gateway, browser-qa]
+    env:
+      SERVICE: ${{ matrix.service }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      IMAGE: ${{ needs.prepare.outputs.namespace }}/msn-${{ matrix.service }}
+      REGISTRY: ${{ needs.prepare.outputs.registry }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Service images build from the repo root; the browser-qa sandbox image builds from its own directory.
+      - name: Resolve build inputs
+        id: inputs
+        run: |
+          case "$SERVICE" in
+            browser-qa)
+              echo "context=services/execution-plane/harness-runner/sandbox-images/browser-qa" >> "$GITHUB_OUTPUT"
+              echo "file=services/execution-plane/harness-runner/sandbox-images/browser-qa/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "context=." >> "$GITHUB_OUTPUT"
+              echo "file=deploy/docker/$SERVICE.Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Log in to GHCR
+        if: needs.prepare.outputs.ecr != 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ needs.prepare.outputs.registry }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Configure AWS credentials (OIDC)
+        if: needs.prepare.outputs.ecr == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Log in to Amazon ECR
+        if: needs.prepare.outputs.ecr == 'true'
+        uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=${{ needs.prepare.outputs.version }}
+            type=sha,format=long
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ steps.inputs.outputs.context }}
+          file: ${{ steps.inputs.outputs.file }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ needs.prepare.outputs.version }}
+            REVISION=${{ github.sha }}
+            SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
+          provenance: mode=max
+          cache-from: type=gha,scope=img-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=img-${{ matrix.service }}
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign image (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
+      - name: Generate SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          output-file: sbom-${{ matrix.service }}.spdx.json
+          artifact-name: sbom-${{ matrix.service }}.spdx.json
+      - name: Attest SBOM (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign attest --yes --type spdxjson --predicate "sbom-${SERVICE}.spdx.json" "${IMAGE}@${DIGEST}"
+
+      - name: Record digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p digests
+          printf '%s' "$DIGEST" > "digests/$SERVICE"
+          echo "| msn-$SERVICE | \`$IMAGE:$VERSION\` | \`$DIGEST\` |" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.service }}
+          path: digests/
+          retention-days: 7
+          if-no-files-found: error
+
+  gitops-bump:
+    name: GitOps bump PR
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      NAMESPACE: ${{ needs.prepare.outputs.namespace }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/digests
+      - name: Update Helm values (yq, preinstalled on ubuntu runners)
+        env:
+          DIGEST_DIR: ${{ runner.temp }}/digests
+        run: |
+          set -euo pipefail
+          yq --version
+          # chart values file | image (msn-<image>) | yq path of the {tag, digest} block (fixed list, not user input)
+          mapping='
+          deploy/helm/msn-control/values.yaml platform .platform.image
+          deploy/helm/msn-control/values.yaml tool-gateway .toolGateway.image
+          deploy/helm/msn-control/values.yaml orchestrator .orchestrator.image
+          deploy/helm/msn-control/values.yaml console .console.image
+          deploy/helm/msn-control/values.yaml ai .ai.image
+          deploy/helm/msn-control/values.yaml model-gateway .modelGateway.image
+          deploy/helm/msn-control/values.yaml guard .guard.image
+          deploy/helm/msn-exec/values.yaml harness-runner .harnessRunner.image
+          deploy/helm/msn-exec/values.yaml guard .guard.image
+          deploy/helm/msn-exec/values.yaml browser-qa .harnessRunner.browserQaImage
+          '
+          while read -r file svc path; do
+            [ -n "${file:-}" ] || continue
+            if [ ! -f "$file" ]; then echo "::warning::$file not found; skipping $path"; continue; fi
+            digest="$(cat "$DIGEST_DIR/$svc")"
+            TAG="$VERSION" DIGEST="$digest"               yq -i "${path}.tag = strenv(TAG) | ${path}.digest = strenv(DIGEST)" "$file"
+            echo "$file: $path -> $VERSION@$digest"
+          done <<<"$mapping"
+          git diff --stat
+      - name: Open pull request
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        with:
+          token: ${{ secrets.GITOPS_TOKEN || secrets.GITHUB_TOKEN }}
+          branch: gitops/release-${{ needs.prepare.outputs.version }}
+          base: ${{ github.event.repository.default_branch }}
+          add-paths: |
+            deploy/helm/msn-control/values.yaml
+            deploy/helm/msn-exec/values.yaml
+          commit-message: 'chore(deploy): bump images to ${{ needs.prepare.outputs.version }}'
+          title: 'chore(deploy): release ${{ needs.prepare.outputs.version }}'
+          body: |
+            Automated GitOps bump from the Release workflow (run ${{ github.run_id }}).
+
+            Images `${{ needs.prepare.outputs.namespace }}/msn-<service>:${{ needs.prepare.outputs.version }}` were built from
+            ${{ github.sha }}, signed with cosign (keyless) and carry an SPDX SBOM attestation. Tags and digests are
+            updated in `deploy/helm/msn-control/values.yaml` and `deploy/helm/msn-exec/values.yaml`.
+          labels: release, gitops
+          delete-branch: true

@@ -12,6 +12,7 @@ import (
 	aiv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1"
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	guardv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/guard/v1"
+	orchestratorv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1"
 	platformv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1"
 	toolsv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/tools/v1"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
@@ -77,6 +78,13 @@ type Attribution interface {
 	Attribute(ctx context.Context, r *aiv1.AttributionRequest) (*aiv1.Attribution, error)
 }
 
+// Orchestrator is the OrchestratorService delegation API (agent self-delegation, docs/03 §5.1).
+type Orchestrator interface {
+	DelegateTask(ctx context.Context, r *orchestratorv1.DelegateTaskRequest) (*orchestratorv1.DelegateTaskResponse, error)
+	GetDelegation(ctx context.Context, r *orchestratorv1.DelegationRef) (*orchestratorv1.Delegation, error)
+	CancelDelegation(ctx context.Context, r *orchestratorv1.CancelDelegationRequest) (*orchestratorv1.Delegation, error)
+}
+
 // Set groups all clients.
 type Set struct {
 	Policy      Policy
@@ -89,6 +97,8 @@ type Set struct {
 	Context     Context
 	Memory      Memory
 	Attribution Attribution
+	// Orchestrator: delegation requests of running agents (nil ⇒ agent.delegate is refused).
+	Orchestrator Orchestrator
 }
 
 // ---------------------------------------------------------------- gRPC implementations
@@ -247,9 +257,27 @@ func (g GRPCAttribution) Attribute(ctx context.Context, r *aiv1.AttributionReque
 	return call(ctx, g.Timeout, g.C.Attribute, r)
 }
 
+// GRPCOrchestrator wraps OrchestratorServiceClient (delegation subset).
+type GRPCOrchestrator struct {
+	C       orchestratorv1.OrchestratorServiceClient
+	Timeout time.Duration
+}
+
+func (g GRPCOrchestrator) DelegateTask(ctx context.Context, r *orchestratorv1.DelegateTaskRequest) (*orchestratorv1.DelegateTaskResponse, error) {
+	return call(ctx, g.Timeout, g.C.DelegateTask, r)
+}
+func (g GRPCOrchestrator) GetDelegation(ctx context.Context, r *orchestratorv1.DelegationRef) (*orchestratorv1.Delegation, error) {
+	return call(ctx, g.Timeout, g.C.GetDelegation, r)
+}
+func (g GRPCOrchestrator) CancelDelegation(ctx context.Context, r *orchestratorv1.CancelDelegationRequest) (*orchestratorv1.Delegation, error) {
+	return call(ctx, g.Timeout, g.C.CancelDelegation, r)
+}
+
 // Conns are the gRPC connections to siblings.
 type Conns struct {
 	Platform, Tools, Guard, AI *grpc.ClientConn
+	// Orchestrator (optional): agent self-delegation.
+	Orchestrator *grpc.ClientConn
 }
 
 // FromConns builds a Set from connections with a default per-call timeout.
@@ -272,6 +300,9 @@ func FromConns(c Conns, timeout time.Duration) *Set {
 		s.Context = GRPCContext{aiv1.NewContextServiceClient(c.AI), 3 * timeout}
 		s.Memory = GRPCMemory{aiv1.NewMemoryServiceClient(c.AI), timeout}
 		s.Attribution = GRPCAttribution{aiv1.NewAttributionServiceClient(c.AI), 3 * timeout}
+	}
+	if c.Orchestrator != nil {
+		s.Orchestrator = GRPCOrchestrator{orchestratorv1.NewOrchestratorServiceClient(c.Orchestrator), timeout}
 	}
 	return s
 }

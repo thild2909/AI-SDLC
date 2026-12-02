@@ -1,0 +1,14 @@
+{
+  "name": "payments-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "node scripts/test-all.ts",
+    "deps": "node scripts/check-deps.ts",
+    "contracts": "node scripts/check-contracts.ts",
+    "check": "node scripts/test-all.ts && node scripts/check-deps.ts && node scripts/check-contracts.ts"
+  }
+}

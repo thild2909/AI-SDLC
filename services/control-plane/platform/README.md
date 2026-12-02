@@ -71,6 +71,9 @@ Shell commands are parsed by the guard FIRST; guard unreachable / unparseable �
 | GET/PUT | `/v1/policies/{bundle}`, `GET /v1/policies/{bundle}/decisions` | PUT: admin |
 | GET | `/v1/metrics/kpi?scope=tenant|project:<id>|work_item:<id>&from=&to=` | any (+ service token) |
 | GET | `/v1/audit/executions/{id}:reconstruct` | lead/admin/auditor |
+| GET | `/v1/audit/exports` | admin/auditor — audit export ledger, pending entries, last verification |
+| POST | `/v1/audit/exports:verify` | admin/auditor — re-download + verify every exported segment (`{deep?}`) |
+| POST | `/v1/audit/exports:run` | admin — export the tenant's sealed segments now |
 
 ## tRPC (`/trpc`, superjson; `import type { AppRouter } from '@msn/platform/trpc'`)
 
@@ -99,7 +102,7 @@ all others fail with a gRPC status AND `grpc-status-details-bin` = `google.rpc.S
 (`MSN_GRPC_TOKEN`) on inbound metadata `authorization` — optional in local/dev/test, required (non-dev, ≥ 16 chars) in staging/prod.
 
 - **PolicyService.Evaluate** → `PolicyDecision` (`verdict`, `decided_by`, `deciding_policies`, `risk_score`, `transformed_content` (JSON when not a string), `bundle_version`). Shell command = `args.command` (or `resource` for `shell.*` capabilities); write/read paths from `args.write_paths/read_paths`; EGRESS destination from `resource`/`args.url` + HTTP method in `action`; an unspecified side-effect class on a tool call counts as SE4. **ResolveAsk** commits/discards the held state updates (NOT_FOUND if unknown/already resolved).
-- **EvidenceService.Record** accepts `EvidenceInput` (camelCase or snake_case keys; optional `bindings:[{target_kind,target_id,role}]`) or `{kind:"spec_replay", work_item_id, spec_id, spec_version, ambiguity_score, replay_score, blocking_open_questions, acceptance[]}` (bound to the work item; passed ⇔ replay ≥ 0.8 ∧ no blocking question). The tenant always comes from `scope`. **Bind**, **EvaluateGates** (task gates with `task_id`; work-item gates G1/G0/G5/G6 without; `reasons` include `waiver_approval:<id>` for waived gates; `all_passed` refers to the requested gates; `summary_hash` = hash of the latest result per gate — the completion token), **Bundle**, **PresignUpload** (S3 presigned PUT, header `x-amz-content-sha256` must equal the sha256).
+- **EvidenceService.Record** accepts `EvidenceInput` (camelCase or snake_case keys; optional `bindings:[{target_kind,target_id,role}]`) or `{kind:"spec_replay", work_item_id, spec_id, spec_version, ambiguity_score, replay_score, blocking_open_questions, acceptance[]}` (bound to the work item; passed ⇔ replay ≥ 0.8 ∧ no blocking question). `{kind:"discovery_brief", work_item_id, tier, round, ready, phase, gaps[], required_topics[], brief_topics[]}` from the orchestrator (wil-g0-evaluation) → G0 input evidence bound to the work item (verification; params = `{tier}` so each round supersedes the previous brief; passed ⇔ ready ∧ no gap, else `blocked`; gaps → `DISCOVERY_GAP` limitations). **G0** (discovery sign-off, T3/T4) requires a current passed `discovery_brief` + an approved `discovery_signoff` approval; a brief assessed for a lower tier than the one evaluated blocks it; WI `discovery → clarifying` with reason `g0_passed` is guarded on the stored G0 result. The tenant always comes from `scope`. **Bind**, **EvaluateGates** (task gates with `task_id`; work-item gates G1/G0/G5/G6 without; `reasons` include `waiver_approval:<id>` for waived gates; `all_passed` refers to the requested gates; `summary_hash` = hash of the latest result per gate — the completion token), **Bundle**, **PresignUpload** (S3 presigned PUT, header `x-amz-content-sha256` must equal the sha256).
 - **WorkService.TransitionTask** — `completed` only for `actor_kind=orchestrator` + `gate_summary_hash` equal to the hash the platform recomputes from stored gate results AND passing; `needs_fix` stores the failing summary; leaving to completed/needs_fix/escalated/cancelled/failed/recovering releases the lease; harness writes need the current fencing token; the orchestrator's verdicts imply `running → verifying`. **ClaimTask**: same holder ⇒ same token, extended TTL; other holder on a live lease ⇒ `granted=false`; none/expired ⇒ new globally increasing token; a `pending` task is promoted only if every predecessor completed; `needs_fix` re-lease = repair attempt with a new token. **ValidateFencing** authoritative. **UpsertPlan** accepts the Go plan (`{tasks:[{id, role, title, depends_on, side_effect_class, acceptance_refs, ownership_paths, output_contract, budget}], spec_id, spec_version, temporal_workflow_id}`) or a native descriptor; returns `{plan_id, task_ids{planned id → task id}, profile_hash, changed, status}`; idempotent; with a spec held by the AI service it requires a passing work-item G1. **TransitionWorkItem**: G1 for `specified`, plan approval for `planned` (T0–T1 auto, else an approved `plan:` inbox approval or `/v1/plans/{id}:approve`), release approval for `releasing` (`release:` approval, auto when tier < T2 and no SE3/SE4 task), G6 + evidence for `done`.
 - **InboxService.Ask** (`task_id="wi:<id>"` = work-item question; options → option ids), **RequestApproval** (any package Struct; `two_person_rule:true` forces 2 approvers; `policy_decision_id` resolves the PDP ask on decision), **Escalate** (`task_id` may be a task id, `wi:<id>` or a work item id), **RecordIntervention** (Struct with snake/camel keys).
 - **EventService.Append** — idempotent on `idempotency_key` (returns the original envelope), event type must be `<domain>.<event>`.
@@ -124,9 +127,12 @@ all others fail with a gRPC status AND `grpc-status-details-bin` = `google.rpc.S
 | `MSN_PROTO_DIR` | repo `api/proto/` | |
 | `MSN_GUARD_ADDR` / `MSN_ORCHESTRATOR_ADDR` / `MSN_GRPC_CLIENT_DEADLINE_MS` | `localhost:50091` / `localhost:50101` / `2000` | |
 | `MSN_GRPC_TOKEN` | – | inbound gRPC bearer token (required in staging/prod) |
+| `MSN_TOOL_GATEWAY_GRPC_TOKEN` | – | outbound bearer sent to the Tool Gateway (required, non-dev, in staging/prod — the gateway refuses unauthenticated gRPC there) |
 | `MSN_BLOB_DRIVER` | `s3` | `s3` or `fs` (`MSN_BLOB_FS_ROOT`, default `.data/blobs`) |
 | `MSN_S3_ENDPOINT` / `MSN_S3_PUBLIC_ENDPOINT` / `MSN_S3_BUCKET` / `MSN_S3_REGION` / `MSN_S3_ACCESS_KEY` / `MSN_S3_SECRET_KEY` | `http://localhost:58333` / – / `msn-evidence` / `us-east-1` / `msn` / `msn_dev_password` | bucket auto-created |
 | `MSN_S3_OBJECT_LOCK` / `MSN_S3_PRESIGN_TTL_SEC` | `false` / `900` | send S3 Object Lock headers (needs a lock-enabled bucket) |
+| `MSN_AUDIT_EXPORT_INTERVAL_MS` / `MSN_AUDIT_EXPORT_SEAL_SEC` / `MSN_AUDIT_EXPORT_MAX_ENTRIES` | `3600000` / `300` / `5000` | audit export loop (0 = off; off in test): sealed event-log segments (all entries older than the seal window) → WORM bucket, ledger `events.audit_exports` |
+| `MSN_AUDIT_EXPORT_BUCKET` / `MSN_AUDIT_EXPORT_FS_ROOT` / `MSN_AUDIT_RETENTION_DAYS` / `MSN_AUDIT_OBJECT_LOCK` | – (= `MSN_S3_BUCKET`, keys `audit/<tenant>/…`) / `.data/audit` / `2555` / `false` | audit segment store; production: a dedicated Object Lock bucket (S3 via `MSN_S3_*` creds, or fs when `MSN_BLOB_DRIVER=fs`); Object Lock COMPLIANCE retention when true (SeaweedFS dev: retention recorded as metadata). The event log is append-only in the DB (migration 0058: no UPDATE/DELETE/TRUNCATE, controlled chain-head advance) |
 | `MSN_OIDC_ISSUER` / `MSN_OIDC_JWKS_URI` / `MSN_OIDC_AUDIENCE` | – | JWKS defaults to `<issuer>/.well-known/jwks.json` |
 | `MSN_OIDC_TENANT_CLAIM` / `MSN_OIDC_ROLES_CLAIM` | `msn_tenant` / `roles` | |
 | `MSN_AUTH_DEV_TOKENS` | – | `token=tenant:principal:role1|role2,…` (local/dev/test only) |
@@ -225,6 +231,14 @@ REST `/v1/admin/**` + public sign-in `/v1/auth/**`; tRPC `admin.*` (`src/trpc/ad
 - RBAC: viewer reads; member creates/edits/submits/cancels releases; lead/admin manage environments; approver/lead/admin
   approve and roll back. RLS forced on every `deploy.*` table; logs append-only for `aeip_app`.
 - Tests: `test/deployments.test.ts`, `test/deployments.int.test.ts` (Postgres, fake release orchestrator, real gRPC).
+- SE0 triage (`src/deployments/triage.ts`): a started run that fails without an executable rollback plan
+  (`verify_failed` / `deploy_failed`), or any finished rollback (`rollback_completed` / `rollback_failed`), asks the AI
+  service `POST /v1/ops/triage` (verify results, logs, release change sets, rollback state) and stores the report as an
+  Inbox escalation (`source: failure`, `origin: platform`, options = allowed actions + investigate, `diagnosis` = report;
+  no work item/task, so resolving it never signals a workflow) + a deployment log line + event `deployment.triage_reported`.
+  Proposal only, best effort (background; failures are logged). Env: `MSN_OPS_TRIAGE_URL` (default
+  `http://localhost:8090` in local/dev, empty = off; off in test unless `DEPLOYMENT_TRIAGE_CLIENT` is overridden),
+  `MSN_OPS_TRIAGE_TOKEN` (default `MSN_SERVICE_TOKEN`), `MSN_OPS_TRIAGE_TIMEOUT_MS` (60000). Tests: `test/deployment-triage.test.ts`.
 
 ## Harness operations (`src/harness-ops/`, docs/modules/harness.md)
 

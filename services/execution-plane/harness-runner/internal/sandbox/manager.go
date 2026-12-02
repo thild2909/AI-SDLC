@@ -26,6 +26,9 @@ type ManagerOptions struct {
 	AllowUnisolated bool
 	// AllowWeakerIsolation accepts drivers weaker than profile.MinIsolation (e.g. runc for dev-build locally).
 	AllowWeakerIsolation bool
+	// Egress registers proxy-mode sandboxes with the per-sandbox egress proxy (egress.go). nil ⇒ the proxy URL is
+	// passed through unchanged (static allowlist proxy, dev fallback) and credential grants are refused.
+	Egress EgressRegistrar
 }
 
 // Manager implements create → attest → exec → destroy.
@@ -116,18 +119,27 @@ func (m *Manager) Create(ctx context.Context, spec Spec) (*Sandbox, error) {
 	}
 	id := "sbx_" + m.o.IDs()
 	env := FilterEnv(spec.Env, prof.EnvAllowlist)
-	ref, err := d.Create(ctx, DriverCreateRequest{SandboxID: id, TenantID: spec.TenantID, TaskID: spec.TaskID, Profile: prof, Image: spec.Image,
-		Env: env, WorkspacePath: spec.WorkspacePath, ProxyURL: spec.ProxyURL})
+	now := m.o.Now()
+	proxyURL, credEnv, enforced, err := m.registerEgress(ctx, id, spec, prof, rules, now)
 	if err != nil {
+		return nil, err
+	}
+	ref, err := d.Create(ctx, DriverCreateRequest{SandboxID: id, TenantID: spec.TenantID, TaskID: spec.TaskID, Profile: prof, Image: spec.Image,
+		Env: env, HarnessEnv: credEnv, WorkspacePath: spec.WorkspacePath, ProxyURL: proxyURL})
+	if err != nil {
+		if enforced {
+			uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			_, _ = m.o.Egress.Unregister(uctx, id)
+			cancel()
+		}
 		if herr.CodeOf(err) == herr.Internal {
 			return nil, herr.Wrap(herr.UpstreamBroken, err, "sandbox driver %s create failed", d.Name())
 		}
 		return nil, err
 	}
-	now := m.o.Now()
 	box := &Sandbox{SandboxID: id, TenantID: spec.TenantID, TaskID: spec.TaskID, Profile: prof, ProfileHash: ProfileHash(prof),
 		Image: spec.Image, PolicyBundleHash: spec.PolicyBundleHash, Driver: d.Name(), DriverRef: ref, Isolation: d.Isolation(),
-		EgressRules: rules, Status: StatusCreated, CreatedAt: now, ExpiresAt: now.Add(prof.TTL)}
+		EgressRules: rules, EgressEnforced: enforced, Credentials: credEnv, Status: StatusCreated, CreatedAt: now, ExpiresAt: now.Add(prof.TTL)}
 	m.mu.Lock()
 	m.boxes[id] = box
 	m.mu.Unlock()
@@ -145,14 +157,33 @@ func (m *Manager) Attest(ctx context.Context, id string) (*Attestation, error) {
 	if box.Status == StatusDestroyed {
 		return nil, herr.New(herr.SandboxNotAttested, "sandbox destroyed")
 	}
+	iso, kernel := box.Isolation, ""
+	// Drivers that can observe the runtime actually backing this sandbox (Kubernetes: the pod's RuntimeClass handler
+	// and node) attest what they observed, not what was configured. An observation failure is never attested.
+	if ob, ok := m.o.Driver.(RuntimeObserver); ok {
+		obs, err := ob.ObserveRuntime(ctx, box.DriverRef)
+		if err != nil {
+			return nil, herr.Wrap(herr.SandboxNotAttested, err, "sandbox runtime could not be verified")
+		}
+		iso, kernel = obs.Isolation, obs.Kernel
+	} else {
+		kernel = m.o.Driver.Kernel(ctx)
+	}
+	if iso == IsolationNone && !m.o.AllowUnisolated {
+		return nil, herr.New(herr.SandboxNotAttested, "sandbox %s runs without isolation; refused", id)
+	}
+	if iso != IsolationNone && !MeetsIsolation(iso, box.Profile.MinIsolation) && !m.o.AllowWeakerIsolation {
+		return nil, herr.New(herr.SandboxNotAttested, "profile %s requires %s isolation; sandbox runtime provides %s", box.Profile.ID, box.Profile.MinIsolation, iso)
+	}
 	a := Attestation{AttestationID: "att_" + m.o.IDs(), SandboxID: id, TenantID: box.TenantID, TaskID: box.TaskID, ProfileID: box.Profile.ID,
 		ImageDigest: box.Image.Digest, ProfileHash: box.ProfileHash, PolicyBundleHash: box.PolicyBundleHash, Driver: box.Driver,
-		Isolation: box.Isolation, Kernel: m.o.Driver.Kernel(ctx), IssuedAt: m.o.Now().UTC(), ExpiresAt: box.ExpiresAt.UTC()}
+		Isolation: iso, Kernel: kernel, IssuedAt: m.o.Now().UTC(), ExpiresAt: box.ExpiresAt.UTC()}
 	a.Digest = ComputeDigest(a)
 	if m.o.Signer != nil {
 		a.Signature = m.o.Signer.Sign(a.Digest)
 	}
 	m.mu.Lock()
+	box.Isolation = iso
 	box.Attestation = &a
 	box.Status = StatusAttested
 	m.mu.Unlock()
@@ -170,6 +201,9 @@ func (m *Manager) Verify(id string) error {
 		att = box.Attestation
 		x = Expectations{TenantID: box.TenantID, TaskID: box.TaskID, PolicyBundleHash: box.PolicyBundleHash, ProfileHash: box.ProfileHash,
 			AllowedIsolation: m.AllowedIsolation(), Signer: m.o.Signer, Now: m.o.Now()}
+		if !m.o.AllowWeakerIsolation {
+			x.MinIsolation = box.Profile.MinIsolation
+		}
 	}
 	destroyed := ok && box.Status == StatusDestroyed
 	m.mu.Unlock()
@@ -236,11 +270,43 @@ func (m *Manager) Destroy(ctx context.Context, id string) error {
 	if err := m.o.Driver.Destroy(ctx, box.DriverRef); err != nil {
 		return err
 	}
+	var summary *EgressSummary
+	if box.EgressEnforced && m.o.Egress != nil {
+		// best effort: the proxy also drops registrations at their expiry
+		summary, _ = m.o.Egress.Unregister(ctx, id)
+	}
 	m.mu.Lock()
 	box.Status = StatusDestroyed
 	box.Attestation = nil
+	box.EgressSummary = summary
 	m.mu.Unlock()
 	return nil
+}
+
+// registerEgress registers a proxy-mode sandbox with the egress proxy and returns the per-sandbox proxy URL and the
+// credential placeholder env. Fail closed: a sandbox whose egress cannot be registered is not created.
+func (m *Manager) registerEgress(ctx context.Context, id string, spec Spec, prof Profile, rules []string, now time.Time) (string, map[string]string, bool, error) {
+	if m.o.Egress == nil || prof.NetworkMode != "proxy" || spec.ProxyURL == "" {
+		if len(spec.Credentials) > 0 {
+			return "", nil, false, herr.New(herr.PlatformBlocked, "credential grants need the per-sandbox egress proxy (not configured for this sandbox)")
+		}
+		return spec.ProxyURL, nil, false, nil
+	}
+	bindings, credEnv, err := bindCredentials(spec.Credentials, now.Add(prof.TTL), now)
+	if err != nil {
+		return "", nil, false, herr.Wrap(herr.BadInput, err, "credential grants")
+	}
+	token := NewProxyToken()
+	proxyURL, err := ProxyURLWithCredential(spec.ProxyURL, id, token)
+	if err != nil {
+		return "", nil, false, herr.Wrap(herr.BadInput, err, "egress proxy")
+	}
+	reg := EgressRegistration{SandboxID: id, Token: token, TenantID: spec.TenantID, TaskID: spec.TaskID, ProfileID: prof.ID, Rules: rules,
+		Credentials: bindings, ExpiresAt: now.Add(prof.TTL).UTC()}
+	if err := m.o.Egress.Register(ctx, reg); err != nil {
+		return "", nil, false, herr.Wrap(herr.SandboxNotAttested, err, "egress proxy registration failed: refusing a sandbox with unenforced egress")
+	}
+	return proxyURL, credEnv, true, nil
 }
 
 // SetExpiry shortens a sandbox TTL and re-issues its attestation (TTL enforcement / tests).

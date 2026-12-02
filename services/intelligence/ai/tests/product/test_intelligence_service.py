@@ -79,3 +79,12 @@ def test_plan_requires_tier_and_valid_spec(stub: ai_pb2_grpc.IntelligenceService
     assert e2.value.code() is grpc.StatusCode.INVALID_ARGUMENT
     r = stub.ReplaySpec(ai_pb2.ReplaySpecRequest(scope=SCOPE, spec=ai_pb2.SpecDraft(goal="x")))
     assert r.score == 0.0 and r.gaps
+
+
+def test_discover_returns_a_brief_for_the_g0_signoff(stub: ai_pb2_grpc.IntelligenceServiceStub) -> None:
+    r = stub.Discover(ai_pb2.DiscoverRequest(scope=SCOPE, request=CLEAR_REQUEST, tier=cpb.RISK_TIER_T3))
+    assert r.phase in ("discover", "define")
+    assert "problem" in dict(r.brief) and "assumptions" in dict(r.brief)
+    assert r.required_topics
+    with pytest.raises(grpc.RpcError):
+        stub.Discover(ai_pb2.DiscoverRequest(scope=SCOPE, request="  "))

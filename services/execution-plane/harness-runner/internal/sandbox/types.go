@@ -1,5 +1,6 @@
 // Package sandbox is the Sandbox Manager (docs/03 §8.2, docs/04 §5): create → attest → exec → destroy, with
-// drivers for Docker (Engine API, hardened container), Kubernetes Jobs (stub), a local unisolated dev driver
+// drivers for Docker (Engine API, hardened container), Kubernetes (one hardened Pod per sandbox on a RuntimeClass:
+// kata / kata-fc microVM, gVisor), a local unisolated dev driver
 // (explicit flag only) and a FakeDriver for tests.
 //
 // Invariant (H2): no attested sandbox ⇒ no execution. Manager.Exec re-verifies the attestation on every call.
@@ -72,6 +73,8 @@ type Spec struct {
 	EgressVars       map[string]string
 	ApprovalToken    string
 	ProxyURL         string
+	// Credentials are secrets the sandbox may use without seeing them (placeholders + egress proxy substitution).
+	Credentials []CredentialGrant
 }
 
 // ExecOptions for a command inside the sandbox. When Stdout/Stderr writers are set, output streams to them;
@@ -96,12 +99,14 @@ type ExecResult struct {
 
 // DriverCreateRequest is what a driver needs to create the isolation boundary.
 type DriverCreateRequest struct {
-	SandboxID     string
-	TenantID      string
-	TaskID        string
-	Profile       Profile
-	Image         ImageRef
-	Env           map[string]string
+	SandboxID string
+	TenantID  string
+	TaskID    string
+	Profile   Profile
+	Image     ImageRef
+	Env       map[string]string
+	// HarnessEnv is harness-owned env set after the profile allowlist (credential placeholders only — never secrets).
+	HarnessEnv    map[string]string
 	WorkspacePath string
 	ProxyURL      string
 }
@@ -115,6 +120,20 @@ type Driver interface {
 	Create(ctx context.Context, req DriverCreateRequest) (driverRef string, err error)
 	Exec(ctx context.Context, driverRef string, argv []string, opts ExecOptions) (ExecResult, error)
 	Destroy(ctx context.Context, driverRef string) error
+}
+
+// RuntimeObservation is the isolation runtime actually backing one sandbox, as observed after creation.
+type RuntimeObservation struct {
+	Isolation Isolation
+	// Kernel identity bound into the attestation (runtime class handler, node kernel, container runtime).
+	Kernel string
+}
+
+// RuntimeObserver is implemented by drivers that can observe the runtime of a created sandbox (Kubernetes: the
+// pod's RuntimeClass handler and node). The Manager attests the observation instead of the driver's configured
+// isolation, and refuses to attest when observation fails or falls short of the profile minimum.
+type RuntimeObserver interface {
+	ObserveRuntime(ctx context.Context, driverRef string) (RuntimeObservation, error)
 }
 
 // Status of a sandbox.
@@ -139,8 +158,14 @@ type Sandbox struct {
 	DriverRef        string
 	Isolation        Isolation
 	EgressRules      []string
-	Status           Status
-	CreatedAt        time.Time
-	ExpiresAt        time.Time
-	Attestation      *Attestation
+	// EgressEnforced: the rules are registered with the per-sandbox egress proxy (deny by default).
+	EgressEnforced bool
+	// Credentials: env var → credential placeholder (the secret itself never enters the sandbox).
+	Credentials map[string]string
+	// EgressSummary: proxy decisions reported when the sandbox was destroyed (nil when not enforced).
+	EgressSummary *EgressSummary
+	Status        Status
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	Attestation   *Attestation
 }

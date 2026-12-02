@@ -5,7 +5,11 @@ import { actorRef, type Actor, type TxContext } from '../common/tx.js';
 import { newId, systemClock, type Clock } from '../common/util.js';
 import { nullEventSink, type EventSink } from '../events/sink.js';
 import { checkWorkItemTransition, type WorkItemTransitionContext } from './state-machines.js';
-import type { WorkItemRecord, WorkStore } from './types.js';
+import type { BacklogLevel, MoscowPriority, WorkItemListQuery, WorkItemRecord, WorkStore } from './types.js';
+
+/** Allowed parent levels per backlog level (epic → feature → story; stories may hang directly under an epic). */
+export const ALLOWED_PARENT_LEVELS: Record<BacklogLevel, readonly BacklogLevel[]> = { epic: [], feature: ['epic'], story: ['epic', 'feature'] };
+export interface BacklogFields { level?: BacklogLevel; parentWorkItemId?: string; priority?: MoscowPriority; valueScore?: number }
 
 export interface CreateWorkItemInput {
   projectId: string; kind: WorkItemKind; title: string; description?: string;
@@ -13,6 +17,8 @@ export interface CreateWorkItemInput {
   riskFloor?: RiskTier; ambiguityScore?: number; createdBy: string; workItemId?: string;
   /** Autopilot from the start (console Autonomous mode): autopilot_by = createdBy. */
   autopilot?: boolean;
+  /** Product backlog placement (migration 0037); absent ⇒ a root story without priority. */
+  backlog?: BacklogFields;
 }
 
 /** Rule-based risk floor from touched paths / kind (docs/03 §3.1). Raises, never lowers. */
@@ -28,6 +34,16 @@ export function assessRisk(input: { kind: WorkItemKind; touchedPaths?: string[];
   if (input.kind === 'incident' && compareRisk(tier, 'T2') < 0) { tier = 'T2'; reasons.push('incident'); }
   for (const p of input.touchedPaths ?? []) for (const r of RISK_RULES) if (r.re.test(p) && compareRisk(r.tier, tier) > 0) { tier = r.tier; reasons.push(`${p}: ${r.why}`); }
   return { tier, reasons };
+}
+
+/** Parent must exist, live in the same project and sit at an allowed level above the child (hierarchy is level-strict, so it cannot cycle). */
+export function assertParent(level: BacklogLevel, projectId: string, parent: WorkItemRecord | null, parentId: string): asserts parent is WorkItemRecord {
+  if (!parent) throw new PlatformError('NOT_FOUND', `parent work item ${parentId} not found`, 'INVALID_PARENT');
+  if (parent.projectId !== projectId) throw new PlatformError('BAD_INPUT', `parent ${parentId} belongs to another project`, 'INVALID_PARENT');
+  const pl = parent.level ?? 'story';
+  if (!ALLOWED_PARENT_LEVELS[level].includes(pl)) {
+    throw new PlatformError('BAD_INPUT', level === 'epic' ? 'an epic cannot have a parent' : `a ${level} can only be placed under ${ALLOWED_PARENT_LEVELS[level].join(' or ')} (parent ${parentId} is a ${pl})`, 'INVALID_PARENT');
+  }
 }
 
 export class WorkItemService {
@@ -49,11 +65,19 @@ export class WorkItemService {
         ambiguityScore: input.ambiguityScore, createdBy: input.createdBy, createdAt: now,
       });
       if (!parsed.success) throw new PlatformError('BAD_INPUT', `invalid work item: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`, 'INVALID_INPUT');
-      const rec: WorkItemRecord = { ...parsed.data, updatedAt: now, autopilot: input.autopilot === true, ...(input.autopilot ? { autopilotBy: input.createdBy, autopilotSince: now } : {}) };
+      const b = input.backlog ?? {};
+      const level: BacklogLevel = b.level ?? 'story';
+      if (b.parentWorkItemId) {
+        const parent = await this.store.getWorkItem(ctx, b.parentWorkItemId);
+        assertParent(level, input.projectId, parent, b.parentWorkItemId);
+      } else if (b.parentWorkItemId !== undefined) throw new PlatformError('BAD_INPUT', 'parentWorkItemId must not be empty', 'INVALID_PARENT');
+      if (b.valueScore !== undefined && !(Number.isFinite(b.valueScore) && b.valueScore >= 0 && b.valueScore <= 1000)) throw new PlatformError('BAD_INPUT', 'valueScore must be between 0 and 1000', 'INVALID_INPUT');
+      const rec: WorkItemRecord = { ...parsed.data, updatedAt: now, autopilot: input.autopilot === true, ...(input.autopilot ? { autopilotBy: input.createdBy, autopilotSince: now } : {}),
+        level, ...(b.parentWorkItemId ? { parentWorkItemId: b.parentWorkItemId } : {}), ...(b.priority ? { priority: b.priority } : {}), ...(b.valueScore !== undefined ? { valueScore: b.valueScore } : {}) };
       await this.store.insertWorkItem(ctx, rec);
       await this.events.emit({
         eventType: 'work_item.created', tenantId, projectId: rec.projectId, workItemId: rec.workItemId, actor: actorRef(actor),
-        payload: { kind: rec.kind, title: rec.title, riskTier: rec.riskTier, riskDecidedBy: rec.riskDecidedBy, autonomy: rec.autonomy, autopilot: rec.autopilot },
+        payload: { kind: rec.kind, title: rec.title, riskTier: rec.riskTier, riskDecidedBy: rec.riskDecidedBy, autonomy: rec.autonomy, autopilot: rec.autopilot, level: rec.level, parentWorkItemId: rec.parentWorkItemId ?? null, priority: rec.priority ?? null },
         idempotencyKey: `work_item.created:${rec.workItemId}`,
       }, ctx);
       if (rec.autopilot) {
@@ -76,7 +100,7 @@ export class WorkItemService {
     return wi;
   }
 
-  list(tenantId: string, q: { projectId?: string; status?: string; riskTier?: string } = {}) {
+  list(tenantId: string, q: WorkItemListQuery = {}) {
     return this.store.runInTx(tenantId, (ctx) => this.store.listWorkItems(ctx, q));
   }
 

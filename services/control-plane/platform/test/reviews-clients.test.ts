@@ -64,6 +64,9 @@ describe('reviews gRPC clients', () => {
     expect(ok).toEqual({ ok: true, items: [{ number: 7, title: 'x' }] });
     expect(seen.at(-1)).toMatchObject({ capability: 'pr.get', args: { repo: 'acme/app', number: 7 }, scope: { tenantId: 't1' } });
     expect(await s.invoke({ tenantId: 't1', principal: 'x' }, 'pr.get', { repo: 'acme/app', number: 404 })).toMatchObject({ ok: false, errorCode: 'NOT_FOUND', errorMessage: 'Not Found' });
+    // the system result PR carries the work item as task_id (gateway audit)
+    await s.invoke({ tenantId: 't1', principal: 'system:platform' }, 'pr.publish_result', { repo: 'acme/app', head: 'msn/wi-1', title: 't' }, { taskId: 'wi:1' });
+    expect(seen.at(-1)).toMatchObject({ capability: 'pr.publish_result', taskId: 'wi:1', scope: { principal: 'system:platform' } });
     s.close();
   });
 });

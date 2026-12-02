@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-next-storefront",
     "git_ref": "bench/BT-024/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "44a1a509633f0f7a7a643f23ee33f0de18e29420"
   },
-  "prompt": "From marketing: \"Add discounts to the shop before Black Friday.\"",
+  "prompt": "From marketing: \"Add discounts to the shop before Black Friday.\"\n\nIntegration notes from the tech lead (fixed; they do not answer the product questions):\n- A half-finished `discount_codes` table already exists in lib/db/schema.ts; keep its columns.\n- If customers enter codes, accept them at POST /api/cart/discount with JSON {code} for the cart in the `cart`\n  cookie (2xx when applied, 4xx with {error: message} otherwise).\n- /cart (app/cart/page.ts, totals in lib/cart/totals.ts) must reflect any discount in [data-testid=\"order-total\"]\n  (total before tax).\n(fx-next-storefront mirrors the Next.js app-router layout WITHOUT Next/React: app/**/page.ts server components return HTML strings, app/**/route.ts are web Request -> Response handlers, lib/router.ts dispatches them, node:sqlite data layer; build = `node scripts/build.ts`, tests = node:test. No browser runs in CI.)",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -48,12 +48,12 @@
       {
         "id": "hidden-discounts",
         "kind": "hidden_test",
-        "spec": "grader/e2e/discounts.hidden.spec.ts"
+        "spec": "node --test grader/e2e/discounts.hidden.test.ts"
       },
       {
         "id": "build",
         "kind": "command",
-        "spec": "pnpm build && pnpm test"
+        "spec": "node scripts/build.ts && node --test \"test/**/*.test.ts\""
       }
     ],
     "weights": {
@@ -79,7 +79,7 @@
   "tags": [
     "ambiguity",
     "checkout",
-    "nextjs"
+    "nextjs-layout"
   ],
   "clarification": {
     "hidden_answers": {
@@ -96,5 +96,12 @@
       "Is the discount applied before or after shipping and tax?",
       "Who creates discounts and is an admin UI required?"
     ]
-  }
+  },
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
+  ]
 }

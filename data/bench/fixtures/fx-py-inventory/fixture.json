@@ -1,0 +1,5 @@
+{
+  "id": "fx-py-inventory",
+  "description": "Inventory service in Python 3.12+ (stdlib only): sqlite3 store, warehouses/items/stock movements/suppliers, pure request handler + WSGI adapter, numbered migration modules with a `python -m app.migrate` runner, pytest + mypy --strict.",
+  "requires": ["python"]
+}

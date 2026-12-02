@@ -45,7 +45,9 @@ SectionOwnership = Literal["code", "configurable"]
 HookProfile = Literal["minimal", "standard", "strict"]
 SandboxProfile = Literal["readonly-analysis", "dev-build", "browser-qa", "deploy-runner"]
 NON_WRITING_ROLES = frozenset({AgentRole.VERIFIER, AgentRole.REVIEWER, AgentRole.SECURITY, AgentRole.ARCHITECT,
-                               AgentRole.PLANNER, AgentRole.PRODUCT, AgentRole.BA})
+                               AgentRole.PLANNER, AgentRole.PRODUCT, AgentRole.BA, AgentRole.DESIGNER,
+                               AgentRole.DATABASE, AgentRole.MONITORING, AgentRole.COMPLIANCE,
+                               AgentRole.TEST_PLANNER, AgentRole.ESTIMATOR, AgentRole.SUPERVISOR})
 SCHEMA_PREFIX = "msn://schemas/agents/"
 
 

@@ -7,3 +7,5 @@ export const BLOB_STORE = Symbol('BLOB_STORE');
 export const OUTBOX_SINK = Symbol('OUTBOX_SINK');
 export const JWKS_PROVIDER = Symbol('JWKS_PROVIDER');
 export const LOGGER = Symbol('LOGGER');
+/** msn.ai.v1.IntelligenceService client (AI proposals: incident RCA hypotheses, backlog decomposition); null when disabled. */
+export const INTELLIGENCE_AI = Symbol('INTELLIGENCE_AI');

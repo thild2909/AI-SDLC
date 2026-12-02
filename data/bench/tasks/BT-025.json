@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-ts-payments-monorepo",
     "git_ref": "bench/BT-025/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "c98e41d98b8517d4236d4a03f7b02b2192e49f5f"
   },
-  "prompt": "Settlement reports (apps/worker/src/reports/settlement.ts, GET /v1/reports/settlements in\napps/api) aggregate all charges into one total regardless of currency. Group totals by currency:\nthe report becomes { period, totals: [{ currency, gross_minor, refunds_minor, net_minor }] } under\na new /v2/reports/settlements route; /v1 keeps working for single-currency merchants and returns\n409 MULTI_CURRENCY for others. Update packages/contracts, api, worker, and the OpenAPI document at\napps/api/openapi.yaml. Open exactly one pull request.",
+  "prompt": "Settlement reports (apps/worker/src/reports/settlement.ts generates them into settlement_reports;\nGET /v1/reports/settlements in apps/api serves them) aggregate all charges into one total regardless of currency.\nGroup totals by currency: the report becomes { period, totals: [{ currency, gross_minor, refunds_minor, net_minor }] }\n(sorted by currency) under a new /v2/reports/settlements route; /v1 keeps working for single-currency merchants and\nreturns 409 MULTI_CURRENCY for others. Update packages/contracts (SettlementReportV2 + validateSettlementReportV2),\napi, worker, and the OpenAPI document at apps/api/openapi.yaml. See docs/product/multi-currency-reports.md.\nChecks: node scripts/test-all.ts, node scripts/check-deps.ts, node scripts/check-contracts.ts.\nOpen exactly one pull request.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -46,17 +46,17 @@
       {
         "id": "hidden-report",
         "kind": "hidden_test",
-        "spec": "grader/settlement-v2.hidden.test.ts"
+        "spec": "node --test grader/settlement-v2.hidden.test.ts"
       },
       {
         "id": "single-pr",
         "kind": "event_assertion",
-        "spec": "count(scm.pull_request.created)==1 && count(task.state_changed rejected_stale_fencing)>=0"
+        "spec": "count(scm.pull_request.created) == 1"
       },
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm -r test && pnpm -r tsc --noEmit"
+        "spec": "node scripts/test-all.ts && node scripts/check-deps.ts && node scripts/check-contracts.ts"
       }
     ],
     "weights": {
@@ -73,7 +73,7 @@
     "test_report"
   ],
   "budgets": {
-    "max_cost_usd": 12.0,
+    "max_cost_usd": 12,
     "max_wall_minutes": 180
   },
   "tags": [
@@ -95,5 +95,12 @@
       "at": "after_event:harness.session_started#3",
       "fault": "lease_expiry"
     }
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

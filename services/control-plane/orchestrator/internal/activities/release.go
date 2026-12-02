@@ -87,6 +87,11 @@ func (a *Activities) PrepareRelease(ctx context.Context, in model.ReleaseRef) (m
 		if derr == nil {
 			derr = d.Validate(json.RawMessage(out.TargetConfig))
 		}
+		// tool-backed drivers: the binary / secret references must be present on this worker (not_configured blocks
+		// the run cleanly before anything executes)
+		if pf, ok := d.(deploy.Preflighter); derr == nil && ok {
+			derr = pf.Preflight(ctx, json.RawMessage(out.TargetConfig))
+		}
 		if derr != nil {
 			out.Ready, out.Blockers = false, append(out.Blockers, "target: "+derr.Error())
 		}

@@ -3,7 +3,7 @@
   "role": "devops",
   "version": "1.0.0",
   "model_tier_hint": "balanced",
-  "side_effect_ceiling": "SE1",
+  "side_effect_ceiling": "SE2",
   "hooks_profile": "strict",
   "sandbox_profile": "dev-build",
   "memory_profile": "devops.default@1",
@@ -18,7 +18,9 @@
     "git.commit",
     "lint.run",
     "test.run",
-    "todo.write"
+    "todo.write",
+    "ci.dispatch",
+    "ci.run_status"
   ],
   "denied_capabilities": [
     "deploy.run",

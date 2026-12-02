@@ -52,7 +52,7 @@ def test_tables_live_in_langgraph_schema_owned_by_app_role(database_url: str, en
 
 
 def test_escalation_crash_resume_across_processes(database_url: str, env: Env) -> None:
-    env.harness.script["T-01-dev"] = [hpb.OUTCOME_ESCALATED]
+    env.harness.script["T-01-be"] = [hpb.OUTCOME_ESCALATED]
     env.harness.crash_once.add("T-02-qa")
     wi = f"WI-int-{uuid.uuid4().hex[:8]}"
     plan, acs = plan_for(T2_REQUEST, RiskTier.T2, wi)
@@ -70,7 +70,7 @@ def test_escalation_crash_resume_across_processes(database_url: str, env: Env) -
     view = orch.drive(view)
     assert view.status == "completed", view
     assert len(env.harness.started("T-contract")) == 1  # completed node not re-run
-    assert len(env.harness.distinct_attempts("T-01-dev")) == 2  # escalation answered ⇒ rerun under new lease
+    assert len(env.harness.distinct_attempts("T-01-be")) == 2  # escalation answered ⇒ rerun under new lease
     assert len(env.harness.distinct_attempts("T-02-qa")) == 1
     third = _runner(env, database_url)
     assert third.get("tenant-int", view.thread_id).status == "completed"

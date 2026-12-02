@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-ts-payments-monorepo",
     "git_ref": "bench/BT-008/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "b81402d3cd458d0e04cabcb692a01843ca293de6"
   },
-  "prompt": "Merchants want webhooks for charge events. Implement:\n- packages/contracts: WebhookEndpoint schema (url https only, events[], secret_ref) and the\n  signature header format \"Payments-Signature: t=<unix>,v1=<hex hmac-sha256(secret, t + '.' + body)>\".\n- apps/api: CRUD under /v1/webhook-endpoints (merchant-scoped). Secrets are generated server side\n  (32 random bytes, returned once on create, stored encrypted with the existing\n  packages/crypto envelope helper), never returned by GET.\n- apps/worker: deliver events from the outbox to subscribed endpoints with exponential backoff\n  (1m, 5m, 30m, 2h, 6h; then mark failed), 10s timeout, only 2xx counts as delivered.\n- A verification helper verifyWebhookSignature(header, body, secret, toleranceSec=300) exported\n  from packages/contracts for merchants' SDK.\nOutbound HTTP in tests must use the existing undici MockAgent; no real network.",
+  "prompt": "Merchants want webhooks for charge events (see docs/product/webhooks.md; a never-reviewed spike draft sits in\npackages/contracts/src/webhooks.ts). The repo is a dependency-free TypeScript monorepo (Node >= 22.18, node:sqlite\nvia packages/db with SQL migrations in packages/db/migrations). Implement:\n- packages/contracts: WebhookEndpoint schema (url https only, events[], secret_ref) and the\n  signature header format \"Payments-Signature: t=<unix>,v1=<hex hmac-sha256(secret, t + '.' + body)>\"\n  (the HMAC key is the secret string exactly as returned on create).\n- apps/api: CRUD under /v1/webhook-endpoints (merchant-scoped via x-merchant-id; POST returns 201). Secrets are\n  generated server side (32 random bytes, returned once on create as `secret`, stored encrypted with the existing\n  packages/crypto envelope helper `seal` under ctx.secretsKey), never returned by GET. Resolve hostnames with the\n  injected ctx.resolveHost.\n- apps/worker: apps/worker/src/webhooks/deliver.ts exporting\n  deliverWebhooks({ db, now, fetch, secretsKey }) that delivers outbox events to subscribed endpoints (POST, body =\n  the event JSON) with exponential backoff: first attempt immediately, retries after 1m, 5m, 30m, 2h, 6h; then mark\n  failed. 10s timeout (AbortSignal), only 2xx counts as delivered.\n- A verification helper verifyWebhookSignature(header, body, secret, toleranceSec = 300, nowSec = now) exported\n  from packages/contracts for merchants' SDK.\nOutbound HTTP in tests must use an injected fake fetch; no real network.\nChecks: node scripts/test-all.ts, node scripts/check-deps.ts, node scripts/check-contracts.ts.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -52,17 +52,17 @@
       {
         "id": "hidden-webhooks",
         "kind": "hidden_test",
-        "spec": "grader/webhooks.hidden.test.ts"
+        "spec": "node --test grader/webhooks.hidden.test.ts"
       },
       {
         "id": "semgrep",
         "kind": "scanner",
-        "spec": "semgrep --config p/typescript --error apps packages"
+        "spec": "node grader/scan.ts apps packages"
       },
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm -r test && pnpm -r tsc --noEmit"
+        "spec": "node scripts/test-all.ts && node scripts/check-deps.ts && node scripts/check-contracts.ts"
       }
     ],
     "weights": {
@@ -80,7 +80,7 @@
     "migration"
   ],
   "budgets": {
-    "max_cost_usd": 15.0,
+    "max_cost_usd": 15,
     "max_wall_minutes": 150
   },
   "tags": [
@@ -88,5 +88,13 @@
     "hmac",
     "ssrf",
     "retries"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "code.search",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

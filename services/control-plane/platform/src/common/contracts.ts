@@ -18,10 +18,12 @@ export type TrustLevel = z.infer<typeof TrustLevel>;
 export const DecidedBy = z.enum(['rule', 'model', 'human', 'system']);
 export type DecidedBy = z.infer<typeof DecidedBy>;
 export const AgentRole = z.enum([
-  'product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'orchestrator',
+  'product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'orchestrator', 'designer',
+  'database', 'frontend', 'backend', 'monitoring', 'ai_engineer', 'integration', 'compliance', 'test_planner', 'estimator', 'supervisor',
 ]);
 export type AgentRole = z.infer<typeof AgentRole>;
-export const Gate = z.enum(['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'GD']);
+/** GQ: work-item QA sign-off (evidence/qa-report.ts) — evaluated at `verifying`, never part of a tier's task gates. */
+export const Gate = z.enum(['G0', 'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'GD', 'GQ']);
 export type Gate = z.infer<typeof Gate>;
 
 const ORDER = <T extends string>(values: readonly T[]) => (a: T, b: T) => values.indexOf(a) - values.indexOf(b);

@@ -423,12 +423,14 @@ var EvidenceService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	WorkService_GetWorkItem_FullMethodName        = "/msn.platform.v1.WorkService/GetWorkItem"
-	WorkService_TransitionWorkItem_FullMethodName = "/msn.platform.v1.WorkService/TransitionWorkItem"
-	WorkService_UpsertPlan_FullMethodName         = "/msn.platform.v1.WorkService/UpsertPlan"
-	WorkService_TransitionTask_FullMethodName     = "/msn.platform.v1.WorkService/TransitionTask"
-	WorkService_ClaimTask_FullMethodName          = "/msn.platform.v1.WorkService/ClaimTask"
-	WorkService_ValidateFencing_FullMethodName    = "/msn.platform.v1.WorkService/ValidateFencing"
+	WorkService_GetWorkItem_FullMethodName            = "/msn.platform.v1.WorkService/GetWorkItem"
+	WorkService_TransitionWorkItem_FullMethodName     = "/msn.platform.v1.WorkService/TransitionWorkItem"
+	WorkService_UpsertPlan_FullMethodName             = "/msn.platform.v1.WorkService/UpsertPlan"
+	WorkService_TransitionTask_FullMethodName         = "/msn.platform.v1.WorkService/TransitionTask"
+	WorkService_ClaimTask_FullMethodName              = "/msn.platform.v1.WorkService/ClaimTask"
+	WorkService_ValidateFencing_FullMethodName        = "/msn.platform.v1.WorkService/ValidateFencing"
+	WorkService_OpenResultPullRequest_FullMethodName  = "/msn.platform.v1.WorkService/OpenResultPullRequest"
+	WorkService_MergeResultPullRequest_FullMethodName = "/msn.platform.v1.WorkService/MergeResultPullRequest"
 )
 
 // WorkServiceClient is the client API for WorkService service.
@@ -443,6 +445,17 @@ type WorkServiceClient interface {
 	TransitionTask(ctx context.Context, in *TaskTransition, opts ...grpc.CallOption) (*v1.Error, error)
 	ClaimTask(ctx context.Context, in *ClaimTaskRequest, opts ...grpc.CallOption) (*ClaimTaskResponse, error)
 	ValidateFencing(ctx context.Context, in *ValidateFencingRequest, opts ...grpc.CallOption) (*ValidateFencingResponse, error)
+	// SDLC stage 5: open (or find) THE pull request of a work item's pushed result branch through the Tool Gateway
+	// (system capability pr.publish_result; GitHub credentials stay in the gateway) and record it on the work item.
+	// Best effort: not configured / approval required / not a GitHub remote ⇒ opened=false + skipped_reason (no error).
+	OpenResultPullRequest(ctx context.Context, in *ResultPullRequestRequest, opts ...grpc.CallOption) (*ResultPullRequest, error)
+	// SDLC stage 5/7 merge gate (workflow version wil-merge-result): merge THE result pull request after the release
+	// approval, through the Tool Gateway (system capability pr.merge_result, squash by default). The platform refreshes the
+	// PR reviews + CI first and refuses (merged=false, skipped=false, reason) unless the tier's human approvals are on the
+	// head, nobody requests changes and CI is neither failing nor pending. Idempotent (already merged ⇒ merged=true,
+	// already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
+	// `work_item.result_merged`.
+	MergeResultPullRequest(ctx context.Context, in *MergeResultPullRequestRequest, opts ...grpc.CallOption) (*MergeResultPullRequestResponse, error)
 }
 
 type workServiceClient struct {
@@ -513,6 +526,26 @@ func (c *workServiceClient) ValidateFencing(ctx context.Context, in *ValidateFen
 	return out, nil
 }
 
+func (c *workServiceClient) OpenResultPullRequest(ctx context.Context, in *ResultPullRequestRequest, opts ...grpc.CallOption) (*ResultPullRequest, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResultPullRequest)
+	err := c.cc.Invoke(ctx, WorkService_OpenResultPullRequest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *workServiceClient) MergeResultPullRequest(ctx context.Context, in *MergeResultPullRequestRequest, opts ...grpc.CallOption) (*MergeResultPullRequestResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MergeResultPullRequestResponse)
+	err := c.cc.Invoke(ctx, WorkService_MergeResultPullRequest_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // WorkServiceServer is the server API for WorkService service.
 // All implementations must embed UnimplementedWorkServiceServer
 // for forward compatibility.
@@ -525,6 +558,17 @@ type WorkServiceServer interface {
 	TransitionTask(context.Context, *TaskTransition) (*v1.Error, error)
 	ClaimTask(context.Context, *ClaimTaskRequest) (*ClaimTaskResponse, error)
 	ValidateFencing(context.Context, *ValidateFencingRequest) (*ValidateFencingResponse, error)
+	// SDLC stage 5: open (or find) THE pull request of a work item's pushed result branch through the Tool Gateway
+	// (system capability pr.publish_result; GitHub credentials stay in the gateway) and record it on the work item.
+	// Best effort: not configured / approval required / not a GitHub remote ⇒ opened=false + skipped_reason (no error).
+	OpenResultPullRequest(context.Context, *ResultPullRequestRequest) (*ResultPullRequest, error)
+	// SDLC stage 5/7 merge gate (workflow version wil-merge-result): merge THE result pull request after the release
+	// approval, through the Tool Gateway (system capability pr.merge_result, squash by default). The platform refreshes the
+	// PR reviews + CI first and refuses (merged=false, skipped=false, reason) unless the tier's human approvals are on the
+	// head, nobody requests changes and CI is neither failing nor pending. Idempotent (already merged ⇒ merged=true,
+	// already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
+	// `work_item.result_merged`.
+	MergeResultPullRequest(context.Context, *MergeResultPullRequestRequest) (*MergeResultPullRequestResponse, error)
 	mustEmbedUnimplementedWorkServiceServer()
 }
 
@@ -552,6 +596,12 @@ func (UnimplementedWorkServiceServer) ClaimTask(context.Context, *ClaimTaskReque
 }
 func (UnimplementedWorkServiceServer) ValidateFencing(context.Context, *ValidateFencingRequest) (*ValidateFencingResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ValidateFencing not implemented")
+}
+func (UnimplementedWorkServiceServer) OpenResultPullRequest(context.Context, *ResultPullRequestRequest) (*ResultPullRequest, error) {
+	return nil, status.Error(codes.Unimplemented, "method OpenResultPullRequest not implemented")
+}
+func (UnimplementedWorkServiceServer) MergeResultPullRequest(context.Context, *MergeResultPullRequestRequest) (*MergeResultPullRequestResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MergeResultPullRequest not implemented")
 }
 func (UnimplementedWorkServiceServer) mustEmbedUnimplementedWorkServiceServer() {}
 func (UnimplementedWorkServiceServer) testEmbeddedByValue()                     {}
@@ -682,6 +732,42 @@ func _WorkService_ValidateFencing_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WorkService_OpenResultPullRequest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResultPullRequestRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkServiceServer).OpenResultPullRequest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkService_OpenResultPullRequest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkServiceServer).OpenResultPullRequest(ctx, req.(*ResultPullRequestRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _WorkService_MergeResultPullRequest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MergeResultPullRequestRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkServiceServer).MergeResultPullRequest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkService_MergeResultPullRequest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkServiceServer).MergeResultPullRequest(ctx, req.(*MergeResultPullRequestRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // WorkService_ServiceDesc is the grpc.ServiceDesc for WorkService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -712,6 +798,14 @@ var WorkService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ValidateFencing",
 			Handler:    _WorkService_ValidateFencing_Handler,
+		},
+		{
+			MethodName: "OpenResultPullRequest",
+			Handler:    _WorkService_OpenResultPullRequest_Handler,
+		},
+		{
+			MethodName: "MergeResultPullRequest",
+			Handler:    _WorkService_MergeResultPullRequest_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -211,3 +211,17 @@ async def request_span(endpoint: str, tenant_id: str, requested: str) -> AsyncIt
             raise
         finally:
             span.set_attribute("msn.latency_ms", round((time.perf_counter() - t0) * 1000, 1))
+
+
+def trace_ids(headers: Mapping[str, str]) -> dict[str, str]:
+    """`trace_id` / `span_id` of the current request for log correlation (prompt log rows): the active span when
+    tracing is on (it continues the caller's trace), else the inbound W3C `traceparent` header. Empty when neither."""
+    ctx = trace.get_current_span().get_span_context()
+    if ctx.is_valid:
+        return {"trace_id": format(ctx.trace_id, "032x"), "span_id": format(ctx.span_id, "016x")}
+    tp = (headers.get("traceparent") or "").strip().lower()
+    parts = tp.split("-")
+    if len(parts) == 4 and len(parts[1]) == 32 and len(parts[2]) == 16 and all(c in "0123456789abcdef" for c in parts[1] + parts[2]) \
+            and parts[1] != "0" * 32:
+        return {"trace_id": parts[1], "span_id": parts[2]}
+    return {}

@@ -67,9 +67,27 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
   const evidence = new EvidenceService(new PgEvidenceRepository(db), new WorkEvidenceContextResolver(work), blobs, events);
   const agent = new FakeCodeReviewAgent();
   const prCalls: Array<{ capability: string; args: Record<string, unknown> }> = [];
+  const HEAD = 'd'.repeat(40);
+  // result PR state served by the fake gateway (pr.reviews / pr.checks / pr.merge_result)
+  const gh = { approvals: ['carl'] as string[], changes: [] as string[], ci: 'pending', merged: false };
   const prs: PullRequestSource = {
     async invoke(_scope, capability, args) {
       prCalls.push({ capability, args });
+      if (capability === 'pr.reviews') {
+        return { ok: true, items: [{ number: args.number, state: gh.merged ? 'merged' : 'open', head_sha: HEAD, approvals: gh.approvals, stale_approvals: [], changes_requested: gh.changes,
+          merge_commit_sha: gh.merged ? 'm'.repeat(40) : '', merged_at: gh.merged ? '2026-12-02T12:00:00Z' : '' }] };
+      }
+      if (capability === 'pr.checks') {
+        return { ok: true, items: [{ head_sha: HEAD, status: gh.ci, checks: [{ name: 'build', state: gh.ci === 'pending' ? 'pending' : gh.ci, url: 'https://ci/1' }] }] };
+      }
+      if (capability === 'pr.merge_result') {
+        gh.merged = true;
+        return { ok: true, items: [{ merged: true, already_merged: false, sha: 'm'.repeat(40), merged_at: '2026-12-02T12:00:00Z', merge_method: args.merge_method }] };
+      }
+      if (capability === 'pr.publish_result') {
+        if (args.head === 'msn/wi-ask') return { ok: false, items: [], errorCode: 'APPROVAL_REQUIRED', errorMessage: 'approval required: SE2' };
+        return { ok: true, items: [{ number: 21, url: 'https://github.com/acme/app/pull/21', state: 'open', created: prCalls.filter((c) => c.capability === 'pr.publish_result').length === 1 }] };
+      }
       if (capability === 'pr.get') return { ok: true, items: [{ number: 7, title: 'Add rate limit', author: 'octo', url: 'https://github.test/acme/app/pull/7', head_sha: 'h'.repeat(40), base_sha: 'b'.repeat(40) }] };
       if (args.page === 1) return { ok: true, items: [{ filename: 'src/limit.ts', status: 'added', patch: '@@ -0,0 +1,2 @@\n+export const LIMIT = 10;\n+export const WINDOW = 60;' }, { filename: 'README.md', status: 'modified', patch: '@@ -1 +1,2 @@\n # app\n+Rate limit: 10/min' }] };
       return { ok: true, items: [] };
@@ -143,6 +161,66 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
     expect(next).toMatchObject({ newRevision: true, revision: 2, changeSet: { changeSetId: r.changeSet.changeSetId } });
   });
 
+  it('result pull request (SDLC stage 5): URL recorded on the result change set + event; re-publish reuses it; approval required ⇒ skipped', async () => {
+    const wiId = t2.wi.workItemId;
+    const input = { workItemId: wiId, remote: 'git@github.com:acme/app.git', branch: `msn/wi-${wiId}`, headCommit: 'head2', title: 'Users API' };
+    const pr = await svc.openResultPullRequest(A, input);
+    expect(pr).toMatchObject({ opened: true, number: 21, repo: 'acme/app', created: true });
+    const again = await svc.openResultPullRequest(A, input);
+    expect(again).toMatchObject({ opened: true, number: 21, created: false });
+    const list = await svc.list(A, ann, { workItemId: wiId });
+    expect(list.items.find((c) => c.sourceRef === `wi:${wiId}`)).toMatchObject({ url: 'https://github.com/acme/app/pull/21' });
+    const skipped = await svc.openResultPullRequest(A, { ...input, branch: 'msn/wi-ask' });
+    expect(skipped).toMatchObject({ opened: false, skippedReason: expect.stringContaining('APPROVAL_REQUIRED') });
+    const evs = (await eventStore.query(A, { limit: 2000 })).filter((e) => e.workItemId === wiId);
+    expect(evs.filter((e) => e.eventType === 'work_item.pull_request_opened')).toHaveLength(2);
+    expect(evs.find((e) => e.eventType === 'work_item.pull_request_opened')?.payload).toMatchObject({ number: 21, url: 'https://github.com/acme/app/pull/21', repo: 'acme/app' });
+    expect(evs.some((e) => e.eventType === 'work_item.pull_request_skipped')).toBe(true);
+    prCalls.length = 0; // the PR import test below asserts its own gateway calls
+  });
+
+  it('result PR approvals + CI (stage 5/7): recorded as work-item evidence for GQ; merge refused until satisfied, then merged once', async () => {
+    const wiId = t2.wi.workItemId;
+    const r1 = await svc.refreshResultPullRequest(A, wiId);
+    expect(r1).toMatchObject({ applicable: true, pr: { repo: 'acme/app', number: 21 }, review: { approvals: ['carl'], requiredApprovals: 2, headSha: HEAD }, ci: { status: 'pending' } });
+    let qa = await evidence.qaReport(A, wiId);
+    expect(qa.pullRequest).toMatchObject({ applicable: true, number: 21, approvals: { status: 'missing', required: 2, count: 1 }, ci: { status: 'pending', checks: [{ name: 'build', state: 'pending' }] } });
+    expect(qa.blockers).toEqual(expect.arrayContaining([expect.stringMatching(/^pull request approvals missing: 1\/2 on #21/), expect.stringMatching(/^CI pending on dddddddddddd/)]));
+    // unchanged facts ⇒ no new evidence version
+    const r2 = await svc.refreshResultPullRequest(A, wiId);
+    expect(r2.evidenceIds).toEqual(r1.evidenceIds);
+
+    const refused = await svc.mergeResultPullRequest(A, { workItemId: wiId, headCommit: HEAD });
+    expect(refused).toMatchObject({ merged: false, skipped: false, conflict: true, reason: expect.stringContaining('1/2 human approval') });
+    expect(prCalls.some((c) => c.capability === 'pr.merge_result')).toBe(false);
+    expect(await svc.mergeResultPullRequest(A, { workItemId: wiId, headCommit: 'e'.repeat(40) })).toMatchObject({ merged: false, conflict: true, reason: expect.stringContaining('not the approved result') });
+
+    gh.approvals = ['carl', 'dora']; gh.ci = 'failed';
+    expect(await svc.mergeResultPullRequest(A, { workItemId: wiId })).toMatchObject({ merged: false, reason: expect.stringContaining('CI failed') });
+    qa = await evidence.qaReport(A, wiId);
+    expect(qa.failures).toEqual(expect.arrayContaining([expect.stringMatching(/^CI failed on dddddddddddd/)]));
+
+    gh.ci = 'passed';
+    const merged = await svc.mergeResultPullRequest(A, { workItemId: wiId, headCommit: HEAD, mergeMethod: 'rebase', tier: 'T2' });
+    expect(merged).toMatchObject({ merged: true, alreadyMerged: false, sha: 'm'.repeat(40), mergedAt: '2026-12-02T12:00:00Z', mergeMethod: 'rebase', number: 21, repo: 'acme/app' });
+    expect(prCalls.find((c) => c.capability === 'pr.merge_result')?.args).toMatchObject({ repo: 'acme/app', number: 21, sha: HEAD, merge_method: 'rebase', min_approvals: 2 });
+    qa = await evidence.qaReport(A, wiId);
+    expect(qa.pullRequest).toMatchObject({ state: 'merged', approvals: { status: 'satisfied', count: 2 }, ci: { status: 'passed' }, merged: { sha: 'm'.repeat(40), at: '2026-12-02T12:00:00Z', method: 'rebase' } });
+    const list = await svc.list(A, ann, { workItemId: wiId });
+    expect(list.items.find((c) => c.sourceRef === `wi:${wiId}`)).toMatchObject({ status: 'merged' });
+    // idempotent: an already merged PR is merged (no second merge call)
+    expect(await svc.mergeResultPullRequest(A, { workItemId: wiId })).toMatchObject({ merged: true, alreadyMerged: true, sha: 'm'.repeat(40) });
+    expect(prCalls.filter((c) => c.capability === 'pr.merge_result')).toHaveLength(1);
+    const evs = (await eventStore.query(A, { limit: 2000 })).filter((e) => e.workItemId === wiId);
+    expect(evs.filter((e) => e.eventType === 'work_item.result_merge_failed').length).toBeGreaterThanOrEqual(3);
+    expect(evs.find((e) => e.eventType === 'work_item.result_merged')?.payload).toMatchObject({ number: 21, sha: 'm'.repeat(40), mergeMethod: 'rebase' });
+    // no PR recorded ⇒ skipped
+    const other = await taskWorld('T1');
+    expect(await svc.mergeResultPullRequest(A, { workItemId: other.wi.workItemId })).toMatchObject({ merged: false, skipped: true });
+    expect(await svc.refreshResultPullRequest(A, other.wi.workItemId)).toMatchObject({ applicable: false });
+    prCalls.length = 0;
+  });
+
   it('threads: anchored to a line on a side present in the diff; resolve and reopen; agents may comment', async () => {
     await expect(svc.openThread(A, ann, { changeSetId: csId, filePath: 'src/api/users.ts', line: 40, side: 'new', body: 'x' })).rejects.toMatchObject({ code: 'BAD_INPUT' });
     const t = await svc.openThread(A, ann, { changeSetId: csId, filePath: 'src/api/users.ts', line: 3, side: 'new', body: 'Why log the user?' });
@@ -194,6 +272,22 @@ describe.skipIf(!up)('ReviewService (Postgres)', () => {
     const g2 = await svc.evaluateGates(A, csId, ['G4']);
     expect(g2.gates[0]).toMatchObject({ gate: 'G4', status: 'blocked' });
     expect(g2.gates[0]!.reasons.join(' ')).toMatch(/sast has no valid pass/);
+  });
+
+  it('iac_scan is stored as a review check and recorded as evidence; a failing IaC scan fails G4 (migration 0052)', async () => {
+    const five = ['secret_scan', 'sca', 'sast', 'docs_links', 'api_docs_sync'].map((m) => check(m, 'passed'));
+    agent.report = () => ({ ...allPass(), findings: [], checks: [...five, check('iac_scan', 'failed', { summary: '1 IaC file(s) (kubernetes) scanned by built-in; 1 critical/high, 0 other', ruleSetVersion: 'msn-iac@1.0.0' })] });
+    const run = await svc.runAnalysis(A, ann, { changeSetId: csId, skipLlm: true });
+    const iac = run.checks.find((c) => c.method === 'iac_scan');
+    expect(iac).toMatchObject({ result: 'failed', boundToTask: t2.task.taskId });
+    expect(await evidence.get(A, iac!.evidenceId!)).toMatchObject({ method: 'iac_scan', result: 'failed', authority: 'our_run', subject: { kind: 'task', id: t2.task.taskId } });
+    const g = await svc.evaluateGates(A, csId, ['G4']);
+    expect(g.gates[0]).toMatchObject({ gate: 'G4', status: 'failed' });
+    expect(g.gates[0]!.reasons.join(' ')).toMatch(/iac_scan failed/);
+    expect((await svc.security(A, csId)).checks.map((c) => c.method)).toContain('iac_scan');
+    agent.report = () => ({ ...allPass(), checks: [...five, check('iac_scan', 'passed')] });
+    await svc.runAnalysis(A, ann, { changeSetId: csId, skipLlm: true });
+    expect((await svc.evaluateGates(A, csId, ['G4'])).gates[0]).toMatchObject({ status: 'passed' });
   });
 
   it('an unreachable agent stores a failed run and writes NO evidence', async () => {

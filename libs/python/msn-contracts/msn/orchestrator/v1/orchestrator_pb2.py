@@ -26,7 +26,7 @@ from google.protobuf import struct_pb2 as google_dot_protobuf_dot_struct__pb2
 from msn.common.v1 import common_pb2 as msn_dot_common_dot_v1_dot_common__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n&msn/orchestrator/v1/orchestrator.proto\x12\x13msn.orchestrator.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xba\x01\n\x15SubmitWorkItemRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x14\n\x0cwork_item_id\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\x12\x13\n\x0b\x64\x65scription\x18\x04 \x01(\t\x12\x10\n\x08repo_ref\x18\x05 \x01(\t\x12\x13\n\x0b\x62\x61se_commit\x18\x06 \x01(\t\x12\x15\n\rtouched_paths\x18\x07 \x03(\t\"E\n\x0bWorkflowRef\x12\x11\n\ttenant_id\x18\x01 \x01(\t\x12\x13\n\x0bworkflow_id\x18\x02 \x01(\t\x12\x0e\n\x06run_id\x18\x03 \x01(\t\"\x85\x01\n\rSignalRequest\x12-\n\x03ref\x18\x01 \x01(\x0b\x32 .msn.orchestrator.v1.WorkflowRef\x12\x0c\n\x04name\x18\x02 \x01(\t\x12(\n\x07payload\x18\x03 \x01(\x0b\x32\x17.google.protobuf.Struct\x12\r\n\x05\x61\x63tor\x18\x04 \x01(\t\"\x9f\x01\n\rWorkflowState\x12-\n\x03ref\x18\x01 \x01(\x0b\x32 .msn.orchestrator.v1.WorkflowRef\x12\r\n\x05phase\x18\x02 \x01(\t\x12\x0e\n\x06status\x18\x03 \x01(\t\x12\'\n\x06\x64\x65tail\x18\x04 \x01(\x0b\x32\x17.google.protobuf.Struct\x12\x17\n\x0fpending_signals\x18\x05 \x03(\t\"k\n\x13StartReleaseRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x12\n\nrelease_id\x18\x02 \x01(\t\x12\x15\n\rdeployment_id\x18\x03 \x01(\t\"\x8d\x01\n\x16RollbackReleaseRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x12\n\nrelease_id\x18\x02 \x01(\t\x12\x15\n\rdeployment_id\x18\x03 \x01(\t\x12\x0e\n\x06reason\x18\x04 \x01(\t\x12\r\n\x05\x61\x63tor\x18\x05 \x01(\t2\xc9\x03\n\x13OrchestratorService\x12^\n\x0eSubmitWorkItem\x12*.msn.orchestrator.v1.SubmitWorkItemRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12\x42\n\x06Signal\x12\".msn.orchestrator.v1.SignalRequest\x1a\x14.msn.common.v1.Error\x12P\n\x08\x44\x65scribe\x12 .msn.orchestrator.v1.WorkflowRef\x1a\".msn.orchestrator.v1.WorkflowState\x12Z\n\x0cStartRelease\x12(.msn.orchestrator.v1.StartReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12`\n\x0fRequestRollback\x12+.msn.orchestrator.v1.RollbackReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRefBZZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1b\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n&msn/orchestrator/v1/orchestrator.proto\x12\x13msn.orchestrator.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xee\x01\n\x15SubmitWorkItemRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x14\n\x0cwork_item_id\x18\x02 \x01(\t\x12\r\n\x05title\x18\x03 \x01(\t\x12\x13\n\x0b\x64\x65scription\x18\x04 \x01(\t\x12\x10\n\x08repo_ref\x18\x05 \x01(\t\x12\x13\n\x0b\x62\x61se_commit\x18\x06 \x01(\t\x12\x15\n\rtouched_paths\x18\x07 \x03(\t\x12\x32\n\x06rework\x18\x08 \x01(\x0b\x32\".msn.orchestrator.v1.ReworkRequest\"[\n\rReworkRequest\x12\r\n\x05round\x18\x01 \x01(\x05\x12\x13\n\x0b\x66rom_status\x18\x02 \x01(\t\x12\x10\n\x08\x66\x65\x65\x64\x62\x61\x63k\x18\x03 \x01(\t\x12\x14\n\x0crequested_by\x18\x04 \x01(\t\"E\n\x0bWorkflowRef\x12\x11\n\ttenant_id\x18\x01 \x01(\t\x12\x13\n\x0bworkflow_id\x18\x02 \x01(\t\x12\x0e\n\x06run_id\x18\x03 \x01(\t\"\x85\x01\n\rSignalRequest\x12-\n\x03ref\x18\x01 \x01(\x0b\x32 .msn.orchestrator.v1.WorkflowRef\x12\x0c\n\x04name\x18\x02 \x01(\t\x12(\n\x07payload\x18\x03 \x01(\x0b\x32\x17.google.protobuf.Struct\x12\r\n\x05\x61\x63tor\x18\x04 \x01(\t\"\x9f\x01\n\rWorkflowState\x12-\n\x03ref\x18\x01 \x01(\x0b\x32 .msn.orchestrator.v1.WorkflowRef\x12\r\n\x05phase\x18\x02 \x01(\t\x12\x0e\n\x06status\x18\x03 \x01(\t\x12\'\n\x06\x64\x65tail\x18\x04 \x01(\x0b\x32\x17.google.protobuf.Struct\x12\x17\n\x0fpending_signals\x18\x05 \x03(\t\"k\n\x13StartReleaseRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x12\n\nrelease_id\x18\x02 \x01(\t\x12\x15\n\rdeployment_id\x18\x03 \x01(\t\"\x8d\x01\n\x16RollbackReleaseRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x12\n\nrelease_id\x18\x02 \x01(\t\x12\x15\n\rdeployment_id\x18\x03 \x01(\t\x12\x0e\n\x06reason\x18\x04 \x01(\t\x12\r\n\x05\x61\x63tor\x18\x05 \x01(\t\"\xc2\x01\n\x13StartProjectRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x0e\n\x06run_id\x18\x02 \x01(\t\x12\x19\n\x11\x65pic_work_item_id\x18\x03 \x01(\t\x12\r\n\x05title\x18\x04 \x01(\t\x12\x0f\n\x07request\x18\x05 \x01(\t\x12\x0c\n\x04mode\x18\x06 \x01(\t\x12\'\n\x06\x62udget\x18\x07 \x01(\x0b\x32\x17.google.protobuf.Struct\"\xd0\x02\n\x13\x44\x65legateTaskRequest\x12)\n\x05scope\x18\x01 \x01(\x0b\x32\x1a.msn.common.v1.TenantScope\x12\x14\n\x0cwork_item_id\x18\x02 \x01(\t\x12\x16\n\x0eparent_task_id\x18\x03 \x01(\t\x12\x1c\n\x14parent_fencing_token\x18\x04 \x01(\x03\x12\x17\n\x0fidempotency_key\x18\x05 \x01(\t\x12\x0c\n\x04role\x18\x06 \x01(\t\x12\x0c\n\x04goal\x18\x07 \x01(\t\x12\x17\n\x0fownership_paths\x18\x08 \x03(\t\x12\x19\n\x11side_effect_class\x18\t \x01(\t\x12\x33\n\x0e\x63hild_contract\x18\n \x01(\x0b\x32\x1b.msn.common.v1.TaskContract\x12\x14\n\x0crequested_by\x18\x0b \x01(\t\x12\x0e\n\x06reason\x18\x0c \x01(\t\"\x9c\x01\n\x14\x44\x65legateTaskResponse\x12\x10\n\x08\x61\x63\x63\x65pted\x18\x01 \x01(\x08\x12\x15\n\rdelegation_id\x18\x02 \x01(\t\x12\x15\n\rchild_task_id\x18\x03 \x01(\t\x12\x0e\n\x06reason\x18\x04 \x01(\t\x12\r\n\x05\x64\x65pth\x18\x05 \x01(\x05\x12%\n\x06\x62udget\x18\x06 \x01(\x0b\x32\x15.msn.common.v1.Budget\"O\n\rDelegationRef\x12\x11\n\ttenant_id\x18\x01 \x01(\t\x12\x14\n\x0cwork_item_id\x18\x02 \x01(\t\x12\x15\n\rdelegation_id\x18\x03 \x01(\t\"\xf4\x01\n\nDelegation\x12\x15\n\rdelegation_id\x18\x01 \x01(\t\x12\x16\n\x0eparent_task_id\x18\x02 \x01(\t\x12\x15\n\rchild_task_id\x18\x03 \x01(\t\x12\x0e\n\x06status\x18\x04 \x01(\t\x12\x0c\n\x04role\x18\x05 \x01(\t\x12\x0f\n\x07summary\x18\x06 \x01(\t\x12\x14\n\x0c\x65vidence_ids\x18\x07 \x03(\t\x12\x13\n\x0bhead_commit\x18\x08 \x01(\t\x12\x13\n\x0boutput_json\x18\t \x01(\t\x12\x0e\n\x06reason\x18\n \x01(\t\x12\r\n\x05\x64\x65pth\x18\x0b \x01(\x05\x12\x12\n\nsession_id\x18\x0c \x01(\t\"i\n\x17\x43\x61ncelDelegationRequest\x12/\n\x03ref\x18\x01 \x01(\x0b\x32\".msn.orchestrator.v1.DelegationRef\x12\r\n\x05\x61\x63tor\x18\x02 \x01(\t\x12\x0e\n\x06reason\x18\x03 \x01(\t2\xc3\x06\n\x13OrchestratorService\x12^\n\x0eSubmitWorkItem\x12*.msn.orchestrator.v1.SubmitWorkItemRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12\x42\n\x06Signal\x12\".msn.orchestrator.v1.SignalRequest\x1a\x14.msn.common.v1.Error\x12P\n\x08\x44\x65scribe\x12 .msn.orchestrator.v1.WorkflowRef\x1a\".msn.orchestrator.v1.WorkflowState\x12Z\n\x0cStartRelease\x12(.msn.orchestrator.v1.StartReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12`\n\x0fRequestRollback\x12+.msn.orchestrator.v1.RollbackReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12Z\n\x0cStartProject\x12(.msn.orchestrator.v1.StartProjectRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12\x63\n\x0c\x44\x65legateTask\x12(.msn.orchestrator.v1.DelegateTaskRequest\x1a).msn.orchestrator.v1.DelegateTaskResponse\x12T\n\rGetDelegation\x12\".msn.orchestrator.v1.DelegationRef\x1a\x1f.msn.orchestrator.v1.Delegation\x12\x61\n\x10\x43\x61ncelDelegation\x12,.msn.orchestrator.v1.CancelDelegationRequest\x1a\x1f.msn.orchestrator.v1.DelegationBZZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -35,17 +35,31 @@ if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'ZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1'
   _globals['_SUBMITWORKITEMREQUEST']._serialized_start=122
-  _globals['_SUBMITWORKITEMREQUEST']._serialized_end=308
-  _globals['_WORKFLOWREF']._serialized_start=310
-  _globals['_WORKFLOWREF']._serialized_end=379
-  _globals['_SIGNALREQUEST']._serialized_start=382
-  _globals['_SIGNALREQUEST']._serialized_end=515
-  _globals['_WORKFLOWSTATE']._serialized_start=518
-  _globals['_WORKFLOWSTATE']._serialized_end=677
-  _globals['_STARTRELEASEREQUEST']._serialized_start=679
-  _globals['_STARTRELEASEREQUEST']._serialized_end=786
-  _globals['_ROLLBACKRELEASEREQUEST']._serialized_start=789
-  _globals['_ROLLBACKRELEASEREQUEST']._serialized_end=930
-  _globals['_ORCHESTRATORSERVICE']._serialized_start=933
-  _globals['_ORCHESTRATORSERVICE']._serialized_end=1390
+  _globals['_SUBMITWORKITEMREQUEST']._serialized_end=360
+  _globals['_REWORKREQUEST']._serialized_start=362
+  _globals['_REWORKREQUEST']._serialized_end=453
+  _globals['_WORKFLOWREF']._serialized_start=455
+  _globals['_WORKFLOWREF']._serialized_end=524
+  _globals['_SIGNALREQUEST']._serialized_start=527
+  _globals['_SIGNALREQUEST']._serialized_end=660
+  _globals['_WORKFLOWSTATE']._serialized_start=663
+  _globals['_WORKFLOWSTATE']._serialized_end=822
+  _globals['_STARTRELEASEREQUEST']._serialized_start=824
+  _globals['_STARTRELEASEREQUEST']._serialized_end=931
+  _globals['_ROLLBACKRELEASEREQUEST']._serialized_start=934
+  _globals['_ROLLBACKRELEASEREQUEST']._serialized_end=1075
+  _globals['_STARTPROJECTREQUEST']._serialized_start=1078
+  _globals['_STARTPROJECTREQUEST']._serialized_end=1272
+  _globals['_DELEGATETASKREQUEST']._serialized_start=1275
+  _globals['_DELEGATETASKREQUEST']._serialized_end=1611
+  _globals['_DELEGATETASKRESPONSE']._serialized_start=1614
+  _globals['_DELEGATETASKRESPONSE']._serialized_end=1770
+  _globals['_DELEGATIONREF']._serialized_start=1772
+  _globals['_DELEGATIONREF']._serialized_end=1851
+  _globals['_DELEGATION']._serialized_start=1854
+  _globals['_DELEGATION']._serialized_end=2098
+  _globals['_CANCELDELEGATIONREQUEST']._serialized_start=2100
+  _globals['_CANCELDELEGATIONREQUEST']._serialized_end=2205
+  _globals['_ORCHESTRATORSERVICE']._serialized_start=2208
+  _globals['_ORCHESTRATORSERVICE']._serialized_end=3043
 # @@protoc_insertion_point(module_scope)

@@ -34,6 +34,9 @@ const toPolicy = (r: Row | undefined): AuthPolicy => r ? {
 
 export interface PasswordStatus { hasPassword: boolean; changedAt: string | null; lockedUntil: string | null; failedAttempts: number }
 const INVALID = 'invalid e-mail or password (or the account is temporarily locked)';
+const INVALID_ANY = 'invalid e-mail or password (or the account is temporarily locked, or your organization requires SSO)';
+type SessionGrant = { tenantId: string; userId: string; sessionToken: string; sessionId: string; expiresAt: string };
+interface Candidate { tenantId: string; policy: AuthPolicy; userId: string; hash: string; usable: boolean; locked: (now: Date) => boolean }
 
 /** Fixed-window attempt limiter (in-process; per replica). Complements the per-account lockout against spraying. */
 export class AttemptLimiter {
@@ -102,40 +105,87 @@ export class PasswordService {
   }
 
   // ---------------------------------------------------------------- sign-in
-  async login(tenantId: string, email: string, password: string, userAgent?: string): Promise<{ tenantId: string; userId: string; sessionToken: string; sessionId: string; expiresAt: string }> {
+  async login(tenantId: string, email: string, password: string, userAgent?: string): Promise<SessionGrant> {
     const now = this.now();
     const key = `${tenantId}\u0000${email.trim().toLowerCase()}`;
     if (!this.perAccount.hit(key) || !this.perTenant.hit(tenantId)) throw new PlatformError('RATE_LIMITED', 'too many sign-in attempts: wait a minute and try again', 'LOGIN_RATE_LIMITED');
-    const found = await this.d.db.withTenant(tenantId, async (tx) => {
-      const policy = await this.policyTx(tx);
-      const r = (await tx.query<Row>(`SELECT u.user_id, u.status, u.kind, p.hash, p.locked_until FROM admin.users u
-        LEFT JOIN admin.password_credentials p USING (user_id) WHERE u.email = $1`, [email.trim().toLowerCase()])).rows[0];
-      return { policy, r };
-    });
-    if (!found.policy.passwordLogin) throw new PlatformError('PERMISSION_DENIED', 'password sign-in is disabled for this organization: use SSO', 'SSO_REQUIRED');
-    const r = found.r;
-    const usable = r && r.hash && r.status === 'active' && r.kind === 'human';
-    const locked = r?.locked_until && new Date(String(r.locked_until)).getTime() > now.getTime();
-    if (!usable || locked) { await burnVerification(this.scrypt); throw new PlatformError('NEED_LOGIN', INVALID, 'INVALID_CREDENTIALS'); }
-    const userId = String(r.user_id);
-    if (!(await verifyPassword(password, String(r.hash)))) {
-      await this.d.db.withTenant(tenantId, async (tx) => {
-        const u = (await tx.query<Row>(`UPDATE admin.password_credentials SET failed_attempts = failed_attempts + 1, last_failed_at = $2
-          WHERE user_id = $1 RETURNING failed_attempts`, [userId, now.toISOString()])).rows[0];
-        if (u && Number(u.failed_attempts) >= found.policy.lockoutThreshold) {
-          const until = new Date(now.getTime() + found.policy.lockoutSec * 1000).toISOString();
-          await tx.query('UPDATE admin.password_credentials SET locked_until = $2, failed_attempts = 0 WHERE user_id = $1', [userId, until]);
-          await recordChange(tx, this.d.events, { tenantId, actor: 'system:auth', roles: [] }, { action: 'password_locked', targetKind: 'user', targetId: userId, detail: { lockedUntil: until, threshold: found.policy.lockoutThreshold } });
-        }
-      });
+    const c = await this.candidate(tenantId, email);
+    if (!c.policy.passwordLogin) throw new PlatformError('PERMISSION_DENIED', 'password sign-in is disabled for this organization: use SSO', 'SSO_REQUIRED');
+    if (!c.usable || c.locked(now)) { await burnVerification(this.scrypt); throw new PlatformError('NEED_LOGIN', INVALID, 'INVALID_CREDENTIALS'); }
+    if (!(await verifyPassword(password, c.hash))) {
+      await this.recordFailure(c, now);
       throw new PlatformError('NEED_LOGIN', INVALID, 'INVALID_CREDENTIALS');
     }
-    const rehash = needsRehash(String(r.hash), this.scrypt) ? await hashPassword(password, this.scrypt) : null;
-    const policy = await this.sessionPolicy(tenantId);
-    return this.d.db.withTenant(tenantId, async (tx) => {
-      await tx.query(`UPDATE admin.password_credentials SET failed_attempts = 0, locked_until = NULL${rehash ? ', hash = $2' : ''} WHERE user_id = $1`, rehash ? [userId, rehash] : [userId]);
-      const s = await this.d.identity.createSession(tx, tenantId, userId, 'password', policy, userAgent);
-      return { tenantId, userId, ...s };
+    return this.succeed(c, password, userAgent);
+  }
+
+  /**
+   * E-mail + password sign-in without an organization id (console /login). The e-mail is looked up in
+   * admin.login_directory (owner-only, no credentials) to find candidate tenants; each candidate is then checked under
+   * its own RLS scope exactly like `login`. Exactly one tenant accepting the password → a session in that tenant.
+   * Several → ORG_CHOICE_REQUIRED (409) listing only the tenants whose password matched, so the user picks one and
+   * signs in again with `tenant`. Unknown e-mail, wrong password, SSO-only or locked → the same generic 401.
+   */
+  async loginByEmail(email: string, password: string, userAgent?: string): Promise<SessionGrant> {
+    const now = this.now();
+    const e = email.trim().toLowerCase();
+    if (!this.perAccount.hit(`*\u0000${e}`)) throw new PlatformError('RATE_LIMITED', 'too many sign-in attempts: wait a minute and try again', 'LOGIN_RATE_LIMITED');
+    const tenants = await this.d.db.system(async (tx) => (await tx.query<Row>('SELECT tenant_id FROM admin.login_directory WHERE email = $1 ORDER BY tenant_id LIMIT 25', [e])).rows.map((r) => String(r.tenant_id)));
+    const candidates: Candidate[] = [];
+    for (const t of tenants) {
+      if (!this.perTenant.hit(t)) throw new PlatformError('RATE_LIMITED', 'too many sign-in attempts: wait a minute and try again', 'LOGIN_RATE_LIMITED');
+      const c = await this.candidate(t, e);
+      if (c.policy.passwordLogin && c.usable && !c.locked(now)) candidates.push(c);
+    }
+    if (!candidates.length) { await burnVerification(this.scrypt); throw new PlatformError('NEED_LOGIN', INVALID_ANY, 'INVALID_CREDENTIALS'); }
+    const matched: Candidate[] = [];
+    for (const c of candidates) if (await verifyPassword(password, c.hash)) matched.push(c);
+    if (!matched.length) {
+      for (const c of candidates) await this.recordFailure(c, now);
+      throw new PlatformError('NEED_LOGIN', INVALID_ANY, 'INVALID_CREDENTIALS');
+    }
+    if (matched.length > 1) {
+      const organizations = await Promise.all(matched.map(async (c) => ({ tenantId: c.tenantId, name: await this.d.db.withTenant(c.tenantId, async (tx) => {
+        const r = (await tx.query<Row>('SELECT name FROM core.tenants WHERE tenant_id = $1', [c.tenantId])).rows[0];
+        return r?.name ? String(r.name) : c.tenantId;
+      }) })));
+      throw new PlatformError('CONFLICT', 'this account belongs to several organizations: choose one', 'ORG_CHOICE_REQUIRED', { organizations });
+    }
+    return this.succeed(matched[0]!, password, userAgent);
+  }
+
+  private async candidate(tenantId: string, email: string): Promise<Candidate> {
+    const { policy, r } = await this.d.db.withTenant(tenantId, async (tx) => ({
+      policy: await this.policyTx(tx),
+      r: (await tx.query<Row>(`SELECT u.user_id, u.status, u.kind, p.hash, p.locked_until FROM admin.users u
+        LEFT JOIN admin.password_credentials p USING (user_id) WHERE u.email = $1`, [email.trim().toLowerCase()])).rows[0],
+    }));
+    return {
+      tenantId, policy, userId: r ? String(r.user_id) : '', hash: r?.hash ? String(r.hash) : '',
+      usable: !!(r && r.hash && r.status === 'active' && r.kind === 'human'),
+      locked: (now: Date) => !!(r?.locked_until && new Date(String(r.locked_until)).getTime() > now.getTime()),
+    };
+  }
+
+  private async recordFailure(c: Candidate, now: Date): Promise<void> {
+    await this.d.db.withTenant(c.tenantId, async (tx) => {
+      const u = (await tx.query<Row>(`UPDATE admin.password_credentials SET failed_attempts = failed_attempts + 1, last_failed_at = $2
+        WHERE user_id = $1 RETURNING failed_attempts`, [c.userId, now.toISOString()])).rows[0];
+      if (u && Number(u.failed_attempts) >= c.policy.lockoutThreshold) {
+        const until = new Date(now.getTime() + c.policy.lockoutSec * 1000).toISOString();
+        await tx.query('UPDATE admin.password_credentials SET locked_until = $2, failed_attempts = 0 WHERE user_id = $1', [c.userId, until]);
+        await recordChange(tx, this.d.events, { tenantId: c.tenantId, actor: 'system:auth', roles: [] }, { action: 'password_locked', targetKind: 'user', targetId: c.userId, detail: { lockedUntil: until, threshold: c.policy.lockoutThreshold } });
+      }
+    });
+  }
+
+  private async succeed(c: Candidate, password: string, userAgent?: string): Promise<SessionGrant> {
+    const rehash = needsRehash(c.hash, this.scrypt) ? await hashPassword(password, this.scrypt) : null;
+    const policy = await this.sessionPolicy(c.tenantId);
+    return this.d.db.withTenant(c.tenantId, async (tx) => {
+      await tx.query(`UPDATE admin.password_credentials SET failed_attempts = 0, locked_until = NULL${rehash ? ', hash = $2' : ''} WHERE user_id = $1`, rehash ? [c.userId, rehash] : [c.userId]);
+      const s = await this.d.identity.createSession(tx, c.tenantId, c.userId, 'password', policy, userAgent);
+      return { tenantId: c.tenantId, userId: c.userId, ...s };
     });
   }
 

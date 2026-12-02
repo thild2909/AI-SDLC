@@ -99,6 +99,10 @@ class KnowledgeServicer(ai_pb2_grpc.KnowledgeServiceServicer):  # type: ignore[m
 
     def Traceability(self, request: ai_pb2.TraceRequest, context: grpc.ServicerContext) -> struct_pb2.Struct:
         tenant = _tenant(request.scope, context)
+        if request.node_kind in ("project", "work_item"):
+            # end-to-end chain (requirements -> ... -> feedback) for a project / epic / feature / story
+            return to_struct(_call(context, lambda: self.svc.end_to_end_traceability(
+                tenant, request.node_kind, request.identity_key)))
         rep = _call(context, lambda: self.svc.traceability(tenant, request.node_kind, request.identity_key))
         return to_struct(rep.to_dict())
 
@@ -129,7 +133,10 @@ class KnowledgeServicer(ai_pb2_grpc.KnowledgeServiceServicer):  # type: ignore[m
         if scope.get("project_id") and not payload.get("project_id"):
             payload["project_id"] = scope["project_id"]
         try:
-            counts = self.svc.record_execution(tenant, payload)
+            if str(payload.get("mode") or "") == "projection":  # platform traceability projector (authoritative)
+                counts = self.svc.record_projection(tenant, payload)
+            else:
+                counts = self.svc.record_execution(tenant, payload)
         except KgError as exc:
             return common_pb2.Error(code=_ERR.get(exc.code, common_pb2.ERROR_CODE_INTERNAL), message=str(exc))
         except (ValueError, KeyError) as exc:

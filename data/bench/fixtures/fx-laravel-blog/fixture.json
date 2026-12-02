@@ -1,0 +1,5 @@
+{
+  "id": "fx-laravel-blog",
+  "description": "Laravel-shaped blog in plain PHP 8.3 (no composer, no framework): models with a tiny query builder, controllers, routes/web.php router, PHP-class migrations run by an `artisan` script, pdo_sqlite, .blade.php-named PHP templates with e() escaping, feature tests run by tests/run.php.",
+  "requires": ["php"]
+}

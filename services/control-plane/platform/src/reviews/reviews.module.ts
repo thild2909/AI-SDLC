@@ -19,6 +19,7 @@ import { FacadeModule, LifecycleModule } from '../modules.js';
 import { BLOB_STORE, LOGGER, PLATFORM_CONFIG } from '../tokens.js';
 import { WorkflowService } from '../work/workflows.service.js';
 import { WorkItemService } from '../work/work-items.service.js';
+import { resultPullRequests } from './result-pr.js';
 import { GrpcCodeReviewAgentClient, GrpcPullRequestSource, type CodeReviewAgentClient, type PullRequestSource } from './clients.js';
 import { registerReviews } from './registry.js';
 import { ReviewService, type ReviewActor } from './reviews.service.js';
@@ -109,6 +110,10 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
     @Inject(LOGGER) private readonly log: pino.Logger, @Inject(REVIEW_AGENT) private readonly agent: CodeReviewAgentClient, @Inject(REVIEW_PRS) private readonly prs: PullRequestSource) {}
   onModuleInit() {
     registerReviews(this.facade, this.s);
+    resultPullRequests.bind((tenantId, input) => this.s.openResultPullRequest(tenantId, input), {
+      refresh: (tenantId, workItemId) => this.s.refreshResultPullRequest(tenantId, workItemId),
+      merge: (tenantId, input) => this.s.mergeResultPullRequest(tenantId, input),
+    });
     this.unsubscribe = this.sink.subscribe((e) => this.onEvent(e));
   }
   onEvent(e: DomainEvent) {
@@ -169,7 +174,7 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
     }, 200 * attempt);
     this.pending.add(h);
   }
-  onApplicationShutdown() { this.unsubscribe?.(); for (const h of this.pending) clearTimeout(h); this.agent.close?.(); this.prs.close?.(); }
+  onApplicationShutdown() { resultPullRequests.bind(undefined); this.unsubscribe?.(); for (const h of this.pending) clearTimeout(h); this.agent.close?.(); this.prs.close?.(); }
 }
 
 @Module({
@@ -177,12 +182,12 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
   controllers: [ReviewsController],
   providers: [
     { provide: REVIEW_AGENT, inject: [PLATFORM_CONFIG], useFactory: (c: PlatformConfig): CodeReviewAgentClient => new GrpcCodeReviewAgentClient(c.MSN_PROTO_DIR, c.MSN_REVIEW_AI_ADDR, c.MSN_REVIEW_DEADLINE_MS) },
-    { provide: REVIEW_PRS, inject: [PLATFORM_CONFIG], useFactory: (c: PlatformConfig): PullRequestSource => new GrpcPullRequestSource(c.MSN_PROTO_DIR, c.MSN_REVIEW_TOOL_GATEWAY_ADDR) },
+    { provide: REVIEW_PRS, inject: [PLATFORM_CONFIG], useFactory: (c: PlatformConfig): PullRequestSource => new GrpcPullRequestSource(c.MSN_PROTO_DIR, c.MSN_REVIEW_TOOL_GATEWAY_ADDR, undefined, c.MSN_TOOL_GATEWAY_GRPC_TOKEN) },
     { provide: PgReviewStore, inject: [Db], useFactory: (db: Db) => new PgReviewStore(db) },
     {
-      provide: ReviewService, inject: [PgReviewStore, EvidenceService, WorkflowService, WorkItemService, REVIEW_AGENT, REVIEW_PRS, BLOB_STORE, PgEventSink, LOGGER],
-      useFactory: (store: PgReviewStore, evidence: EvidenceService, workflows: WorkflowService, workItems: WorkItemService, agent: CodeReviewAgentClient, prs: PullRequestSource, blobs: BlobStore, events: PgEventSink, log: pino.Logger) =>
-        new ReviewService({ store, evidence, workflows, workItems, agent, prs, blobs, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) } }),
+      provide: ReviewService, inject: [PgReviewStore, EvidenceService, WorkflowService, WorkItemService, REVIEW_AGENT, REVIEW_PRS, BLOB_STORE, PgEventSink, LOGGER, PLATFORM_CONFIG],
+      useFactory: (store: PgReviewStore, evidence: EvidenceService, workflows: WorkflowService, workItems: WorkItemService, agent: CodeReviewAgentClient, prs: PullRequestSource, blobs: BlobStore, events: PgEventSink, log: pino.Logger, cfg: PlatformConfig) =>
+        new ReviewService({ store, evidence, workflows, workItems, agent, prs, blobs, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) }, mergeMethod: cfg.MSN_RESULT_MERGE_METHOD }),
     },
     ReviewsHooks,
   ],

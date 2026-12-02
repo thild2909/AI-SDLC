@@ -119,8 +119,10 @@ class TestSimulatedRunner:
     def test_harness_runner_refuses_unpinned_snapshots(self) -> None:
         from msn_ai.evaluation.harness_runner import HarnessTaskRunner
         from msn_ai.evaluation.runner import RunnerRefused
+        t = TASKS[0]
+        unpinned = t.model_copy(update={"repo_snapshot": t.repo_snapshot.model_copy(update={"tree_sha": "PIN_ON_PUBLISH"})})
         with pytest.raises(RunnerRefused, match="not pinned"):
-            run_benchmark(HarnessTaskRunner(stub=None), FULL, [TASKS[0]], 1)
+            run_benchmark(HarnessTaskRunner(stub=None), FULL, [unpinned], 1)
 
 
 class TestSeMemory:

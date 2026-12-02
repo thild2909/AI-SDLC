@@ -46,6 +46,25 @@ type ClarifyIn struct {
 	Tier       domain.Tier `json:"tier"`
 }
 
+// DiscoverOut is the discovery brief (SDLC stage 1) shown in the G0 discovery sign-off (wil-discovery-signoff).
+type DiscoverOut struct {
+	Brief          map[string]any `json:"brief,omitempty"`
+	Ready          bool           `json:"ready"`
+	Phase          string         `json:"phase,omitempty"`
+	Gaps           []string       `json:"gaps,omitempty"`
+	RequiredTopics []string       `json:"required_topics,omitempty"`
+}
+
+// DiscoveryEvidenceIn records one discovery brief as `discovery_brief` evidence bound to the work item (gate G0 input,
+// wil-g0-evaluation). Round numbers the sign-off rounds so every re-run brief is a new evidence version.
+type DiscoveryEvidenceIn struct {
+	Scope      Scope       `json:"scope"`
+	WorkItemID string      `json:"work_item_id"`
+	Tier       domain.Tier `json:"tier"`
+	Round      int         `json:"round"`
+	Brief      DiscoverOut `json:"brief"`
+}
+
 type ClarifyOut struct {
 	Ambiguity    float64    `json:"ambiguity"`
 	Threshold    float64    `json:"threshold"`
@@ -86,6 +105,18 @@ type Spec struct {
 	Acceptance    []AcceptanceCriterion `json:"acceptance,omitempty"`
 	OpenQuestions []Question            `json:"open_questions,omitempty"`
 	Constraints   []string              `json:"constraints,omitempty"`
+	// Requirements: typed BR/FR/NFR requirements (SDLC stage 1), carried unchanged to PlanWork and the spec approval
+	Requirements []Requirement `json:"requirements,omitempty"`
+}
+
+// Requirement is a typed requirement of the spec (kind business | functional | non_functional).
+type Requirement struct {
+	ID             string   `json:"id"`
+	Kind           string   `json:"kind"`
+	Text           string   `json:"text"`
+	Priority       string   `json:"priority,omitempty"`
+	AcceptanceRefs []string `json:"acceptance_refs,omitempty"`
+	Source         string   `json:"source,omitempty"`
 }
 
 // ACIDs lists the acceptance-criterion ids.
@@ -121,6 +152,8 @@ type DraftSpecIn struct {
 type ReplayIn struct {
 	Scope Scope `json:"scope"`
 	Spec  Spec  `json:"spec"`
+	// WorkItemID (optional, activity-only: older histories carry none) defaults to the spec id without "SPEC-".
+	WorkItemID string `json:"work_item_id,omitempty"`
 }
 
 type ReplayOut struct {
@@ -172,6 +205,9 @@ type UpsertPlanIn struct {
 	SpecVer    int32       `json:"spec_version"`
 	Plan       domain.Plan `json:"plan"`
 	Findings   []string    `json:"findings,omitempty"`
+	// PlanRound: 0 for the first plan of a work item; a re-plan / rework round > 0 seals a new platform plan id that
+	// supersedes the started one (a started plan is immutable).
+	PlanRound int `json:"plan_round,omitempty"`
 }
 
 type UpsertPlanOut struct {
@@ -359,4 +395,67 @@ type PublishResultOut struct {
 	Additions   int32  `json:"additions,omitempty"`
 	Deletions   int32  `json:"deletions,omitempty"`
 	Reason      string `json:"reason,omitempty"` // why nothing was published (not configured, no changes, …)
+	// NotConfigured: this worker has no result publisher (MSN_HARNESS_ADDR unset — dev/test without an integration
+	// repository). Publishing is then skipped without blocking; a configured publisher that fails blocks (wil-publish-blocking).
+	NotConfigured bool `json:"not_configured,omitempty"`
+	// Result push (harness MSN_HARNESS_RESULT_PUSH, cloned repositories only): the merged head was pushed to
+	// <PushRemote>:refs/heads/<PushedBranch>. Empty PushedBranch ⇒ not pushed (PushSkipped / PushError say why).
+	PushedBranch  string `json:"pushed_branch,omitempty"`
+	PushRemote    string `json:"push_remote,omitempty"`
+	PushError     string `json:"push_error,omitempty"`
+	PushSkipped   string `json:"push_skipped,omitempty"`
+	DefaultBranch string `json:"default_branch,omitempty"`
+}
+
+// PullRequestIn: open (or find) THE pull request of a work item's pushed result branch (wil-pull-request), through the
+// platform (WorkService.OpenResultPullRequest → Tool Gateway pr.publish_result; credentials stay in the gateway).
+type PullRequestIn struct {
+	Scope      Scope  `json:"scope"`
+	WorkItemID string `json:"work_item_id"`
+	Title      string `json:"title"`
+	Remote     string `json:"remote"`
+	Branch     string `json:"branch"`
+	BaseBranch string `json:"base_branch,omitempty"`
+	HeadCommit string `json:"head_commit,omitempty"`
+}
+
+// PullRequestOut: the work item's pull request, or why none was opened (best effort, never blocking).
+type PullRequestOut struct {
+	Opened  bool   `json:"opened"`
+	Number  int32  `json:"number,omitempty"`
+	URL     string `json:"url,omitempty"`
+	State   string `json:"state,omitempty"`
+	Repo    string `json:"repo,omitempty"`
+	Created bool   `json:"created,omitempty"` // false ⇒ an existing PR was reused
+	Reason  string `json:"reason,omitempty"`  // why no PR (approval required, not GitHub, not configured, …)
+	// NotConfigured: this worker has no platform pull request client.
+	NotConfigured bool `json:"not_configured,omitempty"`
+}
+
+// MergeResultIn: merge THE result pull request of a work item after its release approval (wil-merge-result), through
+// the platform (WorkService.MergeResultPullRequest → Tool Gateway pr.merge_result; credentials stay in the gateway).
+type MergeResultIn struct {
+	Scope       Scope       `json:"scope"`
+	WorkItemID  string      `json:"work_item_id"`
+	Repo        string      `json:"repo,omitempty"`
+	Number      int32       `json:"number,omitempty"`
+	HeadCommit  string      `json:"head_commit,omitempty"`  // the integrated result head the release approval covered
+	MergeMethod string      `json:"merge_method,omitempty"` // squash (default) | merge | rebase
+	Tier        domain.Tier `json:"tier,omitempty"`
+}
+
+// MergeResultOut: merged (Sha/MergedAt), skipped (nothing to merge here: no PR / not configured) or neither — refused
+// or failed (Reason; Conflict = because of the PR state), which the lifecycle escalates (retry | cancel | rework).
+type MergeResultOut struct {
+	Merged        bool   `json:"merged"`
+	AlreadyMerged bool   `json:"already_merged,omitempty"`
+	Sha           string `json:"sha,omitempty"`
+	MergedAt      string `json:"merged_at,omitempty"`
+	MergeMethod   string `json:"merge_method,omitempty"`
+	Skipped       bool   `json:"skipped,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+	Conflict      bool   `json:"conflict,omitempty"`
+	Number        int32  `json:"number,omitempty"`
+	URL           string `json:"url,omitempty"`
+	Repo          string `json:"repo,omitempty"`
 }

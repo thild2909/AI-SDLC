@@ -55,7 +55,7 @@ class PublishResultRequest(_message.Message):
     def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., title: _Optional[str] = ..., repo_ref: _Optional[str] = ..., base_commit: _Optional[str] = ..., heads: _Optional[_Iterable[_Union[ResultHead, _Mapping]]] = ...) -> None: ...
 
 class PublishResultResponse(_message.Message):
-    __slots__ = ("published", "branch", "head_commit", "base_commit", "evidence_id", "change_set_id", "files", "additions", "deletions", "reason")
+    __slots__ = ("published", "branch", "head_commit", "base_commit", "evidence_id", "change_set_id", "files", "additions", "deletions", "reason", "pushed_branch", "push_remote", "push_error", "default_branch", "push_skipped_reason")
     PUBLISHED_FIELD_NUMBER: _ClassVar[int]
     BRANCH_FIELD_NUMBER: _ClassVar[int]
     HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
@@ -66,6 +66,11 @@ class PublishResultResponse(_message.Message):
     ADDITIONS_FIELD_NUMBER: _ClassVar[int]
     DELETIONS_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
+    PUSHED_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    PUSH_REMOTE_FIELD_NUMBER: _ClassVar[int]
+    PUSH_ERROR_FIELD_NUMBER: _ClassVar[int]
+    DEFAULT_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    PUSH_SKIPPED_REASON_FIELD_NUMBER: _ClassVar[int]
     published: bool
     branch: str
     head_commit: str
@@ -76,7 +81,12 @@ class PublishResultResponse(_message.Message):
     additions: int
     deletions: int
     reason: str
-    def __init__(self, published: _Optional[bool] = ..., branch: _Optional[str] = ..., head_commit: _Optional[str] = ..., base_commit: _Optional[str] = ..., evidence_id: _Optional[str] = ..., change_set_id: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., additions: _Optional[int] = ..., deletions: _Optional[int] = ..., reason: _Optional[str] = ...) -> None: ...
+    pushed_branch: str
+    push_remote: str
+    push_error: str
+    default_branch: str
+    push_skipped_reason: str
+    def __init__(self, published: _Optional[bool] = ..., branch: _Optional[str] = ..., head_commit: _Optional[str] = ..., base_commit: _Optional[str] = ..., evidence_id: _Optional[str] = ..., change_set_id: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., additions: _Optional[int] = ..., deletions: _Optional[int] = ..., reason: _Optional[str] = ..., pushed_branch: _Optional[str] = ..., push_remote: _Optional[str] = ..., push_error: _Optional[str] = ..., default_branch: _Optional[str] = ..., push_skipped_reason: _Optional[str] = ...) -> None: ...
 
 class StartTaskRequest(_message.Message):
     __slots__ = ("idempotency_key", "fencing_token", "contract", "adapter_hint", "sandbox_profile")
@@ -189,7 +199,7 @@ class HarnessEvent(_message.Message):
     def __init__(self, seq: _Optional[int] = ..., session_id: _Optional[str] = ..., type: _Optional[str] = ..., data: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., at: _Optional[str] = ...) -> None: ...
 
 class TaskOutcome(_message.Message):
-    __slots__ = ("session_id", "outcome", "reason", "evidence_ids", "checkpoint_id", "inbox_item_id", "error", "usage", "attestation_digest", "head_commit", "diff_ref")
+    __slots__ = ("session_id", "outcome", "reason", "evidence_ids", "checkpoint_id", "inbox_item_id", "error", "usage", "attestation_digest", "head_commit", "diff_ref", "output_json")
     SESSION_ID_FIELD_NUMBER: _ClassVar[int]
     OUTCOME_FIELD_NUMBER: _ClassVar[int]
     REASON_FIELD_NUMBER: _ClassVar[int]
@@ -201,6 +211,7 @@ class TaskOutcome(_message.Message):
     ATTESTATION_DIGEST_FIELD_NUMBER: _ClassVar[int]
     HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
     DIFF_REF_FIELD_NUMBER: _ClassVar[int]
+    OUTPUT_JSON_FIELD_NUMBER: _ClassVar[int]
     session_id: str
     outcome: Outcome
     reason: str
@@ -212,7 +223,8 @@ class TaskOutcome(_message.Message):
     attestation_digest: str
     head_commit: str
     diff_ref: str
-    def __init__(self, session_id: _Optional[str] = ..., outcome: _Optional[_Union[Outcome, str]] = ..., reason: _Optional[str] = ..., evidence_ids: _Optional[_Iterable[str]] = ..., checkpoint_id: _Optional[str] = ..., inbox_item_id: _Optional[str] = ..., error: _Optional[_Union[_common_pb2.Error, _Mapping]] = ..., usage: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ..., attestation_digest: _Optional[str] = ..., head_commit: _Optional[str] = ..., diff_ref: _Optional[str] = ...) -> None: ...
+    output_json: str
+    def __init__(self, session_id: _Optional[str] = ..., outcome: _Optional[_Union[Outcome, str]] = ..., reason: _Optional[str] = ..., evidence_ids: _Optional[_Iterable[str]] = ..., checkpoint_id: _Optional[str] = ..., inbox_item_id: _Optional[str] = ..., error: _Optional[_Union[_common_pb2.Error, _Mapping]] = ..., usage: _Optional[_Union[_common_pb2.Budget, _Mapping]] = ..., attestation_digest: _Optional[str] = ..., head_commit: _Optional[str] = ..., diff_ref: _Optional[str] = ..., output_json: _Optional[str] = ...) -> None: ...
 
 class ListSessionsRequest(_message.Message):
     __slots__ = ("tenant_id", "states", "task_id", "work_item_id", "agent_role", "adapter", "page_size", "page_token")

@@ -65,6 +65,10 @@ internal/integration/      `integration` build tag: real Temporal + worker + fac
 ```
 SubmitWorkItem ─▶ [intake] AssessRisk → tier + autonomy cap (min(AI, tier max)) ─ event risk.assessed
    WI: intake→discovery→clarifying
+   [discovery] Discover → brief; T3+ (G0 tiers): RecordDiscoveryBrief (`discovery_brief` evidence) → RequestApproval
+        (discovery_signoff:) → approved → EvaluateGates[G0] (ready brief ∧ approved sign-off ∧ no blocking unknown, or a
+        valid waive:G0) → passed: WI discovery→clarifying with reason `g0_passed` (platform-guarded); not passed →
+        Escalate (retry/cancel) → retry re-checks G0, else re-discovers with the blockers + comment (≤3 rounds)
  ┌▶ [clarifying] Clarify(answered) ─ ambiguity ≤ min(tier threshold, AI threshold) and no blocking question? ──yes──┐
  │      no → InboxService.Ask (≤4 Qs, blocking first) → wait `answer` (AnswerTimeout → Escalate → EscalationTimeout   │
  │           → expired/rejected); max rounds → Escalate + rejected                                                    │
@@ -162,7 +166,10 @@ branch on it, keep the old branch until no history needs it, and refresh `intern
 `TestWorkflowDeterminismReplay` replays recorded real-Temporal histories; `TestReplayDetectsNonDeterminism` proves the
 check fails on a changed command sequence.
 
-Change ids in use: `wil-await-release`; `wil-terminal-cleanup` (every non-done terminal status — failed, rejected,
+Change ids in use: `wil-g0-evaluation` (gate G0 = discovery sign-off from T3: every sign-off round's brief is recorded as
+`discovery_brief` evidence, G0 is evaluated by the platform after the approval and a failing G0 escalates with retry /
+cancel instead of failing the work item at once; `discovery → clarifying` then carries reason `g0_passed`, which the
+platform guards on the stored G0 result); `wil-await-release`; `wil-terminal-cleanup` (every non-done terminal status — failed, rejected,
 rolled_back, changes_requested — stops the graph, cancels open tasks and settles the work item: `rejected` only from
 `clarifying`, `rolled_back` from `releasing`, `cancelled` otherwise, changes_requested stays `in_progress`);
 `rel-approval-repoll` (ReleaseWorkflow re-reads `GetReleaseApproval` on a 1m…15m backoff when the record was

@@ -63,6 +63,26 @@ class OrchestratorServiceStub:
                 request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.RollbackReleaseRequest.SerializeToString,
                 response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
                 _registered_method=True)
+        self.StartProject = channel.unary_unary(
+                '/msn.orchestrator.v1.OrchestratorService/StartProject',
+                request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.StartProjectRequest.SerializeToString,
+                response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
+                _registered_method=True)
+        self.DelegateTask = channel.unary_unary(
+                '/msn.orchestrator.v1.OrchestratorService/DelegateTask',
+                request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegateTaskRequest.SerializeToString,
+                response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegateTaskResponse.FromString,
+                _registered_method=True)
+        self.GetDelegation = channel.unary_unary(
+                '/msn.orchestrator.v1.OrchestratorService/GetDelegation',
+                request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegationRef.SerializeToString,
+                response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.Delegation.FromString,
+                _registered_method=True)
+        self.CancelDelegation = channel.unary_unary(
+                '/msn.orchestrator.v1.OrchestratorService/CancelDelegation',
+                request_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.CancelDelegationRequest.SerializeToString,
+                response_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.Delegation.FromString,
+                _registered_method=True)
 
 
 class OrchestratorServiceServicer:
@@ -104,6 +124,40 @@ class OrchestratorServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def StartProject(self, request, context):
+        """"Human as Requester": ProjectLifecycle (id prj-<tenant>-<run_id>) — natural-language request → project discovery
+        (blocking business questions only) → PRD confirmation → decomposition → estimates → stories scheduled under a WIP
+        limit (child WorkItemLifecycles via the platform intake) → acceptance → release → delivery package. Idempotent per
+        run id. Signals answer | approval_decided | cancel via Signal (the epic's Inbox items are routed to it).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DelegateTask(self, request, context):
+        """Agent self-delegation (platform level): a running agent (through its harness, which proves the parent's live lease
+        with its fencing token) asks the work item's lifecycle to insert a child task into the running plan DAG. The
+        workflow validates it (policy-checked capability, depth / fan-out / per-work-item limits, budget inheritance, child
+        ownership ⊆ parent ownership and disjoint from every other active task, same tenant, SE ceiling, no cycles), seals
+        the child contract, schedules it under its own lease and runs it on the harness; the parent cannot be completed
+        while a child is open. Every step is journaled as work-item events. Refusals come back in-band (accepted=false).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetDelegation(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CancelDelegation(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_OrchestratorServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -131,6 +185,26 @@ def add_OrchestratorServiceServicer_to_server(servicer, server):
                     servicer.RequestRollback,
                     request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.RollbackReleaseRequest.FromString,
                     response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.SerializeToString,
+            ),
+            'StartProject': grpc.unary_unary_rpc_method_handler(
+                    servicer.StartProject,
+                    request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.StartProjectRequest.FromString,
+                    response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.SerializeToString,
+            ),
+            'DelegateTask': grpc.unary_unary_rpc_method_handler(
+                    servicer.DelegateTask,
+                    request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegateTaskRequest.FromString,
+                    response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegateTaskResponse.SerializeToString,
+            ),
+            'GetDelegation': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetDelegation,
+                    request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegationRef.FromString,
+                    response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.Delegation.SerializeToString,
+            ),
+            'CancelDelegation': grpc.unary_unary_rpc_method_handler(
+                    servicer.CancelDelegation,
+                    request_deserializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.CancelDelegationRequest.FromString,
+                    response_serializer=msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.Delegation.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -271,6 +345,114 @@ class OrchestratorService:
             '/msn.orchestrator.v1.OrchestratorService/RequestRollback',
             msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.RollbackReleaseRequest.SerializeToString,
             msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def StartProject(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.orchestrator.v1.OrchestratorService/StartProject',
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.StartProjectRequest.SerializeToString,
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.WorkflowRef.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DelegateTask(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.orchestrator.v1.OrchestratorService/DelegateTask',
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegateTaskRequest.SerializeToString,
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegateTaskResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetDelegation(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.orchestrator.v1.OrchestratorService/GetDelegation',
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.DelegationRef.SerializeToString,
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.Delegation.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CancelDelegation(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.orchestrator.v1.OrchestratorService/CancelDelegation',
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.CancelDelegationRequest.SerializeToString,
+            msn_dot_orchestrator_dot_v1_dot_orchestrator__pb2.Delegation.FromString,
             options,
             channel_credentials,
             insecure,

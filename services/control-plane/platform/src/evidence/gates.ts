@@ -16,6 +16,12 @@ export const SPEC_METHODS = ['spec_completeness', 'ambiguity_check', 'spec_repla
 export const RELEASE_METHODS = ['smoke', 'rollback_readiness', 'migration_dry_run'] as const;
 export const PRODUCTION_METHODS = ['telemetry', 'canary', 'production_smoke'] as const;
 export const DOCS_METHODS = ['docs_render', 'docs_links', 'api_docs_sync', 'adr_sources'] as const;
+/**
+ * G0 = discovery sign-off (docs/03 §9.1, T3/T4). `discovery_brief` is recorded by the orchestrator for every sign-off
+ * round (subject + binding = the work item, params = {tier} so a re-run brief supersedes the previous one): `passed`
+ * only when the brief covers every topic the tier requires (no open gap), `blocked` otherwise.
+ */
+export const DISCOVERY_METHODS = ['discovery_brief', 'discovery_signoff'] as const;
 
 export type FindingSeverity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type FindingDisposition = 'open' | 'accepted' | 'false_positive' | 'duplicate' | 'risk_accepted' | 'fixed';
@@ -44,7 +50,8 @@ export const isNotApplicable = (e: StoredEvidence): boolean =>
 export function defaultGateRequirements(gate: Gate, tier: RiskTier): GateRequirements {
   const t2 = atLeast.risk(tier, 'T2'); const t3 = atLeast.risk(tier, 'T3');
   switch (gate) {
-    case 'G0': return { requiredMethods: [], watchedMethods: ['discovery_signoff'], requiredApprovalActions: ['discovery_signoff'] };
+    // G0 discovery sign-off: a current, ready discovery brief AND the human `discovery_signoff` approval (G0 checks below)
+    case 'G0': return { requiredMethods: ['discovery_brief'], watchedMethods: [...DISCOVERY_METHODS], requiredApprovalActions: ['discovery_signoff'] };
     case 'G1': return { requiredMethods: ['spec_completeness', ...(t2 ? ['spec_replay'] : [])], watchedMethods: [...SPEC_METHODS], requiredApprovalActions: [] };
     case 'G2': return { requiredMethods: ['lint', 'typecheck', ...(t2 ? ['secret_scan'] : []), ...(t3 ? ['static_analysis'] : [])], watchedMethods: [...L2_METHODS], requiredApprovalActions: [] };
     case 'G3': return { requiredMethods: [], watchedMethods: [], requiredApprovalActions: [] };
@@ -52,6 +59,8 @@ export function defaultGateRequirements(gate: Gate, tier: RiskTier): GateRequire
     case 'G5': return { requiredMethods: ['smoke', ...(t3 ? ['rollback_readiness'] : [])], watchedMethods: [...RELEASE_METHODS], requiredApprovalActions: t3 ? ['release'] : [] };
     case 'G6': return { requiredMethods: [], watchedMethods: [...PRODUCTION_METHODS], requiredApprovalActions: [] };
     case 'GD': return { requiredMethods: ['docs_links', 'api_docs_sync'], watchedMethods: [...DOCS_METHODS], requiredApprovalActions: [] };
+    // GQ is computed from the whole plan by EvidenceService (qa-report.ts); the engine only sees its approval
+    case 'GQ': return { requiredMethods: [], watchedMethods: ['qa_report'], requiredApprovalActions: t2 ? ['qa_signoff'] : [] };
   }
 }
 
@@ -111,6 +120,18 @@ export function evaluateGate(input: GateEvaluationInput): GateEvaluation {
     if (amb === undefined) blockers.push('ambiguity score not measured');
     else if (amb > thr) failures.push(`ambiguity ${amb} > threshold ${thr} for ${tier}`);
     if ((input.spec?.blockingOpenQuestions ?? 0) > 0) blockers.push(`${input.spec?.blockingOpenQuestions} blocking open question(s)`);
+  }
+  if (gate === 'G0') {
+    // the open gaps of the latest brief are the actionable part of a blocked G0; a brief assessed for a LOWER tier
+    // than the one evaluated did not cover that tier's required topics (risk tier raised after discovery)
+    const briefs = eligible.filter((e) => e.method === 'discovery_brief').sort((x, z) => x.createdAt.localeCompare(z.createdAt));
+    const brief = briefs[briefs.length - 1];
+    if (brief) {
+      const gaps = brief.limitations.filter((l) => l.code === 'DISCOVERY_GAP').map((l) => l.message);
+      if (!countsAsPassed(brief) && gaps.length) blockers.push(`discovery gaps open: ${gaps.join('; ')}`);
+      const briefTier = typeof brief.params.tier === 'string' ? brief.params.tier : '';
+      if (/^T[0-4]$/.test(briefTier) && !atLeast.risk(briefTier as RiskTier, tier)) blockers.push(`discovery brief assessed for ${briefTier} < ${tier}: re-run discovery for the tier's required topics`);
+    }
   }
   if (gate === 'G2' && failures.length === 0 && blockers.length === 0) proofLevel = 'P1';
   if ((gate === 'G3' || gate === 'G6') && input.skipAcProof) {
@@ -173,7 +194,7 @@ export function evaluateGate(input: GateEvaluationInput): GateEvaluation {
 
 export const requiredGates = (tier: RiskTier): Gate[] => [...TIER_PROFILES[tier].requiredGates];
 /** Work-item level gates (discovery, release, production); everything else is bound to each task (Go orchestrator TaskGates). */
-const WORK_ITEM_LEVEL: ReadonlySet<Gate> = new Set(['G0', 'G5', 'G6']);
+const WORK_ITEM_LEVEL: ReadonlySet<Gate> = new Set(['G0', 'G5', 'G6', 'GQ']);
 /**
  * Roles that cannot run checks (agents/roles/*.json: no test.run / lint.run / shell.exec) never produce G2 (lint/
  * typecheck) or G3 (per-AC proof) evidence, and they change no code — so the change review behind G4 (sast/sca/
@@ -181,12 +202,19 @@ const WORK_ITEM_LEVEL: ReadonlySet<Gate> = new Set(['G0', 'G5', 'G6']);
  * blocked e.g. the architect's contract task forever. Their output is proven by the implementing and verifier tasks
  * (same rule as the orchestrator's TaskGatesFor and the harness).
  */
-export const READ_ONLY_ROLES: ReadonlySet<string> = new Set(['architect', 'ba', 'planner', 'product']);
+export const READ_ONLY_ROLES: ReadonlySet<string> = new Set(['architect', 'ba', 'planner', 'product', 'designer', 'database', 'monitoring', 'compliance', 'test_planner', 'estimator', 'supervisor']);
 export const READ_ONLY_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G2', 'G3', 'G4', 'GD']);
-export const taskGates = (tier: RiskTier, role?: string): Gate[] =>
-  TIER_PROFILES[tier].requiredGates.filter((g) => !WORK_ITEM_LEVEL.has(g) && !(role && READ_ONLY_ROLES.has(role) && READ_ONLY_SKIPPED_GATES.has(g)));
-/** Work-item gates: G1 (spec ready) + discovery/release gates of the tier; G6 always guards `done`. */
-export const workItemGates = (tier: RiskTier): Gate[] => [...new Set<Gate>([...TIER_PROFILES[tier].requiredGates.filter((g) => g === 'G1' || WORK_ITEM_LEVEL.has(g)), 'G6'])];
+/** Roles that run checks (G2/G3 apply) but commit no diff (fs.write / git.commit denied): G4/GD only ever see an empty run. */
+export const NO_DIFF_ROLES: ReadonlySet<string> = new Set(['reviewer', 'security', 'verifier']);
+export const NO_DIFF_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G4', 'GD']);
+/** Same rule as the orchestrator's RoleTaskGates; never empty (a role whose gates are all dropped is bound to G1). */
+export const taskGates = (tier: RiskTier, role?: string): Gate[] => {
+  const skipped = role && READ_ONLY_ROLES.has(role) ? READ_ONLY_SKIPPED_GATES : role && NO_DIFF_ROLES.has(role) ? NO_DIFF_SKIPPED_GATES : null;
+  const out = TIER_PROFILES[tier].requiredGates.filter((g) => !WORK_ITEM_LEVEL.has(g) && !(skipped && skipped.has(g)));
+  return out.length ? out : ['G1'];
+};
+/** Work-item gates: G1 (spec ready) + discovery/release gates of the tier; GQ (QA sign-off) guards `awaiting_approval`, G6 always guards `done`. */
+export const workItemGates = (tier: RiskTier): Gate[] => [...new Set<Gate>([...TIER_PROFILES[tier].requiredGates.filter((g) => g === 'G1' || WORK_ITEM_LEVEL.has(g)), 'GQ', 'G6'])];
 
 /** A gate result is stale if relied-on evidence got a newer version, a binding was withdrawn, or new evidence was bound after evaluation. */
 export function stalenessReasons(g: GateResult, ctx: { evidence: StoredEvidence[]; latestVersions: Record<string, number>; bindings: BindingRecord[]; targetKeys?: Set<string> }): string[] {

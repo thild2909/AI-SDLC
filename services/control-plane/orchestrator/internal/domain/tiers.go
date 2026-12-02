@@ -181,7 +181,8 @@ func TaskGates(t Tier) []string {
 
 // readOnlyRoles cannot run checks (agents/roles/*.json: no test.run / lint.run / shell.exec), so they can never produce
 // G2 (lint/typecheck) or G3 (per-AC proof) evidence; their output is proven by the implementing and verifier tasks.
-var readOnlyRoles = map[string]bool{"architect": true, "ba": true, "planner": true, "product": true}
+var readOnlyRoles = map[string]bool{"architect": true, "ba": true, "planner": true, "product": true, "designer": true,
+	"database": true, "monitoring": true, "compliance": true, "test_planner": true, "estimator": true, "supervisor": true}
 
 // TaskGatesFor is TaskGates for one task: G2/G3 are dropped for read-only roles (else their completion blocks forever).
 // Kept for workflow histories recorded before wil-read-only-task-gates v2; new runs use ReadOnlyTaskGatesFor.
@@ -197,6 +198,37 @@ var readOnlyDropped = map[string]bool{"G2": true, "G3": true, "G4": true, "GD": 
 // planner, product): only G1 (the spec is current) still binds their completion.
 func ReadOnlyTaskGatesFor(t Tier, role string) []string {
 	return dropGates(t, role, readOnlyDropped)
+}
+
+// noDiffRoles run checks (test.run / lint.run, so G2/G3 apply) but are denied fs.write / git.commit
+// (agents/roles/{reviewer,security,verifier}.json): their change review sees an empty diff (`empty_run`, never a pass),
+// so G4 and GD can never pass for them.
+var noDiffRoles = map[string]bool{"reviewer": true, "security": true, "verifier": true}
+
+var noDiffDropped = map[string]bool{"G4": true, "GD": true}
+
+// RoleTaskGates is the gate set of one task by role (wil-read-only-task-gates v3): read-only roles keep only G1,
+// no-diff roles drop G4/GD, builders keep the tier's task gates. Never empty: a role whose tier gates are all dropped
+// (e.g. an architect at T0, whose only task gate is G2) is bound to G1, because a summary with no required gate never
+// passes (EvaluateGates) and the task would loop to escalation.
+func RoleTaskGates(t Tier, role string) []string {
+	var out []string
+	switch {
+	case readOnlyRoles[role]:
+		out = dropGates(t, role, readOnlyDropped)
+	case noDiffRoles[role]:
+		for _, g := range TaskGates(t) {
+			if !noDiffDropped[g] {
+				out = append(out, g)
+			}
+		}
+	default:
+		out = TaskGates(t)
+	}
+	if len(out) == 0 {
+		return []string{"G1"}
+	}
+	return out
 }
 
 func dropGates(t Tier, role string, drop map[string]bool) []string {

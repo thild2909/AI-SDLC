@@ -1,7 +1,7 @@
 /** Deployments console logic: tones, RBAC-aware actions, promotion targets, form parsing, timeline, evidence grouping. */
 import { describe, expect, it } from 'vitest';
 import {
-  approvalProgress, canApproveRelease, canManageEnvironments, canWriteRelease, deployTone, duration, groupEvidence, isInFlight, parseArtifacts, parseFreezeWindows, parseJsonObject,
+  EXAMPLE_CONFIG, TOOL_DRIVERS, approvalProgress, canApproveRelease, costSummary, parseCost, canManageEnvironments, canWriteRelease, deployTone, duration, groupEvidence, isInFlight, parseArtifacts, parseFreezeWindows, parseJsonObject,
   protectionSummary, releaseActions, releaseTimeline, submitTargets,
 } from '../lib/deployments';
 
@@ -104,5 +104,27 @@ describe('display', () => {
     ]);
     expect(g.production.map((e) => e.method)).toEqual(['canary', 'production_smoke']);
     expect(g.other.map((e) => e.method)).toEqual(['preprod_canary', 'smoke']);
+  });
+});
+
+describe('cost guardrail form + cloud driver examples', () => {
+  it('parses the cost fields (empty fields omitted, invalid values refused)', () => {
+    expect(parseCost({ estimatedMonthlyCost: '', currency: '', maxReplicas: '', instanceSize: '' })).toEqual({ ok: true, value: {} });
+    expect(parseCost({ estimatedMonthlyCost: '450.5', currency: 'EUR', maxReplicas: '4', instanceSize: 'm' })).toEqual({ ok: true, value: { estimatedMonthlyCost: 450.5, currency: 'EUR', maxReplicas: 4, instanceSize: 'm' } });
+    expect(parseCost({ estimatedMonthlyCost: '-1', currency: '', maxReplicas: '', instanceSize: '' }).ok).toBe(false);
+    expect(parseCost({ estimatedMonthlyCost: '', currency: 'euro', maxReplicas: '', instanceSize: '' }).ok).toBe(false);
+    expect(parseCost({ estimatedMonthlyCost: '', currency: '', maxReplicas: '2.5', instanceSize: '' }).ok).toBe(false);
+    expect(parseCost({ estimatedMonthlyCost: '', currency: '', maxReplicas: '', instanceSize: 'huge' }).ok).toBe(false);
+  });
+  it('summarises an environment cost config', () => {
+    expect(costSummary({})).toBeNull();
+    expect(costSummary({ estimatedMonthlyCost: 1250, maxReplicas: 4, instanceSize: 'l' })).toBe('~1,250 USD/month · max 4 replica(s) · size l');
+  });
+  it('ships examples for the tool drivers that reference secrets, never inline credentials', () => {
+    for (const d of ['docker', 'kubernetes', 'aws-ecs']) {
+      expect(EXAMPLE_CONFIG[d]).toMatchObject({ dryRun: true });
+      expect(TOOL_DRIVERS[d]).toContain('MSN_DEPLOY_SECRET_');
+      expect(JSON.stringify(EXAMPLE_CONFIG[d])).not.toMatch(/password|secretAccessKey|accessKeyId|token|apiVersion/i);
+    }
   });
 });

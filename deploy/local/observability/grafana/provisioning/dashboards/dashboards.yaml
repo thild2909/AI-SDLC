@@ -1,0 +1,10 @@
+# Grafana dashboard provider (local dev): every JSON file in /var/lib/grafana/dashboards goes into folder "MSN".
+apiVersion: 1
+providers:
+  - name: msn
+    folder: MSN
+    type: file
+    disableDeletion: true
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

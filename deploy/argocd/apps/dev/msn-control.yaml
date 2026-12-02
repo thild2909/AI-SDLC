@@ -1,0 +1,28 @@
+# msn-control chart -> cluster msn-dev-control, namespace msn. Values: values.yaml + values-dev.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: msn-dev-control
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: msn-aisdlc, msn.ai/env: dev, msn.ai/plane: control }
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: msn-dev
+  destination:
+    name: msn-dev-control
+    namespace: msn
+  source:
+    repoURL: "<repo-url>"
+    targetRevision: main
+    path: deploy/helm/msn-control
+    helm:
+      releaseName: msn-control
+      valueFiles: [values.yaml, values-dev.yaml]
+  ignoreDifferences:
+    # replicas are owned by the HPA
+    - { group: apps, kind: Deployment, jsonPointers: [/spec/replicas] }
+    - { group: argoproj.io, kind: Rollout, jsonPointers: [/spec/replicas] }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true, PruneLast=true, RespectIgnoreDifferences=true]
+    retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

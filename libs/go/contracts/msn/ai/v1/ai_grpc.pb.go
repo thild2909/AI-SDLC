@@ -21,11 +21,14 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	IntelligenceService_AssessRisk_FullMethodName = "/msn.ai.v1.IntelligenceService/AssessRisk"
-	IntelligenceService_Clarify_FullMethodName    = "/msn.ai.v1.IntelligenceService/Clarify"
-	IntelligenceService_DraftSpec_FullMethodName  = "/msn.ai.v1.IntelligenceService/DraftSpec"
-	IntelligenceService_PlanWork_FullMethodName   = "/msn.ai.v1.IntelligenceService/PlanWork"
-	IntelligenceService_ReplaySpec_FullMethodName = "/msn.ai.v1.IntelligenceService/ReplaySpec"
+	IntelligenceService_AssessRisk_FullMethodName       = "/msn.ai.v1.IntelligenceService/AssessRisk"
+	IntelligenceService_Clarify_FullMethodName          = "/msn.ai.v1.IntelligenceService/Clarify"
+	IntelligenceService_DraftSpec_FullMethodName        = "/msn.ai.v1.IntelligenceService/DraftSpec"
+	IntelligenceService_PlanWork_FullMethodName         = "/msn.ai.v1.IntelligenceService/PlanWork"
+	IntelligenceService_ReplaySpec_FullMethodName       = "/msn.ai.v1.IntelligenceService/ReplaySpec"
+	IntelligenceService_Discover_FullMethodName         = "/msn.ai.v1.IntelligenceService/Discover"
+	IntelligenceService_AnalyzeIncident_FullMethodName  = "/msn.ai.v1.IntelligenceService/AnalyzeIncident"
+	IntelligenceService_DecomposeBacklog_FullMethodName = "/msn.ai.v1.IntelligenceService/DecomposeBacklog"
 )
 
 // IntelligenceServiceClient is the client API for IntelligenceService service.
@@ -39,6 +42,9 @@ type IntelligenceServiceClient interface {
 	DraftSpec(ctx context.Context, in *DraftSpecRequest, opts ...grpc.CallOption) (*SpecDraft, error)
 	PlanWork(ctx context.Context, in *PlanWorkRequest, opts ...grpc.CallOption) (*WorkPlan, error)
 	ReplaySpec(ctx context.Context, in *ReplaySpecRequest, opts ...grpc.CallOption) (*ReplayResult, error)
+	Discover(ctx context.Context, in *DiscoverRequest, opts ...grpc.CallOption) (*DiscoveryBrief, error)
+	AnalyzeIncident(ctx context.Context, in *AnalyzeIncidentRequest, opts ...grpc.CallOption) (*IncidentAnalysis, error)
+	DecomposeBacklog(ctx context.Context, in *DecomposeBacklogRequest, opts ...grpc.CallOption) (*BacklogDecomposition, error)
 }
 
 type intelligenceServiceClient struct {
@@ -99,6 +105,36 @@ func (c *intelligenceServiceClient) ReplaySpec(ctx context.Context, in *ReplaySp
 	return out, nil
 }
 
+func (c *intelligenceServiceClient) Discover(ctx context.Context, in *DiscoverRequest, opts ...grpc.CallOption) (*DiscoveryBrief, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DiscoveryBrief)
+	err := c.cc.Invoke(ctx, IntelligenceService_Discover_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *intelligenceServiceClient) AnalyzeIncident(ctx context.Context, in *AnalyzeIncidentRequest, opts ...grpc.CallOption) (*IncidentAnalysis, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IncidentAnalysis)
+	err := c.cc.Invoke(ctx, IntelligenceService_AnalyzeIncident_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *intelligenceServiceClient) DecomposeBacklog(ctx context.Context, in *DecomposeBacklogRequest, opts ...grpc.CallOption) (*BacklogDecomposition, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BacklogDecomposition)
+	err := c.cc.Invoke(ctx, IntelligenceService_DecomposeBacklog_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // IntelligenceServiceServer is the server API for IntelligenceService service.
 // All implementations must embed UnimplementedIntelligenceServiceServer
 // for forward compatibility.
@@ -110,6 +146,9 @@ type IntelligenceServiceServer interface {
 	DraftSpec(context.Context, *DraftSpecRequest) (*SpecDraft, error)
 	PlanWork(context.Context, *PlanWorkRequest) (*WorkPlan, error)
 	ReplaySpec(context.Context, *ReplaySpecRequest) (*ReplayResult, error)
+	Discover(context.Context, *DiscoverRequest) (*DiscoveryBrief, error)
+	AnalyzeIncident(context.Context, *AnalyzeIncidentRequest) (*IncidentAnalysis, error)
+	DecomposeBacklog(context.Context, *DecomposeBacklogRequest) (*BacklogDecomposition, error)
 	mustEmbedUnimplementedIntelligenceServiceServer()
 }
 
@@ -134,6 +173,15 @@ func (UnimplementedIntelligenceServiceServer) PlanWork(context.Context, *PlanWor
 }
 func (UnimplementedIntelligenceServiceServer) ReplaySpec(context.Context, *ReplaySpecRequest) (*ReplayResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReplaySpec not implemented")
+}
+func (UnimplementedIntelligenceServiceServer) Discover(context.Context, *DiscoverRequest) (*DiscoveryBrief, error) {
+	return nil, status.Error(codes.Unimplemented, "method Discover not implemented")
+}
+func (UnimplementedIntelligenceServiceServer) AnalyzeIncident(context.Context, *AnalyzeIncidentRequest) (*IncidentAnalysis, error) {
+	return nil, status.Error(codes.Unimplemented, "method AnalyzeIncident not implemented")
+}
+func (UnimplementedIntelligenceServiceServer) DecomposeBacklog(context.Context, *DecomposeBacklogRequest) (*BacklogDecomposition, error) {
+	return nil, status.Error(codes.Unimplemented, "method DecomposeBacklog not implemented")
 }
 func (UnimplementedIntelligenceServiceServer) mustEmbedUnimplementedIntelligenceServiceServer() {}
 func (UnimplementedIntelligenceServiceServer) testEmbeddedByValue()                             {}
@@ -246,6 +294,60 @@ func _IntelligenceService_ReplaySpec_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _IntelligenceService_Discover_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DiscoverRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IntelligenceServiceServer).Discover(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IntelligenceService_Discover_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IntelligenceServiceServer).Discover(ctx, req.(*DiscoverRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _IntelligenceService_AnalyzeIncident_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AnalyzeIncidentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IntelligenceServiceServer).AnalyzeIncident(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IntelligenceService_AnalyzeIncident_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IntelligenceServiceServer).AnalyzeIncident(ctx, req.(*AnalyzeIncidentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _IntelligenceService_DecomposeBacklog_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DecomposeBacklogRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(IntelligenceServiceServer).DecomposeBacklog(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: IntelligenceService_DecomposeBacklog_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(IntelligenceServiceServer).DecomposeBacklog(ctx, req.(*DecomposeBacklogRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // IntelligenceService_ServiceDesc is the grpc.ServiceDesc for IntelligenceService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -272,6 +374,18 @@ var IntelligenceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReplaySpec",
 			Handler:    _IntelligenceService_ReplaySpec_Handler,
+		},
+		{
+			MethodName: "Discover",
+			Handler:    _IntelligenceService_Discover_Handler,
+		},
+		{
+			MethodName: "AnalyzeIncident",
+			Handler:    _IntelligenceService_AnalyzeIncident_Handler,
+		},
+		{
+			MethodName: "DecomposeBacklog",
+			Handler:    _IntelligenceService_DecomposeBacklog_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -461,14 +575,18 @@ var AgentGraphService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	MemoryService_Write_FullMethodName          = "/msn.ai.v1.MemoryService/Write"
-	MemoryService_Retrieve_FullMethodName       = "/msn.ai.v1.MemoryService/Retrieve"
-	MemoryService_Transition_FullMethodName     = "/msn.ai.v1.MemoryService/Transition"
-	MemoryService_Forget_FullMethodName         = "/msn.ai.v1.MemoryService/Forget"
-	MemoryService_Explain_FullMethodName        = "/msn.ai.v1.MemoryService/Explain"
-	MemoryService_Feedback_FullMethodName       = "/msn.ai.v1.MemoryService/Feedback"
-	MemoryService_CaptureTaskEnd_FullMethodName = "/msn.ai.v1.MemoryService/CaptureTaskEnd"
-	MemoryService_Consolidate_FullMethodName    = "/msn.ai.v1.MemoryService/Consolidate"
+	MemoryService_Write_FullMethodName             = "/msn.ai.v1.MemoryService/Write"
+	MemoryService_Retrieve_FullMethodName          = "/msn.ai.v1.MemoryService/Retrieve"
+	MemoryService_Transition_FullMethodName        = "/msn.ai.v1.MemoryService/Transition"
+	MemoryService_Forget_FullMethodName            = "/msn.ai.v1.MemoryService/Forget"
+	MemoryService_Explain_FullMethodName           = "/msn.ai.v1.MemoryService/Explain"
+	MemoryService_Feedback_FullMethodName          = "/msn.ai.v1.MemoryService/Feedback"
+	MemoryService_CaptureTaskEnd_FullMethodName    = "/msn.ai.v1.MemoryService/CaptureTaskEnd"
+	MemoryService_Consolidate_FullMethodName       = "/msn.ai.v1.MemoryService/Consolidate"
+	MemoryService_CheckpointWorking_FullMethodName = "/msn.ai.v1.MemoryService/CheckpointWorking"
+	MemoryService_RestoreWorking_FullMethodName    = "/msn.ai.v1.MemoryService/RestoreWorking"
+	MemoryService_EndWorking_FullMethodName        = "/msn.ai.v1.MemoryService/EndWorking"
+	MemoryService_SourceChanged_FullMethodName     = "/msn.ai.v1.MemoryService/SourceChanged"
 )
 
 // MemoryServiceClient is the client API for MemoryService service.
@@ -485,6 +603,14 @@ type MemoryServiceClient interface {
 	Feedback(ctx context.Context, in *FeedbackRequest, opts ...grpc.CallOption) (*v1.Error, error)
 	CaptureTaskEnd(ctx context.Context, in *CaptureRequest, opts ...grpc.CallOption) (*CaptureResponse, error)
 	Consolidate(ctx context.Context, in *ConsolidateRequest, opts ...grpc.CallOption) (*ConsolidateResponse, error)
+	// Per-run working memory (docs/07 §5 store 1): the harness checkpoints its scratch state before a compaction /
+	// context reset and restores it afterwards (Redis hot path, Postgres durable fallback); EndWorking at task end.
+	CheckpointWorking(ctx context.Context, in *WorkingCheckpointRequest, opts ...grpc.CallOption) (*WorkingCheckpoint, error)
+	RestoreWorking(ctx context.Context, in *WorkingRestoreRequest, opts ...grpc.CallOption) (*WorkingCheckpoint, error)
+	EndWorking(ctx context.Context, in *WorkingRestoreRequest, opts ...grpc.CallOption) (*ForgetResponse, error)
+	// An authoritative source changed (spec approved, ADR superseded, config changed): revalidate the memories that cite
+	// it (memory never overrides newer authoritative sources). kind ∈ file|config|adr|spec|iac|code_index|url.
+	SourceChanged(ctx context.Context, in *SourceChangedRequest, opts ...grpc.CallOption) (*SourceChangedResponse, error)
 }
 
 type memoryServiceClient struct {
@@ -575,6 +701,46 @@ func (c *memoryServiceClient) Consolidate(ctx context.Context, in *ConsolidateRe
 	return out, nil
 }
 
+func (c *memoryServiceClient) CheckpointWorking(ctx context.Context, in *WorkingCheckpointRequest, opts ...grpc.CallOption) (*WorkingCheckpoint, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkingCheckpoint)
+	err := c.cc.Invoke(ctx, MemoryService_CheckpointWorking_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) RestoreWorking(ctx context.Context, in *WorkingRestoreRequest, opts ...grpc.CallOption) (*WorkingCheckpoint, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkingCheckpoint)
+	err := c.cc.Invoke(ctx, MemoryService_RestoreWorking_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) EndWorking(ctx context.Context, in *WorkingRestoreRequest, opts ...grpc.CallOption) (*ForgetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ForgetResponse)
+	err := c.cc.Invoke(ctx, MemoryService_EndWorking_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *memoryServiceClient) SourceChanged(ctx context.Context, in *SourceChangedRequest, opts ...grpc.CallOption) (*SourceChangedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SourceChangedResponse)
+	err := c.cc.Invoke(ctx, MemoryService_SourceChanged_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MemoryServiceServer is the server API for MemoryService service.
 // All implementations must embed UnimplementedMemoryServiceServer
 // for forward compatibility.
@@ -589,6 +755,14 @@ type MemoryServiceServer interface {
 	Feedback(context.Context, *FeedbackRequest) (*v1.Error, error)
 	CaptureTaskEnd(context.Context, *CaptureRequest) (*CaptureResponse, error)
 	Consolidate(context.Context, *ConsolidateRequest) (*ConsolidateResponse, error)
+	// Per-run working memory (docs/07 §5 store 1): the harness checkpoints its scratch state before a compaction /
+	// context reset and restores it afterwards (Redis hot path, Postgres durable fallback); EndWorking at task end.
+	CheckpointWorking(context.Context, *WorkingCheckpointRequest) (*WorkingCheckpoint, error)
+	RestoreWorking(context.Context, *WorkingRestoreRequest) (*WorkingCheckpoint, error)
+	EndWorking(context.Context, *WorkingRestoreRequest) (*ForgetResponse, error)
+	// An authoritative source changed (spec approved, ADR superseded, config changed): revalidate the memories that cite
+	// it (memory never overrides newer authoritative sources). kind ∈ file|config|adr|spec|iac|code_index|url.
+	SourceChanged(context.Context, *SourceChangedRequest) (*SourceChangedResponse, error)
 	mustEmbedUnimplementedMemoryServiceServer()
 }
 
@@ -622,6 +796,18 @@ func (UnimplementedMemoryServiceServer) CaptureTaskEnd(context.Context, *Capture
 }
 func (UnimplementedMemoryServiceServer) Consolidate(context.Context, *ConsolidateRequest) (*ConsolidateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Consolidate not implemented")
+}
+func (UnimplementedMemoryServiceServer) CheckpointWorking(context.Context, *WorkingCheckpointRequest) (*WorkingCheckpoint, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckpointWorking not implemented")
+}
+func (UnimplementedMemoryServiceServer) RestoreWorking(context.Context, *WorkingRestoreRequest) (*WorkingCheckpoint, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreWorking not implemented")
+}
+func (UnimplementedMemoryServiceServer) EndWorking(context.Context, *WorkingRestoreRequest) (*ForgetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EndWorking not implemented")
+}
+func (UnimplementedMemoryServiceServer) SourceChanged(context.Context, *SourceChangedRequest) (*SourceChangedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SourceChanged not implemented")
 }
 func (UnimplementedMemoryServiceServer) mustEmbedUnimplementedMemoryServiceServer() {}
 func (UnimplementedMemoryServiceServer) testEmbeddedByValue()                       {}
@@ -788,6 +974,78 @@ func _MemoryService_Consolidate_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MemoryService_CheckpointWorking_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkingCheckpointRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).CheckpointWorking(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_CheckpointWorking_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).CheckpointWorking(ctx, req.(*WorkingCheckpointRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_RestoreWorking_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkingRestoreRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).RestoreWorking(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_RestoreWorking_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).RestoreWorking(ctx, req.(*WorkingRestoreRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_EndWorking_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkingRestoreRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).EndWorking(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_EndWorking_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).EndWorking(ctx, req.(*WorkingRestoreRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MemoryService_SourceChanged_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SourceChangedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MemoryServiceServer).SourceChanged(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MemoryService_SourceChanged_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MemoryServiceServer).SourceChanged(ctx, req.(*SourceChangedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MemoryService_ServiceDesc is the grpc.ServiceDesc for MemoryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -826,6 +1084,22 @@ var MemoryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Consolidate",
 			Handler:    _MemoryService_Consolidate_Handler,
+		},
+		{
+			MethodName: "CheckpointWorking",
+			Handler:    _MemoryService_CheckpointWorking_Handler,
+		},
+		{
+			MethodName: "RestoreWorking",
+			Handler:    _MemoryService_RestoreWorking_Handler,
+		},
+		{
+			MethodName: "EndWorking",
+			Handler:    _MemoryService_EndWorking_Handler,
+		},
+		{
+			MethodName: "SourceChanged",
+			Handler:    _MemoryService_SourceChanged_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
@@ -1341,7 +1615,10 @@ var AttributionService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	EvaluationService_RunBenchmark_FullMethodName = "/msn.ai.v1.EvaluationService/RunBenchmark"
+	EvaluationService_RunBenchmark_FullMethodName         = "/msn.ai.v1.EvaluationService/RunBenchmark"
+	EvaluationService_ListBenchmarkReports_FullMethodName = "/msn.ai.v1.EvaluationService/ListBenchmarkReports"
+	EvaluationService_GetBenchmarkReport_FullMethodName   = "/msn.ai.v1.EvaluationService/GetBenchmarkReport"
+	EvaluationService_CompareModels_FullMethodName        = "/msn.ai.v1.EvaluationService/CompareModels"
 )
 
 // EvaluationServiceClient is the client API for EvaluationService service.
@@ -1351,6 +1628,12 @@ const (
 // ---- Evaluation ----
 type EvaluationServiceClient interface {
 	RunBenchmark(ctx context.Context, in *BenchmarkRequest, opts ...grpc.CallOption) (*BenchmarkReport, error)
+	// Read API over stored reports (evaluation.benchmark_reports, tenant 'platform'): console / CI.
+	ListBenchmarkReports(ctx context.Context, in *ListBenchmarkReportsRequest, opts ...grpc.CallOption) (*ListBenchmarkReportsResponse, error)
+	GetBenchmarkReport(ctx context.Context, in *GetBenchmarkReportRequest, opts ...grpc.CallOption) (*BenchmarkReportDocument, error)
+	// Per-model success / cost / latency side by side (latest stored report of each config, or run=true to run them);
+	// router_weights = Loop C router_weights candidate payload (empty for simulated comparisons).
+	CompareModels(ctx context.Context, in *CompareModelsRequest, opts ...grpc.CallOption) (*ModelComparisonDocument, error)
 }
 
 type evaluationServiceClient struct {
@@ -1371,6 +1654,36 @@ func (c *evaluationServiceClient) RunBenchmark(ctx context.Context, in *Benchmar
 	return out, nil
 }
 
+func (c *evaluationServiceClient) ListBenchmarkReports(ctx context.Context, in *ListBenchmarkReportsRequest, opts ...grpc.CallOption) (*ListBenchmarkReportsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListBenchmarkReportsResponse)
+	err := c.cc.Invoke(ctx, EvaluationService_ListBenchmarkReports_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *evaluationServiceClient) GetBenchmarkReport(ctx context.Context, in *GetBenchmarkReportRequest, opts ...grpc.CallOption) (*BenchmarkReportDocument, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BenchmarkReportDocument)
+	err := c.cc.Invoke(ctx, EvaluationService_GetBenchmarkReport_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *evaluationServiceClient) CompareModels(ctx context.Context, in *CompareModelsRequest, opts ...grpc.CallOption) (*ModelComparisonDocument, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ModelComparisonDocument)
+	err := c.cc.Invoke(ctx, EvaluationService_CompareModels_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // EvaluationServiceServer is the server API for EvaluationService service.
 // All implementations must embed UnimplementedEvaluationServiceServer
 // for forward compatibility.
@@ -1378,6 +1691,12 @@ func (c *evaluationServiceClient) RunBenchmark(ctx context.Context, in *Benchmar
 // ---- Evaluation ----
 type EvaluationServiceServer interface {
 	RunBenchmark(context.Context, *BenchmarkRequest) (*BenchmarkReport, error)
+	// Read API over stored reports (evaluation.benchmark_reports, tenant 'platform'): console / CI.
+	ListBenchmarkReports(context.Context, *ListBenchmarkReportsRequest) (*ListBenchmarkReportsResponse, error)
+	GetBenchmarkReport(context.Context, *GetBenchmarkReportRequest) (*BenchmarkReportDocument, error)
+	// Per-model success / cost / latency side by side (latest stored report of each config, or run=true to run them);
+	// router_weights = Loop C router_weights candidate payload (empty for simulated comparisons).
+	CompareModels(context.Context, *CompareModelsRequest) (*ModelComparisonDocument, error)
 	mustEmbedUnimplementedEvaluationServiceServer()
 }
 
@@ -1390,6 +1709,15 @@ type UnimplementedEvaluationServiceServer struct{}
 
 func (UnimplementedEvaluationServiceServer) RunBenchmark(context.Context, *BenchmarkRequest) (*BenchmarkReport, error) {
 	return nil, status.Error(codes.Unimplemented, "method RunBenchmark not implemented")
+}
+func (UnimplementedEvaluationServiceServer) ListBenchmarkReports(context.Context, *ListBenchmarkReportsRequest) (*ListBenchmarkReportsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListBenchmarkReports not implemented")
+}
+func (UnimplementedEvaluationServiceServer) GetBenchmarkReport(context.Context, *GetBenchmarkReportRequest) (*BenchmarkReportDocument, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetBenchmarkReport not implemented")
+}
+func (UnimplementedEvaluationServiceServer) CompareModels(context.Context, *CompareModelsRequest) (*ModelComparisonDocument, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompareModels not implemented")
 }
 func (UnimplementedEvaluationServiceServer) mustEmbedUnimplementedEvaluationServiceServer() {}
 func (UnimplementedEvaluationServiceServer) testEmbeddedByValue()                           {}
@@ -1430,6 +1758,60 @@ func _EvaluationService_RunBenchmark_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _EvaluationService_ListBenchmarkReports_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListBenchmarkReportsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EvaluationServiceServer).ListBenchmarkReports(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EvaluationService_ListBenchmarkReports_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EvaluationServiceServer).ListBenchmarkReports(ctx, req.(*ListBenchmarkReportsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EvaluationService_GetBenchmarkReport_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetBenchmarkReportRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EvaluationServiceServer).GetBenchmarkReport(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EvaluationService_GetBenchmarkReport_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EvaluationServiceServer).GetBenchmarkReport(ctx, req.(*GetBenchmarkReportRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _EvaluationService_CompareModels_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompareModelsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(EvaluationServiceServer).CompareModels(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: EvaluationService_CompareModels_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(EvaluationServiceServer).CompareModels(ctx, req.(*CompareModelsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // EvaluationService_ServiceDesc is the grpc.ServiceDesc for EvaluationService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1440,6 +1822,132 @@ var EvaluationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RunBenchmark",
 			Handler:    _EvaluationService_RunBenchmark_Handler,
+		},
+		{
+			MethodName: "ListBenchmarkReports",
+			Handler:    _EvaluationService_ListBenchmarkReports_Handler,
+		},
+		{
+			MethodName: "GetBenchmarkReport",
+			Handler:    _EvaluationService_GetBenchmarkReport_Handler,
+		},
+		{
+			MethodName: "CompareModels",
+			Handler:    _EvaluationService_CompareModels_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "msn/ai/v1/ai.proto",
+}
+
+const (
+	AdoptionService_GetActive_FullMethodName = "/msn.ai.v1.AdoptionService/GetActive"
+)
+
+// AdoptionServiceClient is the client API for AdoptionService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// ---- Loop C adoptions (docs/03 §15.3): read-only view of the ACTIVE adopted payload of a target ----
+// Targets: "router_weights:<name>" (model router), "prompt:<role>", "skill:<id>", "memory_profile:<name>",
+// "harness_config:<name>", DSPy program targets ("product.clarify"). found=false ⇒ use the built-in baseline.
+// Only adopted payloads (shadow → sealed held-out pass → owner approval → adopt) are ever returned; rollback is visible
+// on the next read (cache ≤ 30 s).
+type AdoptionServiceClient interface {
+	GetActive(ctx context.Context, in *ActiveAdoptionRequest, opts ...grpc.CallOption) (*ActiveAdoption, error)
+}
+
+type adoptionServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAdoptionServiceClient(cc grpc.ClientConnInterface) AdoptionServiceClient {
+	return &adoptionServiceClient{cc}
+}
+
+func (c *adoptionServiceClient) GetActive(ctx context.Context, in *ActiveAdoptionRequest, opts ...grpc.CallOption) (*ActiveAdoption, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ActiveAdoption)
+	err := c.cc.Invoke(ctx, AdoptionService_GetActive_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AdoptionServiceServer is the server API for AdoptionService service.
+// All implementations must embed UnimplementedAdoptionServiceServer
+// for forward compatibility.
+//
+// ---- Loop C adoptions (docs/03 §15.3): read-only view of the ACTIVE adopted payload of a target ----
+// Targets: "router_weights:<name>" (model router), "prompt:<role>", "skill:<id>", "memory_profile:<name>",
+// "harness_config:<name>", DSPy program targets ("product.clarify"). found=false ⇒ use the built-in baseline.
+// Only adopted payloads (shadow → sealed held-out pass → owner approval → adopt) are ever returned; rollback is visible
+// on the next read (cache ≤ 30 s).
+type AdoptionServiceServer interface {
+	GetActive(context.Context, *ActiveAdoptionRequest) (*ActiveAdoption, error)
+	mustEmbedUnimplementedAdoptionServiceServer()
+}
+
+// UnimplementedAdoptionServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAdoptionServiceServer struct{}
+
+func (UnimplementedAdoptionServiceServer) GetActive(context.Context, *ActiveAdoptionRequest) (*ActiveAdoption, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetActive not implemented")
+}
+func (UnimplementedAdoptionServiceServer) mustEmbedUnimplementedAdoptionServiceServer() {}
+func (UnimplementedAdoptionServiceServer) testEmbeddedByValue()                         {}
+
+// UnsafeAdoptionServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AdoptionServiceServer will
+// result in compilation errors.
+type UnsafeAdoptionServiceServer interface {
+	mustEmbedUnimplementedAdoptionServiceServer()
+}
+
+func RegisterAdoptionServiceServer(s grpc.ServiceRegistrar, srv AdoptionServiceServer) {
+	// If the following call panics, it indicates UnimplementedAdoptionServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AdoptionService_ServiceDesc, srv)
+}
+
+func _AdoptionService_GetActive_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ActiveAdoptionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AdoptionServiceServer).GetActive(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AdoptionService_GetActive_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AdoptionServiceServer).GetActive(ctx, req.(*ActiveAdoptionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AdoptionService_ServiceDesc is the grpc.ServiceDesc for AdoptionService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AdoptionService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "msn.ai.v1.AdoptionService",
+	HandlerType: (*AdoptionServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "GetActive",
+			Handler:    _AdoptionService_GetActive_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

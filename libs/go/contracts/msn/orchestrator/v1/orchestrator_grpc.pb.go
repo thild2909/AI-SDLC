@@ -20,11 +20,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	OrchestratorService_SubmitWorkItem_FullMethodName  = "/msn.orchestrator.v1.OrchestratorService/SubmitWorkItem"
-	OrchestratorService_Signal_FullMethodName          = "/msn.orchestrator.v1.OrchestratorService/Signal"
-	OrchestratorService_Describe_FullMethodName        = "/msn.orchestrator.v1.OrchestratorService/Describe"
-	OrchestratorService_StartRelease_FullMethodName    = "/msn.orchestrator.v1.OrchestratorService/StartRelease"
-	OrchestratorService_RequestRollback_FullMethodName = "/msn.orchestrator.v1.OrchestratorService/RequestRollback"
+	OrchestratorService_SubmitWorkItem_FullMethodName   = "/msn.orchestrator.v1.OrchestratorService/SubmitWorkItem"
+	OrchestratorService_Signal_FullMethodName           = "/msn.orchestrator.v1.OrchestratorService/Signal"
+	OrchestratorService_Describe_FullMethodName         = "/msn.orchestrator.v1.OrchestratorService/Describe"
+	OrchestratorService_StartRelease_FullMethodName     = "/msn.orchestrator.v1.OrchestratorService/StartRelease"
+	OrchestratorService_RequestRollback_FullMethodName  = "/msn.orchestrator.v1.OrchestratorService/RequestRollback"
+	OrchestratorService_StartProject_FullMethodName     = "/msn.orchestrator.v1.OrchestratorService/StartProject"
+	OrchestratorService_DelegateTask_FullMethodName     = "/msn.orchestrator.v1.OrchestratorService/DelegateTask"
+	OrchestratorService_GetDelegation_FullMethodName    = "/msn.orchestrator.v1.OrchestratorService/GetDelegation"
+	OrchestratorService_CancelDelegation_FullMethodName = "/msn.orchestrator.v1.OrchestratorService/CancelDelegation"
 )
 
 // OrchestratorServiceClient is the client API for OrchestratorService service.
@@ -42,6 +46,20 @@ type OrchestratorServiceClient interface {
 	StartRelease(ctx context.Context, in *StartReleaseRequest, opts ...grpc.CallOption) (*WorkflowRef, error)
 	// Manual rollback: signals `rollback` to a running ReleaseWorkflow, else starts RollbackWorkflow (id rb-<tenant>-<deployment_id>).
 	RequestRollback(ctx context.Context, in *RollbackReleaseRequest, opts ...grpc.CallOption) (*WorkflowRef, error)
+	// "Human as Requester": ProjectLifecycle (id prj-<tenant>-<run_id>) — natural-language request → project discovery
+	// (blocking business questions only) → PRD confirmation → decomposition → estimates → stories scheduled under a WIP
+	// limit (child WorkItemLifecycles via the platform intake) → acceptance → release → delivery package. Idempotent per
+	// run id. Signals answer | approval_decided | cancel via Signal (the epic's Inbox items are routed to it).
+	StartProject(ctx context.Context, in *StartProjectRequest, opts ...grpc.CallOption) (*WorkflowRef, error)
+	// Agent self-delegation (platform level): a running agent (through its harness, which proves the parent's live lease
+	// with its fencing token) asks the work item's lifecycle to insert a child task into the running plan DAG. The
+	// workflow validates it (policy-checked capability, depth / fan-out / per-work-item limits, budget inheritance, child
+	// ownership ⊆ parent ownership and disjoint from every other active task, same tenant, SE ceiling, no cycles), seals
+	// the child contract, schedules it under its own lease and runs it on the harness; the parent cannot be completed
+	// while a child is open. Every step is journaled as work-item events. Refusals come back in-band (accepted=false).
+	DelegateTask(ctx context.Context, in *DelegateTaskRequest, opts ...grpc.CallOption) (*DelegateTaskResponse, error)
+	GetDelegation(ctx context.Context, in *DelegationRef, opts ...grpc.CallOption) (*Delegation, error)
+	CancelDelegation(ctx context.Context, in *CancelDelegationRequest, opts ...grpc.CallOption) (*Delegation, error)
 }
 
 type orchestratorServiceClient struct {
@@ -102,6 +120,46 @@ func (c *orchestratorServiceClient) RequestRollback(ctx context.Context, in *Rol
 	return out, nil
 }
 
+func (c *orchestratorServiceClient) StartProject(ctx context.Context, in *StartProjectRequest, opts ...grpc.CallOption) (*WorkflowRef, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WorkflowRef)
+	err := c.cc.Invoke(ctx, OrchestratorService_StartProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orchestratorServiceClient) DelegateTask(ctx context.Context, in *DelegateTaskRequest, opts ...grpc.CallOption) (*DelegateTaskResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DelegateTaskResponse)
+	err := c.cc.Invoke(ctx, OrchestratorService_DelegateTask_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orchestratorServiceClient) GetDelegation(ctx context.Context, in *DelegationRef, opts ...grpc.CallOption) (*Delegation, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Delegation)
+	err := c.cc.Invoke(ctx, OrchestratorService_GetDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *orchestratorServiceClient) CancelDelegation(ctx context.Context, in *CancelDelegationRequest, opts ...grpc.CallOption) (*Delegation, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Delegation)
+	err := c.cc.Invoke(ctx, OrchestratorService_CancelDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // OrchestratorServiceServer is the server API for OrchestratorService service.
 // All implementations must embed UnimplementedOrchestratorServiceServer
 // for forward compatibility.
@@ -117,6 +175,20 @@ type OrchestratorServiceServer interface {
 	StartRelease(context.Context, *StartReleaseRequest) (*WorkflowRef, error)
 	// Manual rollback: signals `rollback` to a running ReleaseWorkflow, else starts RollbackWorkflow (id rb-<tenant>-<deployment_id>).
 	RequestRollback(context.Context, *RollbackReleaseRequest) (*WorkflowRef, error)
+	// "Human as Requester": ProjectLifecycle (id prj-<tenant>-<run_id>) — natural-language request → project discovery
+	// (blocking business questions only) → PRD confirmation → decomposition → estimates → stories scheduled under a WIP
+	// limit (child WorkItemLifecycles via the platform intake) → acceptance → release → delivery package. Idempotent per
+	// run id. Signals answer | approval_decided | cancel via Signal (the epic's Inbox items are routed to it).
+	StartProject(context.Context, *StartProjectRequest) (*WorkflowRef, error)
+	// Agent self-delegation (platform level): a running agent (through its harness, which proves the parent's live lease
+	// with its fencing token) asks the work item's lifecycle to insert a child task into the running plan DAG. The
+	// workflow validates it (policy-checked capability, depth / fan-out / per-work-item limits, budget inheritance, child
+	// ownership ⊆ parent ownership and disjoint from every other active task, same tenant, SE ceiling, no cycles), seals
+	// the child contract, schedules it under its own lease and runs it on the harness; the parent cannot be completed
+	// while a child is open. Every step is journaled as work-item events. Refusals come back in-band (accepted=false).
+	DelegateTask(context.Context, *DelegateTaskRequest) (*DelegateTaskResponse, error)
+	GetDelegation(context.Context, *DelegationRef) (*Delegation, error)
+	CancelDelegation(context.Context, *CancelDelegationRequest) (*Delegation, error)
 	mustEmbedUnimplementedOrchestratorServiceServer()
 }
 
@@ -141,6 +213,18 @@ func (UnimplementedOrchestratorServiceServer) StartRelease(context.Context, *Sta
 }
 func (UnimplementedOrchestratorServiceServer) RequestRollback(context.Context, *RollbackReleaseRequest) (*WorkflowRef, error) {
 	return nil, status.Error(codes.Unimplemented, "method RequestRollback not implemented")
+}
+func (UnimplementedOrchestratorServiceServer) StartProject(context.Context, *StartProjectRequest) (*WorkflowRef, error) {
+	return nil, status.Error(codes.Unimplemented, "method StartProject not implemented")
+}
+func (UnimplementedOrchestratorServiceServer) DelegateTask(context.Context, *DelegateTaskRequest) (*DelegateTaskResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DelegateTask not implemented")
+}
+func (UnimplementedOrchestratorServiceServer) GetDelegation(context.Context, *DelegationRef) (*Delegation, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDelegation not implemented")
+}
+func (UnimplementedOrchestratorServiceServer) CancelDelegation(context.Context, *CancelDelegationRequest) (*Delegation, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelDelegation not implemented")
 }
 func (UnimplementedOrchestratorServiceServer) mustEmbedUnimplementedOrchestratorServiceServer() {}
 func (UnimplementedOrchestratorServiceServer) testEmbeddedByValue()                             {}
@@ -253,6 +337,78 @@ func _OrchestratorService_RequestRollback_Handler(srv interface{}, ctx context.C
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrchestratorService_StartProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StartProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrchestratorServiceServer).StartProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrchestratorService_StartProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrchestratorServiceServer).StartProject(ctx, req.(*StartProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrchestratorService_DelegateTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DelegateTaskRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrchestratorServiceServer).DelegateTask(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrchestratorService_DelegateTask_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrchestratorServiceServer).DelegateTask(ctx, req.(*DelegateTaskRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrchestratorService_GetDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DelegationRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrchestratorServiceServer).GetDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrchestratorService_GetDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrchestratorServiceServer).GetDelegation(ctx, req.(*DelegationRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _OrchestratorService_CancelDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelDelegationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrchestratorServiceServer).CancelDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrchestratorService_CancelDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrchestratorServiceServer).CancelDelegation(ctx, req.(*CancelDelegationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // OrchestratorService_ServiceDesc is the grpc.ServiceDesc for OrchestratorService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -279,6 +435,22 @@ var OrchestratorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RequestRollback",
 			Handler:    _OrchestratorService_RequestRollback_Handler,
+		},
+		{
+			MethodName: "StartProject",
+			Handler:    _OrchestratorService_StartProject_Handler,
+		},
+		{
+			MethodName: "DelegateTask",
+			Handler:    _OrchestratorService_DelegateTask_Handler,
+		},
+		{
+			MethodName: "GetDelegation",
+			Handler:    _OrchestratorService_GetDelegation_Handler,
+		},
+		{
+			MethodName: "CancelDelegation",
+			Handler:    _OrchestratorService_CancelDelegation_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

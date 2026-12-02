@@ -1,0 +1,40 @@
+{
+  "$schema": "../schema/memory-profile.schema.json",
+  "name": "estimator.default",
+  "version": 1,
+  "role": "estimator",
+  "description": "Effort estimation. Episodic memory of past estimates vs actuals calibrates sizes and confidence.",
+  "forms": [
+    "semantic",
+    "episodic",
+    "procedural"
+  ],
+  "domains": [
+    {
+      "domain": "task",
+      "k": 6,
+      "required": true
+    },
+    {
+      "domain": "learning",
+      "k": 5
+    },
+    {
+      "domain": "project",
+      "k": 4
+    }
+  ],
+  "token_budget_share": 0.3,
+  "abstain_below_score": 0.35,
+  "weights": {
+    "relevance": 0.35,
+    "temporal": 0.1,
+    "authority": 0.3,
+    "applicability": 0.15,
+    "evidence": 0.1
+  },
+  "writable_domains": [
+    "task",
+    "learning"
+  ]
+}

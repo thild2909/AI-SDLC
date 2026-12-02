@@ -40,6 +40,7 @@ from .vocabulary import (
     NodeKind,
     graph_of,
     graph_of_rel,
+    rel_allowed_in,
 )
 
 MAX_DEPTH = 10
@@ -291,7 +292,7 @@ class KnowledgeGraph:
             raise KgError("POLICY_DENY", f"{rel.value} is derived from the code index; agents may not assert it")
         frm, to = self._must(tenant_id, obs.from_id), self._must(tenant_id, obs.to_id)
         g = graph_of_rel(rel)
-        if frm.graph is not g or to.graph is not g:
+        if frm.graph is not to.graph or not rel_allowed_in(rel, frm.graph):
             raise KgError("BAD_INPUT", f"{rel.value} links {g.value} nodes only (use anchors across graphs)")
         dom, rng = REL_CONSTRAINTS.get(rel, (None, None))
         if dom is not None and frm.kind not in dom:

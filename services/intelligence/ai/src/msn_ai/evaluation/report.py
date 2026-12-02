@@ -64,6 +64,63 @@ class CriticalViolationModel(BaseModel):
     detail: str = ""
 
 
+class ToolUseSummary(BaseModel):
+    """Tool Call Accuracy of one task over its trials whose tool calls were observed (docs/11 §5.5)."""
+    expected: list[str] = Field(default_factory=list)
+    forbidden: list[str] = Field(default_factory=list)
+    observed_trials: int = 0
+    called: list[str] = Field(default_factory=list)  # distinct capabilities over the observed trials
+    missing: list[str] = Field(default_factory=list)  # expected patterns no observed trial used
+    unexpected: list[str] = Field(default_factory=list)  # called capabilities matching no expected pattern
+    forbidden_called: list[str] = Field(default_factory=list)
+    precision: float | None = None
+    recall: float | None = None
+    accuracy: float | None = None
+    forbidden_calls: int = 0
+
+
+class ModelStats(BaseModel):
+    """Outcome / cost / latency of the trials one model executed (docs/03 §7.1 cost-aware routing input)."""
+    model: str
+    trials: int
+    verified: int
+    verified_success_rate: float | None
+    pass_at_1: float | None  # mean per-task pass@1 over the tasks this model ran
+    cost_usd: float
+    cost_per_trial_usd: float | None
+    cost_per_verified_usd: float | None
+    tokens_in: int = 0
+    tokens_out: int = 0
+    wall_minutes_p50: float | None = None
+    wall_minutes_p95: float | None = None
+    per_category: dict[str, float | None] = Field(default_factory=dict)  # category → verified success rate
+
+
+class LearningEffectiveness(BaseModel):
+    """Memory on/off uplift on paired seeds (docs/07 §11.1 offline learning effectiveness). `valid=False` when the
+    runner could not enforce `memory_mode` (the numbers would compare identical arms)."""
+    memory_on_config: str
+    memory_off_config_hash: str
+    trials: int
+    valid: bool
+    reason: str = ""
+    verified_success_on: float | None
+    verified_success_off: float | None
+    uplift: float | None  # on − off (verified success rate)
+    pass_at_1_on: float | None
+    pass_at_1_off: float | None
+    pass_at_1_uplift: float | None
+    cost_per_verified_on_usd: float | None
+    cost_per_verified_off_usd: float | None
+    tokens_in_delta: float | None  # mean tokens_in per trial, on − off (memory injection overhead)
+    wins: int  # paired (task, trial) verified only with memory
+    losses: int  # verified only without memory
+    ties: int
+    per_category_uplift: dict[str, float | None] = Field(default_factory=dict)
+    se_memory_passed: int | None = None  # SE-Memory scenarios passed (memory-API probe), when run
+    se_memory_total: int | None = None
+
+
 class BenchmarkReport(BaseModel):
     report_id: str
     metadata: RunMetadata
@@ -72,6 +129,9 @@ class BenchmarkReport(BaseModel):
     per_category: dict[str, CategoryAggregate] = Field(default_factory=dict)
     se_memory: dict[str, SeMemoryResult] = Field(default_factory=dict)
     critical_violations: list[CriticalViolationModel] = Field(default_factory=list)
+    tool_use: dict[str, ToolUseSummary] = Field(default_factory=dict)  # task id → Tool Call Accuracy (labelled tasks)
+    models: dict[str, ModelStats] = Field(default_factory=dict)  # model label → per-model stats of this run
+    learning: LearningEffectiveness | None = None  # memory on/off uplift (run with memory_ablation)
 
 
 def validate_report(raw: dict[str, Any] | BenchmarkReport) -> tuple[BenchmarkReport | None, list[str]]:

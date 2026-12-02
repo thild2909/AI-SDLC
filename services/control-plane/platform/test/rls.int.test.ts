@@ -50,9 +50,16 @@ describe.skipIf(!up)('RLS tenant isolation (Postgres)', () => {
   it('the database itself refuses cross-tenant writes (WITH CHECK) and the app role cannot rewrite decisions', async () => {
     await expect(db.withTenant(B, (tx) => tx.query(`INSERT INTO work.work_items (work_item_id, tenant_id, project_id, kind, title, risk_tier, risk_decided_by, autonomy, status, created_by)
       VALUES ('wi_forged', $1, 'p', 'bug', 'x', 'T1', 'rule', 'L1', 'intake', 'x')`, [A]))).rejects.toMatchObject({ code: '42501' });
-    await expect(db.withTenant(A, (tx) => tx.query('UPDATE events.event_log SET payload = $1::jsonb', ['{}']))).resolves.toBeDefined(); // RLS allows own rows …
-    const chain = await events.verifyChain(A);
-    expect(chain.ok).toBe(false); // … but the hash chain exposes the edit
+    const appendOnly = (await db.system((tx) => tx.query(`SELECT 1 FROM public.schema_migrations WHERE id = '0058_audit_append_only.sql'`))).rowCount === 1;
+    if (appendOnly) {
+      // 0058: the event log is append-only in the database (privileges + trigger)
+      await expect(db.withTenant(A, (tx) => tx.query('UPDATE events.event_log SET payload = $1::jsonb', ['{}']))).rejects.toMatchObject({ code: '42501' });
+      expect((await events.verifyChain(A)).ok).toBe(true);
+    } else {
+      await expect(db.withTenant(A, (tx) => tx.query('UPDATE events.event_log SET payload = $1::jsonb', ['{}']))).resolves.toBeDefined(); // RLS allows own rows …
+      const chain = await events.verifyChain(A);
+      expect(chain.ok).toBe(false); // … but the hash chain exposes the edit
+    }
     await expect(db.withTenant(A, (tx) => tx.query('DELETE FROM policy.decisions'))).rejects.toMatchObject({ code: '42501' });
   });
   it('event log and chain are per tenant', async () => {

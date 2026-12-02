@@ -12,6 +12,7 @@ from the last checkpoint without re-running completed nodes.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -35,6 +36,7 @@ from .graph import (
     build_feature_graph,
     recursion_limit,
     run_status,
+    team_review_outcome,
 )
 
 log = logging.getLogger(__name__)
@@ -217,7 +219,8 @@ class FeatureGraphRunner:
                 st = PENDING  # node never completed; the run itself reports `cancelled`
             needs_input = st == NEEDS_INPUT
             nodes.append(NodeView(task_id=t.id, status=st,
-                                  outcome=r.get("question", "") if needs_input else r.get("outcome", ""),
+                                  outcome=(r.get("question", "") if needs_input
+                                           else team_review_outcome(r) or r.get("outcome", "")),
                                   evidence_ids=tuple(r.get("evidence_ids", [])), session_id=r.get("session_id", ""),
                                   inbox_item_id=str(r.get("inbox_item_id") or "") if needs_input else "",
                                   input_kind=str(r.get("input_kind") or "") if needs_input else "",
@@ -289,10 +292,13 @@ def postgres_checkpointer(database_url: str, setup: bool = True, max_size: int =
     from psycopg.rows import dict_row
     from psycopg_pool import ConnectionPool
 
+    from msn_ai.core.db import connect_kwargs
+
     pool: ConnectionPool[Any] = ConnectionPool(
         database_url, min_size=1, max_size=max_size, open=True,
         kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row,
-                "options": f"-c search_path={LANGGRAPH_SCHEMA} -c role=aeip_app"},
+                "options": f"-c search_path={LANGGRAPH_SCHEMA} -c role=aeip_app", **connect_kwargs(database_url)},
+        timeout=float(os.environ.get("MSN_DB_POOL_TIMEOUT_S", "10")),
     )
     saver = PostgresSaver(pool)
     if setup:

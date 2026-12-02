@@ -1,0 +1,26 @@
+{{- /* Optional RWX workspace (harnessRunner.workspace.enabled): one claim per namespace (runner + sandboxes), both
+       bound to the same RWX filesystem via static PVs (runnerVolumeName / sandboxVolumeName), e.g. EFS CSI. */ -}}
+{{- $ws := .Values.harnessRunner.workspace }}
+{{- if and .Values.harnessRunner.enabled $ws.enabled }}
+{{- range $pair := list (list $.Release.Namespace $ws.runnerVolumeName) (list $.Values.sandbox.namespace $ws.sandboxVolumeName) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $ws.claimName }}
+  namespace: {{ index $pair 0 }}
+  labels:
+    {{- include "msn.commonLabels" $ | nindent 4 }}
+spec:
+  accessModes: [ReadWriteMany]
+  {{- with $ws.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  {{- with (index $pair 1) }}
+  volumeName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $ws.size }}
+{{- end }}
+{{- end }}

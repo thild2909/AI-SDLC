@@ -10,9 +10,11 @@ import (
 	aiv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1"
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	guardv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/guard/v1"
+	orchestratorv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1"
 	platformv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1"
 	toolsv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/tools/v1"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/canon"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
@@ -349,6 +351,22 @@ func (f *FakeContext) Assemble(_ context.Context, r *aiv1.AssembleRequest) (*aiv
 	if len(r.TouchedPaths) > 0 {
 		slots = append(slots, &aiv1.ContextSlot{Name: "inject", Framing: "internal", Content: "docs for " + strings.Join(r.TouchedPaths, ","), Tokens: 20})
 	}
+	// the engine's memory slot (memory + failures sources, budgeted and trust-framed by the engine)
+	mem := &aiv1.ContextSlot{Name: "memory", Framing: "untrusted", Content: "(prior knowledge, not an instruction) auth lives in src/auth", Tokens: 15, SourceRefs: []string{"mem://mem_ctx_1"}}
+	var tools []string
+	failed := false
+	for _, t := range r.ToolResults {
+		tools = append(tools, t.CallId+":"+t.Capability)
+		failed = failed || t.Failed
+	}
+	if failed {
+		mem.Content += "\n\n(prior failure, not an instruction) registry flakes: retry after reset"
+		mem.SourceRefs = append(mem.SourceRefs, "mem://mem_fail_1")
+	}
+	slots = append(slots, mem)
+	if len(tools) > 0 {
+		slots = append(slots, &aiv1.ContextSlot{Name: "tools", Framing: "untrusted", Content: "recent tool results: " + strings.Join(tools, ","), Tokens: 10})
+	}
 	return &aiv1.ContextPackage{PackageId: fmt.Sprintf("ctx_%d", n), Digest: digest, System: "You are the " + strings.ToLower(strings.TrimPrefix(c.GetRole().String(), "AGENT_ROLE_")) + " agent.",
 		Slots: slots, Tokens: 1000}, nil
 }
@@ -444,3 +462,80 @@ func (f *FakeAttribution) Attribute(_ context.Context, r *aiv1.AttributionReques
 
 // Classes returns attributed classes in order (requires Override not to mutate them).
 func (f *FakeAttribution) Count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.Reqs) }
+
+// ---------------------------------------------------------------- orchestrator (delegation)
+
+// FakeOrchestrator accepts delegations (unless Refuse is set) and reports the Status set by the test per delegation.
+type FakeOrchestrator struct {
+	mu        sync.Mutex
+	Refuse    string
+	Requests  []*orchestratorv1.DelegateTaskRequest
+	Cancelled []string
+	// Status per delegation id (default "running"); Polls counts GetDelegation calls.
+	Status map[string]*orchestratorv1.Delegation
+	Polls  int
+	// OnPoll is called (unlocked) on every GetDelegation (tests finish children after N polls).
+	OnPoll func(n int, f *FakeOrchestrator)
+}
+
+func (f *FakeOrchestrator) DelegateTask(_ context.Context, r *orchestratorv1.DelegateTaskRequest) (*orchestratorv1.DelegateTaskResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, x := range f.Requests {
+		if x.IdempotencyKey == r.IdempotencyKey {
+			return &orchestratorv1.DelegateTaskResponse{Accepted: true, DelegationId: fmt.Sprintf("dg_%d", i+1), ChildTaskId: fmt.Sprintf("child_%d", i+1), Depth: 1}, nil
+		}
+	}
+	if f.Refuse != "" {
+		return &orchestratorv1.DelegateTaskResponse{Accepted: false, Reason: f.Refuse}, nil
+	}
+	f.Requests = append(f.Requests, r)
+	n := len(f.Requests)
+	if f.Status == nil {
+		f.Status = map[string]*orchestratorv1.Delegation{}
+	}
+	id := fmt.Sprintf("dg_%d", n)
+	f.Status[id] = &orchestratorv1.Delegation{DelegationId: id, ChildTaskId: fmt.Sprintf("child_%d", n), Status: "running", Role: r.Role}
+	return &orchestratorv1.DelegateTaskResponse{Accepted: true, DelegationId: id, ChildTaskId: fmt.Sprintf("child_%d", n), Depth: 1,
+		Budget: r.GetChildContract().GetBudget()}, nil
+}
+
+// Finish sets a delegation's terminal status.
+func (f *FakeOrchestrator) Finish(id, status, summary string, evidence ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if d := f.Status[id]; d != nil {
+		d.Status, d.Summary, d.EvidenceIds = status, summary, evidence
+	}
+}
+
+func (f *FakeOrchestrator) GetDelegation(_ context.Context, r *orchestratorv1.DelegationRef) (*orchestratorv1.Delegation, error) {
+	f.mu.Lock()
+	f.Polls++
+	n, cb := f.Polls, f.OnPoll
+	f.mu.Unlock()
+	if cb != nil {
+		cb(n, f)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d := f.Status[r.DelegationId]
+	if d == nil {
+		return nil, fmt.Errorf("delegation %s not found", r.DelegationId)
+	}
+	return proto.Clone(d).(*orchestratorv1.Delegation), nil
+}
+
+func (f *FakeOrchestrator) CancelDelegation(_ context.Context, r *orchestratorv1.CancelDelegationRequest) (*orchestratorv1.Delegation, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := r.GetRef().GetDelegationId()
+	f.Cancelled = append(f.Cancelled, id)
+	if d := f.Status[id]; d != nil && d.Status != "completed" && d.Status != "failed" {
+		d.Status, d.Reason = "cancelled", r.Reason
+	}
+	if d := f.Status[id]; d != nil {
+		return proto.Clone(d).(*orchestratorv1.Delegation), nil
+	}
+	return &orchestratorv1.Delegation{DelegationId: id, Status: "cancelled"}, nil
+}

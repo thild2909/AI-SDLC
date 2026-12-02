@@ -1,0 +1,18 @@
+[project]
+name = "fx-py-inventory"
+version = "1.4.0"
+description = "Inventory service (stdlib only): warehouses, items, stock movements, suppliers"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "mypy>=1.10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# pytest-asyncio (if installed globally) warns at start-up; this project has no async tests
+addopts = "-p no:asyncio"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true

@@ -36,6 +36,8 @@ export const PERMISSIONS: readonly Permission[] = [
   { id: 'policies.manage', area: 'Policies', label: 'Edit tenant policy settings', roles: ADMIN },
   { id: 'audit.reconstruct', area: 'Audit', label: 'Reconstruct executions (events, decisions, tool calls)', roles: ['lead', 'admin', 'auditor'] },
   { id: 'admin.audit.read', area: 'Administration', label: 'Read the admin audit trail', roles: ['admin', 'auditor'] },
+  { id: 'audit.exports.verify', area: 'Audit', label: 'List and verify audit-log exports (WORM segments)', roles: ['admin', 'auditor'] },
+  { id: 'audit.exports.run', area: 'Audit', label: 'Export sealed audit-log segments now', roles: ADMIN },
   { id: 'admin.users.manage', area: 'Administration', label: 'Invite, activate, deactivate users; edit profiles; issue password reset links', roles: ADMIN },
   { id: 'admin.teams.manage', area: 'Administration', label: 'Manage teams and members', roles: ADMIN },
   { id: 'admin.roles.manage', area: 'Administration', label: 'Grant and revoke role bindings', roles: ADMIN },

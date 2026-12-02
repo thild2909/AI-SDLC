@@ -22,6 +22,10 @@ export function deploymentsRouter({ t, authed, withRoles }: DeploymentsProcedure
     targetSchemas: authed.query(({ ctx }) => api(ctx).targetSchemas(ctx.caller)),
     board: authed.input(T.ProjectQuery).query(({ ctx, input }) => api(ctx).board(ctx.caller, input)),
     candidates: authed.input(z.object({ projectId: Id })).query(({ ctx, input }) => api(ctx).candidates(ctx.caller, input.projectId)),
+    costPolicy: t.router({
+      get: authed.input(z.object({ projectId: Id })).query(({ ctx, input }) => api(ctx).getCostPolicy(ctx.caller, input.projectId)),
+      set: admin.input(T.SetCostPolicyInput).mutation(({ ctx, input }) => api(ctx).setCostPolicy(ctx.caller, input)),
+    }),
     environments: t.router({
       list: authed.input(T.ProjectQuery).query(({ ctx, input }) => api(ctx).listEnvironments(ctx.caller, input)),
       get: authed.input(z.object({ id: Id })).query(({ ctx, input }) => api(ctx).getEnvironment(ctx.caller, input.id)),

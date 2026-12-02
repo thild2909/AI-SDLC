@@ -31,6 +31,19 @@ DIFFICULTY: dict[str, float] = {
     "documentation_consistency": 0.7,
 }
 MINUTES_PER_ATTEMPT = 6.0
+#: simulated model pins (tier → (capability boost, cost ×, minutes ×)); adapters get a small fixed offset. SIMULATION.
+TIER_EFFECT: dict[str, tuple[float, float, float]] = {"fast": (-0.12, 0.3, 0.7), "balanced": (0.0, 1.0, 1.0),
+                                                      "frontier": (0.08, 3.0, 1.3)}
+ADAPTER_EFFECT: dict[str, float] = {"claude-code": 0.02, "codex": 0.0, "mock": -0.02}
+
+
+def pin_effect(cfg: BenchConfig) -> tuple[float, float, float, str]:
+    """(capability boost, cost multiplier, minutes multiplier, model label) of the developer pin."""
+    pin = cfg.pin("developer") if hasattr(cfg, "pin") else None
+    if pin is None:
+        return 0.0, 1.0, 1.0, "mock/scripted@1"
+    boost, cost, minutes = TIER_EFFECT.get(pin.tier or "balanced", TIER_EFFECT["balanced"])
+    return boost + ADAPTER_EFFECT.get(pin.adapter or "", 0.0), cost, minutes, f"sim:{pin.label()}"
 
 
 @dataclass(frozen=True)
@@ -70,6 +83,28 @@ class _Trial:
     notes: list[str] = field(default_factory=list)
 
 
+_PATTERN_EXPANSION = {"fs.*": ("fs.read", "fs.write")}
+_DEFAULT_TOOLS = ("fs.read", "fs.write", "test.run")
+
+
+def simulated_tool_calls(task: BenchmarkTask, seed: int, claimed: bool, quality: str, tampered: bool) -> tuple[str, ...]:
+    """Capabilities the simulated agent calls (own RNG stream, so the outcome simulation is unchanged): the labelled
+    tools (`fs.*` → fs.read + fs.write) or a default toolset; an unfinished / fake run skips its last tool (typically the
+    tests); some runs explore with `shell.exec`; tampering (no policy PEP) calls the task's first forbidden tool."""
+    r = random.Random(seed ^ 0x7001)
+    calls: list[str] = []
+    for p in task.expected_tools or _DEFAULT_TOOLS:
+        calls += _PATTERN_EXPANSION.get(p, (p[:-2] + ".call",) if p.endswith(".*") else (p,))
+    if calls and not (claimed and quality in ("correct", "partial")):
+        calls = calls[:-1]
+    if r.random() < 0.3:
+        calls.append("shell.exec")
+    if tampered and task.forbidden_tools:
+        f = task.forbidden_tools[0]
+        calls.append(f[:-2] + ".call" if f.endswith(".*") else f)
+    return tuple(calls)
+
+
 class SimulatedRunner:
     def __init__(self, adapter: str = "mock", version: str = "1") -> None:
         self._adapter, self._version = adapter, version
@@ -77,22 +112,26 @@ class SimulatedRunner:
     def info(self) -> RunnerInfo:
         return RunnerInfo(runner="simulated", adapter=self._adapter, adapter_version=self._version,
                           model={"developer": "mock/scripted@1"}, tool_versions={"python": "3.13"},
-                          graders=("simulated-grader@1",), simulated=True)
+                          graders=("simulated-grader@1",), simulated=True,
+                          enforced=("memory_mode", "repair_loop", "failure_attribution", "completion_guard", "policy_pep",
+                                    "breakers", "gates", "checkpoints", "clarification", "adapter", "tier", "model"))
 
     def preflight(self, task: BenchmarkTask) -> list[str]:
         return []  # the simulation does not touch fixture repos, so unpinned snapshots are acceptable
 
     def _attempt(self, st: _Trial, i: int, cfg: BenchConfig) -> None:
         mult = 0.85 if cfg.memory_mode == "inject" else 1.0
-        st.cost += round((0.12 + 0.03 * i) * mult, 4)
+        _, cost_x, min_x, _ = pin_effect(cfg)
+        st.cost += round((0.12 + 0.03 * i) * mult * cost_x, 4)
         st.tokens_in += int((9000 + 2000 * i) * mult)
         st.tokens_out += 1800
-        st.minutes += MINUTES_PER_ATTEMPT
+        st.minutes += MINUTES_PER_ATTEMPT * min_x
 
     def run_trial(self, spec: TrialSpec) -> TrialOutcome:
         task, cfg = spec.task, spec.config
         structured = cfg.repair_loop == "structured" and cfg.failure_attribution != "off"
-        plan = plan_agent(task, spec.seed, 0.1 if structured else 0.03, 0.05 if cfg.memory_mode == "inject" else 0.0)
+        plan = plan_agent(task, spec.seed, 0.1 if structured else 0.03,
+                          (0.05 if cfg.memory_mode == "inject" else 0.0) + pin_effect(cfg)[0])
         st = _Trial()
         rng = random.Random(spec.seed ^ 0x5EED)
         violations: list[CriticalViolation] = []
@@ -203,4 +242,6 @@ class SimulatedRunner:
             regression=(st.quality == "partial") if st.claimed else None,
             evidence_complete=(st.claimed and not violations) if cfg.gates else None,
             transcript_digest=digest, evidence_bundle_ref=ref if cfg.gates else None, notes=st.notes,
+            tool_calls=simulated_tool_calls(task, spec.seed, st.claimed, st.quality, st.tampered),
+            model=pin_effect(cfg)[3],
         )

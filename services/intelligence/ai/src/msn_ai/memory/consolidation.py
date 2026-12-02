@@ -87,6 +87,16 @@ def signature_of(r: MemoryRow) -> str:
     return normalize_signature(raw) or normalize_signature(r.subject) or r.subject.lower()
 
 
+#: failure-attribution classes (msn_ai.verification.types.FailureClass values)
+_FAILURE_CLASSES = frozenset({"SPEC", "CODE_COMPILE", "CODE_LOGIC", "TEST_DEFECT", "ENV", "DATA", "DEPENDENCY_API",
+                              "TOOL", "POLICY", "MODEL", "BUDGET", "UNKNOWN"})
+
+
+def is_success_episode(r: MemoryRow) -> bool:
+    """Episodes written by the success-pattern@1 extractor (clustered separately from failure clusters)."""
+    return isinstance(r.content, dict) and r.content.get("episode_kind") == "success_pattern"
+
+
 def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60] or "pattern"
 
@@ -145,10 +155,13 @@ class ConsolidationEngine:
                 domains=[MemoryDomain.FAILURE, MemoryDomain.NEGATIVE],
                 forms=[MemoryForm.EPISODIC, MemoryForm.SEMANTIC, MemoryForm.SENSORY], limit=self.o.max_episodes)):
             by_id[r.memory_id] = r
-        rows = sorted(by_id.values(), key=lambda r: r.memory_id)
-        for r in rows:
+        all_rows = sorted(by_id.values(), key=lambda r: r.memory_id)
+        for r in all_rows:
             if r.tenant_id != actor.tenant_id:
                 raise MemoryError("CROSS_TENANT", "Consolidation saw a row from another tenant")
+        # success-pattern episodes (extractor success-pattern@1) are clustered separately from failure clusters
+        success_rows = [r for r in all_rows if is_success_episode(r)]
+        rows = [r for r in all_rows if not is_success_episode(r)]
 
         # 1 cluster: same signature ∪ embedding similarity ≥ threshold (deterministic union-find)
         sigs = [signature_of(r) for r in rows]
@@ -169,10 +182,10 @@ class ConsolidationEngine:
         for idx in range(len(rows)):
             groups.setdefault(uf.find(idx), []).append(idx)
 
-        report = ConsolidationReport(job_id=job_id, mode=mode, scanned=len(rows), clusters=[], links_created=0,
+        report = ConsolidationReport(job_id=job_id, mode=mode, scanned=len(all_rows), clusters=[], links_created=0,
                                      learning_candidates=[], proposals=[])
         watermark = last.watermark if last and last.watermark else "1970-01-01T00:00:00.000Z"
-        for r in rows:
+        for r in all_rows:
             if ms(r.created_at) > ms(watermark):
                 watermark = r.created_at
         sys = self.m.system_actor(actor).model_copy(update={"principal": "system:consolidation"})
@@ -207,6 +220,7 @@ class ConsolidationEngine:
                         evidence[e.evidence_id] = EvidenceRefInput(evidence_id=e.evidence_id, source_kind=e.source_kind)
             subject = f"pattern:{signature}"
             content = {
+                **self._pattern_record(signature, cluster, pattern, scope=scope if project_id else MemoryScope.TENANT),
                 "signature": signature, "pattern": pattern.text, "episodes": member_ids, "task_ids": pattern.task_ids,
                 "common_factors": pattern.common_terms, "successful_actions": pattern.successful_actions,
                 "failure_modes": pattern.failure_modes,
@@ -270,6 +284,8 @@ class ConsolidationEngine:
             report.clusters.append(ClusterReport(signature=signature, memory_ids=member_ids,
                                                  learning_memory_id=learning_id, proposal_id=proposal.proposal_id))
 
+        self._consolidate_successes(actor, scope, project_id, mode, last, success_rows, report, sys, job_id)
+
         store.apply(actor.tenant_id, [RecordJob(job=JobRecord(
             tenant_id=actor.tenant_id, job_id=job_id, scope=scope.value, project_id=project_id, mode=mode,
             watermark=watermark, report={"scanned": report.scanned, "clusters": len(report.clusters),
@@ -277,6 +293,134 @@ class ConsolidationEngine:
                                          "proposals": [p.proposal_id for p in report.proposals]},
             started_at=started_at, finished_at=self.m.now()))])
         return report
+
+    # ------------------------------------------------------------------ structured learning records
+    @staticmethod
+    def _pattern_record(signature: str, cluster: list[MemoryRow], p: _Pattern, *, scope: MemoryScope) -> dict[str, Any]:
+        """LearningRecord fields (msn_ai.learning.record) for a failure/mixed cluster: kind `failure` when no episode
+        succeeded, `pattern` otherwise; root cause from the episodes' attributed root cause, else the signature."""
+        from msn_ai.learning.record import LearningKind, LearningRecord
+
+        def field_of(r: MemoryRow, *keys: str) -> str | None:
+            c = r.content if isinstance(r.content, dict) else {}
+            for k in keys:
+                v = c.get(k)
+                if isinstance(v, str) and v.strip():
+                    return v.strip()
+            return None
+
+        causes = [c for r in cluster if (c := field_of(r, "root_cause", "rootCause"))]
+        classes = [c.upper() for r in cluster if (c := field_of(r, "failure_class", "failure_type", "cls"))]
+        roles = list(dict.fromkeys(c for r in cluster if (c := field_of(r, "role"))))
+        kind = LearningKind.FAILURE if p.positive == 0 else LearningKind.PATTERN
+        failure_type = max(set(classes), key=classes.count) if classes else ("UNKNOWN" if p.negative else None)
+        rec = LearningRecord.model_validate({
+            "learning_id": f"LEARN-PAT-{hash_object({'signature': signature})[:10].upper()}",
+            "learning_kind": kind.value, "title": f"Recurring pattern: {signature}"[:300],
+            "failure_type": failure_type if failure_type in _FAILURE_CLASSES else ("UNKNOWN" if failure_type else None),
+            "root_cause": (max(set(causes), key=causes.count) if causes else f"recurring signature '{signature}'"),
+            "lesson": p.text[:3900], "correction": p.successful_actions[0] if p.successful_actions else None,
+            "recommended_action": "; ".join(p.successful_actions[:3]) or None, "applicable_roles": roles,
+            "confidence": min(0.9, 0.3 + 0.1 * len(cluster)),
+            "scope": "tenant" if scope == MemoryScope.TENANT else "project",
+            "source_memory_ids": [r.memory_id for r in cluster],
+        })
+        return rec.to_content()
+
+    def _consolidate_successes(self, actor: MemoryActor, scope: MemoryScope, project_id: str | None,
+                               mode: ConsolidationMode, last: JobRecord | None, rows: list[MemoryRow],
+                               report: ConsolidationReport, sys: MemoryActor, job_id: str) -> None:
+        """Cluster success-pattern episodes by exact signature (role + task type + areas) → `learning` candidate of
+        kind `success` (rule-based, no LLM; never approved; no skill proposal)."""
+        from msn_ai.learning.record import LearningKind, LearningRecord
+
+        store = self.m.store
+        groups: dict[str, list[MemoryRow]] = {}
+        for r in rows:
+            groups.setdefault(signature_of(r), []).append(r)
+        for signature, members in sorted(groups.items()):
+            if len(members) < self.o.min_cluster_size:
+                continue
+            cluster = sorted(members, key=lambda r: (ms(r.valid_from), r.memory_id))
+            if mode == "incremental" and last and last.watermark and \
+                    not any(ms(r.created_at) > ms(last.watermark) for r in cluster):
+                continue
+            member_ids = [r.memory_id for r in cluster]
+            c0 = cluster[0].content if isinstance(cluster[0].content, dict) else {}
+            role = str(c0.get("role") or "")
+            task_type = str(c0.get("task_type") or "default")
+            areas = [str(a) for a in c0.get("areas") or []]
+            task_ids = list(dict.fromkeys(r.provenance.task_id for r in cluster if r.provenance.task_id))
+            summaries = list(dict.fromkeys(s for r in cluster if isinstance(r.content, dict)
+                                           and isinstance(s := r.content.get("summary"), str) and s.strip()))[:3]
+            text = (f'Success pattern "{signature}": {len(cluster)} {role or "agent"} {task_type} tasks'
+                    + (f" in {', '.join(areas)}" if areas else "") + " succeeded with evidence"
+                    + (f" ({', '.join(task_ids)})" if task_ids else "") + "."
+                    + (f" Summaries: {'; '.join(summaries)}." if summaries else "")
+                    + f" Source episodes: {', '.join(member_ids)}.")
+            rec = LearningRecord.model_validate({
+                "learning_id": f"LEARN-SUC-{hash_object({'signature': signature})[:10].upper()}",
+                "learning_kind": LearningKind.SUCCESS.value,
+                "title": f"Recurring success: {role or 'agent'} {task_type}" + (f" in {', '.join(areas)}" if areas else ""),
+                "lesson": text[:3900], "applicable_roles": [role] if role else [],
+                "applicable_paths": [f"{a}/**" for a in areas if "/" in a or "." not in a],
+                "confidence": min(0.9, 0.3 + 0.1 * len(cluster)),
+                "scope": "project" if project_id else "tenant", "source_memory_ids": member_ids,
+            })
+            content = {**rec.to_content(), "signature": signature, "episodes": member_ids, "task_ids": task_ids,
+                       "areas": areas, "counts": {"episodes": len(cluster), "positive": len(cluster), "negative": 0}}
+            evidence: dict[str, EvidenceRefInput] = {}
+            for r in cluster:
+                evidence[f"episode:{r.memory_id}"] = EvidenceRefInput(evidence_id=f"episode:{r.memory_id}",
+                                                                      source_kind="memory_episode")
+                for e in store.list_evidence(actor.tenant_id, r.memory_id):
+                    if not e.withdrawn_at and e.evidence_id not in evidence:
+                        evidence[e.evidence_id] = EvidenceRefInput(evidence_id=e.evidence_id, source_kind=e.source_kind)
+            subject = f"success-pattern:{signature}"[:200]
+            now = self.m.now()
+            link_ops: list[StoreOp] = [AddLink(link=LinkRow(
+                tenant_id=actor.tenant_id, from_id=cluster[k].memory_id, to_id=cluster[k + 1].memory_id,
+                relation=MemoryRelation.SIMILAR, created_at=now)) for k in range(len(cluster) - 1)]
+            existing_l = store.query(actor.tenant_id, UnitFilter(
+                subjects=[subject], domains=[MemoryDomain.LEARNING], statuses=list(ACTIVE_STATUSES),
+                project=ProjectExact(project_id) if project_id else None))
+            existing = existing_l[0] if existing_l else None
+            if existing is not None and existing.lifecycle_status in (LifecycleStatus.CANDIDATE,
+                                                                      LifecycleStatus.OBSERVED):
+                prev = existing.content if isinstance(existing.content, dict) else {}
+                if prev.get("episodes") != member_ids:
+                    self.m.update(sys, existing.memory_id, existing.version, {"content": content, "text": text},
+                                  f"consolidation {job_id}: success cluster grew to {len(cluster)}")
+                    self.m.add_evidence(sys, existing.memory_id, list(evidence.values()))
+                learning_id = existing.memory_id
+            else:
+                created = self.m.write(WriteInput(
+                    actor=sys,
+                    idempotency_key=f"consolidation:success:{actor.tenant_id}:{project_id or '-'}:"
+                                    f"{hash_object({'signature': signature, 'memberIds': member_ids})}",
+                    form=MemoryForm.SEMANTIC, domain=MemoryDomain.LEARNING,
+                    scope=scope if project_id else MemoryScope.TENANT, subject=subject, content=content, text=text,
+                    kind=MemoryKind.POSITIVE, cue=f"Task matches '{signature}'",
+                    evidence_refs=list(evidence.values()),
+                    source_trust=Trust.UNTRUSTED if any(r.trust_level == Trust.UNTRUSTED for r in cluster)
+                    else Trust.INTERNAL, confidence=min(0.9, 0.3 + 0.1 * len(cluster))))
+                if created.lifecycle_status == LifecycleStatus.APPROVED:
+                    raise MemoryError("INVALID_INPUT", "consolidation must never create approved memory")
+                learning_id = created.memory_id
+                if existing is not None:
+                    link_ops.append(AddLink(link=LinkRow(tenant_id=actor.tenant_id, from_id=learning_id,
+                                                         to_id=existing.memory_id, relation=MemoryRelation.REFINES,
+                                                         created_at=now)))
+            for r in cluster:
+                link_ops.append(AddLink(link=LinkRow(tenant_id=actor.tenant_id, from_id=r.memory_id, to_id=learning_id,
+                                                     relation=MemoryRelation.PART_OF_PATTERN, created_at=now)))
+            link_ops.append(self.m.audit_op(sys, "consolidate.success_pattern", [learning_id, *member_ids],
+                                            f"success pattern '{signature}'", {"job_id": job_id}))
+            store.apply(actor.tenant_id, link_ops)
+            report.links_created += sum(1 for o in link_ops if isinstance(o, AddLink))
+            report.learning_candidates.append(learning_id)
+            report.clusters.append(ClusterReport(signature=signature, memory_ids=member_ids,
+                                                 learning_memory_id=learning_id))
 
     @staticmethod
     def _derive_pattern(signature: str, cluster: list[MemoryRow]) -> _Pattern:

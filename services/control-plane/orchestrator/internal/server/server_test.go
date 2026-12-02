@@ -36,6 +36,8 @@ type fakeTemporal struct {
 	payloads []model.SignalPayload
 	state    any
 	running  map[string]bool
+	// lastInput: the input of the last rework start
+	lastInput any
 }
 
 func newFake() *fakeTemporal {
@@ -43,6 +45,18 @@ func newFake() *fakeTemporal {
 }
 
 func (f *fakeTemporal) ExecuteWorkflow(_ context.Context, o client.StartWorkflowOptions, wf any, args ...any) (client.WorkflowRun, error) {
+	if o.WorkflowIDReusePolicy == enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE {
+		// rework: a new run only once the previous one closed; a running id is a conflict (FAIL)
+		if _, ok := f.started[o.ID]; ok && !f.closed[o.ID] {
+			return nil, serviceerror.NewWorkflowExecutionAlreadyStarted("running", "", "run-1")
+		}
+		f.started[o.ID] = o
+		f.tenants[o.ID] = o.Memo[memoTenant].(string)
+		if len(args) > 0 {
+			f.lastInput = args[0]
+		}
+		return run{id: o.ID, runID: "run-rework"}, nil
+	}
 	if f.closed[o.ID] {
 		return nil, serviceerror.NewWorkflowExecutionAlreadyStarted("closed", "", "run-old")
 	}
@@ -170,4 +184,37 @@ func TestDescribeUsesQuery(t *testing.T) {
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	_, err = s.Describe(ctx, &orchestratorv1.WorkflowRef{TenantId: "acme", WorkflowId: "wi-acme-missing"})
 	require.Equal(t, codes.NotFound, status.Code(err))
+}
+
+func TestSubmitReworkStartsANewRunOnlyAfterTheOldOneClosed(t *testing.T) {
+	f := newFake()
+	s := &Server{Temporal: f}
+	ctx := context.Background()
+	_, err := s.SubmitWorkItem(ctx, submitReq())
+	require.NoError(t, err)
+
+	r := submitReq()
+	r.Rework = &orchestratorv1.ReworkRequest{Round: 1, FromStatus: "in_progress", Feedback: "add rate limiting", RequestedBy: "user:rm"}
+	_, err = s.SubmitWorkItem(ctx, r)
+	require.Equal(t, codes.FailedPrecondition, status.Code(err), "a running lifecycle is never replaced")
+
+	f.closed["wi-acme-WI-1"] = true
+	ref, err := s.SubmitWorkItem(ctx, r)
+	require.NoError(t, err)
+	require.Equal(t, "wi-acme-WI-1", ref.GetWorkflowId(), "same workflow id: release signals keep reaching the rework run")
+	require.Equal(t, "run-rework", ref.GetRunId())
+	o := f.started["wi-acme-WI-1"]
+	require.Equal(t, enumspb.WORKFLOW_ID_CONFLICT_POLICY_FAIL, o.WorkflowIDConflictPolicy)
+	in := f.lastInput.(model.WorkItemInput)
+	require.Equal(t, &model.ReworkInput{Round: 1, FromStatus: "in_progress", Feedback: "add rate limiting", RequestedBy: "user:rm"}, in.Rework)
+
+	for _, bad := range []*orchestratorv1.ReworkRequest{
+		{Round: 0, FromStatus: "in_progress", Feedback: "x"},
+		{Round: 1, FromStatus: "done", Feedback: "x"},
+		{Round: 1, FromStatus: "rolled_back", Feedback: " "},
+	} {
+		r.Rework = bad
+		_, err = s.SubmitWorkItem(ctx, r)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), "%+v", bad)
+	}
 }

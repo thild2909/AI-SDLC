@@ -168,3 +168,57 @@ func TestResultPublishingNotConfiguredNeverBlocks(t *testing.T) {
 	require.Equal(t, model.StatusDone, res.Status, res.Reason)
 	require.True(t, h.world.HasEvent("work_item.result_not_published"))
 }
+
+// failingPublisher refuses the first n publishes (e.g. a merge conflict between task heads), then publishes.
+type failingPublisher struct {
+	fakePublisher
+	refuse int
+}
+
+func (p *failingPublisher) PublishResult(ctx context.Context, in model.PublishResultIn) (model.PublishResultOut, error) {
+	p.mu.Lock()
+	if p.refuse > 0 {
+		p.refuse--
+		p.got = append(p.got, in)
+		p.mu.Unlock()
+		return model.PublishResultOut{Reason: "merge conflict between head-T-1 and head-T-2 in src/a.go"}, nil
+	}
+	p.mu.Unlock()
+	return p.fakePublisher.PublishResult(ctx, in)
+}
+
+// A configured publisher that cannot integrate the task heads blocks the release (wil-publish-blocking): a human
+// decides retry | cancel; nothing is released without an integrated result.
+func TestResultIntegrationFailureBlocksUntilRetry(t *testing.T) {
+	pub := &failingPublisher{refuse: 1}
+	h := newPublishingHarness(t, pub)
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	h.env.RegisterDelayedCallback(func() {
+		esc := h.world.InboxByAction("escalation")
+		require.NotNil(t, esc, "the failed integration is escalated")
+		h.env.SignalWorkflow(model.SignalApprovalDecided, model.SignalPayload{Actor: "user:lead", Data: map[string]any{"decision": "retry", "inbox_item_id": esc.ID}})
+	}, 3*time.Hour)
+	res := h.run(input(model.Options{}))
+
+	require.Equal(t, model.StatusDone, res.Status, res.Reason)
+	require.Len(t, pub.got, 2, "published again after Retry")
+	require.True(t, h.world.HasEvent("work_item.result_not_published"))
+	require.True(t, h.world.HasEvent("work_item.result_published"))
+}
+
+func TestResultIntegrationFailureCancelStopsRelease(t *testing.T) {
+	pub := &failingPublisher{refuse: 5}
+	h := newPublishingHarness(t, pub)
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	h.env.RegisterDelayedCallback(func() {
+		esc := h.world.InboxByAction("escalation")
+		require.NotNil(t, esc)
+		h.env.SignalWorkflow(model.SignalApprovalDecided, model.SignalPayload{Actor: "user:lead", Data: map[string]any{"decision": "cancel", "inbox_item_id": esc.ID}})
+	}, 3*time.Hour)
+	res := h.run(input(model.Options{}))
+
+	require.Equal(t, model.StatusCancelled, res.Status, res.Reason)
+	wi, _, _, _ := h.world.Snapshot()
+	require.NotContains(t, wi, "releasing")
+	require.NotContains(t, wi, "done")
+}

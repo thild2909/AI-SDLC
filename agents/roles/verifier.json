@@ -14,7 +14,8 @@
     "fs.read",
     "git.read",
     "test.run",
-    "lint.run"
+    "lint.run",
+    "ci.run_status"
   ],
   "denied_capabilities": [
     "fs.write",

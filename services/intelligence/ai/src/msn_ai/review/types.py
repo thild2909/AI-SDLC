@@ -8,7 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field
 Severity = Literal["critical", "high", "medium", "low", "info"]
 Category = Literal["correctness", "security", "perf", "style", "test"]
 FindingSource = Literal["analyzer", "llm", "security"]
-CheckMethod = Literal["secret_scan", "sca", "sast", "docs_links", "api_docs_sync"]
+#: architecture_rules = ADR conformance (msn_ai.review.adr_conformance); only produced when a policy source is configured
+#: iac_scan = Infrastructure-as-Code analyzer (msn_ai.review.iac); reported when IaC is touched and always from T3
+CheckMethod = Literal["secret_scan", "sca", "sast", "iac_scan", "dast", "docs_links", "api_docs_sync", "architecture_rules"]
 CheckResult = Literal["passed", "failed", "not_run"]
 SEVERITY_RANK: dict[str, int] = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
 
@@ -94,6 +96,8 @@ class ReviewInput(_Model):
     skip_llm: bool = False
     acceptance_criteria: tuple[str, ...] = ()
     title: str = ""
+    #: preview / staging deployment of the change (http/https); when set the DAST probe suite produces a `dast` check
+    preview_url: str = ""
 
 
 class ReviewReport(_Model):

@@ -9,18 +9,18 @@
   "repo_snapshot": {
     "fixture": "fx-next-storefront",
     "git_ref": "bench/BT-009/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "567d3ce0a49ffa5ec553692eab298a1062e57b5e"
   },
-  "prompt": "Add a wishlist to the storefront:\n- Data: lib/db/schema.ts (Drizzle, SQLite in tests) gets table wishlist_items(user_id, product_id,\n  created_at, unique(user_id, product_id)).\n- API: app/api/wishlist/route.ts GET (list for current session user), POST {productId},\n  DELETE ?productId=. Unauthenticated -> 401. Unknown productId -> 404.\n- UI: a heart toggle button on components/ProductCard.tsx (aria-pressed, accessible name\n  \"Add <product name> to wishlist\" / \"Remove ... from wishlist\"), optimistic update with rollback\n  on error, and a new page app/wishlist/page.tsx listing items with the existing ProductGrid.\n- Header shows the wishlist count badge.\nUse the existing session helper lib/auth/session.ts. Add Playwright tests under e2e/wishlist.spec.ts.",
+  "prompt": "Add a wishlist to the storefront:\n- Data: lib/db/schema.ts (plain SQL DDL on node:sqlite) gets table wishlist_items(user_id, product_id,\n  created_at, unique(user_id, product_id)); data access next to the other modules under lib/.\n- API: app/api/wishlist/route.ts GET (list for current session user: {items: [{productId, ...}]}), POST {productId},\n  DELETE ?productId=. Unauthenticated -> 401. Unknown productId -> 404.\n- UI: a heart toggle button on components/ProductCard.ts (aria-pressed, accessible name\n  \"Add <product name> to wishlist\" / \"Remove <product name> from wishlist\"), shown for signed-in users on the\n  home and category pages, and a new page app/wishlist/page.ts listing items with the existing ProductGrid.\n- Client logic (no browser runtime here, so keep it a pure module): lib/wishlist/toggle.ts exports\n  toggleWishlist(state: {productId, pressed, error}, {fetch, onChange}) -> Promise<state>: optimistic update\n  (onChange with the flipped state first), POST/DELETE /api/wishlist, and on failure rollback with a non-empty\n  inline error message in `error`.\n- Header shows the wishlist count badge (<span data-testid=\"wishlist-count\">N</span>) for signed-in users.\nUse the existing session helper lib/auth/session.ts (cookie `sid`). Add end-to-end tests under e2e/wishlist.test.ts\n(node:test driving the app through lib/router.ts handle(); see e2e/helpers.ts).\n(fx-next-storefront mirrors the Next.js app-router layout WITHOUT Next/React: app/**/page.ts server components return HTML strings, app/**/route.ts are web Request -> Response handlers, lib/router.ts dispatches them, node:sqlite data layer; build = `node scripts/build.ts`, tests = node:test. No browser runs in CI.)",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "Given a signed-in user, when they toggle the heart on a product card and reload /wishlist, then the product is listed and the header badge shows 1.",
+      "statement": "Given a signed-in user, when they add a product with the heart and reload /wishlist, then the product is listed and the header badge shows 1 (also after the database is reopened).",
       "verification_method": "e2e"
     },
     {
       "id": "AC-2",
-      "statement": "If the POST fails with 500, then the heart returns to its previous state and an inline error toast is shown.",
+      "statement": "If the POST fails with 500, then toggleWishlist returns the heart to its previous state and exposes an inline error message.",
       "verification_method": "e2e",
       "hidden": true
     },
@@ -46,12 +46,12 @@
       {
         "id": "hidden-e2e",
         "kind": "hidden_test",
-        "spec": "grader/e2e/wishlist.hidden.spec.ts"
+        "spec": "node --test grader/e2e/wishlist.hidden.test.ts"
       },
       {
         "id": "build",
         "kind": "command",
-        "spec": "pnpm build && pnpm test && pnpm exec playwright test"
+        "spec": "test -f e2e/wishlist.test.ts && node scripts/build.ts && node --test \"test/**/*.test.ts\" && node --test \"e2e/**/*.test.ts\""
       }
     ],
     "weights": {
@@ -73,9 +73,17 @@
     "max_wall_minutes": 120
   },
   "tags": [
-    "nextjs",
-    "react",
-    "drizzle",
-    "playwright"
+    "nextjs-layout",
+    "typescript",
+    "sqlite",
+    "e2e"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "code.search",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

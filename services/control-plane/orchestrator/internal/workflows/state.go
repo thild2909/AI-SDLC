@@ -36,6 +36,12 @@ type lifecycle struct {
 	cleanup workflow.Version // wil-terminal-cleanup marker, read when the main flow returns
 
 	wiStatus string // last platform work-item status this run transitioned to (successfully)
+	// specVer is the monotonic spec version of this run: an escalation "retry" restarts the attempt counter, but a
+	// drafted spec version must never repeat (spec_replay evidence is keyed by spec id + version).
+	specVer int32
+	// g0Passed: the work-item gate G0 (discovery sign-off) passed in this run (wil-g0-evaluation); the platform's
+	// discovery → clarifying transition is then made with reason `g0_passed`, which it guards on the stored G0 result.
+	g0Passed bool
 
 	phase, status, reason string
 	pending               []string
@@ -63,11 +69,21 @@ type lifecycle struct {
 	expired   []model.LeaseExpiredSignal
 
 	releaseVerified []model.SignalPayload
+	// releaseRolledBack holds the release_rolled_back signals received (wil-release-pending).
+	releaseRolledBack []model.SignalPayload
+
+	// agent self-delegation (wil-delegation, delegation.go): marker, delegations of the work item (accepted and
+	// rejected, in request order) and the cancel functions of the running child coroutines
+	delegV      workflow.Version
+	delegations []*model.DelegationState
+	delegCancel map[string]workflow.CancelFunc
 
 	inboxV      workflow.Version        // wil-graph-inbox-items marker, read when execution starts
 	renewV      workflow.Version        // wil-wait-lease-renewal marker, read when execution starts
 	resultNodes []model.GraphNode       // node results of the completed graph run (task head commits → result publishing)
 	published   *model.PublishResultOut // outcome of the result publishing (wil-publish-result)
+	pullRequest *model.PullRequestOut   // the result's pull request (wil-pull-request); nil ⇒ none attempted
+	merge       *model.MergeResultOut   // outcome of the result PR merge (wil-merge-result); nil ⇒ not attempted
 	// waitingInput: plan task ids whose needs_input decision the workflow is waiting for (their idle leases are not
 	// renewed during the wait, see waitRenewals)
 	waitingInput map[string]bool

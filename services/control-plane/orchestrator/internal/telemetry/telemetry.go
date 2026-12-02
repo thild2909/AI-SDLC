@@ -5,6 +5,7 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,7 +19,13 @@ type Metrics struct {
 	activities *prometheus.CounterVec
 	submits    *prometheus.CounterVec
 	signals    *prometheus.CounterVec
+	temporal   prometheus.Gauge
 	ready      atomic.Bool
+	// temporalDown is set by the Temporal health watch (app.WatchTemporal): while Temporal is unreachable no workflow
+	// or activity can run, so /readyz must say so instead of reporting ready forever.
+	temporalDown atomic.Bool
+	mu           sync.Mutex
+	onTemporal   []func(up bool)
 }
 
 // NewMetrics registers the orchestrator metrics plus Go/process collectors.
@@ -32,8 +39,11 @@ func NewMetrics() *Metrics {
 			Help: "SubmitWorkItem calls by outcome (started|reused)."}, []string{"outcome"}),
 		signals: prometheus.NewCounterVec(prometheus.CounterOpts{Namespace: "msn", Subsystem: "orchestrator", Name: "signal_total",
 			Help: "Signals by name and acceptance."}, []string{"signal", "accepted"}),
+		temporal: prometheus.NewGauge(prometheus.GaugeOpts{Namespace: "msn", Subsystem: "orchestrator", Name: "temporal_up",
+			Help: "1 when the Temporal frontend answers health checks, 0 when it is unreachable."}),
 	}
-	r.MustRegister(m.activities, m.submits, m.signals, prometheus.NewGoCollector(), prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{}))
+	m.temporal.Set(1)
+	r.MustRegister(m.activities, m.submits, m.signals, m.temporal, prometheus.NewGoCollector(), prometheus.NewProcessCollector(prometheus.ProcessCollectorOpts{}))
 	return m
 }
 
@@ -60,6 +70,35 @@ func (m *Metrics) Signalled(name string, ok bool) {
 // SetReady flips /readyz.
 func (m *Metrics) SetReady(v bool) { m.ready.Store(v) }
 
+// SetTemporalUp records the Temporal health; /readyz is 503 while it is down. Listeners run on every change only.
+func (m *Metrics) SetTemporalUp(up bool) (changed bool) {
+	changed = m.temporalDown.Swap(!up) == up
+	if up {
+		m.temporal.Set(1)
+	} else {
+		m.temporal.Set(0)
+	}
+	if changed {
+		m.mu.Lock()
+		ls := append([]func(bool){}, m.onTemporal...)
+		m.mu.Unlock()
+		for _, f := range ls {
+			f(up)
+		}
+	}
+	return changed
+}
+
+// TemporalUp reports the last observed Temporal health (true until a check fails).
+func (m *Metrics) TemporalUp() bool { return !m.temporalDown.Load() }
+
+// OnTemporalChange registers a listener for Temporal health changes (e.g. the gRPC health status).
+func (m *Metrics) OnTemporalChange(f func(up bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onTemporal = append(m.onTemporal, f)
+}
+
 // Handler serves the health and metrics endpoints.
 func (m *Metrics) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -68,6 +107,11 @@ func (m *Metrics) Handler() http.Handler {
 		if !m.ready.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("not ready"))
+			return
+		}
+		if m.temporalDown.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("temporal unreachable"))
 			return
 		}
 		_, _ = w.Write([]byte("ready"))

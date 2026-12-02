@@ -1,0 +1,96 @@
+# msn-control — dev overrides (merged over values.yaml by Argo CD: deploy/argocd/apps/dev/msn-control.yaml).
+# Replace every <placeholder> before the first sync (deploy/README.md "Placeholders").
+
+global:
+  env: dev
+
+externalSecrets:
+  enabled: true
+  keyPrefix: msn/dev
+
+serviceMonitor:
+  labels: { release: kube-prometheus-stack }
+
+networkPolicy:
+  ingressController:
+    cidrs: ["<dev-control-public-subnet-cidrs>"]       # ALB (AWS Load Balancer Controller, IP targets)
+  groups:
+    postgres: { cidrs: ["<dev-control-data-subnet-cidr-a>", "<dev-control-data-subnet-cidr-b>"], ports: [5432] }
+    redis: { cidrs: ["<dev-control-data-subnet-cidr-a>", "<dev-control-data-subnet-cidr-b>"], ports: [6379] }
+    nats: { cidrs: [], namespace: nats, podLabels: { app.kubernetes.io/name: nats }, ports: [4222] }
+    temporal: { cidrs: [], namespace: temporal, podLabels: { app.kubernetes.io/component: frontend }, ports: [7233] }
+    s3: { cidrs: ["<s3-prefix-list-cidrs-for-region>"], ports: [443] }
+    awsApis: { cidrs: ["<dev-control-private-subnet-cidrs>"], ports: [443] }
+    oidc: { cidrs: ["<idp-cidrs-or-0.0.0.0/0>"], ports: [443] }
+    egressProxy: { cidrs: ["<dev-egress-proxy-cidrs>"], ports: [3128] }
+    harnessEndpoint: { cidrs: ["<dev-harness-endpoint-eni-cidrs>"], ports: [50061] }
+    harnessBrowserQa: { cidrs: ["<dev-harness-endpoint-eni-cidrs>"], ports: [9464] }
+    execPlaneClients: { cidrs: ["<dev-exec-vpc-cidr>"] }
+
+platform:
+  replicas: 1
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-dev-platform", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    MSN_HARNESS_ADDR: "<dev-harness-runner-endpoint>:50061"
+    MSN_S3_ENDPOINT: "https://s3.<aws-region>.amazonaws.com"
+    MSN_S3_REGION: "<aws-region>"
+    MSN_S3_BUCKET: "msn-dev-evidence-<control-account-id>"
+    MSN_OIDC_ISSUER: "<dev-oidc-issuer-url>"
+    MSN_OIDC_AUDIENCE: "<dev-oidc-audience>"
+    MSN_OIDC_JWKS_URI: "<dev-oidc-jwks-uri>"
+  rollout: { enabled: false }
+
+toolGateway:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-dev-tool-gateway", automountToken: false }
+  rollout: { enabled: false }
+
+orchestrator:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-dev-orchestrator", automountToken: false }
+  config:
+    MSN_TEMPORAL_ADDRESS: "temporal-frontend.temporal:7233"
+    MSN_TEMPORAL_NAMESPACE: "msn-dev"
+    MSN_HARNESS_ADDR: "<dev-harness-runner-endpoint>:50061"
+
+console:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+  config:
+    MSN_CONSOLE_URL: "https://<dev-console-host>"
+    MSN_OIDC_ISSUER: "<dev-oidc-issuer-url>"
+  ingress:
+    enabled: true
+    className: alb
+    host: "<dev-console-host>"
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+      alb.ingress.kubernetes.io/certificate-arn: "<dev-acm-certificate-arn>"
+      alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      alb.ingress.kubernetes.io/wafv2-acl-arn: "<dev-waf-acl-arn>"
+  rollout: { enabled: false }
+
+ai:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-dev-ai", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    MSN_HARNESS_ADDR: "<dev-harness-runner-endpoint>:50061"
+  rollout: { enabled: false }
+
+modelGateway:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-dev-model-gateway", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    HTTPS_PROXY: "http://<dev-egress-proxy-host>:3128"
+  rollout: { enabled: false }
+
+guard:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+
+# dev: smaller footprint, single replica, no spread requirement.
+

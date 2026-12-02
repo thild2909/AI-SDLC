@@ -237,19 +237,27 @@ func (x *PublishResultRequest) GetHeads() []*ResultHead {
 }
 
 type PublishResultResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Published     bool                   `protobuf:"varint,1,opt,name=published,proto3" json:"published,omitempty"`
-	Branch        string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
-	HeadCommit    string                 `protobuf:"bytes,3,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
-	BaseCommit    string                 `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	EvidenceId    string                 `protobuf:"bytes,5,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
-	ChangeSetId   string                 `protobuf:"bytes,6,opt,name=change_set_id,json=changeSetId,proto3" json:"change_set_id,omitempty"`
-	Files         []string               `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
-	Additions     int32                  `protobuf:"varint,8,opt,name=additions,proto3" json:"additions,omitempty"`
-	Deletions     int32                  `protobuf:"varint,9,opt,name=deletions,proto3" json:"deletions,omitempty"`
-	Reason        string                 `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"` // why nothing was published (conflict, no changes, …)
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Published   bool                   `protobuf:"varint,1,opt,name=published,proto3" json:"published,omitempty"`
+	Branch      string                 `protobuf:"bytes,2,opt,name=branch,proto3" json:"branch,omitempty"`
+	HeadCommit  string                 `protobuf:"bytes,3,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	BaseCommit  string                 `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	EvidenceId  string                 `protobuf:"bytes,5,opt,name=evidence_id,json=evidenceId,proto3" json:"evidence_id,omitempty"`
+	ChangeSetId string                 `protobuf:"bytes,6,opt,name=change_set_id,json=changeSetId,proto3" json:"change_set_id,omitempty"`
+	Files       []string               `protobuf:"bytes,7,rep,name=files,proto3" json:"files,omitempty"`
+	Additions   int32                  `protobuf:"varint,8,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions   int32                  `protobuf:"varint,9,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	Reason      string                 `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"` // why nothing was published (conflict, no changes, …)
+	// Result push (MSN_HARNESS_RESULT_PUSH, repositories cloned from a remote only): the merged head pushed to
+	// <remote>:refs/heads/<pushed_branch>. Empty pushed_branch ⇒ not pushed (push_skipped_reason or push_error says why).
+	// A push failure never fails publishing (published stays true).
+	PushedBranch      string `protobuf:"bytes,11,opt,name=pushed_branch,json=pushedBranch,proto3" json:"pushed_branch,omitempty"`                  // e.g. msn/wi-<work item>
+	PushRemote        string `protobuf:"bytes,12,opt,name=push_remote,json=pushRemote,proto3" json:"push_remote,omitempty"`                        // remote URL without credentials (userinfo stripped)
+	PushError         string `protobuf:"bytes,13,opt,name=push_error,json=pushError,proto3" json:"push_error,omitempty"`                           // the push was attempted and failed
+	DefaultBranch     string `protobuf:"bytes,14,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`               // the remote's default branch (HEAD of the clone), the pull request base
+	PushSkippedReason string `protobuf:"bytes,15,opt,name=push_skipped_reason,json=pushSkippedReason,proto3" json:"push_skipped_reason,omitempty"` // push not attempted (disabled, no remote, no changes, …)
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *PublishResultResponse) Reset() {
@@ -348,6 +356,41 @@ func (x *PublishResultResponse) GetDeletions() int32 {
 func (x *PublishResultResponse) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetPushedBranch() string {
+	if x != nil {
+		return x.PushedBranch
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetPushRemote() string {
+	if x != nil {
+		return x.PushRemote
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetPushError() string {
+	if x != nil {
+		return x.PushError
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetDefaultBranch() string {
+	if x != nil {
+		return x.DefaultBranch
+	}
+	return ""
+}
+
+func (x *PublishResultResponse) GetPushSkippedReason() string {
+	if x != nil {
+		return x.PushSkippedReason
 	}
 	return ""
 }
@@ -1005,8 +1048,11 @@ type TaskOutcome struct {
 	AttestationDigest string                 `protobuf:"bytes,9,opt,name=attestation_digest,json=attestationDigest,proto3" json:"attestation_digest,omitempty"`
 	HeadCommit        string                 `protobuf:"bytes,10,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
 	DiffRef           string                 `protobuf:"bytes,11,opt,name=diff_ref,json=diffRef,proto3" json:"diff_ref,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// accepted completion-claim payload (JSON) of design roles — the architect's design-note@1 interface contract or the
+	// designer's ui-spec@1 — handed to the dependent builders' contracts (contract-first, SDLC stages 3–4); else empty
+	OutputJson    string `protobuf:"bytes,12,opt,name=output_json,json=outputJson,proto3" json:"output_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TaskOutcome) Reset() {
@@ -1112,6 +1158,13 @@ func (x *TaskOutcome) GetHeadCommit() string {
 func (x *TaskOutcome) GetDiffRef() string {
 	if x != nil {
 		return x.DiffRef
+	}
+	return ""
+}
+
+func (x *TaskOutcome) GetOutputJson() string {
+	if x != nil {
+		return x.OutputJson
 	}
 	return ""
 }
@@ -3988,7 +4041,7 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\brepo_ref\x18\x04 \x01(\tR\arepoRef\x12\x1f\n" +
 	"\vbase_commit\x18\x05 \x01(\tR\n" +
 	"baseCommit\x120\n" +
-	"\x05heads\x18\x06 \x03(\v2\x1a.msn.harness.v1.ResultHeadR\x05heads\"\xbe\x02\n" +
+	"\x05heads\x18\x06 \x03(\v2\x1a.msn.harness.v1.ResultHeadR\x05heads\"\xfa\x03\n" +
 	"\x15PublishResultResponse\x12\x1c\n" +
 	"\tpublished\x18\x01 \x01(\bR\tpublished\x12\x16\n" +
 	"\x06branch\x18\x02 \x01(\tR\x06branch\x12\x1f\n" +
@@ -4003,7 +4056,14 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\tadditions\x18\b \x01(\x05R\tadditions\x12\x1c\n" +
 	"\tdeletions\x18\t \x01(\x05R\tdeletions\x12\x16\n" +
 	"\x06reason\x18\n" +
-	" \x01(\tR\x06reason\"\xe5\x01\n" +
+	" \x01(\tR\x06reason\x12#\n" +
+	"\rpushed_branch\x18\v \x01(\tR\fpushedBranch\x12\x1f\n" +
+	"\vpush_remote\x18\f \x01(\tR\n" +
+	"pushRemote\x12\x1d\n" +
+	"\n" +
+	"push_error\x18\r \x01(\tR\tpushError\x12%\n" +
+	"\x0edefault_branch\x18\x0e \x01(\tR\rdefaultBranch\x12.\n" +
+	"\x13push_skipped_reason\x18\x0f \x01(\tR\x11pushSkippedReason\"\xe5\x01\n" +
 	"\x10StartTaskRequest\x12'\n" +
 	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\x12#\n" +
 	"\rfencing_token\x18\x02 \x01(\x03R\ffencingToken\x127\n" +
@@ -4053,7 +4113,7 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x12+\n" +
 	"\x04data\x18\x04 \x01(\v2\x17.google.protobuf.StructR\x04data\x12\x0e\n" +
-	"\x02at\x18\x05 \x01(\tR\x02at\"\xa7\x03\n" +
+	"\x02at\x18\x05 \x01(\tR\x02at\"\xc8\x03\n" +
 	"\vTaskOutcome\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x121\n" +
@@ -4068,7 +4128,9 @@ const file_msn_harness_v1_harness_proto_rawDesc = "" +
 	"\vhead_commit\x18\n" +
 	" \x01(\tR\n" +
 	"headCommit\x12\x19\n" +
-	"\bdiff_ref\x18\v \x01(\tR\adiffRef\"\xfa\x01\n" +
+	"\bdiff_ref\x18\v \x01(\tR\adiffRef\x12\x1f\n" +
+	"\voutput_json\x18\f \x01(\tR\n" +
+	"outputJson\"\xfa\x01\n" +
 	"\x13ListSessionsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
 	"\x06states\x18\x02 \x03(\tR\x06states\x12\x17\n" +

@@ -206,8 +206,21 @@ describe('gRPC round trip: ToolGateway server ⇄ fake PolicyService + GuardServ
     const base = { MSN_TOOL_STORE: 'memory', MSN_REDIS_ENABLED: 'false' };
     expect(() => loadConfig({ ...base, MSN_ENV: 'prod' })).toThrow(/MSN_GRPC_TOKEN/);
     expect(() => loadConfig({ ...base, MSN_ENV: 'staging', MSN_GRPC_TOKEN: 'msn_dev_token_0000' })).toThrow(/MSN_GRPC_TOKEN/);
-    expect(loadConfig({ ...base, MSN_ENV: 'prod', MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' }).platformGrpcToken).toBe('b7Qz1xR9kLmN4pVw2sYt8uHc');
-    expect(loadConfig({ ...base, MSN_TOOL_GATEWAY_GRPC_TOKEN: 'abc' }).grpcToken).toBe('abc');
+    const gw = { MSN_TOOL_GATEWAY_GRPC_TOKEN: 'Gw7Rq2Lm9Xz4Kp8Vn3Ty' };
+    expect(loadConfig({ ...base, ...gw, MSN_ENV: 'prod', MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' }).platformGrpcToken).toBe('b7Qz1xR9kLmN4pVw2sYt8uHc');
+    expect(loadConfig({ ...base, MSN_TOOL_GATEWAY_GRPC_TOKEN: 'abc' }).grpcToken).toBe('abc'); // dev mode: any token, or none
+    expect(loadConfig({ ...base }).grpcToken).toBeUndefined();
+  });
+
+  it('inbound gRPC bearer auth is mandatory outside local/dev/test (startup fails without a strong token)', () => {
+    const base = { MSN_TOOL_STORE: 'memory', MSN_REDIS_ENABLED: 'false', MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' };
+    for (const env of ['staging', 'prod']) {
+      expect(() => loadConfig({ ...base, MSN_ENV: env })).toThrow(/MSN_TOOL_GATEWAY_GRPC_TOKEN/);
+      expect(() => loadConfig({ ...base, MSN_ENV: env, MSN_TOOL_GATEWAY_GRPC_TOKEN: 'short' })).toThrow(/MSN_TOOL_GATEWAY_GRPC_TOKEN/);
+      expect(() => loadConfig({ ...base, MSN_ENV: env, MSN_TOOL_GATEWAY_GRPC_TOKEN: 'msn-dev-gateway-token-000' })).toThrow(/MSN_TOOL_GATEWAY_GRPC_TOKEN/);
+      expect(loadConfig({ ...base, MSN_ENV: env, MSN_TOOL_GATEWAY_GRPC_TOKEN: 'Gw7Rq2Lm9Xz4Kp8Vn3Ty' }).grpcToken).toBe('Gw7Rq2Lm9Xz4Kp8Vn3Ty');
+    }
+    for (const env of ['local', 'dev', 'test']) expect(() => loadConfig({ MSN_TOOL_STORE: 'memory', MSN_REDIS_ENABLED: 'false', MSN_ENV: env })).not.toThrow();
   });
 
   it('policy service unreachable ⇒ POLICY_DENY (TOOL_CALL is fail-closed)', async () => {

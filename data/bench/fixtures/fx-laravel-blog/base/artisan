@@ -1,0 +1,135 @@
+#!/usr/bin/env php
+<?php
+
+/*
+ * `php artisan <command>` — a Laravel-artisan stand-in.
+ *   migrate                          run pending migrations (database: env DB_DATABASE, default database/database.sqlite)
+ *   migrate:rollback [--step=N]      roll back the last batch, or the last N migrations
+ *   migrate:reset                    roll back every migration
+ *   migrate:fresh [--seed]           drop all tables, migrate (and seed)
+ *   migrate:status                   list migrations and whether they ran
+ *   db:seed                          run Database\Seeders\DatabaseSeeder
+ *   test [paths...] [--filter=x]     run the test suite (tests/run.php)
+ *   build                            lint every PHP file (php -l) and check CSS/JS brace balance (there is no npm build)
+ *   route:list                       print the routes
+ *   serve [--port=8000]              php -S with public/index.php
+ */
+
+$app = require __DIR__ . '/bootstrap/app.php';
+
+use App\Database\Migrator;
+use Database\Seeders\DatabaseSeeder;
+
+$args = array_slice($argv, 1);
+$command = array_shift($args) ?? 'list';
+$options = [];
+$positional = [];
+foreach ($args as $a) {
+    if (preg_match('/^--([a-z-]+)(?:=(.*))?$/', $a, $m)) {
+        $options[$m[1]] = $m[2] ?? true;
+    } else {
+        $positional[] = $a;
+    }
+}
+$out = static function (string $line): void {
+    echo $line, "\n";
+};
+
+try {
+    switch ($command) {
+        case 'migrate':
+            (new Migrator(null, $out))->run();
+            break;
+        case 'migrate:rollback':
+            $steps = isset($options['step']) ? (int) $options['step'] : null;
+            if ($steps !== null && $steps < 1) {
+                throw new InvalidArgumentException('--step must be a positive integer');
+            }
+            (new Migrator(null, $out))->rollback($steps);
+            break;
+        case 'migrate:reset':
+            (new Migrator(null, $out))->reset();
+            break;
+        case 'migrate:fresh':
+            (new Migrator(null, $out))->fresh();
+            if (isset($options['seed'])) {
+                (new DatabaseSeeder())->run();
+                $out('Database seeded.');
+            }
+            break;
+        case 'migrate:status':
+            $m = new Migrator();
+            $ran = $m->ran();
+            foreach ($m->files() as $name) {
+                $out((in_array($name, $ran, true) ? '[ran]     ' : '[pending] ') . $name);
+            }
+            break;
+        case 'db:seed':
+            (new DatabaseSeeder())->run();
+            $out('Database seeded.');
+            break;
+        case 'test':
+            $argv = [__DIR__ . '/tests/run.php', ...array_slice($argv, 2)];
+            require __DIR__ . '/tests/run.php';
+            break;
+        case 'build':
+            exit(build(__DIR__) ? 0 : 1);
+        case 'route:list':
+            foreach ($app->router->routes() as $route) {
+                $out(str_pad($route->method, 7) . $route->uri . ($route->middleware ? '  [' . implode(', ', $route->middleware) . ']' : ''));
+            }
+            break;
+        case 'serve':
+            $port = (int) ($options['port'] ?? 8000);
+            passthru(escapeshellarg(PHP_BINARY) . " -S 127.0.0.1:$port -t " . escapeshellarg(__DIR__ . '/public') . ' ' . escapeshellarg(__DIR__ . '/public/index.php'), $code);
+            exit($code);
+        case 'list':
+            $out('Commands: migrate, migrate:rollback [--step=N], migrate:reset, migrate:fresh [--seed], migrate:status, db:seed, test, build, route:list, serve');
+            break;
+        default:
+            fwrite(STDERR, "Command \"$command\" is not defined.\n");
+            exit(1);
+    }
+} catch (Throwable $e) {
+    fwrite(STDERR, get_class($e) . ': ' . $e->getMessage() . "\n");
+    exit(1);
+}
+exit(0);
+
+function build(string $root): bool
+{
+    $ok = true;
+    $php = [$root . '/artisan'];
+    foreach (['app', 'bootstrap', 'config', 'database', 'public', 'resources', 'routes', 'tests'] as $dir) {
+        if (!is_dir("$root/$dir")) {
+            continue;
+        }
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/$dir", FilesystemIterator::SKIP_DOTS)) as $f) {
+            if (str_ends_with($f->getFilename(), '.php')) {
+                $php[] = $f->getPathname();
+            }
+        }
+    }
+    foreach ($php as $file) {
+        exec(escapeshellarg(PHP_BINARY) . ' -l ' . escapeshellarg($file) . ' 2>&1', $lines, $code);
+        if ($code !== 0) {
+            echo "PHP syntax error: $file\n" . implode("\n", $lines) . "\n";
+            $ok = false;
+        }
+        $lines = [];
+    }
+    foreach (array_merge(glob("$root/resources/css/*.css") ?: [], glob("$root/resources/js/*.js") ?: []) as $file) {
+        $src = (string) file_get_contents($file);
+        $src = preg_replace('#/\*.*?\*/#s', '', $src) ?? $src;
+        if (str_ends_with($file, '.js')) {
+            $src = preg_replace('#//[^\n]*#', '', $src) ?? $src;
+        }
+        $src = preg_replace('/"(?:[^"\\\\\n]|\\\\.)*"|\'(?:[^\'\\\\\n]|\\\\.)*\'/', '""', $src) ?? $src;
+        if (substr_count($src, '{') !== substr_count($src, '}') || substr_count($src, '(') !== substr_count($src, ')')) {
+            echo "Unbalanced braces/parentheses: $file\n";
+            $ok = false;
+        }
+    }
+    echo $ok ? 'Build OK: ' . count($php) . " PHP files linted, assets checked.\n" : "Build FAILED.\n";
+    return $ok;
+}

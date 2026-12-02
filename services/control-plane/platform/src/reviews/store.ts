@@ -37,7 +37,7 @@ export interface Finding {
   filePath: string; line: number | null; title: string; rationale: string; suggestedPatch: string | null; status: FindingStatus; proposalRevision: number | null;
   decidedBy: string | null; decidedAt: string | null; rejectionReason: string | null; memoryRef: string | null; createdAt: string;
 }
-export type SecurityMethod = 'secret_scan' | 'sca' | 'sast' | 'docs_links' | 'api_docs_sync';
+export type SecurityMethod = 'secret_scan' | 'sca' | 'sast' | 'iac_scan' | 'docs_links' | 'api_docs_sync' | 'architecture_rules';
 export interface SecurityCheck {
   checkId: string; changeSetId: string; revision: number; runId: string; method: SecurityMethod; result: 'passed' | 'failed' | 'skipped' | 'not_run' | 'blocked';
   evidenceId: string | null; evidenceVersion: number | null; boundToTask: string | null; examined: number; total: number; findingsCount: number; summary: string; details: Record<string, unknown>; createdAt: string;
@@ -124,8 +124,8 @@ export class PgReviewStore {
     const r = await this.x(ctx).query<Row>(`SELECT * FROM review.change_sets ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC, change_set_id LIMIT $${args.length}`, args);
     return r.rows.map(toChangeSet);
   }
-  async updateChangeSet(ctx: TxContext, id: string, patch: Partial<Pick<ChangeSet, 'status' | 'currentRevision' | 'headCommit' | 'baseCommit' | 'title' | 'updatedAt'>>): Promise<void> {
-    const cols: Record<string, string> = { status: 'status', currentRevision: 'current_revision', headCommit: 'head_commit', baseCommit: 'base_commit', title: 'title', updatedAt: 'updated_at' };
+  async updateChangeSet(ctx: TxContext, id: string, patch: Partial<Pick<ChangeSet, 'status' | 'currentRevision' | 'headCommit' | 'baseCommit' | 'title' | 'url' | 'updatedAt'>>): Promise<void> {
+    const cols: Record<string, string> = { status: 'status', currentRevision: 'current_revision', headCommit: 'head_commit', baseCommit: 'base_commit', title: 'title', url: 'url', updatedAt: 'updated_at' };
     const sets: string[] = []; const args: unknown[] = [];
     for (const [k, v] of Object.entries(patch)) { if (v === undefined) continue; args.push(v); sets.push(`${cols[k]} = $${args.length}`); }
     if (!sets.length) return;

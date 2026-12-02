@@ -48,6 +48,11 @@ export interface ToolSpec {
   toolset: string;
   owner: string;
   ownership?: OwnershipRule;
+  /**
+   * 'system': only platform services may call the tool (principal `system:<service>`), never an agent (the harness
+   * always sends `agent:<role>:<run>`). Such tools are never listed in an agent catalog nor auto-enabled for a task.
+   */
+  callers?: 'system';
 }
 
 /** Context handed to a backend for a single attempt. */

@@ -12,6 +12,7 @@ import { z } from 'zod';
 import { PlatformError } from '../common/errors.js';
 import { jsonToStruct, structToJson, type ProtoStruct } from '../grpc/codec.js';
 import { LOADER_OPTIONS, serviceCtor, unary } from '../grpc/proto.js';
+import { bearerClientOptions } from '../grpc/bearer.js';
 
 // ------------------------------------------------------------------ config (module-local, typed from env)
 const int = (d: number) => z.coerce.number().int().positive().default(d);
@@ -169,9 +170,9 @@ interface RawTool { toolId: string; capability: string; version: string; summary
 
 export class GrpcToolCatalogClient implements ToolCatalog {
   private readonly client: grpc.Client;
-  constructor(protoDir: string, addr: string, private readonly deadlineMs = 10_000, credentials = grpc.credentials.createInsecure()) {
+  constructor(protoDir: string, addr: string, private readonly deadlineMs = 10_000, credentials = grpc.credentials.createInsecure(), bearerToken?: string) {
     const Ctor = loadService(protoDir, ['msn/common/v1/common.proto', 'msn/tools/v1/tools.proto'], 'msn.tools.v1.ToolGateway');
-    this.client = new Ctor(addr, credentials);
+    this.client = new Ctor(addr, credentials, bearerClientOptions(bearerToken));
   }
   async catalog(tenantId: string) {
     const call = (enabledToolsets: string[]) => unary<object, { tools?: RawTool[]; hiddenToolsets?: string[] }>(this.client, 'Catalog', {

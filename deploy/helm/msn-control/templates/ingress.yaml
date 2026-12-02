@@ -1,0 +1,38 @@
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled (dig "ingress" "enabled" false $svc) }}
+{{- $ctx := dict "root" $ "key" $key "svc" $svc }}
+{{- $ing := $svc.ingress }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $svc.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "msn.labels" $ctx | nindent 4 }}
+  {{- with $ing.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $ing.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $ing.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ required (printf "%s.ingress.host is required when ingress is enabled" $key) $ing.host | quote }}
+      http:
+        paths:
+          - path: {{ $ing.path | default "/" }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $svc.name }}
+                port:
+                  name: {{ $ing.servicePort }}
+{{- end }}
+{{- end }}

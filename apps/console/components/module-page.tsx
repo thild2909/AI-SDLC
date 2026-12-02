@@ -39,7 +39,7 @@ export function CapabilityGrid({ title, items }: { title: string; items: Capabil
         {items.map((c) => (
           <li key={c.title} className="panel p-4">
             {c.Icon ? <span className="icon-tile mb-4"><c.Icon className="size-[18px]" strokeWidth={1.75} aria-hidden /></span> : null}
-            <p className="font-display text-[15px] font-semibold">{c.title}</p>
+            <p className="font-sans text-[15px] font-semibold">{c.title}</p>
             <p className="muted mt-1 text-sm leading-relaxed">{c.detail}</p>
           </li>
         ))}

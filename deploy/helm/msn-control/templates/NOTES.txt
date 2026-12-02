@@ -1,0 +1,13 @@
+{{ .Chart.Name }} {{ .Chart.Version }} installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}" (env {{ .Values.global.env }}).
+
+Services:
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled }}
+  - {{ $svc.name }} ({{ $key }}): {{ include "msn.image" (dict "root" $ "key" $key "svc" $svc) }}
+{{- end }}
+{{- end }}
+
+NetworkPolicies are default-deny{{ if not .Values.networkPolicy.enabled }} (DISABLED in this release){{ end }}: fill networkPolicy.groups.* CIDRs
+in values-<env>.yaml, otherwise database/Redis/NATS/Temporal/cross-plane traffic stays blocked.
+Secrets are read from each service's secret.existingSecret (externalSecrets.enabled={{ .Values.externalSecrets.enabled }}).

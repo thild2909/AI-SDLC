@@ -133,9 +133,27 @@ def _abort(context: Any, e: MemoryError) -> None:
     context.abort(code, str(e))
 
 
+SOURCE_KINDS = frozenset({"file", "config", "adr", "spec", "iac", "code_index", "url"})
+
+
+def checkpoint_to_pb(cp: Any) -> Any:
+    if cp is None:
+        return ai_pb2.WorkingCheckpoint(found=False)
+    state = cp.state if isinstance(cp.state, dict) else {"value": cp.state}
+    return ai_pb2.WorkingCheckpoint(found=True, task_id=cp.task_id, memory_id=cp.memory_id, version=cp.version,
+                                    seq=cp.seq, label=cp.label or "", state=to_struct(state), at=cp.at,
+                                    source=cp.source)
+
+
 class MemoryServicer(ai_pb2_grpc.MemoryServiceServicer):  # type: ignore[misc]
-    def __init__(self, manager: MemoryManager) -> None:
+    def __init__(self, manager: MemoryManager, working: Any = None) -> None:
         self.m = manager
+        #: msn_ai.memory.working.WorkingMemory — per-run scratch store (Redis hot path + Postgres fallback)
+        if working is None:
+            from .working import WorkingMemory
+
+            working = WorkingMemory(manager)
+        self.working = working
 
     def _call(self, context: Any, fn: Any) -> Any:
         try:
@@ -165,7 +183,7 @@ class MemoryServicer(ai_pb2_grpc.MemoryServiceServicer):  # type: ignore[misc]
     def Retrieve(self, request: Any, context: Any) -> Any:
         def run() -> Any:
             actor = actor_from(request.scope, context)
-            profile_id = request.profile_id or self.m.profiles.for_role(actor.role).profile_id
+            profile_id = self.m.resolve_profile(actor.tenant_id, actor.role, request.profile_id or None).profile_id
             r = self.m.retrieve(RetrieveQuery(
                 actor=actor, task_contract_ref=request.task_id or "unknown", profile_id=profile_id,
                 query=request.query or None, token_budget=request.token_budget, as_of=request.as_of or None,
@@ -235,6 +253,44 @@ class MemoryServicer(ai_pb2_grpc.MemoryServiceServicer):  # type: ignore[misc]
                                               skill_proposals=len(rep.proposals))
         return self._call(context, run)
 
+    # ------------------------------------------------------------------ working memory (per-run scratch)
+    def CheckpointWorking(self, request: Any, context: Any) -> Any:
+        def run() -> Any:
+            actor = actor_from(request.scope, context)
+            state = from_struct(request.state) if request.HasField("state") else {}
+            return checkpoint_to_pb(self.working.checkpoint(actor, request.task_id, state, request.label or None))
+        return self._call(context, run)
+
+    def RestoreWorking(self, request: Any, context: Any) -> Any:
+        def run() -> Any:
+            actor = actor_from(request.scope, context)
+            if not request.task_id.strip():
+                raise MemoryError("INVALID_INPUT", "task_id is required")
+            return checkpoint_to_pb(self.working.restore(actor, request.task_id, request.seq or None))
+        return self._call(context, run)
+
+    def EndWorking(self, request: Any, context: Any) -> Any:
+        def run() -> Any:
+            actor = actor_from(request.scope, context)
+            if not request.task_id.strip():
+                raise MemoryError("INVALID_INPUT", "task_id is required")
+            res = self.working.end(actor, request.task_id)
+            return ai_pb2.ForgetResponse(affected=res.affected, audit_id=res.audit_id)
+        return self._call(context, run)
+
+    # ------------------------------------------------------------------ authoritative source changed
+    def SourceChanged(self, request: Any, context: Any) -> Any:
+        def run() -> Any:
+            if request.kind not in SOURCE_KINDS:
+                raise MemoryError("INVALID_INPUT", f"kind must be one of {'|'.join(sorted(SOURCE_KINDS))}")
+            if not request.ref.strip():
+                raise MemoryError("INVALID_INPUT", "ref is required")
+            rep = self.m.on_authoritative_source_changed(actor_from(request.scope, context), request.kind,
+                                                         request.ref)
+            return ai_pb2.SourceChangedResponse(checked=rep.checked, consistent=rep.consistent,
+                                                invalidated=rep.invalidated, unavailable=rep.unavailable)
+        return self._call(context, run)
+
 
 def default_embedder(settings: Settings | None = None) -> Embedder:
     s = settings or get_settings()
@@ -253,7 +309,9 @@ def build_default_manager(settings: Settings | None = None) -> MemoryManager:
 
 
 def register(server: Any, deps: Any) -> Iterable[str]:
-    """Mount MemoryService. `deps.memory_manager` (MemoryManager) is used when present, else production defaults."""
+    """Mount MemoryService. `deps.memory_manager` (MemoryManager) is used when present, else production defaults;
+    `deps.working_memory` (WorkingMemory, Redis-cached in production) backs the *Working RPCs."""
     manager = getattr(deps, "memory_manager", None) or build_default_manager(getattr(deps, "settings", None))
-    ai_pb2_grpc.add_MemoryServiceServicer_to_server(MemoryServicer(manager), server)
+    ai_pb2_grpc.add_MemoryServiceServicer_to_server(
+        MemoryServicer(manager, getattr(deps, "working_memory", None)), server)
     return [SERVICE_NAME]

@@ -1,0 +1,12 @@
+{
+  "name": "fx-next-storefront",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "dev": "node server.ts"
+  }
+}

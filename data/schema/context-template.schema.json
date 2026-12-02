@@ -16,7 +16,18 @@
         "verifier",
         "docs",
         "release",
-        "orchestrator"
+        "orchestrator",
+        "designer",
+        "database",
+        "frontend",
+        "backend",
+        "monitoring",
+        "ai_engineer",
+        "integration",
+        "compliance",
+        "test_planner",
+        "estimator",
+        "supervisor"
       ],
       "title": "AgentRole",
       "type": "string"
@@ -111,7 +122,8 @@
             "memory",
             "failures",
             "docs",
-            "tool_results"
+            "tool_results",
+            "knowledge"
           ],
           "title": "Source",
           "type": "string"
@@ -210,6 +222,33 @@
           },
           "title": "Memory Types",
           "type": "array"
+        },
+        "knowledge_domains": {
+          "default": [],
+          "items": {
+            "enum": [
+              "business",
+              "requirement",
+              "product",
+              "architecture",
+              "design",
+              "technical",
+              "codebase",
+              "data",
+              "testing",
+              "security",
+              "devops",
+              "operational"
+            ],
+            "type": "string"
+          },
+          "title": "Knowledge Domains",
+          "type": "array"
+        },
+        "include_unapproved": {
+          "default": false,
+          "title": "Include Unapproved",
+          "type": "boolean"
         }
       },
       "required": [

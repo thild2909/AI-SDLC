@@ -1,0 +1,9 @@
+# terraform init -backend-config=backend.hcl
+bucket         = "<tfstate-bucket>"
+region         = "<aws-region>"
+dynamodb_table = "<tfstate-lock-table>"
+kms_key_id     = "<tfstate-kms-key-arn-or-alias>"
+# Optional: state lives in a shared-services account
+# assume_role = {
+#   role_arn = "arn:aws:iam::<shared-services-account-id>:role/<tfstate-access-role>"
+# }

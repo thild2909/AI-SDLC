@@ -29,6 +29,14 @@
       "k": 3
     },
     {
+      "domain": "learning",
+      "k": 3,
+      "status_in": [
+        "validated",
+        "approved"
+      ]
+    },
+    {
       "domain": "negative",
       "k": 3
     }

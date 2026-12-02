@@ -11,6 +11,7 @@ import (
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/adapters"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/canon"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/perf"
 )
 
 // ChecksManifest is where an agent with native tools declares how to run each required check (workspace-relative):
@@ -36,19 +37,40 @@ type FileReader interface {
 
 var trivialCmd = regexp.MustCompile(`^\s*(true|:|exit\s+0|echo\b.*|printf\b.*|/bin/true|sh\s+-c\s+['"]?(true|exit 0)['"]?)\s*;?\s*$`)
 
-// ParseChecksManifest accepts {"<id>": "<cmd>"} or {"checks": {"<id>": "<cmd>"}}.
+// ParseChecksManifest accepts {"<id>": "<cmd>"} or {"checks": {"<id>": "<cmd>"}} (shell commands only).
 func ParseChecksManifest(raw []byte) (map[string]string, error) {
+	m, err := parseManifest(raw)
+	return m.Commands, err
+}
+
+// parsedManifest is one manifest file: shell commands, perf checks ({"kind":"perf","script":…}, internal/perf) and
+// invalid perf entries (id → error).
+type parsedManifest struct {
+	Commands map[string]string
+	Perf     map[string]perf.Spec
+	Invalid  map[string]string
+}
+
+func parseManifest(raw []byte) (parsedManifest, error) {
+	out := parsedManifest{Commands: map[string]string{}, Perf: map[string]perf.Spec{}, Invalid: map[string]string{}}
 	var top map[string]any
 	if err := json.Unmarshal(raw, &top); err != nil {
-		return nil, err
+		return out, err
 	}
 	if inner, ok := top["checks"].(map[string]any); ok {
 		top = inner
 	}
-	out := map[string]string{}
 	for k, v := range top {
 		if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
-			out[k] = strings.TrimSpace(s)
+			out.Commands[k] = strings.TrimSpace(s)
+			continue
+		}
+		if sp, ok, err := perf.ParseSpec(k, v); ok {
+			if err != nil {
+				out.Invalid[k] = err.Error()
+			} else {
+				out.Perf[k] = sp
+			}
 		}
 	}
 	return out, nil
@@ -73,14 +95,16 @@ func readOnlyRole(ct *commonv1.TaskContract) bool {
 
 // loadedManifests is the merged declared-checks manifest of the workspace.
 type loadedManifests struct {
-	Commands map[string]string // check id → command
-	Source   map[string]string // check id → manifest file
+	Commands map[string]string    // check id → command
+	Perf     map[string]perf.Spec // check id → perf check (k6 in the sandbox)
+	PerfErr  map[string]string    // check id → invalid perf entry
+	Source   map[string]string    // check id → manifest file
 	Files    []string
 	Invalid  []string // "<file>: <error>"
 }
 
 func (c *Controller) loadManifests(ctx context.Context, s *Session, fr FileReader) loadedManifests {
-	out := loadedManifests{Commands: map[string]string{}, Source: map[string]string{}}
+	out := loadedManifests{Commands: map[string]string{}, Perf: map[string]perf.Spec{}, PerfErr: map[string]string{}, Source: map[string]string{}}
 	own := TaskChecksManifest(s.Contract.TaskId)
 	files := []string{ChecksManifest}
 	if dl, ok := c.D.Workspace.(DirLister); ok {
@@ -99,14 +123,27 @@ func (c *Controller) loadManifests(ctx context.Context, s *Session, fr FileReade
 		if err != nil {
 			continue // absent
 		}
-		m, err := ParseChecksManifest(raw)
+		m, err := parseManifest(raw)
 		if err != nil {
 			out.Invalid = append(out.Invalid, f+": "+err.Error())
 			continue
 		}
 		out.Files = append(out.Files, f)
-		for k, v := range m {
+		// a later manifest's entry replaces an earlier one of the same id, whatever its kind
+		for k, v := range m.Commands {
 			out.Commands[k], out.Source[k] = v, f
+			delete(out.Perf, k)
+			delete(out.PerfErr, k)
+		}
+		for k, v := range m.Perf {
+			out.Perf[k], out.Source[k] = v, f
+			delete(out.Commands, k)
+			delete(out.PerfErr, k)
+		}
+		for k, v := range m.Invalid {
+			out.PerfErr[k], out.Source[k] = v, f
+			delete(out.Commands, k)
+			delete(out.Perf, k)
 		}
 	}
 	return out
@@ -166,6 +203,24 @@ func (c *Controller) runDeclaredChecks(ctx context.Context, s *Session) declared
 	s.inDeclaredChecks = true
 	defer func() { s.inDeclaredChecks = false }()
 	for _, id := range required {
+		if msg, bad := ms.PerfErr[id]; bad {
+			dc.Explained[id] = true
+			dc.Blockers = append(dc.Blockers, Blocker{Kind: "not_run", Detail: "required check " + id + " has an invalid perf entry in " + ms.Source[id] + ": " + msg, Location: id})
+			continue
+		}
+		if sp, ok := ms.Perf[id]; ok {
+			switch passed := c.runPerfCheck(ctx, s, id, sp, ms.Source[id], &dc); {
+			case passed == nil:
+			case *passed:
+				ran++
+				dc.Ran[id] = true
+			default:
+				ran++
+				allPassed = false
+				dc.Ran[id] = true
+			}
+			continue
+		}
 		cmd := ms.Commands[id]
 		switch {
 		case cmd == "" && ro:
@@ -210,6 +265,32 @@ func (c *Controller) runDeclaredChecks(ctx context.Context, s *Session) declared
 		c.observeCheck(s, allPassed) // one observation per claim, not per check
 	}
 	return dc
+}
+
+// runPerfCheck runs a declared perf check (k6) in the task's sandbox, records its `perf` evidence and returns the
+// verdict (nil = not run: blocker added; false = failed: blocker added).
+func (c *Controller) runPerfCheck(ctx context.Context, s *Session, id string, sp perf.Spec, source string, dc *declaredChecks) *bool {
+	if c.D.PerfExec == nil || s.Attestation == nil || s.Attestation.SandboxID == "" {
+		dc.Explained[id] = true
+		dc.Blockers = append(dc.Blockers, Blocker{Kind: "not_run", Detail: "required perf check " + id + " cannot run: no sandbox executor for perf checks", Location: id})
+		return nil
+	}
+	delete(s.St.Checks, id)
+	res := perf.Run(ctx, c.D.PerfExec, s.Attestation.SandboxID, sp, 0)
+	ev := res.Evidence(s.Contract.TaskId, c.D.Now())
+	data, _ := ev["data"].(map[string]any)
+	if eid := c.recordEvidence(ctx, s, perf.Kind, data); eid != "" {
+		s.St.EvidenceRefs = appendUnique(s.St.EvidenceRefs, eid)
+	}
+	switch {
+	case res.Passed == nil:
+		dc.Explained[id] = true
+		dc.Blockers = append(dc.Blockers, Blocker{Kind: "not_run", Detail: "required perf check " + id + " (" + sp.Script + ", declared in " + source + ") did not run: " + firstNonEmpty(res.Message, res.Status), Location: id})
+	case !*res.Passed:
+		dc.Blockers = append(dc.Blockers, Blocker{Kind: "check_failed", Detail: "required perf check " + id + " (" + sp.Script + ", declared in " + source + ") failed: " +
+			firstNonEmpty(strings.Join(res.Violations, "; "), firstNonEmpty(res.Message, "thresholds not met")), Location: id})
+	}
+	return res.Passed
 }
 
 // checkOutputTail is the end of a check's output (exit code, stderr, stdout) for the repair feedback.

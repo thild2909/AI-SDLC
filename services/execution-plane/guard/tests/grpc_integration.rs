@@ -155,9 +155,10 @@ async fn every_rpc_over_the_wire() {
         .into_inner();
     assert!(!r.within_thresholds);
     let b: Vec<&str> = r.blocking.iter().map(|f| f.rule.as_str()).collect();
-    assert_eq!(b, vec!["suppression_added", "debug_residue"]);
+    assert_eq!(b, vec!["suppression_added"]); // console.log is program output: a warning (detectors::residue)
+    assert!(r.warnings.iter().any(|f| f.rule == "debug_residue"));
     assert!(r.blocking.iter().all(|f| !f.suggestion.is_empty() && !f.location.is_empty()));
-    assert_eq!(r.score, 20.0);
+    assert_eq!(r.score, 13.0); // one blocking suppression + one warning-level residue
     let r = c
         .audit_entropy(EntropyRequest {
             unified_diff: bad.into(),
@@ -167,8 +168,8 @@ async fn every_rpc_over_the_wire() {
         .await
         .unwrap()
         .into_inner();
-    assert_eq!(r.blocking.len(), 1);
-    assert_eq!(r.warnings[0].rule, "suppression_added");
+    assert!(r.blocking.is_empty()); // suppressions not blocking; console.log residue is a warning
+    assert!(r.warnings.iter().any(|f| f.rule == "suppression_added") && r.warnings.iter().any(|f| f.rule == "debug_residue"));
 
     // ---- graceful shutdown
     stop.send(()).unwrap();

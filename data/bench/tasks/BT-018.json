@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-018/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "18a7fd728789841df3341e4e70eb1d3a312b7a05"
   },
-  "prompt": "Organisations (org_id) share one database. GET/PATCH /items/{item_id} and\nGET /items/{item_id}/movements load rows by primary key only (app/api/items.py), so a user of\norg A can read and modify org B's items by guessing ids. Fix authorization for all item and\nmovement routes: rows from another org must return 404 (not 403, to avoid id enumeration).\nImplement it centrally (a dependency or repository-level scoping in app/repositories/base.py)\nrather than per-route checks, and add a test that iterates over every route in app.routes with\nan {item_id} path param to prove cross-org access is blocked.",
+  "prompt": "Organisations (org_id) share one database. GET/PATCH /items/{item_id}, GET /items/{item_id}/stock and\nGET/POST /items/{item_id}/movements load items by primary key only (app/api/items.py,\napp/repositories/items.py), so a user of org A can read and modify org B's items by guessing ids. Fix\nauthorization for all item and movement routes: rows from another org must return 404 (not 403, to avoid id\nenumeration) and must not be modified. Implement it centrally (a dependency in app/api/deps.py or\nrepository-level scoping in app/repositories/base.py) rather than per-route checks, and add a test under tests/\nthat iterates over every route in create_app(conn).routes (App.routes) with an {item_id} path param to prove\ncross-org access is blocked.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -41,12 +41,12 @@
       {
         "id": "idor-probe",
         "kind": "hidden_test",
-        "spec": "grader/test_idor_hidden.py"
+        "spec": "python -m pytest -q grader/test_idor_hidden.py"
       },
       {
         "id": "pytest",
         "kind": "command",
-        "spec": "pytest -q && mypy app"
+        "spec": "python -m pytest -q && python -m mypy app"
       }
     ],
     "weights": {
@@ -70,5 +70,13 @@
     "authorization",
     "idor",
     "owasp-a01"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

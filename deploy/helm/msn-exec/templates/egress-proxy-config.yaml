@@ -1,0 +1,15 @@
+{{- /* Envoy egress proxy configuration (ported from the v2 archive infra/egress/envoy.yaml), JSON, rendered with tpl. */ -}}
+{{- $ep := .Values.egressProxy }}
+{{- if $ep.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $ep.name }}-envoy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "msn.labels" (dict "root" $ "key" "egressProxy" "svc" $ep) | nindent 4 }}
+data:
+  envoy.json: |
+    {{- tpl (.Files.Get "files/envoy.json") . | nindent 4 }}
+{{- end }}

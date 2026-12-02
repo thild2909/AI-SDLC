@@ -48,7 +48,7 @@ export function DecisionCard({ p, onDecide, onRetry, onAskAgain }: { p: Proposal
   const a = p.action;
   const pending = p.state === 'pending';
   return (
-    <div className={`space-y-2.5 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(19_28_43/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(p.state)}`}>
+    <div className={`space-y-2.5 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(31_30_29/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(p.state)}`}>
       <div className="flex items-center gap-2">
         <CircleDashed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
         <p className="min-w-0 flex-1 font-semibold">{a.kind === 'decide_approval' ? `Your decision: ${a.input.action.startsWith('spec:') ? 'approve the spec' : a.input.action.startsWith('plan:') ? 'approve the plan' : a.input.action}` : 'Your decision: escalation'}</p>
@@ -110,7 +110,7 @@ export function AskCardView({ ask, onAnswer }: { ask: AskCard; onAnswer: (answer
   const set = (id: string, v: string) => setValues((cur) => ({ ...cur, [id]: v }));
   const complete = ask.questions.every((q) => (values[q.id] ?? '').trim());
   return (
-    <form className={`space-y-3 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(19_28_43/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(ask.state === 'answered' ? 'answered' : 'pending')}`}
+    <form className={`space-y-3 rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(31_30_29/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(ask.state === 'answered' ? 'answered' : 'pending')}`}
       onSubmit={(e) => { e.preventDefault(); if (complete) onAnswer(values); }} aria-label="Questions from the assistant">
       <p className="flex items-center gap-2 font-semibold"><HelpCircle className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />{answered ? 'You answered' : 'The assistant needs your input'}</p>
       {ask.context ? <p className="muted text-xs">{ask.context}</p> : null}

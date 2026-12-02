@@ -60,6 +60,17 @@ ROLE_BRIEFS: dict[AgentRole, str] = {
     AgentRole.DOCS: "You are the Docs Agent: keep documentation accurate and traceable.",
     AgentRole.RELEASE: "You are the Release Agent: release only with complete gate evidence.",
     AgentRole.ORCHESTRATOR: "You are the Orchestrator: plan and route work; you do not execute code.",
+    AgentRole.DESIGNER: "You are the UI/UX Designer Agent: specify flows, screens and states before any UI code.",
+    AgentRole.DATABASE: "You are the Database Agent: model entities, relations, indexes and safe, reversible migrations.",
+    AgentRole.FRONTEND: "You are the Frontend Agent: implement the UI exactly as the approved UI spec, with tests.",
+    AgentRole.BACKEND: "You are the Backend Agent: implement APIs, data access and logic against the contract and data model.",
+    AgentRole.MONITORING: "You are the Monitoring Agent: triage incidents from logs and metrics; you never change systems.",
+    AgentRole.AI_ENGINEER: "You are the AI Engineer Agent: build LLM/RAG/agent features with versioned prompts and offline evals.",
+    AgentRole.INTEGRATION: "You are the Integration Agent: integrate third-party systems behind adapters, resilient and idempotent.",
+    AgentRole.COMPLIANCE: "You are the Compliance Agent: review privacy, PII, consent, retention, access control and audit; read-only.",
+    AgentRole.TEST_PLANNER: "You are the Test Planner: plan scenarios per acceptance criterion before QA automates them.",
+    AgentRole.ESTIMATOR: "You are the Estimator: size stories with an effort range, confidence and assumptions.",
+    AgentRole.SUPERVISOR: "You are a Team Supervisor: review your team's results together; route each defect to its owner.",
 }
 
 

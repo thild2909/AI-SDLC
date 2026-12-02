@@ -1,8 +1,9 @@
-import { Bug, FlaskConical, PackagePlus, Repeat2, Siren, Wrench, type LucideIcon } from 'lucide-react';
+import { Bug, FlaskConical, Network, PackagePlus, Repeat2, Siren, Wrench, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { WorkItemArchitecture } from '@/components/architecture/work-item-architecture';
+import { AttachmentsPanel } from '@/components/backlog/attachments-panel';
 import { DagView } from '@/components/dag-view';
 import { Markdown } from '@/components/markdown';
 import { BackLink, ErrorPanel, Mono, PageHeader, TableWrap, Time } from '@/components/ui';
@@ -15,6 +16,7 @@ import { LiveTasks } from '@/components/work/live-tasks';
 import { QuestionCard } from '@/components/work/question-card';
 import { AmendForm, ApprovePlanButton, ApproveSpecButton } from '@/components/work/spec-actions';
 import { requesterMayApprove } from '@/lib/approval-rules';
+import { LEVEL_LABEL, PRIORITY_LABEL, type Level, type Priority } from '@/lib/backlog';
 import { canApprove, canWrite } from '@/lib/auth';
 import { settle } from '@/lib/errors';
 import { formatDateTime, humanize } from '@/lib/format';
@@ -23,6 +25,7 @@ import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 import { TERMINAL } from '@/lib/timeline';
 import { STAGE_LABEL, nowState, questionsSignature, type NowTone, type WorkStatus } from '@/lib/work';
+import { QaSection } from './qa-section';
 import { ResultSection } from './result-section';
 
 export const dynamic = 'force-dynamic';
@@ -49,6 +52,8 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
     return <><PageHeader title="Work item" subtitle={<Mono>{id}</Mono>} /><ErrorPanel error={wi.error} context="workItems.get" /></>;
   }
   const w = wi.data;
+  // epics / features are planning containers: their page is the PRD view
+  if (w.level !== 'story') redirect(`/backlog/${encodeURIComponent(id)}`);
   const requestedV = Number(first(sp.v));
   const version = w.spec ? (Number.isInteger(requestedV) && requestedV > 0 ? requestedV : w.spec.currentVersion) : null;
   const [questions, spec, plan, inbox, project, arch] = await Promise.all([
@@ -85,6 +90,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
     { href: '#architecture', label: 'Architecture', state: '' },
     { href: '#tasks', label: 'Tasks', state: w.tasks.length ? `${tasksDone} of ${w.tasks.length} done` : 'none yet' },
     { href: '#result', label: 'Result', state: w.status === 'done' ? 'delivered' : '' },
+    { href: '#quality', label: 'Quality', state: w.status === 'verifying' ? <span className="text-amber-700 dark:text-amber-400">in QA</span> : '' },
   ];
 
   return (
@@ -98,6 +104,9 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
         <div className="min-w-0 max-w-3xl">
           <p className="mb-2.5 flex flex-wrap items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
             <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-0.5 font-medium text-zinc-700 dark:bg-hover-dark dark:text-zinc-200"><Icon className="size-3.5" strokeWidth={2} aria-hidden />{humanize(w.kind)}</span>
+            <Link href={`/traceability/${encodeURIComponent(w.workItemId)}`} className="inline-flex items-center gap-1"><Network className="size-3.5" aria-hidden />Traceability</Link>
+            <Link href={`/traceability/${encodeURIComponent(w.workItemId)}#impact`}>Impact</Link>
+            <Link href={`/traceability/${encodeURIComponent(w.workItemId)}#design-code`}>Design → code</Link>
           </p>
           <h1 className="text-[24px] leading-tight text-balance sm:text-[28px]">{w.title}</h1>
           {lead ? <p className="mt-3 max-w-[68ch] text-[15px] leading-7 text-zinc-700 dark:text-zinc-300">{lead}</p> : null}
@@ -108,7 +117,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             </details>
           ) : null}
         </div>
-        {writer ? <WorkItemActions workItemId={w.workItemId} terminal={terminal} /> : null}
+        {writer ? <WorkItemActions workItemId={w.workItemId} terminal={terminal} status={w.status} /> : null}
       </header>
 
       <LifecycleRail transitions={w.timeline} current={w.status} />
@@ -145,6 +154,14 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
               </ul>
             ) : null}
           </section>
+
+          {/* ── Requirement sources (backlog attachments) ── */}
+          {w.backlog ? (
+            <Block id="sources" title="Requirement sources" note={w.backlog.attachments.length ? `${w.backlog.attachments.length} attached` : null}>
+              <AttachmentsPanel workItemId={w.workItemId} attachments={w.backlog.attachments} canWrite={writer && !terminal}
+                hint={w.status === 'intake' ? 'Their text is given to the agents with the description when the story is submitted.' : 'The agents already received this story: sources added now are used on the next rework.'} />
+            </Block>
+          ) : null}
 
           {/* ── Questions ── */}
           <Block id="questions" title="Questions from the agents" note={qs.length ? `${openQs.length} open, ${closedQs.length} answered` : null}>
@@ -259,7 +276,10 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
           {/* ── Plan ── */}
           <Block id="plan" title="Plan"
             note={plan?.ok ? `For spec v${plan.data.specVersion}` : null}
-            actions={plan?.ok && !plan.data.approval && approver ? <ApprovePlanButton planId={plan.data.planId} profileHash={plan.data.profileHash} /> : null}>
+            actions={<div className="flex items-center gap-2">
+              <Link href={`/work/${encodeURIComponent(w.workItemId)}/graph`} className="btn-ghost inline-flex items-center gap-1.5 !py-1 text-sm"><Network className="size-4" aria-hidden />Open graph</Link>
+              {plan?.ok && !plan.data.approval && approver ? <ApprovePlanButton planId={plan.data.planId} profileHash={plan.data.profileHash} /> : null}
+            </div>}>
             {!plan ? <p className="muted text-sm">No plan yet. The planner agent breaks the approved spec into tasks.</p> : !plan.ok ? <ErrorPanel error={plan.error} context="plans.get" /> : (
               <div className="space-y-3">
                 <p className="text-sm">
@@ -287,6 +307,11 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
           <Block id="result" title="Result" note={w.status === 'done' ? 'what the agents delivered' : null}>
             <ResultSection client={client} workItemId={w.workItemId} status={w.status} tasks={w.tasks} canWrite={writer} />
           </Block>
+
+          {/* ── Quality (QA report, bug reports, QA sign-off) ── */}
+          <Block id="quality" title="Quality" note="QA report of the integrated result">
+            <QaSection client={client} workItemId={w.workItemId} status={w.status} />
+          </Block>
         </div>
 
         {/* ── Facts + outline ── */}
@@ -299,6 +324,11 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
             <dt className="muted">Autopilot</dt><dd><AutopilotToggle workItemId={w.workItemId} enabled={!!w.autopilot} by={w.autopilotBy ?? null} canWrite={writer && !TERMINAL.has(w.status)} /></dd>
             <dt className="muted">Ambiguity</dt><dd className="tabular-nums">{w.ambiguityScore === null ? <span className="muted">not scored</span> : w.ambiguityScore.toFixed(2)}</dd>
             <dt className="muted">Project</dt><dd className="truncate"><Link href={`/projects/${encodeURIComponent(w.projectId)}`}>{projectName}</Link></dd>
+            <dt className="muted">Backlog</dt>
+            <dd className="truncate">
+              {w.backlog?.parent ? <Link href={`/backlog/${encodeURIComponent(w.backlog.parent.workItemId)}`} title={`${LEVEL_LABEL[w.backlog.parent.level as Level] ?? w.backlog.parent.level}: ${w.backlog.parent.title}`}>{w.backlog.parent.title}</Link> : <Link href={`/backlog?projectId=${encodeURIComponent(w.projectId)}`}>top-level story</Link>}
+              <span className="muted block">{w.priority ? `${PRIORITY_LABEL[w.priority as Priority]} priority` : 'not prioritised'}{w.valueScore !== null ? `, value ${w.valueScore}` : ''}{w.backlog?.dependsOn.length ? `, ${w.backlog.dependsOn.length} dependenc${w.backlog.dependsOn.length === 1 ? 'y' : 'ies'}` : ''}</span>
+            </dd>
             <dt className="muted">Created</dt><dd><Time iso={w.createdAt} /><span className="muted block truncate">by {w.createdBy}</span></dd>
             <dt className="muted">ID</dt><dd className="font-mono text-xs break-all select-all">{w.workItemId}</dd>
           </dl>

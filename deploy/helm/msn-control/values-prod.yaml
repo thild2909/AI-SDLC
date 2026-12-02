@@ -1,0 +1,96 @@
+# msn-control — prod overrides (merged over values.yaml by Argo CD: deploy/argocd/apps/prod/msn-control.yaml).
+# Replace every <placeholder> before the first sync (deploy/README.md "Placeholders").
+
+global:
+  env: prod
+
+externalSecrets:
+  enabled: true
+  keyPrefix: msn/prod
+
+serviceMonitor:
+  labels: { release: kube-prometheus-stack }
+
+networkPolicy:
+  ingressController:
+    cidrs: ["<prod-control-public-subnet-cidrs>"]       # ALB (AWS Load Balancer Controller, IP targets)
+  groups:
+    postgres: { cidrs: ["<prod-control-data-subnet-cidr-a>", "<prod-control-data-subnet-cidr-b>"], ports: [5432] }
+    redis: { cidrs: ["<prod-control-data-subnet-cidr-a>", "<prod-control-data-subnet-cidr-b>"], ports: [6379] }
+    nats: { cidrs: [], namespace: nats, podLabels: { app.kubernetes.io/name: nats }, ports: [4222] }
+    temporal: { cidrs: [], namespace: temporal, podLabels: { app.kubernetes.io/component: frontend }, ports: [7233] }
+    s3: { cidrs: ["<s3-prefix-list-cidrs-for-region>"], ports: [443] }
+    awsApis: { cidrs: ["<prod-control-private-subnet-cidrs>"], ports: [443] }
+    oidc: { cidrs: ["<idp-cidrs-or-0.0.0.0/0>"], ports: [443] }
+    egressProxy: { cidrs: ["<prod-egress-proxy-cidrs>"], ports: [3128] }
+    harnessEndpoint: { cidrs: ["<prod-harness-endpoint-eni-cidrs>"], ports: [50061] }
+    harnessBrowserQa: { cidrs: ["<prod-harness-endpoint-eni-cidrs>"], ports: [9464] }
+    execPlaneClients: { cidrs: ["<prod-exec-vpc-cidr>"] }
+
+platform:
+  replicas: 3
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-prod-platform", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    MSN_HARNESS_ADDR: "<prod-harness-runner-endpoint>:50061"
+    MSN_S3_ENDPOINT: "https://s3.<aws-region>.amazonaws.com"
+    MSN_S3_REGION: "<aws-region>"
+    MSN_S3_BUCKET: "msn-prod-evidence-<control-account-id>"
+    MSN_OIDC_ISSUER: "<prod-oidc-issuer-url>"
+    MSN_OIDC_AUDIENCE: "<prod-oidc-audience>"
+    MSN_OIDC_JWKS_URI: "<prod-oidc-jwks-uri>"
+  rollout: { enabled: true }
+
+toolGateway:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-prod-tool-gateway", automountToken: false }
+  rollout: { enabled: true }
+
+orchestrator:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-prod-orchestrator", automountToken: false }
+  config:
+    MSN_TEMPORAL_ADDRESS: "temporal-frontend.temporal:7233"
+    MSN_TEMPORAL_NAMESPACE: "msn-prod"
+    MSN_HARNESS_ADDR: "<prod-harness-runner-endpoint>:50061"
+
+console:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+  config:
+    MSN_CONSOLE_URL: "https://<prod-console-host>"
+    MSN_OIDC_ISSUER: "<prod-oidc-issuer-url>"
+  ingress:
+    enabled: true
+    className: alb
+    host: "<prod-console-host>"
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+      alb.ingress.kubernetes.io/certificate-arn: "<prod-acm-certificate-arn>"
+      alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      alb.ingress.kubernetes.io/wafv2-acl-arn: "<prod-waf-acl-arn>"
+  rollout: { enabled: true }
+
+ai:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-prod-ai", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    MSN_HARNESS_ADDR: "<prod-harness-runner-endpoint>:50061"
+  rollout: { enabled: true }
+
+modelGateway:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-prod-model-gateway", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    HTTPS_PROXY: "http://<prod-egress-proxy-host>:3128"
+  rollout: { enabled: true }
+
+guard:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 12, targetCPUUtilizationPercentage: 70 }
+
+# prod: canary via Argo Rollouts (rollout.enabled) for user-facing services.
+

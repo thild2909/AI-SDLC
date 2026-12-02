@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 import { MutationStatus } from '@/components/mutation-status';
 import { Badge, Empty, Level } from '@/components/ui';
 import {
-  ENV_KINDS, EXAMPLE_CONFIG, TIERS, deployTone, parseArtifacts, parseFreezeWindows, parseJsonObject, type Candidate, type EnvironmentView, type TargetSchema,
+  ENV_KINDS, EXAMPLE_CONFIG, INSTANCE_SIZES, TIERS, TOOL_DRIVERS, deployTone, parseArtifacts, parseCost, parseFreezeWindows, parseJsonObject, type Candidate, type EnvironmentView, type TargetSchema,
 } from '@/lib/deployments';
 import { humanize } from '@/lib/format';
 import { trpc } from '@/lib/trpc/react';
@@ -93,20 +93,25 @@ export function EnvironmentForm({ projects, schemas, env, defaultProjectId }: { 
   const [approvers, setApprovers] = useState(String(env?.protection.requiredApprovers ?? 0));
   const [maxTier, setMaxTier] = useState<(typeof TIERS)[number]>(env?.protection.maxTier ?? 'T4');
   const [freezeText, setFreezeText] = useState(JSON.stringify(env?.protection.freezeWindows ?? [], null, 2));
+  const [costMonthly, setCostMonthly] = useState(env?.cost?.estimatedMonthlyCost !== undefined ? String(env.cost.estimatedMonthlyCost) : '');
+  const [costCurrency, setCostCurrency] = useState(env?.cost?.currency ?? '');
+  const [costMaxReplicas, setCostMaxReplicas] = useState(env?.cost?.maxReplicas !== undefined ? String(env.cost.maxReplicas) : '');
+  const [costSize, setCostSize] = useState<string>(env?.cost?.instanceSize ?? '');
   const [msg, setMsg] = useState<string | null>(null);
   const done = (m: string) => { setMsg(m); router.refresh(); };
   const create = trpc.deployments.environments.create.useMutation({ onSuccess: (e) => { done(`Environment ${e.name} created.`); setName(''); } });
   const update = trpc.deployments.environments.update.useMutation({ onSuccess: (e) => done(`Saved (revision ${e.revision}).`) });
   const cfg = parseJsonObject(configText); const fz = parseFreezeWindows(freezeText);
+  const cost = parseCost({ estimatedMonthlyCost: costMonthly, currency: costCurrency, maxReplicas: costMaxReplicas, instanceSize: costSize });
   const schema = schemas.find((s) => s.driver === driver);
   const id = env?.environmentId ?? 'new';
   return (
     <form className="space-y-4" aria-label={editing ? `Edit environment ${env!.name}` : 'Create environment'} onSubmit={(e) => {
       e.preventDefault(); setMsg(null);
-      if (!cfg.ok || !fz.ok) return;
+      if (!cfg.ok || !fz.ok || !cost.ok) return;
       const protection = { requiredApprovers: Number(approvers), maxTier, freezeWindows: fz.value };
-      if (editing) update.mutate({ id: env!.environmentId, expectedRevision: env!.revision, kind, description, driver, targetConfig: cfg.value, protection, ...(position !== '' ? { position: Number(position) } : {}) });
-      else create.mutate({ projectId, name, kind, description, driver, targetConfig: cfg.value, protection, ...(position !== '' ? { position: Number(position) } : {}) });
+      if (editing) update.mutate({ id: env!.environmentId, expectedRevision: env!.revision, kind, description, driver, targetConfig: cfg.value, protection, cost: cost.value, ...(position !== '' ? { position: Number(position) } : {}) });
+      else create.mutate({ projectId, name, kind, description, driver, targetConfig: cfg.value, protection, cost: cost.value, ...(position !== '' ? { position: Number(position) } : {}) });
     }}>
       <div className="grid gap-3 sm:grid-cols-4">
         {!editing ? (
@@ -142,6 +147,22 @@ export function EnvironmentForm({ projects, schemas, env, defaultProjectId }: { 
           {!fz.ok ? <span role="alert" className="text-xs text-red-700 dark:text-red-300">{fz.error}</span> : null}
         </label>
       </fieldset>
+      <fieldset className="grid gap-3 sm:grid-cols-4">
+        <legend className="mb-1 text-sm font-medium">Cost guardrails <span className="muted font-normal">(optional; a cost increase above the project threshold, a scale-up beyond max replicas or a new production environment needs a human approval)</span></legend>
+        <label className="flex flex-col gap-1 text-sm">Estimated monthly cost
+          <input type="number" min={0} step="0.01" inputMode="decimal" value={costMonthly} onChange={(e) => setCostMonthly(e.target.value)} placeholder="e.g. 450" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">Currency
+          <input value={costCurrency} onChange={(e) => setCostCurrency(e.target.value.toUpperCase())} maxLength={3} placeholder="USD" pattern="[A-Z]{3}" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">Max replicas
+          <input type="number" min={0} max={1000} step={1} value={costMaxReplicas} onChange={(e) => setCostMaxReplicas(e.target.value)} placeholder="no limit" />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">Instance size class
+          <select value={costSize} onChange={(e) => setCostSize(e.target.value)}><option value="">-</option>{INSTANCE_SIZES.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+        </label>
+        {!cost.ok ? <span role="alert" className="text-xs text-red-700 dark:text-red-300 sm:col-span-4">{cost.error}</span> : null}
+      </fieldset>
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">Deployment target</legend>
         <label className="flex flex-col gap-1 text-sm">Driver
@@ -149,6 +170,7 @@ export function EnvironmentForm({ projects, schemas, env, defaultProjectId }: { 
             {schemas.map((s) => <option key={s.driver} value={s.driver}>{s.driver}</option>)}
           </select>
           {schema ? <span className="muted text-xs">{schema.description} (schema v{schema.schemaVersion}, validated by the platform)</span> : null}
+          {TOOL_DRIVERS[driver] ? <span className="muted text-xs">{TOOL_DRIVERS[driver]} Set <code>dryRun</code> to log the mutating commands without running them. A worker without the tool reports the target as <em>not configured</em> and the release is blocked.</span> : null}
         </label>
         <label className="flex flex-col gap-1 text-sm">Target configuration (JSON)
           <textarea rows={10} className="font-mono text-xs" value={configText} onChange={(e) => setConfigText(e.target.value)} aria-invalid={!cfg.ok} spellCheck={false} />
@@ -157,9 +179,39 @@ export function EnvironmentForm({ projects, schemas, env, defaultProjectId }: { 
         {schema ? <details><summary className="cursor-pointer text-xs">JSON Schema for {driver}</summary><pre className="mt-1 max-h-64 overflow-auto rounded bg-bubble p-2 text-xs dark:bg-bubble-dark">{JSON.stringify(schema.jsonSchema, null, 2)}</pre></details> : null}
       </fieldset>
       <div className="flex items-center gap-3">
-        <button className="btn" disabled={!cfg.ok || !fz.ok || create.isPending || update.isPending} id={`save-${id}`}>{editing ? 'Save environment' : 'Create environment'}</button>
+        <button className="btn" disabled={!cfg.ok || !fz.ok || !cost.ok || create.isPending || update.isPending} id={`save-${id}`}>{editing ? 'Save environment' : 'Create environment'}</button>
       </div>
       <MutationStatus error={create.error ?? update.error} pending={create.isPending || update.isPending} success={msg} />
+    </form>
+  );
+}
+
+/** Per-project auto-approve threshold of the estimated monthly cost delta (lead/admin). */
+export function CostPolicyForm({ projectId, canEdit }: { projectId: string; canEdit: boolean }) {
+  const utils = trpc.useUtils();
+  const policy = trpc.deployments.costPolicy.get.useQuery({ projectId });
+  const [threshold, setThreshold] = useState<string | null>(null);
+  const [currency, setCurrency] = useState<string | null>(null);
+  const set = trpc.deployments.costPolicy.set.useMutation({ onSuccess: () => { setThreshold(null); setCurrency(null); void utils.deployments.costPolicy.get.invalidate({ projectId }); } });
+  if (policy.isLoading) return <p className="muted text-xs">Loading cost policy…</p>;
+  if (policy.error) return <MutationStatus error={policy.error} />;
+  const p = policy.data!;
+  const t = threshold ?? String(p.autoApproveMonthlyDelta); const c = currency ?? p.currency;
+  const n = Number(t); const valid = t.trim() !== '' && Number.isFinite(n) && n >= 0 && /^[A-Z]{3}$/.test(c);
+  return (
+    <form className="flex flex-wrap items-end gap-3 text-sm" aria-label={`Cost policy of ${projectId}`} onSubmit={(e) => {
+      e.preventDefault();
+      if (valid) set.mutate({ projectId, autoApproveMonthlyDelta: n, currency: c, expectedRevision: p.revision });
+    }}>
+      <label className="flex flex-col gap-1">Auto-approve cost increases up to (per month)
+        <input type="number" min={0} step="0.01" value={t} onChange={(e) => setThreshold(e.target.value)} disabled={!canEdit} aria-describedby={`cp-hint-${projectId}`} />
+      </label>
+      <label className="flex flex-col gap-1">Currency
+        <input value={c} onChange={(e) => setCurrency(e.target.value.toUpperCase())} maxLength={3} pattern="[A-Z]{3}" disabled={!canEdit} className="w-20" />
+      </label>
+      {canEdit ? <button className="btn-secondary" disabled={!valid || set.isPending}>Save threshold</button> : null}
+      <span id={`cp-hint-${projectId}`} className="muted text-xs">{p.isDefault ? 'Default policy: any estimated cost increase needs a human approval.' : `Revision ${p.revision}${p.updatedBy ? ` by ${p.updatedBy}` : ''}.`}</span>
+      <MutationStatus error={set.error} pending={set.isPending} />
     </form>
   );
 }

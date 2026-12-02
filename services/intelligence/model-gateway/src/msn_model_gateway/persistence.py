@@ -226,6 +226,19 @@ class PgUsageLedger:
     async def recent(self, tenant_id: str, since: str, limit: int = 5000) -> list[UsageRow]:
         return await asyncio.to_thread(self._recent, tenant_id, since, limit)
 
+    def _by_request(self, tenant_id: str, request_id: str) -> UsageRow | None:
+        with self.pg.tenant_tx(tenant_id) as conn:
+            r = conn.execute(f"SELECT {', '.join(_USAGE_COLS)} FROM llm.usage WHERE request_id = %s", (request_id,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d["cost_usd"] = float(d["cost_usd"])
+        d["created_at"] = d["created_at"].isoformat() if hasattr(d["created_at"], "isoformat") else str(d["created_at"])
+        return UsageRow(**d)
+
+    async def by_request(self, tenant_id: str, request_id: str) -> UsageRow | None:
+        return await asyncio.to_thread(self._by_request, tenant_id, request_id)
+
     async def close(self) -> None:
         self.pg.close()
 
@@ -299,3 +312,11 @@ class PgOverrideStore:
 
     async def close(self) -> None:
         self.pg.close()
+
+
+async def usage_by_request(ledger: UsageLedger, tenant_id: str, request_id: str) -> UsageRow | None:
+    """The ledger row of one call (prompt log detail view). Uses `by_request` when the ledger has it."""
+    fn = getattr(ledger, "by_request", None)
+    if fn is not None:
+        return await fn(tenant_id, request_id)
+    return next((r for r in await ledger.recent(tenant_id, "", 100_000) if r.request_id == request_id), None)

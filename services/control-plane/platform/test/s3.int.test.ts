@@ -21,3 +21,18 @@ describe.skipIf(!up)('S3 blob store (SeaweedFS)', () => {
     expect(new TextDecoder().decode(await s3.get(tenant, sha256Hex(body)))).toBe(body);
   });
 });
+
+describe.skipIf(!up)('S3 audit segment store (SeaweedFS)', () => {
+  it('writes once, reads back, refuses an overwrite with different content', async () => {
+    const { S3AuditObjectStore } = await import('../src/events/audit-export.js');
+    const s = new S3AuditObjectStore({ endpoint: ENDPOINT, bucket: 'msn-evidence-test', region: 'us-east-1', accessKey: 'msn', secretKey: 'msn_dev_password', objectLock: false });
+    const key = `audit/${uniqueTenant('aud')}/0000000000000001-0000000000000002.jsonl`;
+    const bytes = new TextEncoder().encode('{"format":"msn.audit-segment/v1"}\n');
+    const retainUntil = new Date(Date.now() + 86_400_000);
+    expect(await s.get(key)).toBeUndefined();
+    expect(await s.put(key, bytes, { retainUntil })).toEqual({ lockMode: 'metadata' });
+    expect(new TextDecoder().decode(await s.get(key))).toBe('{"format":"msn.audit-segment/v1"}\n');
+    await expect(s.put(key, bytes, { retainUntil })).resolves.toEqual({ lockMode: 'metadata' });
+    await expect(s.put(key, new TextEncoder().encode('forged\n'), { retainUntil })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});

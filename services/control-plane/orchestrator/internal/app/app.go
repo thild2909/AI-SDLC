@@ -27,8 +27,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
-	"google.golang.org/grpc/metadata"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 )
 
 // Register registers the workflows and activities on a worker (or a test environment's registry).
@@ -37,6 +37,7 @@ func Register(r worker.Registry, acts *activities.Activities, sw *activities.Swe
 	r.RegisterWorkflowWithOptions(workflows.LeaseRecovery, workflow.RegisterOptions{Name: model.LeaseRecoveryName})
 	r.RegisterWorkflowWithOptions(workflows.ReleaseWorkflow, workflow.RegisterOptions{Name: model.ReleaseWorkflowName})
 	r.RegisterWorkflowWithOptions(workflows.RollbackWorkflow, workflow.RegisterOptions{Name: model.RollbackWorkflowName})
+	r.RegisterWorkflowWithOptions(workflows.ProjectLifecycle, workflow.RegisterOptions{Name: model.ProjectWorkflowName})
 	r.RegisterActivity(acts)
 	if sw != nil {
 		r.RegisterActivityWithOptions(sw.SweepLeases, activity.RegisterOptions{Name: "SweepLeases"})
@@ -122,6 +123,15 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 		}
 		defer closeResults()
 		clients.Results = results
+		// delegated child sessions (wil-delegation) run on the same harness; registering the child task needs a
+		// platform DelegatedTasks port (not available yet ⇒ delegation requests are refused with a reason)
+		hconn, err := grpc.NewClient(cfg.HarnessAddr, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithChainUnaryInterceptor(bearer(os.Getenv("MSN_GRPC_TOKEN")))}, tracing.DialOptions()...)...)
+		if err != nil {
+			return fmt.Errorf("dial harness %s: %w", cfg.HarnessAddr, err)
+		}
+		defer hconn.Close()
+		clients.Sessions = activities.NewHarnessSessions(hconn)
 	} else {
 		log.Warn("MSN_HARNESS_ADDR not set: work item results are not published (PublishResult reports not configured)")
 	}
@@ -144,11 +154,57 @@ func RunWorker(ctx context.Context, cfg config.Config, tc client.Client, m *tele
 // NewGRPCServer builds the OrchestratorService gRPC server (+ standard health service).
 func NewGRPCServer(tc server.TemporalAPI, cfg config.Config, m *telemetry.Metrics) *grpc.Server {
 	g := grpc.NewServer(tracing.ServerOptions()...)
-	orchestratorv1.RegisterOrchestratorServiceServer(g, &server.Server{Temporal: tc, TaskQueue: cfg.TaskQueue, Defaults: cfg.Lifecycle, ReleaseDefaults: cfg.Release, Observer: m})
+	orchestratorv1.RegisterOrchestratorServiceServer(g, &server.Server{Temporal: tc, TaskQueue: cfg.TaskQueue, Defaults: cfg.Lifecycle, ReleaseDefaults: cfg.Release, ProjectDefaults: cfg.Project, Observer: m})
 	hs := health.NewServer()
-	hs.SetServingStatus("msn.orchestrator.v1.OrchestratorService", healthpb.HealthCheckResponse_SERVING)
+	const svc = "msn.orchestrator.v1.OrchestratorService"
+	hs.SetServingStatus(svc, servingStatus(m.TemporalUp()))
+	m.OnTemporalChange(func(up bool) { hs.SetServingStatus(svc, servingStatus(up)) })
 	healthpb.RegisterHealthServer(g, hs)
 	return g
+}
+
+func servingStatus(up bool) healthpb.HealthCheckResponse_ServingStatus {
+	if up {
+		return healthpb.HealthCheckResponse_SERVING
+	}
+	return healthpb.HealthCheckResponse_NOT_SERVING
+}
+
+// TemporalHealth is the part of client.Client the health watch needs.
+type TemporalHealth interface {
+	CheckHealth(ctx context.Context, request *client.CheckHealthRequest) (*client.CheckHealthResponse, error)
+}
+
+// WatchTemporal checks the Temporal frontend every interval until ctx is done and records the result on m
+// (/readyz, msn_orchestrator_temporal_up, gRPC health NOT_SERVING). Before this, the orchestrator reported ready
+// forever after start: with Temporal gone every work item silently stayed where it was ("stuck tasks").
+func WatchTemporal(ctx context.Context, tc TemporalHealth, m *telemetry.Metrics, interval time.Duration, log *slog.Logger) {
+	check := func() {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		_, err := tc.CheckHealth(cctx, &client.CheckHealthRequest{})
+		if ctx.Err() != nil {
+			return
+		}
+		if m.SetTemporalUp(err == nil) {
+			if err != nil {
+				log.Error("temporal unreachable: workflows and activities are stalled until it is back", "error", err)
+			} else {
+				log.Info("temporal reachable again: workflows resume")
+			}
+		}
+	}
+	check()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			check()
+		}
+	}
 }
 
 // RunServer serves OrchestratorService on cfg.GRPCPort until ctx is done.

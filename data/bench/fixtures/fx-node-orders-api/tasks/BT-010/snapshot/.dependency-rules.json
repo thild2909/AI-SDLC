@@ -1,0 +1,16 @@
+{
+  "forbidden": [
+    {
+      "name": "modules-not-to-routes",
+      "comment": "Domain modules must not depend on the HTTP layer.",
+      "from": "^src/modules/",
+      "to": "^src/routes/"
+    },
+    {
+      "name": "no-sqlite-outside-db",
+      "comment": "Only the db / sql layers and migrations talk to node:sqlite directly.",
+      "from": "^src/(modules|routes)/",
+      "to": "^node:sqlite$"
+    }
+  ]
+}

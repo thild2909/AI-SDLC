@@ -1,0 +1,5 @@
+{
+  "id": "fx-node-orders-api",
+  "description": "Orders REST API in TypeScript (Node >= 22.18 type stripping, zero dependencies): in-memory store, pure request handler, node:test suites.",
+  "requires": ["node"]
+}

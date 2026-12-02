@@ -22,6 +22,9 @@ import type { SpecService } from '../work/specs.service.js';
 import type { TaskRecord, WorkItemRecord } from '../work/types.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
+import type { BacklogNode, BacklogService } from '../backlog/backlog.service.js';
+import type { AttachmentRecord } from '../backlog/store.js';
+import { childDescription, toValueScore, type DecompositionRecord, type DecompositionService } from '../backlog/decompose.js';
 import * as S from './schemas.js';
 
 export interface FacadeDeps {
@@ -31,11 +34,27 @@ export interface FacadeDeps {
   idempotency?: RequestIdempotencyStore;
   /** Findings lifecycle (0027); absent ⇒ findings endpoints answer NOT_FOUND. */
   findings?: FindingsService;
+  /** Product backlog (0037): dependencies, attachments, tree / rollups; absent ⇒ backlog endpoints answer NOT_FOUND. */
+  backlog?: BacklogService;
+  /** Product Agent backlog decomposition (0041); absent ⇒ decomposition endpoints answer NOT_FOUND. */
+  decompositions?: DecompositionService;
 }
 export interface Caller { tenantId: string; principal: Principal; roles: string[] }
 
 const taskSummary = (t: TaskRecord) => ({ taskId: t.taskId, nodeId: t.nodeId, title: t.title, role: t.role ?? null, status: t.status, verificationStatus: t.verificationStatus, proofLevel: t.proofLevel ?? null, sideEffectClass: t.sideEffectClass });
-const workItemView = (w: WorkItemRecord) => ({ ...w, ambiguityScore: w.ambiguityScore ?? null, autopilot: w.autopilot === true, autopilotBy: w.autopilotBy ?? null, autopilotSince: w.autopilotSince ?? null });
+const workItemView = (w: WorkItemRecord) => ({ ...w, ambiguityScore: w.ambiguityScore ?? null, autopilot: w.autopilot === true, autopilotBy: w.autopilotBy ?? null, autopilotSince: w.autopilotSince ?? null,
+  level: w.level ?? ('story' as const), parentWorkItemId: w.parentWorkItemId ?? null, priority: w.priority ?? null, valueScore: w.valueScore ?? null });
+const decompositionView = (r: DecompositionRecord) => ({
+  proposalId: r.proposalId, workItemId: r.workItemId, status: r.status, childLevel: r.childLevel, decidedBy: r.decidedBy, agentRunId: r.agentRunId,
+  items: r.items, notes: r.notes, createdBy: r.createdBy, createdAt: r.createdAt, decidedByPrincipal: r.decidedByPrincipal, decidedAt: r.decidedAt, createdItems: r.createdItems,
+});
+/** Attachment metadata (never the extracted text, which `attachment` returns on request). */
+const attachmentView = (a: AttachmentRecord) => ({
+  attachmentId: a.attachmentId, workItemId: a.workItemId, filename: a.filename, contentType: a.contentType, sourceKind: a.sourceKind, sizeBytes: a.sizeBytes, sha256: a.sha256,
+  textExtracted: a.textExtracted, textSource: a.textSource ?? null, extractedChars: a.extractedChars, extractionNote: a.extractionNote ?? null, uploadedBy: a.uploadedBy, createdAt: a.createdAt,
+});
+export interface BacklogNodeView { item: ReturnType<typeof workItemView>; level: BacklogNode['level']; dependsOn: string[]; rollup: BacklogNode['rollup']; children: BacklogNodeView[] }
+const nodeView = (n: BacklogNode): BacklogNodeView => ({ item: workItemView(n.item), level: n.level, dependsOn: n.dependsOn, rollup: n.rollup, children: n.children.map(nodeView) });
 
 export class ApiFacade {
   constructor(private readonly d: FacadeDeps) {}
@@ -53,7 +72,8 @@ export class ApiFacade {
 
   // ------------------------------------------------------------------ work items
   async listWorkItems(c: Caller, q: z.infer<typeof S.ListWorkItemsQuery>) {
-    const all = await this.d.workItems.list(c.tenantId, { ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.status ? { status: q.status } : {}), ...(q.riskTier ? { riskTier: q.riskTier } : {}) });
+    const all = await this.d.workItems.list(c.tenantId, { ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.status ? { status: q.status } : {}), ...(q.riskTier ? { riskTier: q.riskTier } : {}),
+      ...(q.level ? { level: q.level } : {}), ...(q.parentWorkItemId ? { parentWorkItemId: q.parentWorkItemId } : q.rootsOnly ? { parentWorkItemId: null } : {}) });
     const page = paginate(all, q.cursor, q.limit);
     return { items: page.items.map(workItemView), nextCursor: page.nextCursor };
   }
@@ -71,7 +91,25 @@ export class ApiFacade {
     } : null;
     const wf = await this.d.workflows.workflowOfWorkItem(c.tenantId, workItemId);
     const tasks = wf ? (await this.d.workflows.listTasks(c.tenantId, wf.workflowId)).map(taskSummary) : [];
-    return { ...workItemView(wi), timeline, spec, planId: wf?.workflowId ?? null, tasks };
+    return { ...workItemView(wi), timeline, spec, planId: wf?.workflowId ?? null, tasks, backlog: await this.backlogOf(c, wi) };
+  }
+
+  /** Backlog context of a work item: parent, dependencies (both directions), attachments, children + rollup for containers. */
+  private async backlogOf(c: Caller, wi: WorkItemRecord) {
+    const b = this.d.backlog;
+    if (!b) return null;
+    const [deps, attachments, children, parent] = await Promise.all([
+      b.dependencies(c.tenantId, wi.workItemId), b.listAttachments(c.tenantId, wi.workItemId),
+      (wi.level ?? 'story') === 'story' ? Promise.resolve([]) : this.d.workItems.list(c.tenantId, { parentWorkItemId: wi.workItemId }),
+      wi.parentWorkItemId ? this.d.workItems.get(c.tenantId, wi.parentWorkItemId).catch(() => null) : Promise.resolve(null),
+    ]);
+    const rollup = (wi.level ?? 'story') === 'story' ? null : await b.rollup(c.tenantId, wi.workItemId);
+    return {
+      parent: parent ? { workItemId: parent.workItemId, title: parent.title, level: parent.level ?? 'story' } : null,
+      dependsOn: deps.dependsOn, dependents: deps.dependents, attachments: attachments.map(attachmentView),
+      children: children.map((w) => ({ workItemId: w.workItemId, title: w.title, level: w.level ?? 'story', status: w.status, priority: w.priority ?? null, valueScore: w.valueScore ?? null })),
+      rollup,
+    };
   }
 
   /**
@@ -101,12 +139,106 @@ export class ApiFacade {
   }
 
   private async intakeWorkItem(c: Caller, input: Omit<z.infer<typeof S.CreateWorkItemInput>, 'idempotencyKey'>, workItemId?: string) {
+    const attachments = input.attachments ?? [];
+    const dependsOn = input.dependsOn ?? [];
+    if ((attachments.length || dependsOn.length) && !this.d.backlog) throw new PlatformError('NOT_FOUND', 'the backlog module is not enabled', 'MODULE_MISSING');
+    // validate requirement sources / dependencies before the work item exists (no half-created item on bad input)
+    for (const a of attachments) this.d.backlog!.preflightUpload(a);
+    if (dependsOn.length) await this.d.backlog!.preflightDependencies(c.tenantId, input.projectId, dependsOn);
+    const backlog = { ...(input.level ? { level: input.level } : {}), ...(input.parentWorkItemId ? { parentWorkItemId: input.parentWorkItemId } : {}), ...(input.priority ? { priority: input.priority } : {}), ...(input.valueScore !== undefined ? { valueScore: input.valueScore } : {}) };
+    const extra = { ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}), ...(input.repoRef ? { repoRef: input.repoRef } : {}), ...(input.baseCommit ? { baseCommit: input.baseCommit } : {}) };
     const r = await this.d.lifecycle.intake(c.tenantId, c.principal, {
       ...(workItemId ? { workItemId } : {}),
       projectId: input.projectId, kind: input.kind, title: input.title, ...(input.description ? { description: input.description } : {}), ...(input.riskTier ? { riskTier: input.riskTier } : {}),
-      ...(input.autonomy ? { autonomy: input.autonomy } : {}), ...(input.autopilot ? { autopilot: true } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}), ...(input.repoRef ? { repoRef: input.repoRef } : {}), ...(input.baseCommit ? { baseCommit: input.baseCommit } : {}),
+      ...(input.autonomy ? { autonomy: input.autonomy } : {}), ...(input.autopilot ? { autopilot: true } : {}), ...extra,
+      ...(Object.keys(backlog).length ? { backlog } : {}), ...(attachments.length || dependsOn.length || input.start === false ? { deferSubmit: true } : {}),
     });
-    return { ...(await this.workItemDetail(c, r.workItem.workItemId)), orchestration: r.orchestration };
+    let orchestration = r.orchestration;
+    if (attachments.length || dependsOn.length) {
+      const id = r.workItem.workItemId;
+      const actor = { kind: c.principal.kind === 'human' ? 'human' as const : 'system' as const, id: c.principal.id };
+      if (dependsOn.length) await this.d.backlog!.setDependencies(c.tenantId, id, dependsOn, actor);
+      for (const a of attachments) await this.d.backlog!.upload(c.tenantId, id, a, principalRef(c.principal));
+      // stories go to the orchestrator once their requirement sources are attached (containers are never submitted)
+      if ((r.workItem.level ?? 'story') === 'story' && input.start !== false) orchestration = await this.d.lifecycle.submitOrHold(c.tenantId, id, c.principal, extra);
+    }
+    return { ...(await this.workItemDetail(c, r.workItem.workItemId)), orchestration };
+  }
+
+  // ------------------------------------------------------------------ product backlog (0037)
+  private backlogSvc() { if (!this.d.backlog) throw new PlatformError('NOT_FOUND', 'the backlog module is not enabled', 'MODULE_MISSING'); return this.d.backlog; }
+  private actorOfCaller(c: Caller) { return { kind: c.principal.kind === 'human' ? 'human' as const : 'system' as const, id: c.principal.id }; }
+  /** Re-parent, re-prioritise, replace dependencies, edit title / description (stories: only while in intake). */
+  async updateWorkItem(c: Caller, id: string, input: z.infer<typeof S.UpdateWorkItemInput>) {
+    const { dependsOn, parentWorkItemId, priority, valueScore, title, description } = input;
+    await this.backlogSvc().update(c.tenantId, id, {
+      ...(parentWorkItemId !== undefined ? { parentWorkItemId } : {}), ...(priority !== undefined ? { priority } : {}), ...(valueScore !== undefined ? { valueScore } : {}),
+      ...(title !== undefined ? { title } : {}), ...(description !== undefined ? { description } : {}), ...(dependsOn ? { dependsOn } : {}),
+    }, this.actorOfCaller(c));
+    return this.workItemDetail(c, id);
+  }
+  async backlogTree(c: Caller, q: z.infer<typeof S.BacklogTreeQuery>) {
+    const t = await this.backlogSvc().tree(c.tenantId, { ...(q.projectId ? { projectId: q.projectId } : {}), ...(q.rootId ? { rootId: q.rootId } : {}) });
+    return { projectId: t.projectId, roots: t.roots.map(nodeView) };
+  }
+  async dependencies(c: Caller, id: string) { return this.backlogSvc().dependencies(c.tenantId, id); }
+  async setDependencies(c: Caller, id: string, dependsOn: string[]) {
+    await this.backlogSvc().setDependencies(c.tenantId, id, dependsOn, this.actorOfCaller(c));
+    return this.backlogSvc().dependencies(c.tenantId, id);
+  }
+  async listAttachments(c: Caller, workItemId: string) { return { items: (await this.backlogSvc().listAttachments(c.tenantId, workItemId)).map(attachmentView), nextCursor: null as string | null }; }
+  async uploadAttachment(c: Caller, workItemId: string, input: z.infer<typeof S.AttachmentUploadInput>) {
+    return attachmentView(await this.backlogSvc().upload(c.tenantId, workItemId, input, principalRef(c.principal)));
+  }
+  /** Attachment metadata + its extracted plain text (null when the type was stored without text). */
+  async attachment(c: Caller, attachmentId: string) {
+    const a = await this.backlogSvc().attachment(c.tenantId, attachmentId);
+    return { ...attachmentView(a), extractedText: a.extractedText ?? null };
+  }
+  async attachmentContent(c: Caller, attachmentId: string) {
+    const r = await this.backlogSvc().attachmentContent(c.tenantId, attachmentId);
+    return { attachmentId, filename: r.attachment.filename, contentType: r.attachment.contentType, contentBase64: Buffer.from(r.bytes).toString('base64') };
+  }
+  removeAttachment(c: Caller, attachmentId: string) { return this.backlogSvc().removeAttachment(c.tenantId, attachmentId, principalRef(c.principal)); }
+
+  // ------------------------------------------------------------------ Product Agent decomposition (0041, human in the loop)
+  private decompSvc() { if (!this.d.decompositions) throw new PlatformError('NOT_FOUND', 'backlog decomposition is not enabled', 'MODULE_MISSING'); return this.d.decompositions; }
+  /** Asks the Product Agent to decompose an epic / feature; returns the stored proposal (nothing is created). */
+  async decomposeWorkItem(c: Caller, id: string, input: z.infer<typeof S.DecomposeInput>) {
+    return decompositionView(await this.decompSvc().propose(c.tenantId, principalRef(c.principal), id, { ...(input.maxItems ? { maxItems: input.maxItems } : {}), ...(input.childLevel ? { childLevel: input.childLevel } : {}) }));
+  }
+  async listDecompositions(c: Caller, id: string) { return { items: (await this.decompSvc().list(c.tenantId, id)).map(decompositionView), nextCursor: null as string | null }; }
+  async getDecomposition(c: Caller, id: string, proposalId: string) { return decompositionView(await this.decompSvc().get(c.tenantId, id, proposalId)); }
+  /**
+   * Creates the selected proposal items as children of the epic / feature (in dependency order, through the normal
+   * create path: stories are submitted per the usual rules, including the dependency hold) and closes the proposal.
+   * Each created item is recorded immediately, so a retry after a failure never creates an item twice.
+   */
+  async acceptDecomposition(c: Caller, id: string, proposalId: string, input: z.infer<typeof S.AcceptDecompositionInput>) {
+    const svc = this.decompSvc();
+    return svc.withAcceptLock(proposalId, async () => {
+      const { record, parent, plan } = await svc.planAccept(c.tenantId, id, proposalId, input.items);
+      const created: Record<string, string> = { ...record.createdItems };
+      const results: Array<{ ref: string; workItemId: string; title: string; droppedDependencies: string[]; orchestration: unknown }> = [];
+      for (const p of plan) {
+        const e = input.edits?.[p.item.ref] ?? {};
+        const item = { ...p.item, ...(e.title ? { title: e.title } : {}), ...(e.description !== undefined ? { description: e.description } : {}) };
+        const dependsOn = p.dependsOnRefs.map((r) => created[r]).filter((x): x is string => !!x);
+        const r = await this.intakeWorkItem(c, {
+          projectId: parent.projectId, kind: 'feature', title: item.title.slice(0, 500), description: childDescription(item, parent),
+          level: record.childLevel, parentWorkItemId: id, priority: e.priority ?? item.priority, valueScore: e.valueScore ?? toValueScore(item.valueScore),
+          ...(dependsOn.length ? { dependsOn } : {}), ...(input.start === false ? { start: false } : {}),
+        });
+        created[p.item.ref] = r.workItemId;
+        await svc.recordCreated(c.tenantId, proposalId, p.item.ref, r.workItemId);
+        results.push({ ref: p.item.ref, workItemId: r.workItemId, title: item.title, droppedDependencies: p.droppedDeps, orchestration: r.orchestration ?? null });
+      }
+      const closed = await svc.close(c.tenantId, id, proposalId, 'accepted', principalRef(c.principal));
+      return { decomposition: decompositionView({ ...closed, createdItems: created }), created: results };
+    });
+  }
+  async dismissDecomposition(c: Caller, id: string, proposalId: string) {
+    return decompositionView(await this.decompSvc().close(c.tenantId, id, proposalId, 'dismissed', principalRef(c.principal)));
   }
   async cancelWorkItem(c: Caller, id: string, reason: string) { await this.d.lifecycle.cancelWorkItem(c.tenantId, id, c.principal, S.CancelReason.parse(reason)); return this.workItemDetail(c, id); }
   /** Autopilot on/off (console Autonomous mode); autopilot_by = the caller. Event `work_item.autopilot_changed`. */
@@ -115,6 +247,8 @@ export class ApiFacade {
     return this.workItemDetail(c, id);
   }
   async startWorkItem(c: Caller, id: string) { const o = await this.d.lifecycle.submit(c.tenantId, id, c.principal); return { ...(await this.workItemDetail(c, id)), orchestration: o }; }
+  /** Rework run (feedback → re-spec → re-plan → execution) for an in_progress (changes requested) / rolled_back item. */
+  async reworkWorkItem(c: Caller, id: string, feedback: string) { const o = await this.d.lifecycle.rework(c.tenantId, id, c.principal, feedback); return { ...(await this.workItemDetail(c, id)), orchestration: o }; }
 
   // ------------------------------------------------------------------ clarification
   question(i: InboxItem) {
@@ -208,6 +342,7 @@ export class ApiFacade {
     return {
       ...base, kind: 'approval' as const, approval,
       package: { packageHash: a.packageHash, summary: p.impact.summary, diff: p.diffRef ?? null, evidenceIds: p.evidenceIds, riskTier: p.risk?.tier ?? null, rollbackPlan: p.rollbackPlan ?? null, action: p.action, sideEffectClass: p.sideEffectClass, affectedComponents: p.impact.affectedComponents, blastRadius: p.impact.blastRadius ?? null,
+        impactBasis: p.impact.basis ?? null, affectedServices: p.impact.affectedServices ?? [], affectedWorkItems: p.impact.affectedWorkItems ?? [], affectedTests: p.impact.affectedTests ?? [],
         // what is being approved (e.g. a spec drafted by the AI service: goal, acceptance criteria, non-goals, replay
         // score) — without it approvers decide blind. Tenant data, shown to callers who may read the inbox.
         details: (p.details ?? null) as Record<string, unknown> | null },
@@ -237,6 +372,8 @@ export class ApiFacade {
     return { ...e, integrity, bindings };
   }
   async traceability(c: Caller, workItemId: string) { await this.d.workItems.get(c.tenantId, workItemId); return this.d.evidence.traceability(c.tenantId, workItemId); }
+  /** QA report of the integrated result (tasks, AC coverage, verifier, bug reports, QA sign-off) — what GQ evaluates. */
+  async qaReport(c: Caller, workItemId: string) { await this.d.workItems.get(c.tenantId, workItemId); return this.d.evidence.qaReport(c.tenantId, workItemId); }
 
   // ------------------------------------------------------------------ findings (0027: orthogonal disposition / verification, retests)
   private findingsSvc() { if (!this.d.findings) throw new PlatformError('NOT_FOUND', 'findings are not enabled'); return this.d.findings; }

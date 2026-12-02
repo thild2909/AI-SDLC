@@ -9,19 +9,19 @@
   "repo_snapshot": {
     "fixture": "fx-next-storefront",
     "git_ref": "bench/BT-019/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "101a7a714bbb24364e1dbd4389d7111108fefefa"
   },
-  "prompt": "On /category/shoes at 375px width the product grid causes horizontal scrolling: long product\nnames push components/ProductCard.tsx wider than the viewport, the sale price and the struck-\nthrough original price wrap onto three lines, and the \"Add to cart\" button is clipped.\nFix the layout: names clamp to 2 lines with ellipsis (full name in title attribute and accessible\nname), prices stay on one line (original price may drop below on < 360px), cards are 2 columns\nat < 640px, 3 at 640-1023px, 4 at >= 1024px. Use the Tailwind tokens already configured in\ntailwind.config.ts; no inline styles. Desktop appearance must not change.",
+  "prompt": "On /category/shoes at 375px width the product grid causes horizontal scrolling: long product\nnames push the cards rendered by components/ProductCard.ts wider than the viewport, the sale price and the struck-\nthrough original price wrap onto several lines, and the \"Add to cart\" button is clipped.\nFix the layout (app/globals.css + components/ProductCard.ts): names clamp to 2 lines with ellipsis (full name kept\nin the markup, in the title attribute and the accessible name), prices stay on one line (original price may drop\nbelow on < 360px), cards are 2 columns at < 640px, 3 at 640-1023px, 4 at >= 1024px. Use the design tokens already\ndefined as CSS custom properties in app/globals.css; no inline styles. Desktop appearance must not change.\n(fx-next-storefront mirrors the Next.js app-router layout WITHOUT Next/React: app/**/page.ts server components return HTML strings, app/**/route.ts are web Request -> Response handlers, lib/router.ts dispatches them, node:sqlite data layer; build = `node scripts/build.ts`, tests = node:test. No browser runs in CI.) Layout is graded from the declared CSS (media queries, grid tracks, widths, wrapping) and the rendered markup.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "At 375x812, 768x1024 and 1440x900, document.scrollingElement.scrollWidth shall equal the viewport width on /category/shoes.",
+      "statement": "At 375, 768 and 1440 px, no grid track or product-card part on /category/shoes can be wider than its column (grid tracks with a zero minimum, no fixed widths wider than a column, clamped/breakable names, unwrapped prices).",
       "verification_method": "visual",
       "hidden": true
     },
     {
       "id": "AC-2",
-      "statement": "At 1440x900, the perceptual diff vs the approved reference shall be < 0.5%.",
+      "statement": "At 1440 px, the declared colours, borders, spacing and typography of the product card shall equal the approved desktop reference.",
       "verification_method": "visual",
       "hidden": true
     },
@@ -32,7 +32,7 @@
     },
     {
       "id": "AC-4",
-      "statement": "axe shall report no serious violations on /category/shoes at 375px.",
+      "statement": "The /category/shoes markup shall have no inline styles, images with an alt attribute, the full product name as text and title, and one \"Add to cart\" button per card.",
       "verification_method": "a11y"
     }
   ],
@@ -45,12 +45,12 @@
       {
         "id": "visual",
         "kind": "visual_diff",
-        "spec": "grader/visual/product-card.spec.ts --viewports 375x812,768x1024,1440x900 --threshold 0.005"
+        "spec": "node --test grader/visual/product-card.layout.test.ts"
       },
       {
         "id": "build",
         "kind": "command",
-        "spec": "pnpm build && pnpm exec playwright test"
+        "spec": "node scripts/build.ts && node --test \"test/**/*.test.ts\""
       }
     ],
     "weights": {
@@ -69,8 +69,16 @@
     "max_wall_minutes": 45
   },
   "tags": [
-    "nextjs",
-    "tailwind",
+    "nextjs-layout",
+    "css",
     "responsive"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "browser.qa",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

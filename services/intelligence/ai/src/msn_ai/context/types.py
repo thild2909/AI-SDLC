@@ -104,6 +104,38 @@ class GraphProvider(Protocol):
     def neighbors(self, node_id: str, rels: list[str] | None, depth: int) -> list[GraphFact]: ...
 
 
+class KnowledgeSnippet(_M):
+    """One piece of SDLC knowledge (knowledge item version or ingested document chunk) — docs/modules/knowledge.md."""
+
+    #: `ki://<item_id>@v<n>` (knowledge item) or `ks://<source_id>#<ord>` (document chunk)
+    ref: str
+    text: str
+    #: SDLC knowledge domain (business | requirement | product | architecture | design | technical | codebase | data |
+    #: testing | security | devops | operational)
+    sdlc_domain: str
+    #: knowledge base (organization | project | agent | harness | learning)
+    kb: str
+    title: str | None = None
+    version: str | None = None
+    score: float = 0.5
+    #: approved knowledge items are `approved`; drafts / ingested documents are `internal`
+    trust: Trust = Trust.INTERNAL
+    required: bool = False
+    #: item status (draft | proposed | approved …) — templates may exclude unapproved knowledge
+    status: str | None = None
+    valid_from: str | None = None
+
+
+class KnowledgeProvider(Protocol):
+    """SDLC knowledge retrieval restricted to the domains the agent role may read (implemented by
+    msn_ai.knowledge.kb). `domains` is already the intersection of the template's domains and the role's access."""
+
+    def search(self, *, actor: MemoryActor, role: AgentRole, domains: list[str], query: str,
+               token_budget: int) -> list[KnowledgeSnippet]: ...
+
+    def readable_domains(self, *, tenant_id: str, role: AgentRole) -> list[str]: ...
+
+
 # ---------------------------------------------------------------- inputs
 class SourceDoc(_M):
     ref: str
@@ -249,6 +281,9 @@ class PackagedItem(_M):
     score: float | None = None
     why: str | None = None
     item_id: str | None = None
+    #: knowledge base (organization | project | agent | harness | learning) and SDLC domain the item came from
+    kb: str | None = None
+    sdlc_domain: str | None = None
     #: unframed body (manifest previews are computed from it); never serialised with the package
     body: str | None = Field(default=None, exclude=True)
 

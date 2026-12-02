@@ -93,6 +93,19 @@ class Budget(_Strict):
     tokens: int | None = Field(default=None, gt=0)
 
 
+class PromptLogPolicy(_Strict):
+    """Opt-in prompt/completion log (`promptlog.py`, `llm.prompt_logs`). Off by default; never active for ZDR tenants.
+    An admin setting stored in `llm.prompt_log_settings` (admin API) wins over this config default."""
+
+    enabled: bool = False
+    #: Fraction of eligible calls that are logged (deterministic per request id).
+    sample_rate: float = Field(default=1.0, ge=0.0, le=1.0)
+    #: Max characters stored for the prompt and (separately) for the completion; also capped by max_context_tokens × 4.
+    max_chars: int = Field(default=32_000, ge=256, le=2_000_000)
+    #: Rows expire (and are purged) this many days after the call.
+    retention_days: int = Field(default=30, ge=1, le=365)
+
+
 class TenantPolicy(_Strict):
     allowed_providers: tuple[str, ...] | None = None
     allowed_regions: tuple[str, ...] | None = None
@@ -109,6 +122,8 @@ class TenantPolicy(_Strict):
     redact_pii: bool = True
     #: LLM_RESPONSE phase: also redact secrets/PII in (non-streamed) model output.
     redact_response: bool = False
+    #: Prompt/completion logging default for this tenant (opt-in; ignored when `zdr_required`).
+    prompt_log: PromptLogPolicy = PromptLogPolicy()
 
 
 class BreakerConfig(_Strict):

@@ -167,10 +167,13 @@ describe('descriptor validation & sealing', () => {
   it('translates a Go orchestrator plan', () => {
     const d = orchestratorPlanToDescriptor('t', 'wi_1', { spec_id: 'spec_x', spec_version: 2 }, [
       { id: 'T1', role: 'developer', title: 'impl', side_effect_class: 'SE2', acceptance_refs: ['AC-1'], budget: { tokens: 10, repair_loops: 4 } },
-      { id: 'T2', role: 'frontend', title: 'ui', depends_on: ['T1'], side_effect_class: 'SE0' },
+      { id: 'T2', role: 'mobile', title: 'ui', depends_on: ['T1'], side_effect_class: 'SE0' },
+      { id: 'T3', role: 'frontend', title: 'web ui', depends_on: ['T1'], side_effect_class: 'SE1' },
     ]);
     expect(validateDescriptor(d).ok).toBe(true);
-    expect(d.nodes[1]).toMatchObject({ role: 'developer', title: '[frontend] ui', effectPolicy: { kind: 'side_effect_free' } });
+    // an unknown role falls back to the developer (role kept in the title); the specialist roles are known
+    expect(d.nodes[1]).toMatchObject({ role: 'developer', title: '[mobile] ui', effectPolicy: { kind: 'side_effect_free' } });
+    expect(d.nodes[2]).toMatchObject({ role: 'frontend', title: 'web ui' });
     expect(d.nodes[0]).toMatchObject({ maxAttempts: 4, budget: { tokens: 10 } });
   });
 });
@@ -198,3 +201,33 @@ describe('risk assessment', () => {
 });
 
 it('errors are PlatformErrors', () => { expect(isPlatformError(new Error('x'))).toBe(false); });
+
+describe('re-plan / rework supersede a started plan (plan_round)', () => {
+  it('a plan round > 0 gets its own id; the old started plan is superseded (cancelled), never rewritten', async () => {
+    const w = await workWorld();
+    await w.workflows.claimTask(w.tenantId, w.impl.taskId, 'worker-1'); // the round-0 plan started
+    const next = descriptor(w.tenantId, w.wi.workItemId, w.spec.specId, 1, { workflowId: `wf_${w.wi.workItemId}_r1`, nodes: descriptor(w.tenantId, w.wi.workItemId, w.spec.specId).nodes.map((n) => ({ ...n, title: `${n.title} v2` })) });
+    await expect(w.workflows.upsertPlan(w.tenantId, next, orch)).rejects.toMatchObject({ code: 'BUSY' });
+    const r = await w.workflows.upsertPlan(w.tenantId, next, orch, { supersede: true });
+    expect(r.changed).toBe(true);
+    expect(r.workflow.workflowId).toBe(`wf_${w.wi.workItemId}_r1`);
+    expect((await w.workflows.getWorkflow(w.tenantId, `wf_${w.wi.workItemId}`))?.status).toBe('cancelled');
+    expect((await w.workflows.workflowOfWorkItem(w.tenantId, w.wi.workItemId))?.workflowId).toBe(`wf_${w.wi.workItemId}_r1`);
+  });
+  it('orchestrator plans carry their round in the plan id', () => {
+    const tasks = [{ id: 'T1', role: 'developer', title: 'impl' }];
+    expect(orchestratorPlanToDescriptor('t', 'wi_1', {}, tasks).workflowId).toBe('wf_wi_1');
+    expect(orchestratorPlanToDescriptor('t', 'wi_1', { plan_round: 2 }, tasks).workflowId).toBe('wf_wi_1_r2');
+  });
+});
+
+describe('verifying → awaiting_approval requires the QA sign-off (GQ)', () => {
+  const sys = { kind: 'orchestrator' as const, id: 'temporal' };
+  it('qa_passed needs a passing GQ in the work-item gate summary', () => {
+    expect(checkWorkItemTransition('verifying', 'awaiting_approval', { actor: sys, reason: 'qa_passed' })).toMatchObject({ ok: false, error: 'GUARD_FAILED' });
+    const gq = { requiredGates: ['GQ' as const], results: [{ gate: 'GQ' as const, status: 'passed' as const, gateResultId: 'gr_q' }] };
+    expect(checkWorkItemTransition('verifying', 'awaiting_approval', { actor: sys, reason: 'qa_passed', gateSummary: gq }).ok).toBe(true);
+    const blocked = { requiredGates: ['GQ' as const], results: [{ gate: 'GQ' as const, status: 'blocked' as const, gateResultId: 'gr_q' }] };
+    expect(checkWorkItemTransition('verifying', 'awaiting_approval', { actor: sys, reason: 'qa_passed', gateSummary: blocked }).ok).toBe(false);
+  });
+});

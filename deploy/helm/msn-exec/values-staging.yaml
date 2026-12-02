@@ -1,0 +1,38 @@
+# msn-exec — staging overrides (Argo CD: deploy/argocd/apps/staging/msn-exec.yaml). Replace every <placeholder>.
+
+global:
+  env: staging
+
+externalSecrets:
+  enabled: true
+  keyPrefix: msn/staging
+
+serviceMonitor:
+  labels: { release: kube-prometheus-stack }
+
+networkPolicy:
+  groups:
+    kubeApiServer: { cidrs: ["<staging-exec-private-subnet-cidrs>"], ports: [443] }
+    awsApis: { cidrs: ["<staging-exec-private-subnet-cidrs>"], ports: [443] }
+    controlPlatform: { cidrs: ["<staging-control-endpoint-eni-cidrs>"], ports: [50071] }
+    controlToolGateway: { cidrs: ["<staging-control-endpoint-eni-cidrs>"], ports: [50081] }
+    controlAi: { cidrs: ["<staging-control-endpoint-eni-cidrs>"], ports: [50051] }
+    modelGateway: { cidrs: ["<staging-control-endpoint-eni-cidrs>"], ports: [4000] }
+    egressProxy: { cidrs: ["<staging-egress-proxy-cidrs>"], ports: [3128] }
+    execDatabase: { cidrs: ["<staging-exec-db-subnet-cidrs>"], ports: [5432] }
+    controlPlaneClients: { cidrs: ["<staging-control-vpc-cidr>"] }
+    toolGatewayClients: { cidrs: ["<staging-tool-gateway-source-cidrs>"] }
+
+harnessRunner:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPUUtilizationPercentage: 60 }
+  serviceAccount: { roleArn: "arn:aws:iam::<exec-account-id>:role/msn-staging-exec-harness-runner", automountToken: true }
+  config:
+    MSN_HARNESS_MODEL_GATEWAY_URL: "https://<staging-model-gateway-endpoint>:4000"
+    MSN_PLATFORM_GRPC_ADDR: "<staging-control-platform-endpoint>:50071"
+    MSN_TOOL_GATEWAY_GRPC_ADDR: "<staging-control-tool-gateway-endpoint>:50081"
+    MSN_AI_GRPC_ADDR: "<staging-control-ai-endpoint>:50051"
+    MSN_HARNESS_IMAGE_DEV_BUILD: "<registry>/msn-sandbox-dev-build@sha256:<digest>"
+    MSN_HARNESS_IMAGE_BROWSER_QA: "<registry>/msn-sandbox-browser-qa@sha256:<digest>"
+
+guard:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPUUtilizationPercentage: 70 }

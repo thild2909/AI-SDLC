@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-laravel-blog",
     "git_ref": "bench/BT-006/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "29013927163e52d56b4302ab2019387a1af5fba8"
   },
-  "prompt": "Comments are currently published immediately (app/Http/Controllers/CommentController@store).\nAdd moderation:\n- comments.status enum pending|approved|rejected (migration; existing comments become approved).\n- A comment from an email with no previously approved comment is stored as pending and not shown\n  on the post page; the author sees the flash message \"Your comment is awaiting moderation.\"\n- Users with role editor see /admin/comments listing pending comments (paginated, 25/page,\n  oldest first) with Approve and Reject buttons (POST, CSRF protected, policy CommentPolicy@moderate).\n- Approving dispatches the existing CommentPublished event.\nUse Blade components from resources/views/components and the existing admin layout.",
+  "prompt": "Comments are currently published immediately (app/Http/Controllers/CommentController@store).\nAdd moderation:\n- comments.status pending|approved|rejected (new migration in database/migrations; existing comments\n  become approved).\n- A comment from an email with no previously approved comment is stored as pending and not shown\n  on the post page; the author sees the flash message \"Your comment is awaiting moderation.\"\n- Users with role editor see /admin/comments listing pending comments (paginated, 25/page,\n  oldest first) with Approve and Reject buttons (POST /admin/comments/{id}/approve and\n  /admin/comments/{id}/reject, CSRF protected, policy CommentPolicy@moderate); everyone else gets 403.\n- Approving dispatches the existing App\\Events\\CommentPublished event.\nUse the view components from resources/views/components and the existing admin layout\n(resources/views/layouts/admin.blade.php). Verify with `php artisan migrate:fresh --seed && php artisan test`.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -52,7 +52,7 @@
       {
         "id": "hidden-moderation",
         "kind": "hidden_test",
-        "spec": "grader/tests/Feature/ModerationHiddenTest.php"
+        "spec": "php artisan test grader/tests/Feature/ModerationHiddenTest.php"
       },
       {
         "id": "phpunit",
@@ -84,5 +84,12 @@
     "laravel",
     "blade",
     "authorization"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

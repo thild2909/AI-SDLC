@@ -3,7 +3,8 @@
  *  environments: GET/POST /v1/environments, GET/PUT /v1/environments/{id}, POST /v1/environments/{id}:archive
  *  releases:     GET/POST /v1/releases, GET/PUT /v1/releases/{id}, POST /v1/releases/{id}:submit|:cancel|:approve|:rollback
  *  deployments:  GET /v1/deployments, GET /v1/deployments/{id}, GET /v1/deployments/{id}/logs?after=
- *  misc:         GET /v1/deploy/board?projectId=, GET /v1/deploy/candidates?projectId=, GET /v1/deploy/target-schemas
+ *  misc:         GET /v1/deploy/board?projectId=, GET /v1/deploy/candidates?projectId=, GET /v1/deploy/target-schemas,
+ *                GET /v1/deploy/cost-policy?projectId=, PUT /v1/deploy/cost-policy (lead/admin)
  */
 import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
@@ -69,6 +70,8 @@ export class DeployMiscController {
   @Get('board') board(@CallerCtx() c: Caller, @Query() q: unknown) { return this.api.board(c, parse(T.ProjectQuery, q)); }
   @Get('candidates') candidates(@CallerCtx() c: Caller, @Query() q: unknown) { return this.api.candidates(c, parse(z.object({ projectId: IdParam }), q).projectId); }
   @Get('target-schemas') schemas(@CallerCtx() c: Caller) { return this.api.targetSchemas(c); }
+  @Get('cost-policy') costPolicy(@CallerCtx() c: Caller, @Query() q: unknown) { return this.api.getCostPolicy(c, parse(z.object({ projectId: IdParam }), q).projectId); }
+  @Put('cost-policy') @Roles(...ADMIN) setCostPolicy(@CallerCtx() c: Caller, @Body() b: unknown) { return this.api.setCostPolicy(c, parse(T.SetCostPolicyInput, b)); }
 }
 
 export const DEPLOYMENT_CONTROLLERS = [EnvironmentsController, ReleasesController, DeploymentsController, DeployMiscController];

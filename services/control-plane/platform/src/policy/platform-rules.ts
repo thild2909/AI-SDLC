@@ -271,3 +271,28 @@ export class ToolResultInjectionPolicy implements Policy {
     return { verdict: action, reason: `${what} on ${se} capability at risk tier ${tier}${ctx.riskTier ? '' : ' (assumed)'} ⇒ ${action === 'ask' ? 'human review' : 'result withheld'}`, labels, stateUpdates };
   }
 }
+
+/**
+ * Automatic incident remediation (monitoring/remediation.ts): `deploy.auto_rollback` is only ever performed by the
+ * platform's auto-remediation actor for an environment a human opted in, after every gate passed. The caller sends the
+ * gate facts as attrs; this policy re-checks them (defence in depth) — any other caller or a failed gate is denied.
+ */
+export const AUTO_ROLLBACK_CAPABILITY = 'deploy.auto_rollback';
+export class AutoRemediationPolicy implements Policy {
+  readonly id = 'platform.auto-remediation'; readonly scope = 'platform' as const; readonly phases: readonly PolicyPhase[] = ['TOOL_CALL'];
+  readonly description = 'Automatic rollback only by the auto-remediation actor, on an opted-in environment, with every gate passed';
+  evaluate({ ctx }: PolicyInput): PolicyOutcome | null {
+    if (ctx.tool?.capability !== AUTO_ROLLBACK_CAPABILITY && ctx.action !== AUTO_ROLLBACK_CAPABILITY) return null;
+    const a = ctx.attrs ?? {};
+    const labels = ['remediation:auto_rollback'];
+    if (ctx.actor !== 'system:auto-remediation') return { verdict: 'deny', reason: `${AUTO_ROLLBACK_CAPABILITY} is reserved to the platform auto-remediation actor (got ${ctx.actor})`, labels };
+    if (a.optedIn !== true) return { verdict: 'deny', reason: 'automatic rollback is not enabled for this environment', labels };
+    if (a.allGatesPassed !== true) {
+      const failed = Array.isArray(a.failedGates) ? a.failedGates.filter((x): x is string => typeof x === 'string') : [];
+      return { verdict: 'deny', reason: `automatic rollback gates failed${failed.length ? `: ${failed.join(', ')}` : ''}`, labels };
+    }
+    const conf = typeof a.confidence === 'number' ? a.confidence : 0; const min = typeof a.minConfidence === 'number' ? a.minConfidence : 1;
+    if (!(conf >= min) || min < 0.5) return { verdict: 'deny', reason: `RCA confidence ${conf} below the minimum ${min} (floor 0.5)`, labels };
+    return { verdict: 'allow', reason: `opted-in environment, RCA confidence ${conf} ≥ ${min}, all gates passed`, labels };
+  }
+}

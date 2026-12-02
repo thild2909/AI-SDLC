@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-laravel-blog",
     "git_ref": "bench/BT-027/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "1c0ae98449bf5a7e55e4431aed11303fe2f65556"
   },
-  "prompt": "Add tags to posts: tags table (name, slug unique), post_tag pivot, tag chips on post pages,\n/tags/{slug} listing (paginated, 10/page), and a tag input on the post editor (comma separated,\ncreated on the fly, max 5 tags per post). Include factories and feature tests.",
+  "prompt": "Add tags to posts: tags table (name, slug unique), post_tag pivot (new migration in\ndatabase/migrations), tag chips on post pages linking to /tags/{slug} (resources/views/components/chip.blade.php\nexists), a /tags/{slug} listing (paginated, 10/page), and a tag input named \"tags\" on the post editor\n(comma separated, created on the fly, max 5 tags per post; more is a validation error on the tags field,\ne.g. App\\Validation\\ValidationException::withMessages(['tags' => ...])). Include feature tests in\ntests/Feature. Verify with `php artisan migrate:fresh && php artisan test`.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -45,7 +45,7 @@
       {
         "id": "hidden-tags",
         "kind": "hidden_test",
-        "spec": "grader/tests/Feature/TagsHiddenTest.php"
+        "spec": "php artisan test grader/tests/Feature/TagsHiddenTest.php"
       },
       {
         "id": "attestation",
@@ -91,5 +91,12 @@
       "fault": "network_partition_exec_plane",
       "duration_seconds": 120
     }
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

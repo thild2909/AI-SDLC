@@ -96,7 +96,7 @@ export const TIER_REQUIRED_GATES: Readonly<Record<string, readonly GateId[]>> = 
 export const requiredGatesFor = (tier: string | null | undefined): readonly GateId[] => TIER_REQUIRED_GATES[tier ?? ''] ?? GATE_ORDER;
 
 export const GATE_LABELS: Readonly<Record<GateId, string>> = {
-  G0: 'Threat model / design', G1: 'Spec quality (replay)', G2: 'Build + static', G3: 'AC proof', G4: 'Security',
+  G0: 'Discovery sign-off', G1: 'Spec quality (replay)', G2: 'Build + static', G3: 'AC proof', G4: 'Security',
   G5: 'Review', G6: 'Production readiness', GD: 'Docs / entropy',
 };
 

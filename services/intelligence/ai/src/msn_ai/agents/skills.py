@@ -386,11 +386,14 @@ class SkillRegistry:
     def __init__(self, store: SkillStore | None = None, *, builtin: dict[str, SkillDoc] | None = None,
                  roles: dict[AgentRole, RoleDefinition] | None = None, four_eyes: bool = False,
                  clock: Callable[[], str] = _now,
-                 adoption_check: Callable[[str, str, str], bool] | None = None) -> None:
+                 adoption_check: Callable[[str, str, str], bool] | None = None, overlays: Any = None) -> None:
         self.store: SkillStore = store if store is not None else InMemorySkillStore()
         #: (tenant, skill_id, version) → True when Loop C adopted exactly this learned version after a held-out
         #: evaluation. None ⇒ learned skills can never be activated (fail closed).
         self.adoption_check = adoption_check
+        #: msn_ai.learning.adopted.LoopCAdoptions: ADOPTED `skill:<id>` append-section payloads (learning → Lessons)
+        #: are appended to the skill body agents receive (`skills_for_role`). None ⇒ no overlay.
+        self.overlays = overlays
         docs = builtin if builtin is not None else load_skills(agents_dir())
         self.builtin: dict[str, SkillVersion] = {k: SkillVersion.from_doc(d) for k, d in docs.items()}
         self.roles = roles if roles is not None else ROLES
@@ -433,7 +436,22 @@ class SkillRegistry:
         """Effective, active skill versions of one role for a tenant (what the agent actually receives)."""
         effective = self._effective_map(tenant_id)
         view = self._role_view(role, self.store.bindings(tenant_id).get(role), effective)
-        return [effective[s] for s in view.skills]
+        return [self._with_overlay(tenant_id, effective[s]) for s in view.skills]
+
+    def _with_overlay(self, tenant_id: str, v: SkillVersion) -> SkillVersion:
+        """Apply an ADOPTED Loop C append-section payload (`skill:<id>`) to the skill body; the version label carries
+        the adoption version (`1.2.0+lc3`) so packages / digests change with an adoption and its rollback."""
+        if self.overlays is None:
+            return v
+        try:
+            ov = self.overlays.skill_appendix(tenant_id, v.skill_id)
+        except Exception as e:  # noqa: BLE001 - overlay unavailable → the skill as stored
+            log.warning("skill overlay unavailable for %s/%s: %s", tenant_id, v.skill_id, e)
+            return v
+        if ov is None:
+            return v
+        n, md = ov
+        return v.model_copy(update={"body": f"{v.body.rstrip()}\n\n{md}".strip(), "version": f"{v.version}+lc{n}"})
 
     def catalog(self, tenant_id: str) -> list[SkillView]:
         versions = self._tenant_versions(tenant_id)
@@ -614,14 +632,39 @@ def loop_c_adoption_check(loop: Any) -> Callable[[str, str, str], bool]:
 
 class SkillContextSources:
     """`ContextSources` decorator: the wrapped sources (policy, role, project, rules…) + the role's effective skills
-    from the registry. Skills already supplied by the wrapped source win (same id)."""
+    from the registry. Skills already supplied by the wrapped source win (same id).
 
-    def __init__(self, inner: Any, registry: SkillRegistry) -> None:
+    With `overlays` (msn_ai.learning.adopted.LoopCAdoptions), an ADOPTED `prompt:<role>` payload is appended to the role
+    slot as an APPROVED role document (`loopc://prompt/<role>@v<n>`): prompt changes only reach agents through Loop C
+    (shadow → sealed held-out → owner approval → adopt)."""
+
+    def __init__(self, inner: Any, registry: SkillRegistry, overlays: Any = None) -> None:
         self.inner = inner
         self.registry = registry
+        self.overlays = overlays if overlays is not None else getattr(registry, "overlays", None)
 
     def collect(self, *, actor: Any, role: AgentRole, contract: dict[str, Any]) -> Any:
         bundle = self.inner.collect(actor=actor, role=role, contract=contract)
         have = {s.skill_id for s in bundle.skills}
         extra = [e for e in self.registry.context_entries(actor.tenant_id, role) if e.skill_id not in have]
-        return bundle.model_copy(update={"skills": [*bundle.skills, *extra]})
+        update: dict[str, Any] = {"skills": [*bundle.skills, *extra]}
+        prompt = self._prompt(actor.tenant_id, role)
+        if prompt is not None:
+            update["role"] = [*bundle.role, prompt]
+        return bundle.model_copy(update=update)
+
+    def _prompt(self, tenant_id: str, role: AgentRole) -> Any:
+        if self.overlays is None:
+            return None
+        try:
+            ov = self.overlays.prompt_appendix(tenant_id, role.value)
+        except Exception as e:  # noqa: BLE001 - overlay unavailable → baseline role prompt
+            log.warning("prompt overlay unavailable for %s/%s: %s", tenant_id, role.value, e)
+            return None
+        if ov is None:
+            return None
+        from msn_ai.context.types import SourceDoc
+        from msn_ai.core.vocabulary import Trust
+
+        n, text = ov
+        return SourceDoc(ref=f"loopc://prompt/{role.value}", text=text, version=f"lc{n}", trust=Trust.APPROVED)

@@ -1,0 +1,88 @@
+# Copy to terraform.tfvars and replace every <placeholder>. Never commit real account ids / ARNs.
+region             = "<aws-region>"
+control_account_id = "<prod-control-account-id>"
+exec_account_id    = "<prod-exec-account-id>"
+control_role_arn   = "arn:aws:iam::<prod-control-account-id>:role/<terraform-deploy-role>"
+exec_role_arn      = "arn:aws:iam::<prod-exec-account-id>:role/<terraform-deploy-role>"
+
+azs = ["<aws-region>a", "<aws-region>b", "<aws-region>c"]
+
+control_network = {
+  cidr            = "10.40.0.0/16"
+  private_subnets = ["10.40.0.0/19", "10.40.32.0/19", "10.40.64.0/19"]
+  data_subnets    = ["10.40.128.0/24", "10.40.129.0/24", "10.40.130.0/24"]
+  public_subnets  = ["10.40.192.0/24", "10.40.193.0/24", "10.40.194.0/24"]
+}
+
+# Exec plane: private subnets only (no IGW/NAT). Add data_subnets to host exec_rds; add public_subnets only to
+# run the in-cluster Envoy egress proxy (Helm msn-exec egressProxy.enabled).
+exec_network = {
+  cidr            = "10.41.0.0/16"
+  private_subnets = ["10.41.0.0/19", "10.41.32.0/19", "10.41.64.0/19"]
+  data_subnets    = ["10.41.128.0/24", "10.41.129.0/24", "10.41.130.0/24"]
+}
+
+single_nat_gateway = false
+
+exec_dns_firewall_allowed_domains = [
+  "amazonaws.com", "<aws-region>.amazonaws.com", "cluster.local", "<private-endpoint-zone>",
+]
+
+kubernetes_version    = "1.31"
+eks_api_allowed_cidrs = ["<vpn-or-ci-cidr>"]
+
+admin_principal_arns_control = ["arn:aws:iam::<prod-control-account-id>:role/<sso-admin-role>"]
+admin_principal_arns_exec    = ["arn:aws:iam::<prod-exec-account-id>:role/<sso-admin-role>"]
+
+# Key  /  must match Helm global.nodeSelector (msn.ai/node-group).
+control_node_groups = {
+  control = {
+    instance_types = ["m7i.xlarge"]
+    min_size       = 3
+    max_size       = 12
+    desired_size   = 3
+  }
+}
+
+exec_node_groups = {
+  exec = {
+    instance_types = ["m7i.xlarge"]
+    min_size       = 3
+    max_size       = 12
+    desired_size   = 3
+  }
+  # Kata Containers needs /dev/kvm: bare-metal instances (kata, kata-fc; gVisor runsc also lands here). Label + taint match the msn-exec RuntimeClass scheduling.
+  kata = {
+    instance_types = ["c7i.metal-24xl", "m7i.metal-24xl"]
+    min_size       = 2
+    max_size       = 10
+    desired_size   = 2
+    disk_size_gb   = 500
+    labels         = { "msn.ai/sandbox-runtime" = "kata" }
+    taints         = [{ key = "msn.ai/sandbox", value = "true", effect = "NO_SCHEDULE" }]
+    pod_pids_limit = 4096 # kubelet podPidsLimit (fork-bomb guard for untrusted code)
+  }
+}
+
+rds = {
+  instance_class = "db.r7g.xlarge"
+  instance_count = 3
+  # dr_backup = { destination_vault_arn = "arn:aws:backup:<dr-region>:<prod-control-account-id>:backup-vault:<vault>", retention_days = 35 }
+}
+
+exec_rds = { instance_class = "db.t4g.medium", instance_count = 1 }
+
+redis = {
+  node_type          = "cache.r7g.large"
+  num_cache_clusters = 3
+}
+
+evidence = {
+  object_lock_mode = "COMPLIANCE"
+  retention_days   = 2555
+  # break_glass_role_arns = ["arn:aws:iam::<prod-control-account-id>:role/<break-glass-role>"]
+}
+
+# bedrock_model_arns = ["arn:aws:bedrock:<aws-region>::foundation-model/<model-id>"]
+
+tags = { "cost-center" = "<cost-center>" }

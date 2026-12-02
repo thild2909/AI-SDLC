@@ -12,11 +12,14 @@ import { settle } from '@/lib/errors';
 import type { ServerApi } from '@/lib/server/trpc';
 import type { TaskSummary } from '@/lib/trpc/types';
 import { ImportDiffButton } from './import-diff-button';
-import { isWorkItemResult, patchHref } from './result-shared';
+import { isWorkItemResult, patchHref, prGateLines, pullRequestOf, type GateTone } from './result-shared';
 
 const BUILDER_ROLES = new Set(['developer', 'qa', 'devops', 'docs']);
 /** task statuses after which the harness has recorded the task's workspace diff */
 const HAS_DIFF = new Set(['verifying', 'completed', 'needs_fix', 'escalated']);
+const TONE: Record<GateTone, string> = {
+  ok: 'text-emerald-700 dark:text-emerald-400', warn: 'text-amber-700 dark:text-amber-400', bad: 'text-red-700 dark:text-red-400', muted: 'muted',
+};
 const FILE_STATUS: Record<string, string> = { added: 'added', deleted: 'deleted', renamed: 'renamed', modified: 'modified', copied: 'copied' };
 
 export async function ResultSection({ client, workItemId, status, tasks, canWrite }: {
@@ -30,6 +33,11 @@ export async function ResultSection({ client, workItemId, status, tasks, canWrit
   const detail = primary ? await settle(client.reviews.get.query({ id: primary.changeSetId })) : null;
   const importable = tasks.filter((t) => BUILDER_ROLES.has(t.role ?? '') && HAS_DIFF.has(t.status) && !perTask.some((c) => c.taskId === t.taskId));
   const done = status === 'done';
+  const pr = primary ? pullRequestOf(primary.url) : null;
+  // approvals on the PR head, CI of the head and the merge (QA report, stage 5/7); best effort
+  const qa = pr ? await settle(client.workItems.qaReport.query({ id: workItemId })) : null;
+  const gate = qa?.ok ? prGateLines(qa.data.pullRequest) : [];
+  const fetchedAt = qa?.ok ? qa.data.pullRequest.fetchedAt : undefined;
 
   if (!primary && perTask.length === 0 && importable.length === 0) {
     return <p className="muted text-sm">{done
@@ -55,6 +63,23 @@ export async function ResultSection({ client, workItemId, status, tasks, canWrit
               Branch <Mono>wi/{workItemId}</Mono> of the work item&apos;s integration repository, commit <Mono>{primary.headCommit.slice(0, 12)}</Mono>
               {primary.baseCommit ? <> on top of <Mono>{primary.baseCommit.slice(0, 12)}</Mono></> : null}.
             </p>
+          ) : null}
+          {pr ? (
+            <p className="text-sm">
+              <a href={pr.url} target="_blank" rel="noopener noreferrer" className="font-medium">Pull request #{pr.number}</a>
+              <span className="muted"> · opened from branch <Mono>msn/wi-{workItemId}</Mono> against the default branch</span>
+            </p>
+          ) : null}
+          {gate.length ? (
+            <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm" aria-label="Pull request approvals, CI and merge">
+              {gate.map((l) => (
+                <div key={l.label} className="contents">
+                  <dt className="muted">{l.label}</dt>
+                  <dd className={TONE[l.tone]}>{l.text}</dd>
+                </div>
+              ))}
+              {fetchedAt ? <><dt className="sr-only">Checked</dt><dd className="muted col-start-2 text-xs">checked on GitHub <Time iso={fetchedAt} /></dd></> : null}
+            </dl>
           ) : null}
           {!detail ? null : !detail.ok ? <ErrorPanel error={detail.error} context="reviews.get" /> : (
             <ul className="panel divide-y divide-line overflow-hidden text-sm dark:divide-line-dark">

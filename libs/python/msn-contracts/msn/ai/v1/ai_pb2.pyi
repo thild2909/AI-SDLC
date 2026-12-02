@@ -86,6 +86,34 @@ class ClarifyResponse(_message.Message):
     ready_for_spec: bool
     def __init__(self, ambiguity_score: _Optional[float] = ..., threshold: _Optional[float] = ..., questions: _Optional[_Iterable[_Union[Question, _Mapping]]] = ..., ready_for_spec: _Optional[bool] = ...) -> None: ...
 
+class DiscoverRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "request", "answered", "tier")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    REQUEST_FIELD_NUMBER: _ClassVar[int]
+    ANSWERED_FIELD_NUMBER: _ClassVar[int]
+    TIER_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    request: str
+    answered: _containers.RepeatedCompositeFieldContainer[QA]
+    tier: _common_pb2.RiskTier
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., request: _Optional[str] = ..., answered: _Optional[_Iterable[_Union[QA, _Mapping]]] = ..., tier: _Optional[_Union[_common_pb2.RiskTier, str]] = ...) -> None: ...
+
+class DiscoveryBrief(_message.Message):
+    __slots__ = ("brief", "ready", "phase", "gaps", "required_topics")
+    BRIEF_FIELD_NUMBER: _ClassVar[int]
+    READY_FIELD_NUMBER: _ClassVar[int]
+    PHASE_FIELD_NUMBER: _ClassVar[int]
+    GAPS_FIELD_NUMBER: _ClassVar[int]
+    REQUIRED_TOPICS_FIELD_NUMBER: _ClassVar[int]
+    brief: _struct_pb2.Struct
+    ready: bool
+    phase: str
+    gaps: _containers.RepeatedScalarFieldContainer[str]
+    required_topics: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, brief: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., ready: _Optional[bool] = ..., phase: _Optional[str] = ..., gaps: _Optional[_Iterable[str]] = ..., required_topics: _Optional[_Iterable[str]] = ...) -> None: ...
+
 class DraftSpecRequest(_message.Message):
     __slots__ = ("scope", "work_item_id", "request", "answered", "tier")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
@@ -101,7 +129,7 @@ class DraftSpecRequest(_message.Message):
     def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., request: _Optional[str] = ..., answered: _Optional[_Iterable[_Union[QA, _Mapping]]] = ..., tier: _Optional[_Union[_common_pb2.RiskTier, str]] = ...) -> None: ...
 
 class SpecDraft(_message.Message):
-    __slots__ = ("goal", "non_goals", "behaviors_ears", "rules", "acceptance", "open_questions", "constraints")
+    __slots__ = ("goal", "non_goals", "behaviors_ears", "rules", "acceptance", "open_questions", "constraints", "requirements")
     GOAL_FIELD_NUMBER: _ClassVar[int]
     NON_GOALS_FIELD_NUMBER: _ClassVar[int]
     BEHAVIORS_EARS_FIELD_NUMBER: _ClassVar[int]
@@ -109,6 +137,7 @@ class SpecDraft(_message.Message):
     ACCEPTANCE_FIELD_NUMBER: _ClassVar[int]
     OPEN_QUESTIONS_FIELD_NUMBER: _ClassVar[int]
     CONSTRAINTS_FIELD_NUMBER: _ClassVar[int]
+    REQUIREMENTS_FIELD_NUMBER: _ClassVar[int]
     goal: str
     non_goals: _containers.RepeatedScalarFieldContainer[str]
     behaviors_ears: _containers.RepeatedScalarFieldContainer[str]
@@ -116,7 +145,24 @@ class SpecDraft(_message.Message):
     acceptance: _containers.RepeatedCompositeFieldContainer[_common_pb2.AcceptanceCriterion]
     open_questions: _containers.RepeatedCompositeFieldContainer[Question]
     constraints: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, goal: _Optional[str] = ..., non_goals: _Optional[_Iterable[str]] = ..., behaviors_ears: _Optional[_Iterable[str]] = ..., rules: _Optional[_Iterable[str]] = ..., acceptance: _Optional[_Iterable[_Union[_common_pb2.AcceptanceCriterion, _Mapping]]] = ..., open_questions: _Optional[_Iterable[_Union[Question, _Mapping]]] = ..., constraints: _Optional[_Iterable[str]] = ...) -> None: ...
+    requirements: _containers.RepeatedCompositeFieldContainer[Requirement]
+    def __init__(self, goal: _Optional[str] = ..., non_goals: _Optional[_Iterable[str]] = ..., behaviors_ears: _Optional[_Iterable[str]] = ..., rules: _Optional[_Iterable[str]] = ..., acceptance: _Optional[_Iterable[_Union[_common_pb2.AcceptanceCriterion, _Mapping]]] = ..., open_questions: _Optional[_Iterable[_Union[Question, _Mapping]]] = ..., constraints: _Optional[_Iterable[str]] = ..., requirements: _Optional[_Iterable[_Union[Requirement, _Mapping]]] = ...) -> None: ...
+
+class Requirement(_message.Message):
+    __slots__ = ("id", "kind", "text", "priority", "acceptance_refs", "source")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    TEXT_FIELD_NUMBER: _ClassVar[int]
+    PRIORITY_FIELD_NUMBER: _ClassVar[int]
+    ACCEPTANCE_REFS_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    kind: str
+    text: str
+    priority: str
+    acceptance_refs: _containers.RepeatedScalarFieldContainer[str]
+    source: str
+    def __init__(self, id: _Optional[str] = ..., kind: _Optional[str] = ..., text: _Optional[str] = ..., priority: _Optional[str] = ..., acceptance_refs: _Optional[_Iterable[str]] = ..., source: _Optional[str] = ...) -> None: ...
 
 class PlanWorkRequest(_message.Message):
     __slots__ = ("scope", "work_item_id", "spec_id", "spec_version", "spec", "tier")
@@ -169,12 +215,14 @@ class WorkPlan(_message.Message):
     def __init__(self, tasks: _Optional[_Iterable[_Union[PlannedTask, _Mapping]]] = ..., consensus_required: _Optional[bool] = ..., consensus_notes: _Optional[_Iterable[str]] = ..., plan_hash: _Optional[str] = ...) -> None: ...
 
 class ReplaySpecRequest(_message.Message):
-    __slots__ = ("scope", "spec")
+    __slots__ = ("scope", "spec", "work_item_id")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
     SPEC_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
     scope: _common_pb2.TenantScope
     spec: SpecDraft
-    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., spec: _Optional[_Union[SpecDraft, _Mapping]] = ...) -> None: ...
+    work_item_id: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., spec: _Optional[_Union[SpecDraft, _Mapping]] = ..., work_item_id: _Optional[str] = ...) -> None: ...
 
 class ReplayResult(_message.Message):
     __slots__ = ("score", "gaps")
@@ -183,6 +231,195 @@ class ReplayResult(_message.Message):
     score: float
     gaps: _containers.RepeatedScalarFieldContainer[str]
     def __init__(self, score: _Optional[float] = ..., gaps: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class IncidentSignal(_message.Message):
+    __slots__ = ("name", "kind", "source", "message", "observed_at", "value", "severity", "labels")
+    class LabelsEntry(_message.Message):
+        __slots__ = ("key", "value")
+        KEY_FIELD_NUMBER: _ClassVar[int]
+        VALUE_FIELD_NUMBER: _ClassVar[int]
+        key: str
+        value: str
+        def __init__(self, key: _Optional[str] = ..., value: _Optional[str] = ...) -> None: ...
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    MESSAGE_FIELD_NUMBER: _ClassVar[int]
+    OBSERVED_AT_FIELD_NUMBER: _ClassVar[int]
+    VALUE_FIELD_NUMBER: _ClassVar[int]
+    SEVERITY_FIELD_NUMBER: _ClassVar[int]
+    LABELS_FIELD_NUMBER: _ClassVar[int]
+    name: str
+    kind: str
+    source: str
+    message: str
+    observed_at: str
+    value: float
+    severity: str
+    labels: _containers.ScalarMap[str, str]
+    def __init__(self, name: _Optional[str] = ..., kind: _Optional[str] = ..., source: _Optional[str] = ..., message: _Optional[str] = ..., observed_at: _Optional[str] = ..., value: _Optional[float] = ..., severity: _Optional[str] = ..., labels: _Optional[_Mapping[str, str]] = ...) -> None: ...
+
+class IncidentChange(_message.Message):
+    __slots__ = ("ref", "work_item_id", "title", "risk_tier", "head_commit", "files", "diff_summary")
+    REF_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    RISK_TIER_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    FILES_FIELD_NUMBER: _ClassVar[int]
+    DIFF_SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    ref: str
+    work_item_id: str
+    title: str
+    risk_tier: str
+    head_commit: str
+    files: _containers.RepeatedScalarFieldContainer[str]
+    diff_summary: str
+    def __init__(self, ref: _Optional[str] = ..., work_item_id: _Optional[str] = ..., title: _Optional[str] = ..., risk_tier: _Optional[str] = ..., head_commit: _Optional[str] = ..., files: _Optional[_Iterable[str]] = ..., diff_summary: _Optional[str] = ...) -> None: ...
+
+class RcaEvidenceRef(_message.Message):
+    __slots__ = ("kind", "ref", "summary")
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    REF_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    kind: str
+    ref: str
+    summary: str
+    def __init__(self, kind: _Optional[str] = ..., ref: _Optional[str] = ..., summary: _Optional[str] = ...) -> None: ...
+
+class DeterministicRca(_message.Message):
+    __slots__ = ("suspected_cause", "confidence", "recommended_action", "suspected_release_id", "suspected_deployment_id", "suspected_work_item_ids", "evidence")
+    SUSPECTED_CAUSE_FIELD_NUMBER: _ClassVar[int]
+    CONFIDENCE_FIELD_NUMBER: _ClassVar[int]
+    RECOMMENDED_ACTION_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_RELEASE_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_DEPLOYMENT_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_WORK_ITEM_IDS_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_FIELD_NUMBER: _ClassVar[int]
+    suspected_cause: str
+    confidence: float
+    recommended_action: str
+    suspected_release_id: str
+    suspected_deployment_id: str
+    suspected_work_item_ids: _containers.RepeatedScalarFieldContainer[str]
+    evidence: _containers.RepeatedCompositeFieldContainer[RcaEvidenceRef]
+    def __init__(self, suspected_cause: _Optional[str] = ..., confidence: _Optional[float] = ..., recommended_action: _Optional[str] = ..., suspected_release_id: _Optional[str] = ..., suspected_deployment_id: _Optional[str] = ..., suspected_work_item_ids: _Optional[_Iterable[str]] = ..., evidence: _Optional[_Iterable[_Union[RcaEvidenceRef, _Mapping]]] = ...) -> None: ...
+
+class AnalyzeIncidentRequest(_message.Message):
+    __slots__ = ("scope", "incident_id", "title", "severity", "classification", "signals", "changes", "deterministic", "environment", "suspected_release", "first_seen_at")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    INCIDENT_ID_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    SEVERITY_FIELD_NUMBER: _ClassVar[int]
+    CLASSIFICATION_FIELD_NUMBER: _ClassVar[int]
+    SIGNALS_FIELD_NUMBER: _ClassVar[int]
+    CHANGES_FIELD_NUMBER: _ClassVar[int]
+    DETERMINISTIC_FIELD_NUMBER: _ClassVar[int]
+    ENVIRONMENT_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_RELEASE_FIELD_NUMBER: _ClassVar[int]
+    FIRST_SEEN_AT_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    incident_id: str
+    title: str
+    severity: str
+    classification: str
+    signals: _containers.RepeatedCompositeFieldContainer[IncidentSignal]
+    changes: _containers.RepeatedCompositeFieldContainer[IncidentChange]
+    deterministic: DeterministicRca
+    environment: str
+    suspected_release: str
+    first_seen_at: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., incident_id: _Optional[str] = ..., title: _Optional[str] = ..., severity: _Optional[str] = ..., classification: _Optional[str] = ..., signals: _Optional[_Iterable[_Union[IncidentSignal, _Mapping]]] = ..., changes: _Optional[_Iterable[_Union[IncidentChange, _Mapping]]] = ..., deterministic: _Optional[_Union[DeterministicRca, _Mapping]] = ..., environment: _Optional[str] = ..., suspected_release: _Optional[str] = ..., first_seen_at: _Optional[str] = ...) -> None: ...
+
+class IncidentHypothesis(_message.Message):
+    __slots__ = ("id", "statement", "confidence", "evidence_refs", "suspected_work_item_id", "suspected_change_ref", "category")
+    ID_FIELD_NUMBER: _ClassVar[int]
+    STATEMENT_FIELD_NUMBER: _ClassVar[int]
+    CONFIDENCE_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_REFS_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    SUSPECTED_CHANGE_REF_FIELD_NUMBER: _ClassVar[int]
+    CATEGORY_FIELD_NUMBER: _ClassVar[int]
+    id: str
+    statement: str
+    confidence: float
+    evidence_refs: _containers.RepeatedScalarFieldContainer[str]
+    suspected_work_item_id: str
+    suspected_change_ref: str
+    category: str
+    def __init__(self, id: _Optional[str] = ..., statement: _Optional[str] = ..., confidence: _Optional[float] = ..., evidence_refs: _Optional[_Iterable[str]] = ..., suspected_work_item_id: _Optional[str] = ..., suspected_change_ref: _Optional[str] = ..., category: _Optional[str] = ...) -> None: ...
+
+class IncidentAnalysis(_message.Message):
+    __slots__ = ("hypotheses", "recommended_action", "decided_by", "agent_run_id", "summary", "notes")
+    HYPOTHESES_FIELD_NUMBER: _ClassVar[int]
+    RECOMMENDED_ACTION_FIELD_NUMBER: _ClassVar[int]
+    DECIDED_BY_FIELD_NUMBER: _ClassVar[int]
+    AGENT_RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    NOTES_FIELD_NUMBER: _ClassVar[int]
+    hypotheses: _containers.RepeatedCompositeFieldContainer[IncidentHypothesis]
+    recommended_action: str
+    decided_by: _common_pb2.DecidedBy
+    agent_run_id: str
+    summary: str
+    notes: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, hypotheses: _Optional[_Iterable[_Union[IncidentHypothesis, _Mapping]]] = ..., recommended_action: _Optional[str] = ..., decided_by: _Optional[_Union[_common_pb2.DecidedBy, str]] = ..., agent_run_id: _Optional[str] = ..., summary: _Optional[str] = ..., notes: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class DecomposeBacklogRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "kind", "title", "description", "attachment_texts", "child_kind", "max_items", "existing_children")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    ATTACHMENT_TEXTS_FIELD_NUMBER: _ClassVar[int]
+    CHILD_KIND_FIELD_NUMBER: _ClassVar[int]
+    MAX_ITEMS_FIELD_NUMBER: _ClassVar[int]
+    EXISTING_CHILDREN_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    kind: str
+    title: str
+    description: str
+    attachment_texts: _containers.RepeatedScalarFieldContainer[str]
+    child_kind: str
+    max_items: int
+    existing_children: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., kind: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ..., attachment_texts: _Optional[_Iterable[str]] = ..., child_kind: _Optional[str] = ..., max_items: _Optional[int] = ..., existing_children: _Optional[_Iterable[str]] = ...) -> None: ...
+
+class BacklogProposal(_message.Message):
+    __slots__ = ("ref", "kind", "title", "description", "priority", "value_score", "acceptance_criteria", "depends_on", "rationale")
+    REF_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    PRIORITY_FIELD_NUMBER: _ClassVar[int]
+    VALUE_SCORE_FIELD_NUMBER: _ClassVar[int]
+    ACCEPTANCE_CRITERIA_FIELD_NUMBER: _ClassVar[int]
+    DEPENDS_ON_FIELD_NUMBER: _ClassVar[int]
+    RATIONALE_FIELD_NUMBER: _ClassVar[int]
+    ref: str
+    kind: str
+    title: str
+    description: str
+    priority: str
+    value_score: float
+    acceptance_criteria: _containers.RepeatedScalarFieldContainer[str]
+    depends_on: _containers.RepeatedScalarFieldContainer[str]
+    rationale: str
+    def __init__(self, ref: _Optional[str] = ..., kind: _Optional[str] = ..., title: _Optional[str] = ..., description: _Optional[str] = ..., priority: _Optional[str] = ..., value_score: _Optional[float] = ..., acceptance_criteria: _Optional[_Iterable[str]] = ..., depends_on: _Optional[_Iterable[str]] = ..., rationale: _Optional[str] = ...) -> None: ...
+
+class BacklogDecomposition(_message.Message):
+    __slots__ = ("items", "decided_by", "agent_run_id", "notes")
+    ITEMS_FIELD_NUMBER: _ClassVar[int]
+    DECIDED_BY_FIELD_NUMBER: _ClassVar[int]
+    AGENT_RUN_ID_FIELD_NUMBER: _ClassVar[int]
+    NOTES_FIELD_NUMBER: _ClassVar[int]
+    items: _containers.RepeatedCompositeFieldContainer[BacklogProposal]
+    decided_by: _common_pb2.DecidedBy
+    agent_run_id: str
+    notes: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, items: _Optional[_Iterable[_Union[BacklogProposal, _Mapping]]] = ..., decided_by: _Optional[_Union[_common_pb2.DecidedBy, str]] = ..., agent_run_id: _Optional[str] = ..., notes: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class RunGraphRequest(_message.Message):
     __slots__ = ("scope", "work_item_id", "plan", "spec_id", "spec_version", "acceptance", "repo_ref", "base_commit")
@@ -253,6 +490,74 @@ class GraphRun(_message.Message):
     nodes: _containers.RepeatedCompositeFieldContainer[GraphNodeResult]
     interrupt_reason: str
     def __init__(self, thread_id: _Optional[str] = ..., status: _Optional[str] = ..., nodes: _Optional[_Iterable[_Union[GraphNodeResult, _Mapping]]] = ..., interrupt_reason: _Optional[str] = ...) -> None: ...
+
+class WorkingCheckpointRequest(_message.Message):
+    __slots__ = ("scope", "task_id", "state", "label")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    STATE_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    task_id: str
+    state: _struct_pb2.Struct
+    label: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., task_id: _Optional[str] = ..., state: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., label: _Optional[str] = ...) -> None: ...
+
+class WorkingRestoreRequest(_message.Message):
+    __slots__ = ("scope", "task_id", "seq")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    SEQ_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    task_id: str
+    seq: int
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., task_id: _Optional[str] = ..., seq: _Optional[int] = ...) -> None: ...
+
+class WorkingCheckpoint(_message.Message):
+    __slots__ = ("found", "task_id", "memory_id", "version", "seq", "label", "state", "at", "source")
+    FOUND_FIELD_NUMBER: _ClassVar[int]
+    TASK_ID_FIELD_NUMBER: _ClassVar[int]
+    MEMORY_ID_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    SEQ_FIELD_NUMBER: _ClassVar[int]
+    LABEL_FIELD_NUMBER: _ClassVar[int]
+    STATE_FIELD_NUMBER: _ClassVar[int]
+    AT_FIELD_NUMBER: _ClassVar[int]
+    SOURCE_FIELD_NUMBER: _ClassVar[int]
+    found: bool
+    task_id: str
+    memory_id: str
+    version: int
+    seq: int
+    label: str
+    state: _struct_pb2.Struct
+    at: str
+    source: str
+    def __init__(self, found: _Optional[bool] = ..., task_id: _Optional[str] = ..., memory_id: _Optional[str] = ..., version: _Optional[int] = ..., seq: _Optional[int] = ..., label: _Optional[str] = ..., state: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., at: _Optional[str] = ..., source: _Optional[str] = ...) -> None: ...
+
+class SourceChangedRequest(_message.Message):
+    __slots__ = ("scope", "kind", "ref", "reason")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    REF_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    kind: str
+    ref: str
+    reason: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., kind: _Optional[str] = ..., ref: _Optional[str] = ..., reason: _Optional[str] = ...) -> None: ...
+
+class SourceChangedResponse(_message.Message):
+    __slots__ = ("checked", "consistent", "invalidated", "unavailable")
+    CHECKED_FIELD_NUMBER: _ClassVar[int]
+    CONSISTENT_FIELD_NUMBER: _ClassVar[int]
+    INVALIDATED_FIELD_NUMBER: _ClassVar[int]
+    UNAVAILABLE_FIELD_NUMBER: _ClassVar[int]
+    checked: int
+    consistent: _containers.RepeatedScalarFieldContainer[str]
+    invalidated: _containers.RepeatedScalarFieldContainer[str]
+    unavailable: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, checked: _Optional[int] = ..., consistent: _Optional[_Iterable[str]] = ..., invalidated: _Optional[_Iterable[str]] = ..., unavailable: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class MemoryUnit(_message.Message):
     __slots__ = ("memory_id", "version", "tenant_id", "project_id", "form", "domain", "scope", "subject", "text", "content", "lifecycle_status", "trust", "confidence", "evidence_ids", "valid_from", "valid_until")
@@ -437,18 +742,40 @@ class ConsolidateResponse(_message.Message):
     def __init__(self, job_id: _Optional[str] = ..., patterns: _Optional[int] = ..., skill_proposals: _Optional[int] = ...) -> None: ...
 
 class AssembleRequest(_message.Message):
-    __slots__ = ("contract", "profile", "token_budget", "instruction_delivery", "touched_paths")
+    __slots__ = ("contract", "profile", "token_budget", "instruction_delivery", "touched_paths", "tool_results", "current_turn")
     CONTRACT_FIELD_NUMBER: _ClassVar[int]
     PROFILE_FIELD_NUMBER: _ClassVar[int]
     TOKEN_BUDGET_FIELD_NUMBER: _ClassVar[int]
     INSTRUCTION_DELIVERY_FIELD_NUMBER: _ClassVar[int]
     TOUCHED_PATHS_FIELD_NUMBER: _ClassVar[int]
+    TOOL_RESULTS_FIELD_NUMBER: _ClassVar[int]
+    CURRENT_TURN_FIELD_NUMBER: _ClassVar[int]
     contract: _common_pb2.TaskContract
     profile: str
     token_budget: int
     instruction_delivery: str
     touched_paths: _containers.RepeatedScalarFieldContainer[str]
-    def __init__(self, contract: _Optional[_Union[_common_pb2.TaskContract, _Mapping]] = ..., profile: _Optional[str] = ..., token_budget: _Optional[int] = ..., instruction_delivery: _Optional[str] = ..., touched_paths: _Optional[_Iterable[str]] = ...) -> None: ...
+    tool_results: _containers.RepeatedCompositeFieldContainer[ContextToolResult]
+    current_turn: int
+    def __init__(self, contract: _Optional[_Union[_common_pb2.TaskContract, _Mapping]] = ..., profile: _Optional[str] = ..., token_budget: _Optional[int] = ..., instruction_delivery: _Optional[str] = ..., touched_paths: _Optional[_Iterable[str]] = ..., tool_results: _Optional[_Iterable[_Union[ContextToolResult, _Mapping]]] = ..., current_turn: _Optional[int] = ...) -> None: ...
+
+class ContextToolResult(_message.Message):
+    __slots__ = ("call_id", "capability", "output", "turn", "failed", "evidence_ref", "summary")
+    CALL_ID_FIELD_NUMBER: _ClassVar[int]
+    CAPABILITY_FIELD_NUMBER: _ClassVar[int]
+    OUTPUT_FIELD_NUMBER: _ClassVar[int]
+    TURN_FIELD_NUMBER: _ClassVar[int]
+    FAILED_FIELD_NUMBER: _ClassVar[int]
+    EVIDENCE_REF_FIELD_NUMBER: _ClassVar[int]
+    SUMMARY_FIELD_NUMBER: _ClassVar[int]
+    call_id: str
+    capability: str
+    output: str
+    turn: int
+    failed: bool
+    evidence_ref: str
+    summary: str
+    def __init__(self, call_id: _Optional[str] = ..., capability: _Optional[str] = ..., output: _Optional[str] = ..., turn: _Optional[int] = ..., failed: _Optional[bool] = ..., evidence_ref: _Optional[str] = ..., summary: _Optional[str] = ...) -> None: ...
 
 class ContextSlot(_message.Message):
     __slots__ = ("name", "framing", "content", "tokens", "source_refs")
@@ -627,18 +954,20 @@ class Attribution(_message.Message):
     def __init__(self, attribution_id: _Optional[str] = ..., failure_class: _Optional[str] = ..., confidence: _Optional[float] = ..., decided_by: _Optional[_Union[_common_pb2.DecidedBy, str]] = ..., root_cause: _Optional[str] = ..., root_cause_key: _Optional[str] = ..., signals: _Optional[_Iterable[str]] = ..., similar_memory_ids: _Optional[_Iterable[str]] = ..., recovery_kind: _Optional[str] = ..., recovery_instructions: _Optional[str] = ..., refs: _Optional[_Iterable[str]] = ..., escalate: _Optional[bool] = ...) -> None: ...
 
 class BenchmarkRequest(_message.Message):
-    __slots__ = ("config", "task_ids", "trials", "revision", "se_memory")
+    __slots__ = ("config", "task_ids", "trials", "revision", "se_memory", "memory_ablation")
     CONFIG_FIELD_NUMBER: _ClassVar[int]
     TASK_IDS_FIELD_NUMBER: _ClassVar[int]
     TRIALS_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
     SE_MEMORY_FIELD_NUMBER: _ClassVar[int]
+    MEMORY_ABLATION_FIELD_NUMBER: _ClassVar[int]
     config: str
     task_ids: _containers.RepeatedScalarFieldContainer[str]
     trials: int
     revision: str
     se_memory: bool
-    def __init__(self, config: _Optional[str] = ..., task_ids: _Optional[_Iterable[str]] = ..., trials: _Optional[int] = ..., revision: _Optional[str] = ..., se_memory: _Optional[bool] = ...) -> None: ...
+    memory_ablation: bool
+    def __init__(self, config: _Optional[str] = ..., task_ids: _Optional[_Iterable[str]] = ..., trials: _Optional[int] = ..., revision: _Optional[str] = ..., se_memory: _Optional[bool] = ..., memory_ablation: _Optional[bool] = ...) -> None: ...
 
 class BenchmarkReport(_message.Message):
     __slots__ = ("report_id", "kpis", "report_ref")
@@ -649,3 +978,107 @@ class BenchmarkReport(_message.Message):
     kpis: _struct_pb2.Struct
     report_ref: str
     def __init__(self, report_id: _Optional[str] = ..., kpis: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., report_ref: _Optional[str] = ...) -> None: ...
+
+class ListBenchmarkReportsRequest(_message.Message):
+    __slots__ = ("config", "limit", "include_simulated")
+    CONFIG_FIELD_NUMBER: _ClassVar[int]
+    LIMIT_FIELD_NUMBER: _ClassVar[int]
+    INCLUDE_SIMULATED_FIELD_NUMBER: _ClassVar[int]
+    config: str
+    limit: int
+    include_simulated: bool
+    def __init__(self, config: _Optional[str] = ..., limit: _Optional[int] = ..., include_simulated: _Optional[bool] = ...) -> None: ...
+
+class BenchmarkReportSummary(_message.Message):
+    __slots__ = ("report_id", "config", "revision", "heldout", "simulated", "has_gate", "gate_exit_code", "created_at", "kpis", "learning")
+    REPORT_ID_FIELD_NUMBER: _ClassVar[int]
+    CONFIG_FIELD_NUMBER: _ClassVar[int]
+    REVISION_FIELD_NUMBER: _ClassVar[int]
+    HELDOUT_FIELD_NUMBER: _ClassVar[int]
+    SIMULATED_FIELD_NUMBER: _ClassVar[int]
+    HAS_GATE_FIELD_NUMBER: _ClassVar[int]
+    GATE_EXIT_CODE_FIELD_NUMBER: _ClassVar[int]
+    CREATED_AT_FIELD_NUMBER: _ClassVar[int]
+    KPIS_FIELD_NUMBER: _ClassVar[int]
+    LEARNING_FIELD_NUMBER: _ClassVar[int]
+    report_id: str
+    config: str
+    revision: str
+    heldout: bool
+    simulated: bool
+    has_gate: bool
+    gate_exit_code: int
+    created_at: str
+    kpis: _struct_pb2.Struct
+    learning: _struct_pb2.Struct
+    def __init__(self, report_id: _Optional[str] = ..., config: _Optional[str] = ..., revision: _Optional[str] = ..., heldout: _Optional[bool] = ..., simulated: _Optional[bool] = ..., has_gate: _Optional[bool] = ..., gate_exit_code: _Optional[int] = ..., created_at: _Optional[str] = ..., kpis: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., learning: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ...) -> None: ...
+
+class ListBenchmarkReportsResponse(_message.Message):
+    __slots__ = ("reports",)
+    REPORTS_FIELD_NUMBER: _ClassVar[int]
+    reports: _containers.RepeatedCompositeFieldContainer[BenchmarkReportSummary]
+    def __init__(self, reports: _Optional[_Iterable[_Union[BenchmarkReportSummary, _Mapping]]] = ...) -> None: ...
+
+class GetBenchmarkReportRequest(_message.Message):
+    __slots__ = ("report_id",)
+    REPORT_ID_FIELD_NUMBER: _ClassVar[int]
+    report_id: str
+    def __init__(self, report_id: _Optional[str] = ...) -> None: ...
+
+class BenchmarkReportDocument(_message.Message):
+    __slots__ = ("report_id", "report", "has_gate", "gate_exit_code")
+    REPORT_ID_FIELD_NUMBER: _ClassVar[int]
+    REPORT_FIELD_NUMBER: _ClassVar[int]
+    HAS_GATE_FIELD_NUMBER: _ClassVar[int]
+    GATE_EXIT_CODE_FIELD_NUMBER: _ClassVar[int]
+    report_id: str
+    report: _struct_pb2.Struct
+    has_gate: bool
+    gate_exit_code: int
+    def __init__(self, report_id: _Optional[str] = ..., report: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., has_gate: _Optional[bool] = ..., gate_exit_code: _Optional[int] = ...) -> None: ...
+
+class CompareModelsRequest(_message.Message):
+    __slots__ = ("configs", "run", "task_ids", "trials")
+    CONFIGS_FIELD_NUMBER: _ClassVar[int]
+    RUN_FIELD_NUMBER: _ClassVar[int]
+    TASK_IDS_FIELD_NUMBER: _ClassVar[int]
+    TRIALS_FIELD_NUMBER: _ClassVar[int]
+    configs: _containers.RepeatedScalarFieldContainer[str]
+    run: bool
+    task_ids: _containers.RepeatedScalarFieldContainer[str]
+    trials: int
+    def __init__(self, configs: _Optional[_Iterable[str]] = ..., run: _Optional[bool] = ..., task_ids: _Optional[_Iterable[str]] = ..., trials: _Optional[int] = ...) -> None: ...
+
+class ModelComparisonDocument(_message.Message):
+    __slots__ = ("comparison", "router_weights")
+    COMPARISON_FIELD_NUMBER: _ClassVar[int]
+    ROUTER_WEIGHTS_FIELD_NUMBER: _ClassVar[int]
+    comparison: _struct_pb2.Struct
+    router_weights: _struct_pb2.Struct
+    def __init__(self, comparison: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., router_weights: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ...) -> None: ...
+
+class ActiveAdoptionRequest(_message.Message):
+    __slots__ = ("scope", "target")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    TARGET_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    target: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., target: _Optional[str] = ...) -> None: ...
+
+class ActiveAdoption(_message.Message):
+    __slots__ = ("found", "target", "version", "candidate_id", "kind", "payload", "adopted_at")
+    FOUND_FIELD_NUMBER: _ClassVar[int]
+    TARGET_FIELD_NUMBER: _ClassVar[int]
+    VERSION_FIELD_NUMBER: _ClassVar[int]
+    CANDIDATE_ID_FIELD_NUMBER: _ClassVar[int]
+    KIND_FIELD_NUMBER: _ClassVar[int]
+    PAYLOAD_FIELD_NUMBER: _ClassVar[int]
+    ADOPTED_AT_FIELD_NUMBER: _ClassVar[int]
+    found: bool
+    target: str
+    version: int
+    candidate_id: str
+    kind: str
+    payload: _struct_pb2.Struct
+    adopted_at: str
+    def __init__(self, found: _Optional[bool] = ..., target: _Optional[str] = ..., version: _Optional[int] = ..., candidate_id: _Optional[str] = ..., kind: _Optional[str] = ..., payload: _Optional[_Union[_struct_pb2.Struct, _Mapping]] = ..., adopted_at: _Optional[str] = ...) -> None: ...

@@ -32,6 +32,8 @@ export function githubError(status: number, body: string, where: string): Gatewa
   if (status === 403 && /not accessible by integration|must have (admin|push) access|permission/i.test(msg)) return new GatewayError('PERMISSION_DENIED', `${where}: ${msg}`);
   if (status === 422 && /already exists/i.test(msg)) return new GatewayError('CONFLICT', `${where}: ${msg}`);
   if (status === 422 && /not a fast forward|update is not a fast-forward/i.test(msg)) return new GatewayError('CONFLICT', `${where}: ${msg}`);
+  // pulls.merge: 405 "Pull Request is not mergeable" (conflict / branch protection), 409 "Head branch was modified"
+  if (status === 405 || status === 409) return new GatewayError('CONFLICT', `${where}: ${msg}`);
   return new GatewayError(statusToCode(status, { apiSemantics: true }), `${where} → HTTP ${status}: ${msg}`);
 }
 

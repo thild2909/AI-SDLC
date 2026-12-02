@@ -126,6 +126,10 @@ func (p Plan) ancestors(id string) map[string]bool {
 // Ordered reports whether a and b are ordered by the DAG (one transitively depends on the other).
 func (p Plan) Ordered(a, b string) bool { return p.ancestors(a)[b] || p.ancestors(b)[a] }
 
+// implRoles implement acceptance criteria in code: the generalist developer and the frontend / backend / AI-engineer /
+// integration specialists.
+var implRoles = map[string]bool{"developer": true, "frontend": true, "backend": true, "ai_engineer": true, "integration": true}
+
 // ValidatePlan is the deterministic critic (ported from plans.ts critique + descriptor checks). Findings block the
 // plan; for T3+ it also enforces contract-first and the planning-consensus flag.
 func ValidatePlan(p Plan, tier Tier, acIDs []string) []string {
@@ -169,7 +173,7 @@ func ValidatePlan(p Plan, tier Tier, acIDs []string) []string {
 		}
 	}
 	for _, t := range p.Tasks {
-		if t.Role == "developer" && len(t.OwnershipPaths) == 0 {
+		if implRoles[t.Role] && len(t.OwnershipPaths) == 0 {
 			out = append(out, fmt.Sprintf("%s has no ownership paths", t.ID))
 		}
 	}
@@ -185,7 +189,7 @@ func ValidatePlan(p Plan, tier Tier, acIDs []string) []string {
 	if prof.ContractFirst {
 		hasContract := false
 		for _, t := range p.Tasks {
-			if t.OutputContract != "" {
+			if t.OutputContract != "" && t.Role != "test_planner" { // the test plan is not an interface contract
 				hasContract = true
 			}
 		}

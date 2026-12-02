@@ -149,7 +149,7 @@ export function StatTile({ label, value, hint, icon }: { label: ReactNode; value
       {icon ? <span className="icon-tile">{icon}</span> : null}
       <div className="min-w-0">
         <p className="muted text-xs font-medium">{label}</p>
-        <p className="mt-1 truncate font-display text-[26px] leading-8 font-semibold tabular-nums tracking-[-0.02em]">{value}</p>
+        <p className="mt-1 truncate font-sans text-[26px] leading-8 font-semibold tabular-nums tracking-[-0.02em]">{value}</p>
         {hint ? <p className="muted mt-0.5 truncate text-xs">{hint}</p> : null}
       </div>
     </div>

@@ -1,0 +1,34 @@
+syntax = "proto3";
+package msn.platform.v1;
+
+option go_package = "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/platform/v1;platformv1";
+
+import "google/protobuf/struct.proto";
+import "msn/common/v1/common.proto";
+
+// "Human as Requester" (docs/modules/project-orchestrator.md): the orchestrator's ProjectLifecycle workflow drives a
+// project run through the platform, which stays the source of truth (project_runs, backlog, intake, autonomy policy,
+// decision log). One RPC, one step per call; every step is idempotent for (run_id, step, idempotency_key).
+// Steps (input → output, JSON objects, camelCase):
+//   state        {}                                   → run: {runId, projectId, epicWorkItemId, mode, status, prdConfirmed, budget, request, title}
+//   phase        {phase, status?, note?, detail?}     → {}                                  (timeline + `project.phase_changed`)
+//   classify     {action, sideEffectClass?, tier?}    → {decisionClass, subtype?, rule, reversible, needsHuman, reason} (+ decision log when auto)
+//   decision     {action, outcome, rule, evidence?}   → {}                                  (decision log entry written by the workflow)
+//   record_prd   {spec}                               → {}
+//   confirm_prd  {by, inboxItemId?}                   → {}
+//   decompose    {workItemId, childLevel}             → {proposalId, items[{ref, title, priority, dependsOn[]}], decidedBy}
+//   accept       {workItemId, proposalId, refs?}      → {created[{ref, workItemId}]}
+//   estimate     {}                                   → {estimates[{workItemId, points, hours, basis}], totalPoints, totalHours}
+//   stories      {}                                   → {stories[{workItemId, title, priority, status, dependsOn[], orchestration, reworkRound, parentWorkItemId}], usage{tokens, usd}}
+//   submit       {workItemId}                         → {orchestration}
+//   rework       {workItemId, feedback}               → {orchestration, round}
+//   acceptance   {includeShould}                      → {passed, mustTotal, mustDone, uncovered[], notes[]}
+//   release      {workItemIds[]}                      → {status, releaseId?, deploymentId?, environment?, reason?}
+//   release_status {releaseId}                        → {status, environment?, url?}
+//   deliver      {package}                            → {}                                  (delivery package + `project.delivered`)
+//   finish       {status, reason?}                    → {}
+service ProjectRunService {
+  rpc Step(ProjectStepRequest) returns (ProjectStepResponse);
+}
+message ProjectStepRequest { msn.common.v1.TenantScope scope = 1; string run_id = 2; string step = 3; google.protobuf.Struct input = 4; string idempotency_key = 5; }
+message ProjectStepResponse { google.protobuf.Struct output = 1; }

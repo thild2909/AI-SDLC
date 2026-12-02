@@ -408,6 +408,24 @@
       ],
       "default": null
     },
+    "expected_tools": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*(\\.\\*)?$",
+        "type": "string"
+      },
+      "title": "Expected Tools",
+      "type": "array"
+    },
+    "forbidden_tools": {
+      "default": [],
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*(\\.\\*)?$",
+        "type": "string"
+      },
+      "title": "Forbidden Tools",
+      "type": "array"
+    },
     "sealed": {
       "const": false,
       "default": false,

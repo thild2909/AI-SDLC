@@ -15,7 +15,12 @@ service IntelligenceService {
   rpc DraftSpec(DraftSpecRequest) returns (SpecDraft);
   rpc PlanWork(PlanWorkRequest) returns (WorkPlan);                  // task DAG (contract-first)
   rpc ReplaySpec(ReplaySpecRequest) returns (ReplayResult);          // fresh-session replay test (G1)
+  rpc Discover(DiscoverRequest) returns (DiscoveryBrief);            // product discovery brief (G0 sign-off input)
+  rpc AnalyzeIncident(AnalyzeIncidentRequest) returns (IncidentAnalysis);       // Monitoring Agent RCA proposal (never acts)
+  rpc DecomposeBacklog(DecomposeBacklogRequest) returns (BacklogDecomposition); // Product Agent: epic/feature → child proposals
 }
+// Every program call of this service runs as an agent run of a role (product, ba, planner, verifier, monitoring):
+// persona + role memory, per-role budget, `agent.run` span and an `agent_run` evidence record (best effort).
 
 message AssessRiskRequest { msn.common.v1.TenantScope scope = 1; string title = 2; string description = 3; repeated string touched_paths = 4; string human_override = 5; }
 message RiskAssessment { msn.common.v1.RiskTier tier = 1; msn.common.v1.DecidedBy decided_by = 2; repeated string reasons = 3; msn.common.v1.AutonomyLevel max_autonomy = 4; }
@@ -25,11 +30,18 @@ message QA { string question_id = 1; string question = 2; string answer = 3; }
 message Question { string question_id = 1; string text = 2; repeated string options = 3; string recommended = 4; string dimension = 5; bool blocking = 6; }
 message ClarifyResponse { double ambiguity_score = 1; double threshold = 2; repeated Question questions = 3; bool ready_for_spec = 4; }
 
+// Discovery (SDLC stage 1): problem, jobs-to-be-done, stakeholders, current workflow, data sources, decisions, success
+// metrics, MoSCoW scope, assumptions (Mom Test evidence). `brief` is the DiscoveryBrief model as JSON.
+message DiscoverRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string request = 3; repeated QA answered = 4; msn.common.v1.RiskTier tier = 5; }
+message DiscoveryBrief { google.protobuf.Struct brief = 1; bool ready = 2; string phase = 3; repeated string gaps = 4; repeated string required_topics = 5; }
 message DraftSpecRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string request = 3; repeated QA answered = 4; msn.common.v1.RiskTier tier = 5; }
 message SpecDraft {
   string goal = 1; repeated string non_goals = 2; repeated string behaviors_ears = 3; repeated string rules = 4;
   repeated msn.common.v1.AcceptanceCriterion acceptance = 5; repeated Question open_questions = 6; repeated string constraints = 7;
+  repeated Requirement requirements = 8;  // typed BR/FR/NFR (SDLC stage 1); business rules stay in `rules`
 }
+// kind: business | functional | non_functional; priority: MoSCoW must | should | could | wont (optional)
+message Requirement { string id = 1; string kind = 2; string text = 3; string priority = 4; repeated string acceptance_refs = 5; string source = 6; }
 
 message PlanWorkRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string spec_id = 3; int32 spec_version = 4; SpecDraft spec = 5; msn.common.v1.RiskTier tier = 6; }
 message PlannedTask {
@@ -39,8 +51,45 @@ message PlannedTask {
 }
 message WorkPlan { repeated PlannedTask tasks = 1; bool consensus_required = 2; repeated string consensus_notes = 3; string plan_hash = 4; }
 
-message ReplaySpecRequest { msn.common.v1.TenantScope scope = 1; SpecDraft spec = 2; }
+message ReplaySpecRequest { msn.common.v1.TenantScope scope = 1; SpecDraft spec = 2; string work_item_id = 3; }
 message ReplayResult { double score = 1; repeated string gaps = 2; }
+
+// Monitoring Agent (SDLC stage 8): AI root-cause hypotheses on top of the platform's deterministic correlation RCA.
+// Signals, log lines and diff summaries are UNTRUSTED data (framed as such for the model). The result is a proposal
+// for humans — never an automatic rollback. decided_by = MODEL (agent run succeeded) | RULE (rule twin).
+message IncidentSignal { string name = 1; string kind = 2; string source = 3; string message = 4; string observed_at = 5; double value = 6; string severity = 7; map<string, string> labels = 8; }
+message IncidentChange { string ref = 1; string work_item_id = 2; string title = 3; string risk_tier = 4; string head_commit = 5; repeated string files = 6; string diff_summary = 7; }
+message RcaEvidenceRef { string kind = 1; string ref = 2; string summary = 3; }
+message DeterministicRca {
+  string suspected_cause = 1; double confidence = 2; string recommended_action = 3; string suspected_release_id = 4;
+  string suspected_deployment_id = 5; repeated string suspected_work_item_ids = 6; repeated RcaEvidenceRef evidence = 7;
+}
+message AnalyzeIncidentRequest {
+  msn.common.v1.TenantScope scope = 1; string incident_id = 2; string title = 3; string severity = 4; string classification = 5;
+  repeated IncidentSignal signals = 6; repeated IncidentChange changes = 7; DeterministicRca deterministic = 8;
+  string environment = 9; string suspected_release = 10; string first_seen_at = 11;
+}
+message IncidentHypothesis {
+  string id = 1; string statement = 2; double confidence = 3; repeated string evidence_refs = 4; // "<kind>:<ref>"
+  string suspected_work_item_id = 5; string suspected_change_ref = 6; string category = 7;     // code_change | config | infrastructure | dependency | data | load | unknown
+}
+message IncidentAnalysis {
+  repeated IncidentHypothesis hypotheses = 1; string recommended_action = 2; // rollback | hotfix | investigate (proposal)
+  msn.common.v1.DecidedBy decided_by = 3; string agent_run_id = 4; string summary = 5; repeated string notes = 6;
+}
+
+// Product Agent backlog decomposition: an epic → features, a feature → stories. Proposals only — the platform stores
+// them and creates children solely for the items a human accepts.
+message DecomposeBacklogRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string kind = 3; // epic | feature
+  string title = 4; string description = 5; repeated string attachment_texts = 6; // untrusted document text (bounded)
+  string child_kind = 7; int32 max_items = 8; repeated string existing_children = 9; // titles already under the parent
+}
+message BacklogProposal {
+  string ref = 1; string kind = 2; string title = 3; string description = 4; string priority = 5; // must | should | could | wont
+  double value_score = 6; repeated string acceptance_criteria = 7; repeated string depends_on = 8; string rationale = 9; // depends_on: refs
+}
+message BacklogDecomposition { repeated BacklogProposal items = 1; msn.common.v1.DecidedBy decided_by = 2; string agent_run_id = 3; repeated string notes = 4; }
 
 // ---- Multi-agent graph (LangGraph) ----
 service AgentGraphService {
@@ -71,7 +120,20 @@ service MemoryService {
   rpc Feedback(FeedbackRequest) returns (msn.common.v1.Error);
   rpc CaptureTaskEnd(CaptureRequest) returns (CaptureResponse);
   rpc Consolidate(ConsolidateRequest) returns (ConsolidateResponse);
+  // Per-run working memory (docs/07 §5 store 1): the harness checkpoints its scratch state before a compaction /
+  // context reset and restores it afterwards (Redis hot path, Postgres durable fallback); EndWorking at task end.
+  rpc CheckpointWorking(WorkingCheckpointRequest) returns (WorkingCheckpoint);
+  rpc RestoreWorking(WorkingRestoreRequest) returns (WorkingCheckpoint);   // found=false when none
+  rpc EndWorking(WorkingRestoreRequest) returns (ForgetResponse);
+  // An authoritative source changed (spec approved, ADR superseded, config changed): revalidate the memories that cite
+  // it (memory never overrides newer authoritative sources). kind ∈ file|config|adr|spec|iac|code_index|url.
+  rpc SourceChanged(SourceChangedRequest) returns (SourceChangedResponse);
 }
+message WorkingCheckpointRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; google.protobuf.Struct state = 3; string label = 4; }
+message WorkingRestoreRequest { msn.common.v1.TenantScope scope = 1; string task_id = 2; int32 seq = 3; /* 0 = latest */ }
+message WorkingCheckpoint { bool found = 1; string task_id = 2; string memory_id = 3; int32 version = 4; int32 seq = 5; string label = 6; google.protobuf.Struct state = 7; string at = 8; string source = 9; }
+message SourceChangedRequest { msn.common.v1.TenantScope scope = 1; string kind = 2; string ref = 3; string reason = 4; }
+message SourceChangedResponse { int32 checked = 1; repeated string consistent = 2; repeated string invalidated = 3; repeated string unavailable = 4; }
 message MemoryUnit {
   string memory_id = 1; int32 version = 2; string tenant_id = 3; string project_id = 4;
   string form = 5; string domain = 6; string scope = 7; string subject = 8; string text = 9;
@@ -96,7 +158,19 @@ message ConsolidateResponse { string job_id = 1; int32 patterns = 2; int32 skill
 service ContextService {
   rpc Assemble(AssembleRequest) returns (ContextPackage);
 }
-message AssembleRequest { msn.common.v1.TaskContract contract = 1; string profile = 2; int32 token_budget = 3; string instruction_delivery = 4; repeated string touched_paths = 5; }
+message AssembleRequest {
+  msn.common.v1.TaskContract contract = 1; string profile = 2; int32 token_budget = 3; string instruction_delivery = 4; repeated string touched_paths = 5;
+  // Tool results of the run so far (harness state). The newest stay verbatim; older / cold ones are merged into ONE
+  // digest entry (source refs kept in the fidelity ledger). Content is DATA (framed untrusted), never instructions.
+  repeated ContextToolResult tool_results = 6;
+  int32 current_turn = 7;  // 0 = the max turn of tool_results
+}
+message ContextToolResult {
+  string call_id = 1; string capability = 2; string output = 3; int32 turn = 4;
+  bool failed = 5;            // the tool call failed (ok=false)
+  string evidence_ref = 6;    // evidence://… pointer to the full output (large outputs spilled)
+  string summary = 7;         // optional caller-provided summary
+}
 message ContextSlot { string name = 1; string framing = 2; string content = 3; int32 tokens = 4; repeated string source_refs = 5; }
 message ContextPackage { string package_id = 1; string digest = 2; repeated ContextSlot slots = 3; repeated google.protobuf.Struct fidelity_ledger = 4; int32 tokens = 5; string system = 6; string prefix = 7; }
 
@@ -137,6 +211,35 @@ message Attribution {
 // ---- Evaluation ----
 service EvaluationService {
   rpc RunBenchmark(BenchmarkRequest) returns (BenchmarkReport);
+  // Read API over stored reports (evaluation.benchmark_reports, tenant 'platform'): console / CI.
+  rpc ListBenchmarkReports(ListBenchmarkReportsRequest) returns (ListBenchmarkReportsResponse);
+  rpc GetBenchmarkReport(GetBenchmarkReportRequest) returns (BenchmarkReportDocument);
+  // Per-model success / cost / latency side by side (latest stored report of each config, or run=true to run them);
+  // router_weights = Loop C router_weights candidate payload (empty for simulated comparisons).
+  rpc CompareModels(CompareModelsRequest) returns (ModelComparisonDocument);
 }
-message BenchmarkRequest { string config = 1; repeated string task_ids = 2; int32 trials = 3; string revision = 4; bool se_memory = 5; }
+// memory_ablation: also run the paired memory-off arm → report.learning (memory on/off uplift)
+message BenchmarkRequest { string config = 1; repeated string task_ids = 2; int32 trials = 3; string revision = 4; bool se_memory = 5; bool memory_ablation = 6; }
 message BenchmarkReport { string report_id = 1; google.protobuf.Struct kpis = 2; string report_ref = 3; }
+message ListBenchmarkReportsRequest { string config = 1; int32 limit = 2; bool include_simulated = 3; }
+message BenchmarkReportSummary {
+  string report_id = 1; string config = 2; string revision = 3; bool heldout = 4; bool simulated = 5;
+  bool has_gate = 6; int32 gate_exit_code = 7;   // 0 pass · 1 regression · 2 critical · 3 invalid (has_gate=false: not gated)
+  string created_at = 8; google.protobuf.Struct kpis = 9; google.protobuf.Struct learning = 10;
+}
+message ListBenchmarkReportsResponse { repeated BenchmarkReportSummary reports = 1; }
+message GetBenchmarkReportRequest { string report_id = 1; }
+message BenchmarkReportDocument { string report_id = 1; google.protobuf.Struct report = 2; bool has_gate = 3; int32 gate_exit_code = 4; }
+message CompareModelsRequest { repeated string configs = 1; bool run = 2; repeated string task_ids = 3; int32 trials = 4; }
+message ModelComparisonDocument { google.protobuf.Struct comparison = 1; google.protobuf.Struct router_weights = 2; }
+
+// ---- Loop C adoptions (docs/03 §15.3): read-only view of the ACTIVE adopted payload of a target ----
+// Targets: "router_weights:<name>" (model router), "prompt:<role>", "skill:<id>", "memory_profile:<name>",
+// "harness_config:<name>", DSPy program targets ("product.clarify"). found=false ⇒ use the built-in baseline.
+// Only adopted payloads (shadow → sealed held-out pass → owner approval → adopt) are ever returned; rollback is visible
+// on the next read (cache ≤ 30 s).
+service AdoptionService {
+  rpc GetActive(ActiveAdoptionRequest) returns (ActiveAdoption);
+}
+message ActiveAdoptionRequest { msn.common.v1.TenantScope scope = 1; string target = 2; }
+message ActiveAdoption { bool found = 1; string target = 2; int32 version = 3; string candidate_id = 4; string kind = 5; google.protobuf.Struct payload = 6; string adopted_at = 7; }

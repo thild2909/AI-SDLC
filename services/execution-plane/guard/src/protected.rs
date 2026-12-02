@@ -93,8 +93,9 @@ impl Protected {
         if !container && is_writable_exception(raw) {
             return None;
         }
-        // `mkdir -p .msn/checks` (the manifests directory itself) — agents create it before writing their manifest
-        if is_checks_dir(raw) {
+        // `mkdir -p .msn/checks` (the manifests directory itself) — agents create it before writing their manifest;
+        // a recursive/container operation on it (rm -r, mv, chmod -R) stays protected
+        if !container && is_checks_dir(raw) {
             return None;
         }
         self.sets.iter().find_map(|s| s.check(raw, container, anchored))

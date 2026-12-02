@@ -152,6 +152,17 @@ class ForgetBody(BaseModel):
     hard: bool = False
 
 
+_SOURCE_KINDS = frozenset({"file", "config", "adr", "spec", "iac", "code_index", "url"})
+
+
+class SourceChangedBody(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+    kind: str
+    ref: str = Field(min_length=1, max_length=500)
+    project_id: str | None = None
+    reason: str = ""
+
+
 def create_app(deps: Any) -> Any:
     from fastapi import Depends, FastAPI, Header, HTTPException, Query
     from fastapi.responses import JSONResponse
@@ -291,13 +302,36 @@ def create_app(deps: Any) -> Any:
                                        body.hard or body.reason == "erasure")
         return {"forgotten": r.affected, "memoryIds": r.memory_ids, "hard": r.hard, "auditId": r.audit_id}
 
+    @app.post("/v1/memory:source-changed")
+    def source_changed(body: SourceChangedBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        """An authoritative source changed (platform: spec approved / superseded; ADR registry; config change):
+        revalidate the memories citing it. Also exposed as gRPC MemoryService.SourceChanged."""
+        need(p, "lead", "admin", "approver")
+        if body.kind not in _SOURCE_KINDS:
+            raise HTTPException(400, f"kind must be one of {'|'.join(sorted(_SOURCE_KINDS))}")
+        sys_actor = MemoryActor(tenant_id=p.tenant_id, project_id=body.project_id or None,
+                                principal=p.principal, role=AgentRole.ORCHESTRATOR)
+        rep = deps.memory_manager.on_authoritative_source_changed(sys_actor, body.kind, body.ref)
+        return {"checked": rep.checked, "consistent": rep.consistent, "invalidated": rep.invalidated,
+                "unavailable": rep.unavailable}
+
     _mount_skills(app, deps, auth)
     _mount_marketplaces(app, deps, auth)
     _mount_product_research(app, deps, auth)
     from msn_ai.evaluation.admin import mount_loop_c  # Loop C status / approve / adopt / rollback (owner/admin)
     mount_loop_c(app, deps, auth)
+    from msn_ai.evaluation.reports_http import mount_evaluation_reports  # GET /v1/evaluation/* (benchmark reports)
+    mount_evaluation_reports(app, deps, auth)
+    from msn_ai.learning.loop_c_http import mount_loop_c_lifecycle  # propose / shadow / evaluate / active / dspy
+    mount_loop_c_lifecycle(app, deps, auth)
+    from msn_ai.knowledge.kb.http import mount_knowledge  # /v1/knowledge* (5 KB × 12 SDLC domains)
+    from msn_ai.learning.http import mount_learning  # /v1/learning* (Learning Knowledge loop)
+    mount_knowledge(app, deps, auth)
+    mount_learning(app, deps, auth)
     from msn_ai.verification.http import mount_groundedness  # POST /v1/verify/groundedness
     mount_groundedness(app, deps, auth)
+    from msn_ai.ops.http import mount_triage  # POST /v1/ops/triage (SE0 deployment triage, read-only)
+    mount_triage(app, deps, auth)
     return app
 
 
@@ -384,10 +418,14 @@ def _mount_skills(app: Any, deps: Any, auth: Any) -> None:
 
     from msn_ai.agents.compilers import compile_generic_prompts
     from msn_ai.agents.roles import ROLES
-    from msn_ai.agents.skills import Actor, NewSkillVersion, SkillError, SkillRegistry
+    from msn_ai.agents.skills import Actor, NewSkillVersion, SkillError, SkillRegistry, loop_c_adoption_check
     from msn_ai.core.vocabulary import AgentRole
 
-    registry: SkillRegistry = getattr(deps, "skill_registry", None) or SkillRegistry()
+    registry: SkillRegistry | None = getattr(deps, "skill_registry", None)
+    if registry is None:  # learned skills activate only after a Loop C adoption (fail closed without Loop C)
+        lc = getattr(deps, "loop_c", None)
+        registry = SkillRegistry(adoption_check=loop_c_adoption_check(lc) if lc is not None else None,
+                                 overlays=getattr(deps, "adoptions", None))
 
     @app.exception_handler(SkillError)
     async def _skill_err(_: Any, e: SkillError) -> Any:

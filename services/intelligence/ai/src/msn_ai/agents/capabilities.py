@@ -38,8 +38,20 @@ CAPABILITY_TOOLS: dict[str, ToolMapping] = {
     "todo.write": ToolMapping(("TodoWrite",), False, False),
     "scan.run": ToolMapping(("Bash(semgrep:*)", "Bash(osv-scanner:*)", "Bash(gitleaks:*)", "Bash(npm audit:*)",
                              "Bash(trivy fs:*)"), False, False),
+    # observability reads (monitoring role): container / cluster logs and metrics queries, never mutations
+    "log.read": ToolMapping(("Bash(kubectl logs:*)", "Bash(docker logs:*)", "Bash(journalctl:*)"), False, True),
+    "metric.read": ToolMapping(("Bash(kubectl top:*)", "Bash(promtool query:*)"), False, True),
     "deploy.run": ToolMapping(("Bash(kubectl:*)", "Bash(helm:*)", "Bash(terraform apply:*)"), True, True),
+    # CI (Tool Gateway tools `ci.gha_dispatch` / `ci.gha_run_status`, gateway capabilities `ci.dispatch` /
+    # `ci.run_status`). Vendor column: the GitHub CLI forms. Dispatch mutates the CI target (SE2), not the workspace.
+    "ci.gha_dispatch": ToolMapping(("Bash(gh workflow run:*)",), False, True),
+    "ci.gha_run_status": ToolMapping(("Bash(gh run view:*)", "Bash(gh run list:*)", "Bash(gh run watch:*)"), False,
+                                     True),
 }
+#: Tool Gateway capability ids → the tool-id capability they map to (same vendor tools)
+CAPABILITY_ALIASES: dict[str, str] = {"ci.dispatch": "ci.gha_dispatch", "ci.run_status": "ci.gha_run_status"}
+for _alias, _cap in CAPABILITY_ALIASES.items():
+    CAPABILITY_TOOLS[_alias] = CAPABILITY_TOOLS[_cap]
 KNOWN_CAPABILITIES: tuple[str, ...] = tuple(sorted(CAPABILITY_TOOLS))
 CAPABILITY_RE = re.compile(r"^[a-z][a-z0-9_]*(\.([a-z0-9_]+|\*))*$")
 _MCP = re.compile(r"^mcp\.([a-z0-9_]+)$")

@@ -1,0 +1,28 @@
+# msn-exec chart -> cluster msn-staging-exec, namespace msn-exec. Values: values.yaml + values-staging.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: msn-staging-exec
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: msn-aisdlc, msn.ai/env: staging, msn.ai/plane: exec }
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  project: msn-staging
+  destination:
+    name: msn-staging-exec
+    namespace: msn-exec
+  source:
+    repoURL: "<repo-url>"
+    targetRevision: main
+    path: deploy/helm/msn-exec
+    helm:
+      releaseName: msn-exec
+      valueFiles: [values.yaml, values-staging.yaml]
+  ignoreDifferences:
+    # replicas are owned by the HPA
+    - { group: apps, kind: Deployment, jsonPointers: [/spec/replicas] }
+    - { group: argoproj.io, kind: Rollout, jsonPointers: [/spec/replicas] }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true, PruneLast=true, RespectIgnoreDifferences=true]
+    retry: { limit: 5, backoff: { duration: 30s, factor: 2, maxDuration: 5m } }

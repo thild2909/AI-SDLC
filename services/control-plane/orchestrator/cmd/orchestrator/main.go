@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/app"
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/config"
@@ -74,6 +75,8 @@ func run(mode string, log *slog.Logger) error {
 			log.Error("metrics endpoint failed", "error", err)
 		}
 	}()
+
+	go app.WatchTemporal(ctx, tc, m, 10*time.Second, log)
 
 	errc := make(chan error, 2)
 	if mode == "worker" || mode == "all" {

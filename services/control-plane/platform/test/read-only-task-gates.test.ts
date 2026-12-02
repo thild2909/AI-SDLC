@@ -16,3 +16,14 @@ describe('read-only roles skip G2/G3 (they cannot run checks)', () => {
     expect(r).toEqual({ gatesPassed: true, reasons: [] });
   });
 });
+
+describe('no-diff roles and empty gate sets (orchestrator RoleTaskGates, wil-read-only-task-gates v3)', () => {
+  it('reviewer / security / verifier skip G4/GD (they commit no diff)', () => {
+    for (const role of ['reviewer', 'security', 'verifier']) expect(taskGates('T3', role)).toEqual(['G1', 'G2', 'G3']);
+    expect(taskGates('T3', 'developer')).toEqual(['G1', 'G2', 'G3', 'G4', 'GD']);
+  });
+  it('a read-only role at T0 is bound to G1, never to an empty set', () => {
+    expect(taskGates('T0', 'architect')).toEqual(['G1']);
+    expect(taskGates('T0', 'developer')).toEqual(['G2']);
+  });
+});

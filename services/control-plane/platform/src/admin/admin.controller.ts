@@ -23,7 +23,7 @@ const StartInput = z.object({ tenant: Tenant, redirectUri: z.string().url(), ret
 const CallbackInput = z.object({ state: z.string().min(10).max(400), code: z.string().max(4000).optional(), error: z.string().max(200).optional(), errorDescription: z.string().max(1000).optional() }).strict();
 const TokenInput = z.object({ token: z.string().min(10).max(400) }).strict();
 const AcceptInput = z.object({ token: z.string().min(10).max(400), password: A.PasswordValue.optional() }).strict();
-const PasswordLoginInput = z.object({ tenant: Tenant, email: z.string().trim().toLowerCase().max(320), password: A.PasswordValue }).strict();
+const PasswordLoginInput = z.object({ tenant: Tenant.optional(), email: z.string().trim().toLowerCase().max(320), password: A.PasswordValue }).strict();
 const ResetInput = z.object({ token: z.string().min(10).max(400), password: A.PasswordValue }).strict();
 
 @Controller('v1/auth')
@@ -35,7 +35,7 @@ export class AuthController {
   @Post('invitations/info') @Public() @HttpCode(200) invitation(@Body() b: unknown) { return this.f.invitationInfo(parse(TokenInput, b).token); }
   @Post('invitations/accept') @Public() @HttpCode(200) accept(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(AcceptInput, b); return this.f.acceptInvitation(i.token, ua, i.password); }
   // password sign-in (public): generic 401 on any failure; reset links are issued by admins (POST /v1/admin/users/{id}:resetPassword)
-  @Post('password/login') @Public() @HttpCode(200) passwordLogin(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(PasswordLoginInput, b); return this.f.passwordLogin(i.tenant, i.email, i.password, ua); }
+  @Post('password/login') @Public() @HttpCode(200) passwordLogin(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(PasswordLoginInput, b); return i.tenant ? this.f.passwordLogin(i.tenant, i.email, i.password, ua) : this.f.passwordLoginByEmail(i.email, i.password, ua); }
   @Post('password/reset/info') @Public() @HttpCode(200) resetInfo(@Body() b: unknown) { return this.f.passwordResetInfo(parse(TokenInput, b).token); }
   @Post('password/reset') @Public() @HttpCode(200) reset(@Body() b: unknown, @Headers('user-agent') ua?: string) { const i = parse(ResetInput, b); return this.f.completePasswordReset(i.token, i.password, ua); }
   @Get('me') me(@AuthCtx() a: AuthContext) { return this.f.me(a); }

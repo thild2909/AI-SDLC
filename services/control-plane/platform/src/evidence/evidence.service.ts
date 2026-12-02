@@ -2,7 +2,7 @@
  * EvidenceService (S13): record (content-addressed, append-only), CAS artifacts + presigned upload, bindings,
  * unknowns, gates (incl. waivers only through approvals), staleness, coverage ledger, traceability, bundle.
  */
-import { TIER_PROFILES, Unknown, type AcceptanceCriterion, type Gate, type GateResult, type RiskTier } from '../common/contracts.js';
+import { TIER_PROFILES, Unknown, type AcceptanceCriterion, type Approval, type Gate, type GateResult, type RiskTier } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { newId, systemClock, type Clock } from '../common/util.js';
@@ -17,6 +17,8 @@ import {
 import { buildEvidenceBundle, evaluateGate, approvalValid, stalenessReasons, taskGates, waiverAction, workItemGates, type EvidenceBundle, type GateRequirements, type SecurityFinding } from './gates.js';
 import type { PgEvidenceRepository } from './pg-repo.js';
 import { toGateFinding, type FindingsService } from './findings.js';
+import { buildQaReport, type QaReport, type QaTask } from './qa-report.js';
+import { RESULT_PR_METHODS, resultPrEvidence, type ResultPrEvidence } from './pr-evidence.js';
 import type { EvidenceInputLike } from '../common/contracts.js';
 
 /** What the evidence module needs to know about a task / work item (provided by the work module). */
@@ -33,7 +35,7 @@ export interface EvidenceContextResolver {
   forTask(tenantId: string, taskId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   forWorkItem(tenantId: string, workItemId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   /** Optional: tasks of the work item's plan (pre-production G6 for tiers that do not require production proof). */
-  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; status: string; role?: string }[]>;
+  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; status: string; role?: string; title?: string; acceptanceRefs?: string[] }[]>;
 }
 
 /** Check ids used by the harness (`lint`, `unit`, `unit:AC-1`, `unit_tests`, …) → evidence method (proof level table). */
@@ -51,12 +53,20 @@ export function checkMethod(checkId: string): string {
 
 export interface GatesEvaluation { gates: GateResult[]; summary: GateSummary; allPassed: boolean; summaryHash: string }
 
+/** Requester-mode hook of GQ (project-runs): autonomy mode of a work item + decision log of PR policy approvals. */
+export interface EvidenceAutonomyHook {
+  modeOf(tenantId: string, workItemId: string): Promise<'supervised' | 'requester'>;
+  prPolicyApproved?(tenantId: string, workItemId: string, pr: QaReport['pullRequest']): Promise<void>;
+}
+
 export class EvidenceService {
+  /** Set by the project-runs module (requester mode); absent ⇒ GQ always requires human PR approvals. */
+  autonomy?: EvidenceAutonomyHook;
   constructor(
     private readonly repo: PgEvidenceRepository, private readonly contexts: EvidenceContextResolver,
     private readonly blobs?: BlobStore, private readonly events: EventSink = nullEventSink, private readonly clock: Clock = systemClock, private readonly presignTtlSec = 900,
     /** Persisted findings (0027): G4 also blocks on critical/high findings that are open or regressed. */
-    private readonly findings?: Pick<FindingsService, 'blocking'>,
+    private readonly findings?: Pick<FindingsService, 'blocking'> & Partial<Pick<FindingsService, 'list'>>,
   ) {}
   private now() { return this.clock.now().toISOString(); }
 
@@ -282,6 +292,14 @@ export class EvidenceService {
           const pre = await this.preProductionG6(ctx, tenantId, subject.workItemId, tier);
           ev.result = { ...ev.result, status: pre.status, evidenceIds: pre.evidenceIds, evidenceVersions: {}, reasons: pre.reasons, ...(pre.status === 'passed' ? { proofLevel: TIER_PROFILES[tier].minProofLevel } : {}) };
         }
+        if (gate === 'GQ' && !subject.taskId) {
+          // QA sign-off of the integrated result: computed over the whole plan (qa-report.ts), not from bound evidence
+          const report = await this.qaReportIn(ctx, tenantId, subject.workItemId, tier, approvals, now);
+          const status: GateResult['status'] = report.verdict === 'passed' ? 'passed' : report.verdict === 'failed' ? 'failed' : 'blocked';
+          ev.result = { ...ev.result, status: ev.result.status === 'waived' ? 'waived' : status, evidenceIds: report.evidenceIds, evidenceVersions: {},
+            reasons: [...report.failures.map((r) => `FAIL ${r}`), ...report.blockers.map((r) => `BLOCK ${r}`),
+              `qa report: ${report.totals.completed}/${report.totals.tasks} task(s) completed, ${report.totals.proven}/${report.totals.acceptance} AC(s) proven, verifier ${report.verifier.status}, ${report.totals.openBugs} open bug(s)`] };
+        }
         await this.repo.insertGateResult(ctx, ev.result);
         await this.events.emit({ eventType: 'verification.gate_evaluated', tenantId, ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId, actor: 'system:gates', payload: { gate, status: ev.result.status, proofLevel: ev.result.proofLevel ?? null, gateResultId: ev.result.gateResultId, waiverApprovalId: ev.result.waiverApprovalId ?? null } }, ctx);
         results.push(ev.result);
@@ -293,6 +311,44 @@ export class EvidenceService {
       const full = await this.summaryFrom(ctx, subject, tier);
       return { gates: results, summary: full, allPassed: evaluateGateSummary(full).passed, summaryHash: gateSummaryHash(full) };
     });
+  }
+
+  /** QA report of the work item's integrated result (stage 6): tasks, AC coverage, verifier, bugs, sign-off. */
+  qaReport(tenantId: string, workItemId: string): Promise<QaReport> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const subject = await this.contexts.forWorkItem(tenantId, workItemId, ctx);
+      const approvals = await this.repo.listApprovals(ctx, { workItemId });
+      return this.qaReportIn(ctx, tenantId, workItemId, subject.tier, approvals, this.clock.now());
+    });
+  }
+
+  private async qaReportIn(ctx: TxContext, tenantId: string, workItemId: string, tier: RiskTier, approvals: Approval[], now: Date): Promise<QaReport> {
+    const planned = this.contexts.tasksOfWorkItem ? await this.contexts.tasksOfWorkItem(tenantId, workItemId, ctx) : [];
+    const tasks: QaTask[] = [];
+    for (const t of planned) {
+      const latestGates: QaTask['latestGates'] = {};
+      for (const g of await this.repo.listGateResults(ctx, { taskId: t.taskId })) latestGates[g.gate] = g;
+      tasks.push({ ...t, latestGates });
+    }
+    const findings = this.findings?.list ? await this.findings.list(tenantId, workItemId, ctx) : this.findings ? await this.findings.blocking(tenantId, { workItemId }, ctx) : [];
+    const pullRequest = await this.resultPrEvidenceIn(ctx, workItemId);
+    const autonomyMode = pullRequest && this.autonomy ? await this.autonomy.modeOf(tenantId, workItemId).catch(() => 'supervised' as const) : undefined;
+    const report = buildQaReport({ workItemId, tier, tasks, findings, approvals, now, ...(pullRequest ? { pullRequest } : {}), ...(autonomyMode ? { autonomyMode } : {}) });
+    if (report.pullRequest.approvals.policy) await this.autonomy?.prPolicyApproved?.(tenantId, workItemId, report.pullRequest).catch(() => undefined);
+    return report;
+  }
+
+  /** Result PR reviews / CI / merge evidence bound to the work item (pr-evidence.ts); undefined ⇒ no result PR. */
+  private async resultPrEvidenceIn(ctx: TxContext, workItemId: string): Promise<ResultPrEvidence | undefined> {
+    const b = (await this.repo.listBindings(ctx, { targetKind: TargetKind.WORK_ITEM, targetId: workItemId })).filter((x) => x.withdrawnAt === undefined);
+    if (!b.length) return undefined;
+    const ev = (await this.repo.getEvidenceMany(ctx, [...new Set(b.map((x) => x.evidenceId))])).filter((e) => RESULT_PR_METHODS.includes(e.method));
+    return ev.length ? resultPrEvidence(ev) : undefined;
+  }
+
+  /** Latest result PR facts of a work item (console Result section; GQ reads the same through the QA report). */
+  resultPullRequestStatus(tenantId: string, workItemId: string): Promise<ResultPrEvidence | null> {
+    return this.repo.runInTx(tenantId, async (ctx) => (await this.resultPrEvidenceIn(ctx, workItemId)) ?? null);
   }
 
   private async preProductionG6(ctx: TxContext, tenantId: string, workItemId: string, tier: RiskTier): Promise<{ status: GateResult['status']; evidenceIds: string[]; reasons: string[] }> {
@@ -313,7 +369,7 @@ export class EvidenceService {
       }
     }
     const status = failed ? 'failed' : blocked ? 'blocked' : 'passed';
-    if (status === 'passed') reasons.push(`pre-production done: ${tasks.length} task(s) completed with passing ${taskGates(tier).join('/')} (read-only roles: without G2/G3/G4/GD) (tier ${tier} does not require production proof)`);
+    if (status === 'passed') reasons.push(`pre-production done: ${tasks.length} task(s) completed with passing ${taskGates(tier).join('/')} (read-only roles: G1 only; reviewer/security/verifier: without G4/GD) (tier ${tier} does not require production proof)`);
     return { status, evidenceIds: [...evidenceIds].sort(), reasons };
   }
 
@@ -420,6 +476,19 @@ export class EvidenceService {
       const bindings = evIds.length ? await this.repo.listBindings(ctx, { evidenceIds: evIds }) : [];
       const approvals = await this.repo.listApprovals(ctx, { workItemId });
       return { workItemId, specId: s.specId, specVersion: s.specVersion ?? null, rows: traceabilityMatrix({ acTargets: targets, evidence, bindings, approvals }) };
+    });
+  }
+
+  /** Latest published result of a work item: the work-item `workspace_diff` evidence the harness records on publish. */
+  async workItemResult(tenantId: string, workItemId: string): Promise<{ headCommit: string; branch: string; files: number; diffSha256: string; evidenceId: string } | null> {
+    return this.repo.runInTx(tenantId, async (ctx) => {
+      const b = await this.repo.listBindings(ctx, { targetKind: TargetKind.WORK_ITEM, targetId: workItemId });
+      const ev = (await this.repo.getEvidenceMany(ctx, [...new Set(b.map((x) => x.evidenceId))]))
+        .filter((e) => e.method === 'workspace_diff' && e.params?.scope === 'work_item')
+        .sort((a, c) => (a.createdAt < c.createdAt ? 1 : a.createdAt > c.createdAt ? -1 : 0))[0];
+      if (!ev) return null;
+      const p = ev.params as Record<string, unknown>;
+      return { headCommit: String(p.head_commit ?? ''), branch: String(p.branch ?? ''), files: Number(p.files ?? 0), diffSha256: String(p.diff_sha256 ?? ''), evidenceId: ev.evidenceId };
     });
   }
 

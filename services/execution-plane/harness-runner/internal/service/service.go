@@ -85,6 +85,12 @@ type Options struct {
 	Gates                func(commonv1.RiskTier) []string
 	// RoleOutputSchemas: role → output_schema id (agents/roles/*.json) for completion-claim validation (nil ⇒ off).
 	RoleOutputSchemas map[string]string
+	// Ensemble: multi-model verification of high-risk tasks; Delegation: agent self-delegation via the orchestrator;
+	// ContextReserveTokens/ContextShare: per-model context budget (loop.ContextBudget). Zero values ⇒ off / defaults.
+	Ensemble             loop.EnsembleConfig
+	Delegation           loop.DelegationConfig
+	ContextReserveTokens int
+	ContextShare         float64
 	// ContractMock: the "mock" adapter runs the contract-driven script (adapters.ContractScript) instead of the
 	// factory's mock (dev stack / E2E; still requires AllowMock).
 	ContractMock bool
@@ -648,8 +654,11 @@ func (s *Service) controller(ctx context.Context, r *rec) (*loop.Controller, err
 	}
 	cfg := loop.Config{HarnessVersion: s.O.HarnessVersion, AdapterID: r.adapter, PolicyBundleHash: s.O.PolicyBundleHash, Breakers: s.O.Breakers, PermissionMode: permissionMode,
 		CheckpointEveryTurns: s.O.CheckpointEveryTurns, CheckpointAtStart: true, AllowedIsolation: s.Sandbox.AllowedIsolation(), Signer: s.Sandbox.Signer(), Gates: s.O.Gates,
-		RoleOutputSchemas: s.O.RoleOutputSchemas, NativeApprovalWait: s.O.NativeApprovalWait}
-	return loop.New(loop.Deps{Executor: ex, Tools: tools, Workspace: &sandbox.Workspace{M: s.Sandbox, SandboxID: func() string { return sid }},
+		RoleOutputSchemas: s.O.RoleOutputSchemas, NativeApprovalWait: s.O.NativeApprovalWait,
+		Ensemble: s.O.Ensemble, Delegation: s.O.Delegation, ContextReserveTokens: s.O.ContextReserveTokens, ContextShare: s.O.ContextShare}
+	// ensemble second opinion: another adapter's executor in the same attested sandbox (read-only session)
+	second := func(adapter string) (adapters.Executor, error) { return s.Exec(adapter, sp) }
+	return loop.New(loop.Deps{Executor: ex, SecondExecutor: second, PerfExec: s.Sandbox, Tools: tools, Workspace: &sandbox.Workspace{M: s.Sandbox, SandboxID: func() string { return sid }},
 		State: s.State, Hooks: s.Hooks, Router: s.Router, Guard: &loop.CompletionGuard{Guard: s.Svc.Guard, Ledger: ledger}, Svc: s.Svc,
 		SandboxLive: func() error { return s.Sandbox.Verify(sid) }, Now: s.Now, IDs: func(p string) string { return p + "_" + randHex(8) }, Log: s.Log,
 		OnEvent: func(typ string, data map[string]any) { s.onEvent(r, typ, data) }}, cfg), nil
@@ -705,7 +714,7 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 	switch {
 	case res != nil:
 		out = &harnessv1.TaskOutcome{SessionId: r.id, Outcome: outcomeEnum[res.Outcome], Reason: res.Reason, EvidenceIds: res.EvidenceIDs, CheckpointId: res.CheckpointID,
-			InboxItemId: res.InboxItemID, AttestationDigest: res.AttestationDigest, HeadCommit: res.HeadCommit, DiffRef: res.DiffRef,
+			InboxItemId: res.InboxItemID, AttestationDigest: res.AttestationDigest, HeadCommit: res.HeadCommit, DiffRef: res.DiffRef, OutputJson: res.Output,
 			Usage: &commonv1.Budget{Tokens: res.Usage.Tokens, Usd: res.Usage.USD, WallClockSec: int32(res.Usage.WallClockSec), ToolCalls: int32(res.Usage.ToolCalls), RepairLoops: int32(res.Attempts)}}
 		if res.ErrorCode != "" {
 			out.Error = herr.ToProto(herr.New(res.ErrorCode, "%s", res.Reason))
@@ -745,6 +754,8 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 	if terminal[st] && sid != "" {
 		if err := s.Sandbox.Destroy(ctx, sid); err != nil {
 			s.Log.Warn("sandbox destroy failed", "err", err, "sandbox", sid)
+		} else {
+			s.journalEgress(ctx, r, sid)
 		}
 	}
 	s.Metrics.Outcomes.WithLabelValues(st).Inc()
@@ -754,6 +765,23 @@ func (s *Service) complete(r *rec, res *loop.Result, err error, shutdown bool) {
 	s.setState(r, st)
 	_ = s.persist(ctx, r) // logged; the outcome is still delivered to waiters (re-persisted on the next change)
 	s.finishRec(r, out)
+}
+
+// journalEgress journals what the destroyed sandbox tried to reach (egress proxy decision counts + last denials).
+func (s *Service) journalEgress(ctx context.Context, r *rec, sid string) {
+	box, ok := s.Sandbox.Get(sid)
+	if !ok || box.EgressSummary == nil {
+		return
+	}
+	r.mu.Lock()
+	ls := r.session
+	r.mu.Unlock()
+	if ls == nil || ls.J == nil {
+		return
+	}
+	if _, err := ls.J.Append(ctx, "sandbox.egress_summary", map[string]any{"sandbox_id": sid, "summary": box.EgressSummary}); err != nil {
+		s.Log.Warn("egress summary not journaled", "err", err, "session", r.id)
+	}
 }
 
 func (s *Service) finishRec(r *rec, out *harnessv1.TaskOutcome) {

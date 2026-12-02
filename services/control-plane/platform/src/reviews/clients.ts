@@ -6,6 +6,7 @@
  */
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
+import { bearerClientOptions } from '../grpc/bearer.js';
 import { PlatformError } from '../common/errors.js';
 import { jsonToStruct, structToJson, type ProtoStruct } from '../grpc/codec.js';
 import { LOADER_OPTIONS, unary } from '../grpc/proto.js';
@@ -28,8 +29,13 @@ export interface CodeReviewAgentClient {
 }
 
 export interface ToolInvocation { ok: boolean; items: Record<string, unknown>[]; errorCode?: string; errorMessage?: string; overflowRef?: string }
+/**
+ * `pr.publish_result`, `pr.reviews`, `pr.checks` and `pr.merge_result` are SYSTEM-only (principal `system:platform`): the
+ * result pull request, its review / CI state and its merge (reviews/result-pr.ts, reviews/result-merge.ts).
+ */
+export type GatewayPrCapability = 'pr.get' | 'pr.files' | 'pr.publish_result' | 'pr.reviews' | 'pr.checks' | 'pr.merge_result';
 export interface PullRequestSource {
-  invoke(scope: { tenantId: string; projectId?: string; principal: string }, capability: 'pr.get' | 'pr.files', args: Record<string, unknown>): Promise<ToolInvocation>;
+  invoke(scope: { tenantId: string; projectId?: string; principal: string }, capability: GatewayPrCapability, args: Record<string, unknown>, opts?: { taskId?: string }): Promise<ToolInvocation>;
   close?(): void;
 }
 
@@ -93,14 +99,15 @@ export class GrpcCodeReviewAgentClient implements CodeReviewAgentClient {
 
 export class GrpcPullRequestSource implements PullRequestSource {
   private readonly client: grpc.Client;
-  constructor(protoDir: string, addr: string, private readonly deadlineMs = 30_000) {
-    this.client = new (ctor(load(protoDir, 'msn/tools/v1/tools.proto'), 'msn.tools.v1.ToolGateway'))(addr, grpc.credentials.createInsecure(), { 'grpc.max_receive_message_length': 32 * 1024 * 1024 });
+  constructor(protoDir: string, addr: string, private readonly deadlineMs = 30_000, bearerToken?: string) {
+    this.client = new (ctor(load(protoDir, 'msn/tools/v1/tools.proto'), 'msn.tools.v1.ToolGateway'))(addr, grpc.credentials.createInsecure(), bearerClientOptions(bearerToken, { 'grpc.max_receive_message_length': 32 * 1024 * 1024 }));
   }
-  async invoke(scope: { tenantId: string; projectId?: string; principal: string }, capability: 'pr.get' | 'pr.files', args: Record<string, unknown>): Promise<ToolInvocation> {
+  async invoke(scope: { tenantId: string; projectId?: string; principal: string }, capability: GatewayPrCapability, args: Record<string, unknown>, opts: { taskId?: string } = {}): Promise<ToolInvocation> {
     let r: Record<string, unknown>;
     try {
       r = await unary<object, Record<string, unknown>>(this.client, 'Invoke', {
         scope: { tenantId: scope.tenantId, projectId: scope.projectId ?? '', principal: scope.principal, role: 'AGENT_ROLE_REVIEWER' }, capability, args: jsonToStruct(args),
+        ...(opts.taskId ? { taskId: opts.taskId } : {}),
       }, this.deadlineMs);
     } catch (e) { throw upstream(e, `tool gateway ${capability}`); }
     const err = r.error as { code?: string; message?: string } | undefined;

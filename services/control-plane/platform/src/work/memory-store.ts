@@ -2,7 +2,7 @@
 import type { DecidedBy, RiskTier, SpecBody, SpecVersionStatus, TaskStatus, WorkItemStatus, WorkflowDescriptor } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import { InMemoryTx, type TxContext } from '../common/tx.js';
-import type { AcAmendment, AutopilotPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
+import type { AcAmendment, AutopilotPatch, BacklogPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemListQuery, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
 
 interface TenantData {
   workItems: Map<string, WorkItemRecord>; specs: Map<string, SpecRecord>; versions: Map<string, SpecVersionRecord>; amendments: AcAmendment[];
@@ -24,8 +24,19 @@ export class InMemoryWorkStore implements WorkStore {
 
   async insertWorkItem(ctx: TxContext, w: WorkItemRecord) { if (this.t(ctx).workItems.has(w.workItemId)) throw new PlatformError('BUSY', 'exists'); this.t(ctx).workItems.set(w.workItemId, c(w)); }
   async getWorkItem(ctx: TxContext, id: string) { const w = this.t(ctx).workItems.get(id); return w ? c(w) : null; }
-  async listWorkItems(ctx: TxContext, q: { projectId?: string; status?: string; riskTier?: string }) {
-    return [...this.t(ctx).workItems.values()].filter((w) => (!q.projectId || w.projectId === q.projectId) && (!q.status || w.status === q.status) && (!q.riskTier || w.riskTier === q.riskTier)).map(c);
+  async listWorkItems(ctx: TxContext, q: WorkItemListQuery) {
+    return [...this.t(ctx).workItems.values()].filter((w) => (!q.projectId || w.projectId === q.projectId) && (!q.status || w.status === q.status) && (!q.riskTier || w.riskTier === q.riskTier)
+      && (!q.level || (w.level ?? 'story') === q.level) && (q.parentWorkItemId === undefined || (w.parentWorkItemId ?? null) === q.parentWorkItemId)).map(c);
+  }
+  async updateWorkItemBacklog(ctx: TxContext, id: string, p: BacklogPatch, at: string) {
+    const w = this.t(ctx).workItems.get(id); if (!w) return false;
+    if (p.parentWorkItemId !== undefined) { if (p.parentWorkItemId === null) delete w.parentWorkItemId; else w.parentWorkItemId = p.parentWorkItemId; }
+    if (p.priority !== undefined) { if (p.priority === null) delete w.priority; else w.priority = p.priority; }
+    if (p.valueScore !== undefined) { if (p.valueScore === null) delete w.valueScore; else w.valueScore = p.valueScore; }
+    if (p.title !== undefined) w.title = p.title;
+    if (p.description !== undefined) w.description = p.description;
+    w.updatedAt = at;
+    return true;
   }
   async updateWorkItemStatus(ctx: TxContext, id: string, from: WorkItemStatus, to: WorkItemStatus, at: string) {
     const w = this.t(ctx).workItems.get(id); if (!w || w.status !== from) return false; w.status = to; w.updatedAt = at; return true;

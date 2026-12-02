@@ -1,0 +1,16 @@
+name: pr
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: some-org/setup-tool@main
+      - uses: actions/setup-node@1a4442cacd436585916779262731d5b162bc6ec7
+      - run: echo "${{ github.event.pull_request.title }}"
+      - uses: ./local-action

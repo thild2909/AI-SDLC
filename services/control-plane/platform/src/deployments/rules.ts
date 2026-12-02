@@ -5,7 +5,7 @@
  */
 import { TIER_PROFILES, compareRisk, type Gate, type GateResult, type RiskTier } from '../common/contracts.js';
 import { taskGates } from '../evidence/gates.js';
-import type { Artifact, EnvironmentRecord, FreezeWindow, ProductionEvidenceKind, Protection, ReleaseStatus, RollbackPlan } from './types.js';
+import type { Artifact, CostGuardrail, CostPolicyRecord, CostSnapshot, EnvironmentRecord, FreezeWindow, InstanceSize, ProductionEvidenceKind, Protection, ReleaseStatus, RollbackPlan } from './types.js';
 
 // ------------------------------------------------------------------ release state machine
 export const RELEASE_TRANSITIONS: Readonly<Record<ReleaseStatus, readonly ReleaseStatus[]>> = {
@@ -37,6 +37,10 @@ export const isProduction = (env: Pick<EnvironmentRecord, 'kind'>) => env.kind =
 export function requiredApprovals(env: Pick<EnvironmentRecord, 'kind' | 'protection'>, tier: RiskTier): number {
   const rule = isProduction(env) || tierAtLeast(tier, 'T3') ? 2 : env.kind !== 'development' && tierAtLeast(tier, 'T2') ? 1 : 0;
   return Math.min(2, Math.max(rule, env.protection.requiredApprovers ?? 0));
+}
+/** Approvals of a run with the cost guardrail: a cost decision needs at least one human (never auto-approved). */
+export function requiredApprovalsWithCost(env: Pick<EnvironmentRecord, 'kind' | 'protection'>, tier: RiskTier, cost: Pick<CostGuardrail, 'requiresApproval'> | null): number {
+  return Math.min(2, Math.max(requiredApprovals(env, tier), cost?.requiresApproval ? 1 : 0));
 }
 export const deploySideEffect = (env: Pick<EnvironmentRecord, 'kind'>): 'SE3' | 'SE4' => (isProduction(env) ? 'SE4' : 'SE3');
 
@@ -120,7 +124,8 @@ export function readiness(p: PlanFacts): { ready: boolean; blockers: string[]; f
 }
 
 // ------------------------------------------------------------------ rollback plan
-const UNDEPLOY_CAPABLE = (driver: string, cfg: Record<string, unknown>) => driver === 'noop' || (driver === 'local-process' && Array.isArray(cfg.undeployCommand) && cfg.undeployCommand.length > 0);
+/** docker removes the container, kubernetes / aws-ecs scale to zero; local-process needs an undeployCommand. */
+const UNDEPLOY_CAPABLE = (driver: string, cfg: Record<string, unknown>) => ['noop', 'docker', 'kubernetes', 'aws-ecs'].includes(driver) || (driver === 'local-process' && Array.isArray(cfg.undeployCommand) && cfg.undeployCommand.length > 0);
 export function rollbackPlan(env: Pick<EnvironmentRecord, 'name' | 'driver' | 'targetConfig'>, previous: { releaseId: string; version: string; artifacts: Artifact[]; deploymentId?: string } | null): RollbackPlan {
   const health = typeof env.targetConfig.healthUrl === 'string' ? env.targetConfig.healthUrl : 'the driver health check';
   if (previous) {
@@ -131,6 +136,63 @@ export function rollbackPlan(env: Pick<EnvironmentRecord, 'name' | 'driver' | 't
   }
   if (UNDEPLOY_CAPABLE(env.driver, env.targetConfig)) return { strategy: 'undeploy', artifacts: [], steps: [`${env.driver}: undeploy from ${env.name} (no previous release)`, `mark ${env.name} as empty`] };
   return { strategy: 'none', artifacts: [], steps: [`no previous release on ${env.name} and the ${env.driver} target has no undeploy command: manual recovery required`] };
+}
+
+// ------------------------------------------------------------------ cloud cost guardrails (human-in-the-loop for financial decisions)
+export const DEFAULT_COST_POLICY: Omit<CostPolicyRecord, 'projectId'> = { autoApproveMonthlyDelta: 0, currency: 'USD', revision: 0, updatedBy: null, updatedAt: null, isDefault: true };
+const SIZES: readonly InstanceSize[] = ['xs', 's', 'm', 'l', 'xl', '2xl'];
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** Replicas the target configuration asks for (null: the driver does not scale / not configured). */
+export function desiredReplicas(driver: string, cfg: Record<string, unknown>): number | null {
+  if (driver === 'kubernetes') return num(cfg.replicas);
+  if (driver === 'aws-ecs') return num(cfg.desiredCount);
+  if (driver === 'docker' || driver === 'local-process') return 1;
+  return null;
+}
+export function costSnapshot(env: Pick<EnvironmentRecord, 'driver' | 'targetConfig' | 'cost'>): CostSnapshot {
+  const c = env.cost ?? {};
+  return { estimatedMonthlyCost: c.estimatedMonthlyCost ?? null, currency: c.currency ?? 'USD', replicas: desiredReplicas(env.driver, env.targetConfig), maxReplicas: c.maxReplicas ?? null, instanceSize: c.instanceSize ?? null };
+}
+const money = (n: number, cur: string) => `${n.toLocaleString('en-US', { maximumFractionDigits: 2 })} ${cur}`;
+/**
+ * The cost guardrail of a deployment run. A human approval is required when
+ *  - the estimated monthly cost delta (vs. the cost recorded by the environment's current deployment; no recorded
+ *    baseline ⇒ the whole estimate) exceeds the project's auto-approve threshold (default 0: any increase),
+ *  - the target scales beyond the environment's configured maxReplicas,
+ *  - the run provisions a NEW production environment (no release runs there yet),
+ *  - or the estimate's currency differs from the policy's (no silent conversion).
+ * Pure and deterministic; the reasons are shown verbatim in the approval.
+ */
+export function costGuardrail(p: { env: Pick<EnvironmentRecord, 'name' | 'kind' | 'driver' | 'targetConfig' | 'cost' | 'currentReleaseId'>; previous: CostSnapshot | null; policy: Pick<CostPolicyRecord, 'autoApproveMonthlyDelta' | 'currency'> }): CostGuardrail {
+  const snap = costSnapshot(p.env);
+  const cur = snap.currency;
+  const reasons: string[] = []; const notes: string[] = [];
+  const newProduction = isProduction(p.env) && !p.env.currentReleaseId;
+  let delta: number | null = null;
+  if (snap.estimatedMonthlyCost !== null) {
+    const base = p.previous?.estimatedMonthlyCost ?? 0;
+    delta = Math.round((snap.estimatedMonthlyCost - base) * 100) / 100;
+    if (snap.currency !== p.policy.currency) {
+      reasons.push(`estimated cost is in ${snap.currency} but the project's auto-approve threshold is in ${p.policy.currency}`);
+    } else if (delta > p.policy.autoApproveMonthlyDelta) {
+      const from = p.previous?.estimatedMonthlyCost !== null && p.previous?.estimatedMonthlyCost !== undefined ? money(p.previous.estimatedMonthlyCost, cur) : p.env.currentReleaseId ? 'no recorded baseline' : 'nothing deployed';
+      reasons.push(`estimated monthly cost +${money(delta, cur)} (${from} → ${money(snap.estimatedMonthlyCost, cur)}) exceeds the project's auto-approve threshold of ${money(p.policy.autoApproveMonthlyDelta, p.policy.currency)}`);
+    } else if (delta !== 0) {
+      notes.push(`estimated monthly cost ${delta > 0 ? '+' : ''}${money(delta, cur)} (within the auto-approve threshold of ${money(p.policy.autoApproveMonthlyDelta, p.policy.currency)})`);
+    }
+  }
+  if (snap.replicas !== null && snap.maxReplicas !== null && snap.replicas > snap.maxReplicas) {
+    reasons.push(`scale-up to ${snap.replicas} replicas exceeds the configured maximum of ${snap.maxReplicas} on ${p.env.name}`);
+  }
+  if (newProduction) {
+    reasons.push(`provisions the new production environment ${p.env.name}${snap.estimatedMonthlyCost !== null ? ` (estimated ${money(snap.estimatedMonthlyCost, cur)}/month)` : ' (no cost estimate configured)'}`);
+  }
+  const prevSize = p.previous?.instanceSize ?? null;
+  if (snap.instanceSize && prevSize && SIZES.indexOf(snap.instanceSize) > SIZES.indexOf(prevSize)) notes.push(`instance size ${prevSize} → ${snap.instanceSize}`);
+  if (p.previous?.replicas !== null && p.previous?.replicas !== undefined && snap.replicas !== null && snap.replicas > p.previous.replicas) notes.push(`replicas ${p.previous.replicas} → ${snap.replicas}`);
+  const est = snap.estimatedMonthlyCost !== null ? `${money(snap.estimatedMonthlyCost, cur)}/month` : 'no estimate';
+  const summary = reasons.length ? `Cost approval required: ${reasons.join('; ')}` : `Cost within guardrails (${est}${delta !== null ? `, delta ${delta >= 0 ? '+' : ''}${money(delta, cur)}` : ''})`;
+  return { requiresApproval: reasons.length > 0, reasons, notes, snapshot: snap, previous: p.previous, delta, threshold: p.policy.autoApproveMonthlyDelta, currency: p.policy.currency, newProduction, summary };
 }
 
 // ------------------------------------------------------------------ evidence mapping (G5 / G6)
@@ -152,8 +214,10 @@ export interface RiskSummary {
   version: string; environment: string; production: boolean; maxTier: RiskTier; tierCounts: Partial<Record<RiskTier, number>>; workItems: Array<{ id: string; title: string; tier: RiskTier }>;
   requiredApprovals: number; sideEffectClass: 'SE3' | 'SE4'; blastRadius: 'low' | 'medium' | 'high'; previousVersion: string | null; rollbackStrategy: RollbackPlan['strategy'];
   artifacts: Artifact[]; freeze: { frozen: boolean; until: string | null; reasons: string[] }; notes: string[];
+  /** cost guardrail of the run (null when not evaluated) */
+  cost: CostGuardrail | null;
 }
-export function riskSummary(p: { version: string; env: EnvironmentRecord; items: Array<{ workItemId: string; title: string; tier: RiskTier }>; maxTier: RiskTier; required: number; plan: RollbackPlan; artifacts: Artifact[]; now: Date }): RiskSummary {
+export function riskSummary(p: { version: string; env: EnvironmentRecord; items: Array<{ workItemId: string; title: string; tier: RiskTier }>; maxTier: RiskTier; required: number; plan: RollbackPlan; artifacts: Artifact[]; now: Date; cost?: CostGuardrail | null }): RiskSummary {
   const prod = isProduction(p.env);
   const tierCounts: Partial<Record<RiskTier, number>> = {};
   for (const it of p.items) tierCounts[it.tier] = (tierCounts[it.tier] ?? 0) + 1;
@@ -163,10 +227,11 @@ export function riskSummary(p: { version: string; env: EnvironmentRecord; items:
   if (p.plan.strategy === 'none') notes.push('no automatic rollback possible');
   if (tierAtLeast(p.maxTier, 'T3')) notes.push(`${p.maxTier} work items: production evidence (smoke, canary, telemetry) is required before they are done (G6)`);
   if (fz.frozen) notes.push(`freeze window active until ${fz.until!.toISOString()}: deployment waits`);
+  if (p.cost?.requiresApproval) notes.push(p.cost.summary);
   return {
     version: p.version, environment: p.env.name, production: prod, maxTier: p.maxTier, tierCounts, workItems: p.items.map((i) => ({ id: i.workItemId, title: i.title, tier: i.tier })),
     requiredApprovals: p.required, sideEffectClass: deploySideEffect(p.env), blastRadius, previousVersion: p.plan.toVersion ?? null, rollbackStrategy: p.plan.strategy,
-    artifacts: p.artifacts, freeze: { frozen: fz.frozen, until: fz.until?.toISOString() ?? null, reasons: fz.reasons }, notes,
+    artifacts: p.artifacts, freeze: { frozen: fz.frozen, until: fz.until?.toISOString() ?? null, reasons: fz.reasons }, notes, cost: p.cost ?? null,
   };
 }
 

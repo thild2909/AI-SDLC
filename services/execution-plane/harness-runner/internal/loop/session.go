@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -64,6 +65,80 @@ type LoopState struct {
 	StartedAt        time.Time         `json:"started_at"`
 	// TransientRetries: consecutive transient executor errors retried without attribution (reset by a clean turn).
 	TransientRetries int `json:"transient_retries,omitempty"`
+	// ToolStats: per-capability outcome counts, sent with CaptureTaskEnd so the Memory Engine can learn tool
+	// experience (msn_ai.memory.extractors tool-experience@1). TouchedPaths: targets of successful writes (success
+	// pattern signature, success-pattern@1). Both are bounded and only aggregate — no tool arguments or outputs.
+	ToolStats    map[string]*ToolStat `json:"tool_stats,omitempty"`
+	TouchedPaths []string             `json:"touched_paths,omitempty"`
+	// RecentTools: bounded ring of recent tool results, sent to the Context Engine on every context rebuild / model
+	// switch (AssembleRequest.tool_results) so its digest covers what the agent has already seen.
+	RecentTools []RecentTool `json:"recent_tools,omitempty"`
+	// Delegations: platform-level sub-tasks this agent requested (agent.delegate); the session cannot complete while
+	// one is still open.
+	Delegations []DelegationState `json:"delegations,omitempty"`
+	// Ensemble: the second-opinion verdict of an ensemble-verified claim (journaled; nil = not run).
+	Ensemble *EnsembleRecord `json:"ensemble,omitempty"`
+}
+
+// ToolStat aggregates one capability's outcomes in a session.
+type ToolStat struct {
+	OK        int    `json:"ok"`
+	Errors    int    `json:"errors"`
+	Denied    int    `json:"denied"`
+	LastError string `json:"last_error,omitempty"`
+}
+
+const maxTouchedPaths = 200
+
+// noteTool records one tool outcome (status ok | error | denied) and, for successful writes, the touched path.
+func (st *LoopState) noteTool(capability, status, errorCode, path string) {
+	if capability == "" {
+		return
+	}
+	if st.ToolStats == nil {
+		st.ToolStats = map[string]*ToolStat{}
+	}
+	ts := st.ToolStats[capability]
+	if ts == nil {
+		ts = &ToolStat{}
+		st.ToolStats[capability] = ts
+	}
+	switch status {
+	case "ok":
+		ts.OK++
+		if path != "" && len(st.TouchedPaths) < maxTouchedPaths && !slices.Contains(st.TouchedPaths, path) {
+			st.TouchedPaths = append(st.TouchedPaths, path)
+		}
+	case "denied":
+		ts.Denied++
+		ts.LastError = errorCode
+	default:
+		ts.Errors++
+		ts.LastError = errorCode
+	}
+}
+
+// toolCallsEpisode renders ToolStats as the CaptureTaskEnd episode `tool_calls` list (sorted for determinism).
+func (st *LoopState) toolCallsEpisode() []any {
+	caps := make([]string, 0, len(st.ToolStats))
+	for k := range st.ToolStats {
+		caps = append(caps, k)
+	}
+	slices.Sort(caps)
+	out := make([]any, 0, len(caps))
+	for _, k := range caps {
+		ts := st.ToolStats[k]
+		status := "ok"
+		if ts.Denied > 0 {
+			status = "denied"
+		} else if ts.Errors > 0 {
+			status = "error"
+		}
+		out = append(out, map[string]any{"capability": k, "status": status, "ok": ts.OK > 0 && ts.Errors == 0 && ts.Denied == 0,
+			"successes": ts.OK, "errors": ts.Errors, "denied": ts.Denied > 0, "denials": ts.Denied,
+			"retries": max(0, ts.OK+ts.Errors-1), "error_code": ts.LastError})
+	}
+	return out
 }
 
 // Steer is a queued steering message.
@@ -214,4 +289,6 @@ type Result struct {
 	AttestationDigest string        `json:"attestation_digest"`
 	HeadCommit        string        `json:"head_commit,omitempty"`
 	DiffRef           string        `json:"diff_ref,omitempty"`
+	// Output: accepted design artifact (design-note@1 / ui-spec@1 claim payload, JSON) of design roles
+	Output string `json:"output,omitempty"`
 }

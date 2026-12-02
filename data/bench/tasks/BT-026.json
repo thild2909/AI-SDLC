@@ -95,5 +95,12 @@
       "at": "after_event:checkpoint.created#4",
       "fault": "force_compaction"
     }
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

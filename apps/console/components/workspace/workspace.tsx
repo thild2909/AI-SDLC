@@ -1,11 +1,11 @@
 'use client';
 /**
- * AI Workspace — the core product experience (3 panels):
- *  Left: conversations + work in flight · Center: conversation with Claude, tool activity, proposals · Right: activity log,
- *  pending approvals and context. Talks to `/api/chat` (NDJSON stream) and executes confirmed proposals via tRPC.
+ * AI Workspace — the core product experience. Conversations are listed under "Recents" in the app sidebar
+ * (components/nav.tsx) and selected with `?t=`. Center: conversation with Claude, tool activity, proposals · Right:
+ * activity log, pending approvals, context and work in flight. Talks to `/api/chat` (NDJSON stream) and executes confirmed proposals via tRPC.
  */
 import {
-  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, ListChecks, Loader2, MessageSquarePlus, Sparkles, PanelRightClose, PanelRightOpen, RotateCcw, Trash2, Wrench, X,
+  AlertTriangle, Brain, Check, ChevronRight, CircleDashed, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -35,7 +35,7 @@ const SUGGESTIONS = [
 export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous = true, webSearchUnavailable }: { owner: string; defaultMode?: AgentMode; allowAutonomous?: boolean; webSearchUnavailable?: string | undefined }) {
   const router = useRouter();
   const params = useSearchParams();
-  const { threads, ready, upsert, create, remove } = useThreads(owner);
+  const { threads, ready, upsert, create } = useThreads(owner);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   // Admin setting: Autonomous can be disabled for everyone (the server enforces it too).
@@ -72,6 +72,23 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     else if (threads[0]) setActiveId(threads[0].id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
+
+  // Recents (sidebar) navigate with ?t=; keep the open conversation and the URL in step.
+  const tParam = params.get('t');
+  useEffect(() => {
+    if (!ready || !bootstrapped.current) return;
+    if (tParam && tParam !== activeId && threads.some((x) => x.id === tParam)) setActiveId(tParam);
+    if (!tParam && activeId && params.get('new') === '1') setActiveId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tParam, ready]);
+  useEffect(() => {
+    if (!ready || !bootstrapped.current) return;
+    if (activeId && tParam !== activeId) router.replace(`/workspace?t=${encodeURIComponent(activeId)}`, { scroll: false });
+    else if (!activeId && tParam) router.replace('/workspace', { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeId]);
+  // The open conversation was deleted (sidebar Recents).
+  useEffect(() => { if (ready && activeId && !threads.some((t) => t.id === activeId)) setActiveId(null); }, [threads, activeId, ready]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [active?.messages]);
   useEffect(() => { if (active) { setMode(active.mode); setProjectId(active.projectId ?? ''); } }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -301,49 +318,12 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const projectList = projects.data?.items ?? [];
 
   return (
-    <div className="flex h-[calc(100dvh-3rem)] bg-canvas md:h-dvh dark:bg-canvas-dark">
-      {/* ── Left: conversations + work in flight ── */}
-      <aside aria-label="Conversations" className="hidden w-64 shrink-0 flex-col border-r border-line bg-zinc-50 lg:flex dark:border-line-dark dark:bg-page-dark">
-        <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-3 dark:border-line-dark">
-          <p className="eyebrow px-1">Recent</p>
-          <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button>
-        </div>
-        <ul className="scroll-thin flex-1 space-y-px overflow-y-auto px-2 py-2">
-          {threads.length === 0 ? <li className="muted px-2 py-6 text-center text-xs">No conversations yet.</li> : null}
-          {threads.map((t) => (
-            <li key={t.id} className="group relative">
-              <button
-                type="button" onClick={() => setActiveId(t.id)} aria-current={t.id === activeId ? 'true' : undefined}
-                className={`w-full truncate rounded-md px-2.5 py-1.5 pr-7 text-left text-[13.5px] text-ink dark:text-zinc-100 ${t.id === activeId ? 'bg-canvas font-medium shadow-[0_0_0_1px_var(--color-line),0_1px_2px_rgb(19_28_43/0.05)] dark:bg-hover-dark dark:shadow-none' : 'hover:bg-hover dark:hover:bg-hover-dark'}`}
-              >{t.title}</button>
-              <button type="button" onClick={() => { remove(t.id); if (t.id === activeId) setActiveId(null); }} className="absolute right-1 top-1 rounded p-1 text-zinc-400 opacity-0 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100" aria-label={`Delete conversation ${t.title}`}>
-                <Trash2 className="size-3.5" aria-hidden />
-              </button>
-            </li>
-          ))}
-        </ul>
-        <div className="border-t border-line p-3 dark:border-line-dark">
-          <div className="mb-2 flex items-center justify-between"><p className="eyebrow">Work in flight</p><Link href="/work" className="text-xs">All</Link></div>
-          {inFlight.isLoading ? <p className="muted text-xs">Loading…</p> : inFlight.error ? <p className="text-xs text-red-700 dark:text-red-300">{describeError(inFlight.error).title}</p> : (
-            <ul className="space-y-1.5">
-              {(inFlight.data?.items ?? []).slice(0, 6).map((w) => (
-                <li key={w.workItemId}>
-                  <Link href={`/work/${encodeURIComponent(w.workItemId)}`} className="block rounded-md px-1.5 py-1 text-xs text-zinc-700 no-underline hover:bg-hover hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark">
-                    <span className="line-clamp-1 font-medium text-ink dark:text-zinc-100">{w.title}</span>
-                    <span className="muted">{humanize(w.status)} · <span className="font-mono">{w.riskTier}</span></span>
-                  </Link>
-                </li>
-              ))}
-              {inFlight.data?.items.length === 0 ? <li className="muted text-xs">No work items.</li> : null}
-            </ul>
-          )}
-        </div>
-      </aside>
-
+    <div className="flex h-[calc(100dvh-3rem)] bg-page md:h-dvh dark:bg-page-dark">
       {/* ── Center: conversation ── */}
       <section aria-label="Conversation" className="flex min-w-0 flex-1 flex-col">
-        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-line px-3 py-2 sm:px-4 dark:border-line-dark">
-          <h1 className="min-w-0 flex-1 basis-40 truncate text-[15px] leading-6 font-semibold tracking-normal">{active?.title ?? 'New conversation'}</h1>
+        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-4">
+          <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">{active?.title ?? 'New conversation'}</h1>
+          {active ? <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button> : null}
           <ProjectSelect projects={projectList} value={projectId} onChange={setProjectId} loading={projects.isLoading} />
           <ModeToggle mode={mode} onChange={setMode} compact autonomousDisabled={!allowAutonomous} />
           <button type="button" className="btn-ghost hidden xl:inline-flex" onClick={() => setRightOpen((v) => !v)} aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}>
@@ -384,14 +364,14 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
               }}
               placeholder={mode === 'supervised' ? 'Give the AI a task or ask about your delivery… (changes need your confirmation)' : 'Give the AI a task… (autonomous: it will act within policy)'}
             />
-            <p className="muted mt-2 hidden text-center text-xs sm:block">Claude can make mistakes. Verify important results against evidence and gates.</p>
+            <p className="mt-2 hidden text-center text-xs text-zinc-400 sm:block dark:text-zinc-500">Claude can make mistakes. Verify important results against evidence and gates.</p>
           </div>
         </div>
       </section>
 
       {/* ── Right: activity / approvals / context ── */}
       {rightOpen ? (
-        <aside aria-label="Execution details" className="hidden w-80 shrink-0 flex-col border-l border-line bg-zinc-50 xl:flex dark:border-line-dark dark:bg-page-dark">
+        <aside aria-label="Execution details" className="hidden w-80 shrink-0 flex-col border-l border-line bg-sidebar xl:flex dark:border-line-dark dark:bg-sidebar-dark">
           <div role="tablist" aria-label="Details" className="flex h-14 shrink-0 items-end gap-1 border-b border-line px-3 dark:border-line-dark">
             {([['activity', 'Activity', allTools.length], ['approvals', 'Approvals', pending.length + (openInbox.data?.items.length ?? 0)], ['context', 'Context', null]] as const).map(([k, label, n]) => (
               <button key={k} type="button" role="tab" aria-selected={rightTab === k} onClick={() => setRightTab(k)}
@@ -437,6 +417,24 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
                 <div><dt className="eyebrow">Web search · Memory</dt><dd className="mt-1">{webSearchUnavailable ? 'Web search unavailable' : options.webSearch ? 'Web search on' : 'Web search off'} · {options.memory ? 'memory on' : 'memory off'}</dd></div>
                 <div><dt className="eyebrow">Files</dt><dd className="mt-1 muted">Attached files are sent to the model with that message only; this browser keeps just their names.</dd></div>
                 <div><dt className="eyebrow">Storage</dt><dd className="mt-1 muted">Conversations are kept in this browser only.</dd></div>
+                <div>
+                  <dt className="eyebrow flex items-center justify-between">Work in flight <Link href="/work" className="text-xs font-normal">All</Link></dt>
+                  <dd className="mt-1">
+                    {inFlight.isLoading ? <p className="muted">Loading…</p> : inFlight.error ? <p className="text-red-700 dark:text-red-300">{describeError(inFlight.error).title}</p> : (
+                      <ul className="-mx-1.5 space-y-0.5">
+                        {(inFlight.data?.items ?? []).slice(0, 6).map((w) => (
+                          <li key={w.workItemId}>
+                            <Link href={`/work/${encodeURIComponent(w.workItemId)}`} className="block rounded-lg px-1.5 py-1 text-zinc-700 no-underline hover:bg-hover hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark">
+                              <span className="line-clamp-1 font-medium text-ink dark:text-zinc-100">{w.title}</span>
+                              <span className="muted">{humanize(w.status)} · <span className="font-mono">{w.riskTier}</span></span>
+                            </Link>
+                          </li>
+                        ))}
+                        {inFlight.data?.items.length === 0 ? <li className="muted px-1.5">No work items.</li> : null}
+                      </ul>
+                    )}
+                  </dd>
+                </div>
               </dl>
             ) : null}
           </div>
@@ -487,12 +485,12 @@ function describeAction(a: ProposedAction): string {
 function EmptyState({ onPick, mode }: { onPick: (s: string) => void; mode: AgentMode }) {
   return (
     <div className="flex min-h-full flex-col items-center justify-center px-4 py-10 text-center">
-      <span className="mb-4 grid size-10 place-items-center rounded-xl bg-brand-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.2)]" aria-hidden><Sparkles className="size-5" /></span>
-      <h2 className="text-[22px] leading-8 sm:text-[26px]">What should the agents work on?</h2>
+      <svg viewBox="0 0 24 24" className="mb-4 size-9 text-brand-500" fill="currentColor" aria-hidden><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
+      <h2 className="font-display text-[26px] leading-9 font-normal sm:text-[32px]">What should the agents work on?</h2>
       <p className="muted mt-1.5 max-w-md text-sm leading-6">Ask about delivery status, create requirements, steer running tasks. {mode === 'supervised' ? 'Every change is proposed for your confirmation.' : 'Autonomous mode: changes are executed within policy.'}</p>
       <ul className="mt-8 grid w-full max-w-2xl gap-2 sm:grid-cols-2">
         {SUGGESTIONS.map((s) => (
-          <li key={s}><button type="button" onClick={() => onPick(s)} className="h-full w-full rounded-xl border border-line bg-canvas px-4 py-3 text-left text-sm leading-5 text-zinc-700 transition-colors hover:border-brand-300 hover:bg-brand-50/50 hover:text-ink dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-300 dark:hover:border-brand-800 dark:hover:bg-brand-950/30 dark:hover:text-white">{s}</button></li>
+          <li key={s}><button type="button" onClick={() => onPick(s)} className="h-full w-full rounded-2xl border border-line bg-canvas px-4 py-3 text-left text-sm leading-5 text-zinc-700 shadow-card transition-colors hover:border-zinc-300 hover:bg-zinc-50 hover:text-ink dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-300 dark:hover:border-zinc-600 dark:hover:bg-hover-dark dark:hover:text-white">{s}</button></li>
         ))}
       </ul>
     </div>
@@ -513,19 +511,17 @@ function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue,
     return (
       <div className="flex flex-col items-end gap-2 animate-fade-in">
         {m.attachments?.length ? <ul className="flex max-w-[88%] flex-wrap justify-end gap-2 sm:max-w-[75%]" aria-label="Attached files">{m.attachments.map((a, i) => <AttachmentChip key={`${a.name}-${i}`} a={a} />)}</ul> : null}
-        {m.text ? <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-ink px-4 py-2.5 text-[15px] leading-7 text-zinc-50 sm:max-w-[75%] dark:bg-hover-dark dark:text-zinc-100 dark:ring-1 dark:ring-line-dark">{m.text}</div> : null}
+        {m.text ? <div className="max-w-[88%] whitespace-pre-wrap break-words rounded-2xl bg-bubble px-4 py-2.5 text-[15px] leading-7 text-ink sm:max-w-[75%] dark:bg-bubble-dark dark:text-zinc-100">{m.text}</div> : null}
       </div>
     );
   }
   return (
     <div className="flex gap-3 animate-fade-in">
-      <span className="mt-0.5 hidden size-7 shrink-0 place-items-center rounded-lg bg-brand-600 text-white sm:grid" aria-hidden>
-        <svg viewBox="0 0 24 24" className="size-3.5" fill="currentColor"><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
-      </span>
+      <svg viewBox="0 0 24 24" className={`mt-1.5 hidden size-5 shrink-0 text-brand-500 sm:block ${m.streaming ? 'animate-spin [animation-duration:3s]' : ''}`} fill="currentColor" aria-hidden><path d="M12 2c.5 4.6 2.4 7.5 10 10-7.6 2.5-9.5 5.4-10 10-.5-4.6-2.4-7.5-10-10 7.6-2.5 9.5-5.4 10-10Z" /></svg>
       <div className="min-w-0 flex-1 space-y-3">
         {m.plan ? <PlanView plan={m.plan} live={!!m.streaming} /> : null}
         {m.tools.length ? (
-          <details className="group rounded-lg border border-line bg-zinc-50 text-xs dark:border-line-dark dark:bg-white/[0.02]" open={m.streaming}>
+          <details className="group rounded-xl border border-line bg-canvas text-xs dark:border-line-dark dark:bg-canvas-dark" open={m.streaming}>
             <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-zinc-600 hover:text-ink dark:text-zinc-300 dark:hover:text-white">
               <ChevronRight className="size-3.5 transition group-open:rotate-90" aria-hidden /><Wrench className="size-3.5 text-brand-600 dark:text-brand-400" aria-hidden />
               {m.tools.length} step{m.tools.length === 1 ? '' : 's'} with platform tools
@@ -533,7 +529,7 @@ function MessageView({ m, busy, isLast, onDecide, onAnswer, onRetry, onContinue,
             <ul className="space-y-1 border-t border-line px-3 py-2 dark:border-line-dark">{m.tools.map((t) => <ToolLine key={t.id} t={t} />)}</ul>
           </details>
         ) : null}
-        {m.text ? <Markdown text={m.text} /> : null}
+        {m.text ? <div className="prose-reading"><Markdown text={m.text} /></div> : null}
         {m.proposals.map((p) => <ProposalCard key={p.id} p={p} onDecide={(ok, extra) => onDecide(p, ok, extra)} onRetry={() => onRetryProposal(p)} onAskAgain={() => onAskAgain(p)} />)}
         {(m.asks ?? []).map((a) => <AskCardView key={a.id} ask={a} onAnswer={(answers) => onAnswer(a, answers)} />)}
         {m.evaluation ? <EvaluationView e={m.evaluation} /> : null}
@@ -654,7 +650,7 @@ function ProposalCard({ p, onDecide, onRetry, onAskAgain }: { p: Proposal; onDec
   const a = p.action;
   const fields: [string, string][] = Object.entries(a.input).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [humanize(k), String(v)]);
   return (
-    <div className={`rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(19_28_43/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(p.state)}`}>
+    <div className={`rounded-xl border border-l-[3px] border-line bg-canvas p-3.5 text-sm shadow-[0_1px_2px_rgb(31_30_29/0.05)] dark:border-line-dark dark:bg-canvas-dark ${cardRail(p.state)}`}>
       <div className="mb-1.5 flex items-center gap-2">
         <CircleDashed className="size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
         <p className="min-w-0 flex-1 font-semibold">{ACTION_TITLES[a.kind]}</p>

@@ -18,6 +18,7 @@ export const parseTab = (v: string | undefined): CmTab => (CM_TABS.some((t) => t
 export const SOURCE_LABELS: Record<string, string> = {
   requirement: 'Requirement / spec', architecture: 'Architecture (KG)', code: 'Code (code intel)', conventions: 'Conventions & rules',
   memory: 'Memory', failures: 'Past failures', docs: 'Docs & skills', tool_results: 'Tool results', system: 'System (policy + role)',
+  knowledge: 'SDLC knowledge (by role)',
 };
 export const RANKINGS = ['score', 'recency', 'authority', 'position'] as const;
 export const COMPRESSIONS = ['none', 'truncate', 'summarize', 'digest'] as const;

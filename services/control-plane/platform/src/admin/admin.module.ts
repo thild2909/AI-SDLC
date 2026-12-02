@@ -64,7 +64,7 @@ export class AdminBootstrap implements OnModuleInit, OnApplicationShutdown {
   providers: [
     { provide: ADMIN_CONFIG, useFactory: () => loadAdminConfig() },
     { provide: OIDC_FETCH, useValue: fetch },
-    { provide: INTEGRATION_GATEWAY, inject: [PLATFORM_CONFIG, ADMIN_CONFIG], useFactory: (c: PlatformConfig, a: AdminConfig) => new GrpcIntegrationGatewayClient(c.MSN_PROTO_DIR, a.MSN_TOOL_GATEWAY_ADDR, a.MSN_TOOL_GATEWAY_DEADLINE_MS) },
+    { provide: INTEGRATION_GATEWAY, inject: [PLATFORM_CONFIG, ADMIN_CONFIG], useFactory: (c: PlatformConfig, a: AdminConfig) => new GrpcIntegrationGatewayClient(c.MSN_PROTO_DIR, a.MSN_TOOL_GATEWAY_ADDR, a.MSN_TOOL_GATEWAY_DEADLINE_MS, undefined, c.MSN_TOOL_GATEWAY_GRPC_TOKEN) },
     { provide: RoleCache, inject: [ADMIN_CONFIG], useFactory: (a: AdminConfig) => new RoleCache(a.MSN_ADMIN_ROLE_CACHE_MS) },
     { provide: SecretVault, inject: [PLATFORM_CONFIG, ADMIN_CONFIG], useFactory: (c: PlatformConfig, a: AdminConfig) => new SecretVault(loadKeyring({ MSN_ENV: c.MSN_ENV, MSN_ADMIN_KEK: a.MSN_ADMIN_KEK, MSN_ADMIN_KEK_ID: a.MSN_ADMIN_KEK_ID, MSN_ADMIN_KEK_PREVIOUS: a.MSN_ADMIN_KEK_PREVIOUS })) },
     { provide: OidcClient, inject: [OIDC_FETCH], useFactory: (f: typeof fetch) => new OidcClient(f) },

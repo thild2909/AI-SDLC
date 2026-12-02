@@ -33,10 +33,10 @@ export class WorkEvidenceContextResolver implements EvidenceContextResolver {
   }
 
   /** Tasks of the work item's (latest) plan with their status (used by the pre-production G6 rule). */
-  tasksOfWorkItem(tenantId: string, workItemId: string, outer?: TxContext): Promise<{ taskId: string; status: string; role?: string }[]> {
+  tasksOfWorkItem(tenantId: string, workItemId: string, outer?: TxContext): Promise<{ taskId: string; status: string; role?: string; title?: string; acceptanceRefs?: string[] }[]> {
     return this.store.runInTx(tenantId, async (ctx) => {
       const wf = await this.store.getWorkflowByWorkItem(ctx, workItemId);
-      return wf ? (await this.store.listTasks(ctx, wf.workflowId)).map((t) => ({ taskId: t.taskId, status: t.status, ...(t.role ? { role: t.role } : {}) })) : [];
+      return wf ? (await this.store.listTasks(ctx, wf.workflowId)).map((t) => ({ taskId: t.taskId, status: t.status, ...(t.role ? { role: t.role } : {}), title: t.title, acceptanceRefs: t.acceptanceRefs })) : [];
     }, outer);
   }
 

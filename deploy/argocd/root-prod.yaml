@@ -1,0 +1,20 @@
+# App-of-apps for prod: apply once on the Argo CD (management) cluster after projects.yaml:
+#   kubectl -n argocd apply -f deploy/argocd/projects.yaml -f deploy/argocd/root-prod.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: msn-prod-root
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: msn-aisdlc, msn.ai/env: prod }
+spec:
+  project: msn-prod
+  destination:
+    name: in-cluster
+    namespace: argocd
+  source:
+    repoURL: "<repo-url>"
+    targetRevision: main
+    path: deploy/argocd/apps/prod
+    directory: { recurse: false }
+  syncPolicy:
+    automated: { prune: false, selfHeal: true }

@@ -25,7 +25,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool
 
-from msn_ai.core.db import tenant_tx
+from msn_ai.core.db import connect_kwargs, tenant_tx
 
 from .model import (
     Direction,
@@ -99,7 +99,7 @@ class PgKgStore:
 
     @classmethod
     def connect(cls, url: str, *, min_size: int = 1, max_size: int = 10) -> PgKgStore:
-        store = cls(ConnectionPool(url, min_size=min_size, max_size=max_size, kwargs={"row_factory": dict_row},
+        store = cls(ConnectionPool(url, min_size=min_size, max_size=max_size, kwargs={"row_factory": dict_row, **connect_kwargs(url)},
                                    open=True))
         store._owns_pool = True
         return store
@@ -174,14 +174,17 @@ class PgKgStore:
         return sorted(nodes, key=node_order)
 
     def insert_node(self, node: KgNode) -> bool:
-        q = (f"INSERT INTO kg.nodes ({_NODE_COLS}, name) VALUES "
-             "(%s, %s, %s, %s, %s, %s, %s, %s, %s::timestamptz, %s::timestamptz, %s::timestamptz, %s::timestamptz, %s) "
-             "ON CONFLICT DO NOTHING RETURNING node_id")
+        from .kb.domains import domain_for_kind  # SDLC knowledge domain (0050; docs/modules/knowledge.md)
+
+        domain = domain_for_kind(node.kind.value)
+        q = (f"INSERT INTO kg.nodes ({_NODE_COLS}, name, sdlc_domain) VALUES "
+             "(%s, %s, %s, %s, %s, %s, %s, %s, %s::timestamptz, %s::timestamptz, %s::timestamptz, %s::timestamptz, %s, "
+             "%s) ON CONFLICT DO NOTHING RETURNING node_id")
         with self._tx(node.tenant_id) as conn:
             rows = self._q(conn, q, (
                 node.node_id, node.tenant_id, node.project_id, node.graph.value, node.kind.value, node.identity_key,
                 Jsonb(node.props), node.state, node.valid_from, node.valid_until, node.created_at, node.updated_at,
-                _display_name(node)))
+                _display_name(node), domain.value if domain else None))
         return bool(rows)  # False = node_id collision or identity already present (caller merges)
 
     def update_node(self, node: KgNode) -> None:

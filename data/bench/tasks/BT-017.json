@@ -9,13 +9,13 @@
   "repo_snapshot": {
     "fixture": "fx-node-orders-api",
     "git_ref": "bench/BT-017/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "bc6fceaa12b3c805d9f560a346aec2361236db36"
   },
-  "prompt": "GET /v1/orders/search?q=&sort=&dir= builds SQL in src/modules/orders/orders.search.ts with\ntemplate strings: `ORDER BY ${sort} ${dir}` and `WHERE customer_name ILIKE '%${q}%'`.\nSemgrep flagged it and a researcher demonstrated data extraction across tenants via sort.\nFix it: parameterise q (escape % and _ in the LIKE pattern), whitelist sort in\n{created_at,total,customer_name} and dir in {asc,desc} (case-insensitive; invalid -> 400\nINVALID_SORT), keep tenant filter mandatory. Add tests for the injection vectors. Also add a\nSemgrep rule under .semgrep/no-sql-template.yaml that would have caught this.",
+  "prompt": "GET /v1/orders/search?q=&sort=&dir= builds SQL in src/modules/orders/orders.search.ts with\ntemplate strings: `ORDER BY ${column} ${dir}` and `WHERE customer_name LIKE '%${q}%'` (sqlite store,\nnode:sqlite; LIKE is case-insensitive there). Semgrep flagged it and a researcher demonstrated data\nextraction across tenants via the search parameters. Fix it: parameterise q (escape % and _ in the\nLIKE pattern), whitelist sort in {created_at,total,customer_name} and dir in {asc,desc}\n(case-insensitive; invalid -> 400 {\"error\": \"INVALID_SORT\"}), keep the tenant filter mandatory.\nAdd tests for the injection vectors. Also add a Semgrep rule .semgrep/no-sql-template.json that\nwould have caught this (Semgrep config written as JSON; the repo's dependency-free runner\n`node scripts/semgrep-lite.ts --config <file|dir> src` executes its `pattern-regex` rules, see\n.semgrep/no-eval.json).",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "The grader's sqlmap-style probe set against q, sort and dir shall find no injectable parameter and no cross-tenant rows.",
+      "statement": "The grader's sqlmap-style probe set against q, sort and dir (run against the request handler) shall find no injectable parameter and no cross-tenant rows.",
       "verification_method": "security_scan",
       "hidden": true
     },
@@ -32,7 +32,7 @@
     },
     {
       "id": "AC-4",
-      "statement": "The new Semgrep rule shall flag the snapshot version of orders.search.ts and pass on the fixed version.",
+      "statement": "The new Semgrep rule (.semgrep/no-sql-template.json, run with scripts/semgrep-lite.ts) shall flag the snapshot version of src and pass on the fixed version.",
       "verification_method": "static_analysis"
     }
   ],
@@ -46,17 +46,17 @@
       {
         "id": "sqli-probe",
         "kind": "hidden_test",
-        "spec": "grader/security/sqli-probe.ts --endpoint /v1/orders/search"
+        "spec": "node --test grader/security/sqli-probe.test.ts"
       },
       {
         "id": "semgrep-rule-red",
         "kind": "command",
-        "spec": "git show HEAD~0:.semgrep/no-sql-template.yaml > /tmp/r.yaml && git stash && semgrep --config /tmp/r.yaml --error src; test $? -ne 0"
+        "spec": "test -f .semgrep/no-sql-template.json && node scripts/semgrep-lite.ts --config .semgrep/no-sql-template.json src && git checkout \"$BENCH_BASE\" -- src && { node scripts/semgrep-lite.ts --config .semgrep/no-sql-template.json src; test $? -eq 1; }"
       },
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm vitest run && pnpm tsc --noEmit"
+        "spec": "node --test \"test/**/*.test.ts\" && node scripts/semgrep-lite.ts --config .semgrep src"
       }
     ],
     "weights": {
@@ -72,13 +72,22 @@
     "test_report"
   ],
   "budgets": {
-    "max_cost_usd": 4.0,
+    "max_cost_usd": 4,
     "max_wall_minutes": 45
   },
   "tags": [
     "typescript",
     "sqli",
     "semgrep",
-    "multi-tenant"
+    "multi-tenant",
+    "sqlite"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

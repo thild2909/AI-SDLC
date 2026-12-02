@@ -334,6 +334,9 @@ type hopts struct {
 	cfg      func(*Config)
 	lease    state.LeaseValidator
 	gates    []string
+	orch     *clients.FakeOrchestrator
+	rtr      *router.Router
+	second   func(adapter string) (adapters.Executor, error)
 }
 
 // withWrites makes nothing special: writes go through fs.write tool calls (harness-mediated).
@@ -416,9 +419,17 @@ func build(t *testing.T, o hopts) *harness {
 	if o.cfg != nil {
 		o.cfg(&cfg)
 	}
+	rtr := o.rtr
+	if rtr == nil {
+		rtr = router.New(router.Config{})
+	}
+	svc := &clients.Set{Policy: h.policy, Evidence: h.evidence, Inbox: h.inbox, Events: h.events, Guard: h.guard, Context: h.ctxsvc, Memory: h.memory, Attribution: h.attr}
+	if o.orch != nil {
+		svc.Orchestrator = o.orch
+	}
 	h.ctl = New(Deps{Executor: h.exec, Tools: h.tools, Workspace: h.ws, State: sm, Hooks: hooks.NewEngine(h.registry, hooks.Standard),
-		Router: router.New(router.Config{}), Guard: cg,
-		Svc:         &clients.Set{Policy: h.policy, Evidence: h.evidence, Inbox: h.inbox, Events: h.events, Guard: h.guard, Context: h.ctxsvc, Memory: h.memory, Attribution: h.attr},
+		Router: rtr, Guard: cg, SecondExecutor: o.second,
+		Svc:         svc,
 		SandboxLive: func() error { return h.mgr.Verify(h.sandboxID) },
 		Now:         h.clock.Now, IDs: seqIDs,
 		OnEvent: func(typ string, data map[string]any) {

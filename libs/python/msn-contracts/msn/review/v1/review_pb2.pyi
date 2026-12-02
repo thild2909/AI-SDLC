@@ -8,7 +8,7 @@ from typing import ClassVar as _ClassVar, Optional as _Optional, Union as _Union
 DESCRIPTOR: _descriptor.FileDescriptor
 
 class ReviewRequest(_message.Message):
-    __slots__ = ("scope", "change_set_id", "revision", "unified_diff", "task_id", "risk_tier", "skip_llm", "acceptance_criteria", "title")
+    __slots__ = ("scope", "change_set_id", "revision", "unified_diff", "task_id", "risk_tier", "skip_llm", "acceptance_criteria", "title", "preview_url")
     SCOPE_FIELD_NUMBER: _ClassVar[int]
     CHANGE_SET_ID_FIELD_NUMBER: _ClassVar[int]
     REVISION_FIELD_NUMBER: _ClassVar[int]
@@ -18,6 +18,7 @@ class ReviewRequest(_message.Message):
     SKIP_LLM_FIELD_NUMBER: _ClassVar[int]
     ACCEPTANCE_CRITERIA_FIELD_NUMBER: _ClassVar[int]
     TITLE_FIELD_NUMBER: _ClassVar[int]
+    PREVIEW_URL_FIELD_NUMBER: _ClassVar[int]
     scope: _common_pb2.TenantScope
     change_set_id: str
     revision: int
@@ -27,7 +28,8 @@ class ReviewRequest(_message.Message):
     skip_llm: bool
     acceptance_criteria: _containers.RepeatedScalarFieldContainer[str]
     title: str
-    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., change_set_id: _Optional[str] = ..., revision: _Optional[int] = ..., unified_diff: _Optional[str] = ..., task_id: _Optional[str] = ..., risk_tier: _Optional[str] = ..., skip_llm: _Optional[bool] = ..., acceptance_criteria: _Optional[_Iterable[str]] = ..., title: _Optional[str] = ...) -> None: ...
+    preview_url: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., change_set_id: _Optional[str] = ..., revision: _Optional[int] = ..., unified_diff: _Optional[str] = ..., task_id: _Optional[str] = ..., risk_tier: _Optional[str] = ..., skip_llm: _Optional[bool] = ..., acceptance_criteria: _Optional[_Iterable[str]] = ..., title: _Optional[str] = ..., preview_url: _Optional[str] = ...) -> None: ...
 
 class ReviewFinding(_message.Message):
     __slots__ = ("source", "rule_id", "severity", "category", "file", "line", "title", "rationale", "suggested_patch")

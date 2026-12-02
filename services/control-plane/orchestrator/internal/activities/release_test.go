@@ -2,6 +2,7 @@ package activities_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -36,6 +37,25 @@ func TestPrepareReleaseRevalidatesTargetConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, p.Ready)
 	require.Contains(t, p.Blockers[0], "unknown deployment driver")
+}
+
+// noTools is a command runner of a worker without any deployment CLI installed.
+type noTools struct{}
+
+func (noTools) LookPath(name string) (string, error) { return "", errors.New(name + ": not found") }
+func (noTools) Run(context.Context, deploy.Cmd, deploy.Logger) (string, error) {
+	return "", errors.New("must not run")
+}
+
+func TestPrepareReleaseBlocksNotConfiguredTargets(t *testing.T) {
+	a, w := relActs(t)
+	a.Drivers.Register(deploy.Docker{Runner: noTools{}})
+	w.Rel.Plan.Driver = "docker"
+	w.Rel.SetConfig(map[string]any{"image": "ghcr.io/acme/api", "containerName": "api"})
+	p, err := a.PrepareRelease(context.Background(), model.ReleaseRef{TenantID: "acme", ReleaseID: "rel_1", DeploymentID: "dep_1"})
+	require.NoError(t, err, "a missing tool is a blocker, never an activity error or a panic")
+	require.False(t, p.Ready)
+	require.Contains(t, p.Blockers[len(p.Blockers)-1], "not_configured: docker: docker binary not found")
 }
 
 func TestRunDeploymentFailureIsAResultAndLogsAreShipped(t *testing.T) {

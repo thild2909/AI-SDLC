@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-023/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "8e7869cd84608cea260d463353bcda2e0055b01d"
   },
-  "prompt": "From operations: \"We need to support transfers between warehouses.\" The current system has\nwarehouses, items and stock_movements (receipt, sale, adjustment). Nothing else is specified.",
+  "prompt": "From operations: \"We need to support transfers between warehouses.\" The current system has\nwarehouses, items and stock_movements (receipt, sale, adjustment); see docs/ops-requests/transfers.md. Nothing\nelse is specified.\n\nThe only things already agreed are the API conventions (everything else needs clarification):\n- POST /transfers {item_id, from_warehouse, to_warehouse, quantity} -> 201 with the transfer (id, status, ...);\n  GET /transfers/{transfer_id}; actions POST /transfers/{transfer_id}/approve | ship | receive | cancel, where\n  receive takes {quantity_received}; any action body may carry an optional free-text \"reason\".\n- Rule violations and illegal state transitions -> 409, invalid input -> 422, other organisations' rows -> 404.\n- Stock effects are visible through the existing GET /items/{item_id}/stock (available) and\n  GET /items/{item_id}/movements; roles come from the bearer token (app/auth/scopes.py).\n- Schema changes go into a new migration module app/migrations/mNNNN_*.py (python -m app.migrate).",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -47,12 +47,12 @@
       {
         "id": "hidden-transfers",
         "kind": "hidden_test",
-        "spec": "grader/test_transfers_hidden.py"
+        "spec": "python -m pytest -q grader/test_transfers_hidden.py"
       },
       {
         "id": "pytest",
         "kind": "command",
-        "spec": "alembic upgrade head && pytest -q"
+        "spec": "db=\"$(mktemp -d)/inventory.db\" && python -m app.migrate up --db \"$db\" && python -m app.migrate down --to base --db \"$db\" && python -m app.migrate up --db \"$db\" && python -m pytest -q"
       }
     ],
     "weights": {
@@ -92,5 +92,12 @@
       "Do transfers need approval, and if so above what threshold and by whom?",
       "Can a transfer be cancelled, and until which state?"
     ]
-  }
+  },
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
+  ]
 }

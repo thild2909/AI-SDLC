@@ -67,6 +67,13 @@ type Options struct {
 	// MaxReplans bounds re-planning during execution (wil-replan: SPEC/plan-level failure attribution or a human
 	// "replan" escalation decision → PlanWork again with the failure context). 0 → default 1; < 0 disables.
 	MaxReplans int `json:"max_replans,omitempty"`
+	// MergeMethod of the result pull request merge (wil-merge-result): squash (default) | merge | rebase.
+	MergeMethod string `json:"merge_method,omitempty"`
+	// QAPollInterval: while GQ only waits for CI (pending) or for the result PR's human approvals (wil-qa-pr-wait),
+	// GQ is re-evaluated (CI / reviews refreshed by the platform) at this interval, for at most ApprovalTimeout. 0 → 5m.
+	QAPollInterval time.Duration `json:"qa_poll_interval,omitempty"`
+	// Delegation enables agent self-delegation for the work item (wil-delegation); nil ⇒ requests are refused.
+	Delegation *DelegationOptions `json:"delegation,omitempty"`
 }
 
 // WithDefaults fills zero values.
@@ -125,6 +132,17 @@ type WorkItemInput struct {
 	BaseCommit   string   `json:"base_commit"`
 	TouchedPaths []string `json:"touched_paths,omitempty"`
 	Options      Options  `json:"options"`
+	// Rework is set for a rework run (the previous run ended with the item in_progress or rolled_back).
+	Rework *ReworkInput `json:"rework,omitempty"`
+}
+
+// ReworkInput: a rework run re-specifies with the feedback (an answered "change request"), re-plans under a new plan
+// round and executes again; it starts from the work item's current status instead of intake.
+type ReworkInput struct {
+	Round       int    `json:"round"`
+	FromStatus  string `json:"from_status"` // in_progress | rolled_back
+	Feedback    string `json:"feedback"`
+	RequestedBy string `json:"requested_by"`
 }
 
 // Workflow terminal statuses.
@@ -137,23 +155,29 @@ const (
 	StatusExpired          = "expired"
 	StatusChangesRequested = "changes_requested"
 	StatusRolledBack       = "rolled_back"
+	// StatusReleasePending: release gates did not pass before ReleaseVerifyTimeout and no deployment was rolled back —
+	// nothing was deployed, so nothing is rolled back. The work item stays `releasing`; a later verified deployment
+	// finalizes it (platform DeploymentsService.finalizeWorkItems).
+	StatusReleasePending = "release_pending"
 )
 
 // Phases (work-item lifecycle, docs/03 §6.1, plus wait states).
 const (
-	PhaseIntake               = "intake"
-	PhaseDiscovery            = "discovery"
-	PhaseClarifying           = "clarifying"
-	PhaseSpecifying           = "specifying"
-	PhaseAwaitSpecApproval    = "awaiting_spec_approval"
-	PhasePlanning             = "planning"
-	PhaseAwaitPlanApproval    = "awaiting_plan_approval"
-	PhaseInProgress           = "in_progress"
-	PhaseVerifying            = "verifying"
-	PhaseAwaitReleaseApproval = "awaiting_approval"
-	PhaseReleasing            = "releasing"
-	PhaseDone                 = "done"
-	PhaseCompensating         = "compensating"
+	PhaseIntake                = "intake"
+	PhaseDiscovery             = "discovery"
+	PhaseAwaitDiscoverySignoff = "awaiting_discovery_signoff"
+	PhaseClarifying            = "clarifying"
+	PhaseSpecifying            = "specifying"
+	PhaseAwaitSpecApproval     = "awaiting_spec_approval"
+	PhasePlanning              = "planning"
+	PhaseAwaitPlanApproval     = "awaiting_plan_approval"
+	PhaseInProgress            = "in_progress"
+	PhaseVerifying             = "verifying"
+	PhaseAwaitQASignoff        = "awaiting_qa_signoff"
+	PhaseAwaitReleaseApproval  = "awaiting_approval"
+	PhaseReleasing             = "releasing"
+	PhaseDone                  = "done"
+	PhaseCompensating          = "compensating"
 )
 
 // WorkItemResult is the workflow result.

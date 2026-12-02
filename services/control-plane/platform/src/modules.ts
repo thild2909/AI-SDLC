@@ -43,12 +43,18 @@ import { KpiService } from './kpi/kpi.service.js';
 import { AuditService } from './kpi/audit.service.js';
 import { LifecycleService, OrchestrationStore } from './lifecycle/lifecycle.service.js';
 import { ApiFacade } from './api/facade.js';
+import { BacklogService } from './backlog/backlog.service.js';
+import { PgBacklogStore } from './backlog/store.js';
+import { DecompositionService, PgDecompositionStore } from './backlog/decompose.js';
+import { GrpcIntelligenceClient, type IntelligenceAi } from './clients/intelligence.client.js';
 import { DeploymentService } from './deployments/deployments.service.js';
 import { PlatformGrpcServer } from './grpc/server.js';
 import { AutopilotFastLoop, InboxSweeper, LeaseReaper, OutboxRelay } from './workers.js';
 import { AutopilotDecider } from './inbox/autopilot.js';
+import { AutonomyService } from './project-runs/autonomy.service.js';
 import { reviewReadiness } from './reviews/readiness.js';
-import { BLOB_STORE, CLOCK, GUARD_CLIENT, JWKS_PROVIDER, LOGGER, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
+import { resultPullRequests } from './reviews/result-pr.js';
+import { BLOB_STORE, CLOCK, GUARD_CLIENT, INTELLIGENCE_AI, JWKS_PROVIDER, LOGGER, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from './tokens.js';
 
 // ------------------------------------------------------------------ config / infra
 @Global()
@@ -231,6 +237,8 @@ export class WorkersHost implements OnApplicationBootstrap, OnApplicationShutdow
       inbox, workItems, lifecycle, events, clock, graceSec: cfg.MSN_AUTOPILOT_GRACE_SEC, sandboxGraceSec: cfg.MSN_AUTOPILOT_SANDBOX_GRACE_SEC, maxRetries: cfg.MSN_AUTOPILOT_MAX_RETRIES,
       maxBudgetExtensions: cfg.MSN_AUTOPILOT_MAX_BUDGET_EXTENSIONS, selfApproval: { independentFromTier: cfg.MSN_SPEC_APPROVAL_INDEPENDENT_FROM },
       workItemOfTask: async (t, taskId) => (await wf.getTask(t, taskId)).workItemId,
+      // requester mode (0045): business-critical items stay human, technical ones are decided by policy and logged
+      autonomy: new AutonomyService({ db, events, clock }),
       logger: { info: (m, d) => log.info(d ?? {}, m), warn: (m, d) => log.warn(d ?? {}, m) },
     }) : undefined;
     this.sweeper = new InboxSweeper(db, inbox, iv, log, autopilot, lifecycle);
@@ -245,16 +253,30 @@ export class WorkersHost implements OnApplicationBootstrap, OnApplicationShutdow
   imports: [WorkModule, InboxModule, EvidenceModule, PolicyModule],
   providers: [
     { provide: OrchestrationStore, useFactory: (db: Db) => new OrchestrationStore(db), inject: [Db] },
+    // product backlog (0037): hierarchy rules, dependencies, requirement attachments (blob store) + extracted text
+    { provide: BacklogService, useFactory: (s: PgWorkStore, b: BlobStore, e: PgEventSink, c: Clock) => new BacklogService({ store: s, backlog: new PgBacklogStore(), blobs: b, events: e, clock: c }), inject: [PgWorkStore, BLOB_STORE, PgEventSink, CLOCK] },
+    // AI proposals client (msn.ai.v1.IntelligenceService): null when MSN_INTELLIGENCE_AI_ADDR is empty
+    {
+      provide: INTELLIGENCE_AI, inject: [PLATFORM_CONFIG],
+      useFactory: (cfg: PlatformConfig): IntelligenceAi | null => (cfg.MSN_INTELLIGENCE_AI_ADDR
+        ? new GrpcIntelligenceClient(cfg.MSN_PROTO_DIR, cfg.MSN_INTELLIGENCE_AI_ADDR, { monitoringMs: cfg.MSN_MONITORING_AI_DEADLINE_MS, backlogMs: cfg.MSN_BACKLOG_AI_DEADLINE_MS }) : null),
+    },
+    // Product Agent decomposition proposals (0041): AI service DecomposeBacklog; children only for accepted items
+    {
+      provide: DecompositionService, inject: [PgWorkStore, PgEventSink, CLOCK, INTELLIGENCE_AI],
+      useFactory: (s: PgWorkStore, e: PgEventSink, c: Clock, ai: IntelligenceAi | null) => new DecompositionService({ store: s, proposals: new PgDecompositionStore(), backlog: new PgBacklogStore(), events: e, clock: c, ...(ai ? { ai } : {}) }),
+    },
     {
       provide: LifecycleService,
-      inject: [WorkItemService, SpecService, WorkflowService, ProjectService, EvidenceService, InboxService, InterventionLogger, PolicyService, ORCHESTRATOR_CLIENT, OrchestrationStore, PgEventSink, LOGGER],
+      inject: [WorkItemService, SpecService, WorkflowService, ProjectService, EvidenceService, InboxService, InterventionLogger, PolicyService, ORCHESTRATOR_CLIENT, OrchestrationStore, PgEventSink, LOGGER, BacklogService],
       useFactory: (workItems: WorkItemService, specs: SpecService, workflows: WorkflowService, projects: ProjectService, evidence: EvidenceService, inbox: InboxService, interventions: InterventionLogger,
-        policy: PolicyService, orchestrator: OrchestratorClient, orchestrations: OrchestrationStore, events: PgEventSink, log: pino.Logger) =>
-        new LifecycleService({ workItems, specs, workflows, projects, evidence, inbox, interventions, policy, orchestrator, orchestrations, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) } }),
+        policy: PolicyService, orchestrator: OrchestratorClient, orchestrations: OrchestrationStore, events: PgEventSink, log: pino.Logger, backlog: BacklogService) =>
+        new LifecycleService({ workItems, specs, workflows, projects, evidence, inbox, interventions, policy, orchestrator, orchestrations, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) },
+          sourceDocuments: (t, id) => backlog.sourceDocuments(t, id), dependencies: (t, id) => backlog.dependencies(t, id) }),
     },
     WorkersHost,
   ],
-  exports: [LifecycleService, OrchestrationStore, WorkModule, InboxModule, EvidenceModule, PolicyModule],
+  exports: [LifecycleService, OrchestrationStore, BacklogService, DecompositionService, INTELLIGENCE_AI, WorkModule, InboxModule, EvidenceModule, PolicyModule],
 })
 export class LifecycleModule {}
 
@@ -274,7 +296,7 @@ export class GrpcHost implements OnModuleInit, OnApplicationBootstrap, OnApplica
     const usage = db && budgets && sink ? new UsageAccrual({ db, events, budgets: new HarnessBudgetService({ budgets, requests: new PgBudgetRequestStore(db),
       resolver: new WorkScopeResolver(db, workflows, workItems), inbox, interventions, events: sink }) }) : undefined;
     this.server = new PlatformGrpcServer({ policy, evidence, workItems, workflows, specs, inbox, interventions, lifecycle, events, metrics, ...(cfg.MSN_GRPC_TOKEN ? { token: cfg.MSN_GRPC_TOKEN } : {}), ...(deployments ? { deployments } : {}), ...(usage ? { usage } : {}),
-      reviewReadiness, reviewWaitMs: cfg.MSN_GATES_REVIEW_WAIT_MS, ...(log ? { logger: { warn: (m: string, d?: Record<string, unknown>) => log.warn(d ?? {}, m) } } : {}) }, cfg.MSN_PROTO_DIR);
+      reviewReadiness, resultPullRequests, reviewWaitMs: cfg.MSN_GATES_REVIEW_WAIT_MS, ...(log ? { logger: { warn: (m: string, d?: Record<string, unknown>) => log.warn(d ?? {}, m) } } : {}) }, cfg.MSN_PROTO_DIR);
   }
   onModuleInit() { /* protos are loaded on start */ }
   async onApplicationBootstrap() { await this.server.start(this.cfg.MSN_PLATFORM_GRPC_HOST, this.cfg.MSN_PLATFORM_GRPC_PORT); }
@@ -287,9 +309,10 @@ export class GrpcModule {}
 @Module({
   imports: [LifecycleModule, KpiModule],
   providers: [{
-    provide: ApiFacade, inject: [ProjectService, WorkItemService, SpecService, WorkflowService, EvidenceService, InboxService, PolicyService, KpiService, AuditService, LifecycleService, PgEventStore, Db, FindingsService],
+    provide: ApiFacade, inject: [ProjectService, WorkItemService, SpecService, WorkflowService, EvidenceService, InboxService, PolicyService, KpiService, AuditService, LifecycleService, PgEventStore, Db, FindingsService, BacklogService, DecompositionService],
     useFactory: (projects: ProjectService, workItems: WorkItemService, specs: SpecService, workflows: WorkflowService, evidence: EvidenceService, inbox: InboxService, policy: PolicyService,
-      kpi: KpiService, audit: AuditService, lifecycle: LifecycleService, events: PgEventStore, db: Db, findings: FindingsService) => new ApiFacade({ projects, workItems, specs, workflows, evidence, inbox, policy, kpi, audit, lifecycle, events, idempotency: new PgRequestIdempotencyStore(db), findings }),
+      kpi: KpiService, audit: AuditService, lifecycle: LifecycleService, events: PgEventStore, db: Db, findings: FindingsService, backlog: BacklogService, decompositions: DecompositionService) =>
+      new ApiFacade({ projects, workItems, specs, workflows, evidence, inbox, policy, kpi, audit, lifecycle, events, idempotency: new PgRequestIdempotencyStore(db), findings, backlog, decompositions }),
   }],
   exports: [ApiFacade],
 })

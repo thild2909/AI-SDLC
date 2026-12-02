@@ -1,0 +1,23 @@
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled (dig "pdb" "enabled" false $svc) }}
+{{- $ctx := dict "root" $ "key" $key "svc" $svc }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $svc.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "msn.labels" $ctx | nindent 4 }}
+spec:
+  {{- if hasKey $svc.pdb "minAvailable" }}
+  minAvailable: {{ $svc.pdb.minAvailable }}
+  {{- else }}
+  maxUnavailable: {{ $svc.pdb.maxUnavailable | default 1 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "msn.selectorLabels" $ctx | nindent 6 }}
+{{- end }}
+{{- end }}

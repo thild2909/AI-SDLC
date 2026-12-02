@@ -46,8 +46,11 @@ def test_data_dir_is_discovered_and_overridable(tmp_data: Path) -> None:
 def test_counts_are_unchanged() -> None:
     assert [t.id for t in TASKS] == [f"BT-{i:03d}" for i in range(1, 31)]
     assert [s.id for s in SCENARIOS] == [f"M{i:02d}" for i in range(1, 13)]
-    assert list(CONFIGS) == ["baseline", "harness-enhanced", "full"]
-    assert len(DEFAULT_PROFILES) == 16 and len({p.profile_id for p in DEFAULT_PROFILES}) == 16
+    assert list(CONFIGS)[:3] == ["baseline", "harness-enhanced", "full"]  # core arms first, then comparison arms
+    assert all(CONFIGS[c].models for c in list(CONFIGS)[3:])
+    # + designer.default (SDLC stage 4) + database / frontend / backend / monitoring .default (specialist roles)
+    # + ai_engineer / integration / compliance / test_planner / estimator / supervisor .default (team roles)
+    assert len(DEFAULT_PROFILES) == 27 and len({p.profile_id for p in DEFAULT_PROFILES}) == 27
 
 
 def test_committed_schemas_match_the_models() -> None:

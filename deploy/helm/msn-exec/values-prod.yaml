@@ -1,0 +1,46 @@
+# msn-exec — prod overrides (Argo CD: deploy/argocd/apps/prod/msn-exec.yaml). Replace every <placeholder>.
+
+global:
+  env: prod
+
+externalSecrets:
+  enabled: true
+  keyPrefix: msn/prod
+
+serviceMonitor:
+  labels: { release: kube-prometheus-stack }
+
+networkPolicy:
+  groups:
+    kubeApiServer: { cidrs: ["<prod-exec-private-subnet-cidrs>"], ports: [443] }
+    awsApis: { cidrs: ["<prod-exec-private-subnet-cidrs>"], ports: [443] }
+    controlPlatform: { cidrs: ["<prod-control-endpoint-eni-cidrs>"], ports: [50071] }
+    controlToolGateway: { cidrs: ["<prod-control-endpoint-eni-cidrs>"], ports: [50081] }
+    controlAi: { cidrs: ["<prod-control-endpoint-eni-cidrs>"], ports: [50051] }
+    modelGateway: { cidrs: ["<prod-control-endpoint-eni-cidrs>"], ports: [4000] }
+    egressProxy: { cidrs: ["<prod-egress-proxy-cidrs>"], ports: [3128] }
+    execDatabase: { cidrs: ["<prod-exec-db-subnet-cidrs>"], ports: [5432] }
+    controlPlaneClients: { cidrs: ["<prod-control-vpc-cidr>"] }
+    toolGatewayClients: { cidrs: ["<prod-tool-gateway-source-cidrs>"] }
+
+harnessRunner:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 40, targetCPUUtilizationPercentage: 60 }
+  serviceAccount: { roleArn: "arn:aws:iam::<exec-account-id>:role/msn-prod-exec-harness-runner", automountToken: true }
+  config:
+    MSN_HARNESS_MODEL_GATEWAY_URL: "https://<prod-model-gateway-endpoint>:4000"
+    MSN_PLATFORM_GRPC_ADDR: "<prod-control-platform-endpoint>:50071"
+    MSN_TOOL_GATEWAY_GRPC_ADDR: "<prod-control-tool-gateway-endpoint>:50081"
+    MSN_AI_GRPC_ADDR: "<prod-control-ai-endpoint>:50051"
+    MSN_HARNESS_IMAGE_DEV_BUILD: "<registry>/msn-sandbox-dev-build@sha256:<digest>"
+    MSN_HARNESS_IMAGE_BROWSER_QA: "<registry>/msn-sandbox-browser-qa@sha256:<digest>"
+
+guard:
+  hpa: { enabled: true, minReplicas: 3, maxReplicas: 40, targetCPUUtilizationPercentage: 70 }
+
+sandbox:
+  quota:
+    pods: "400"
+    requests.cpu: "800"
+    requests.memory: 1600Gi
+    limits.memory: 3200Gi
+    requests.ephemeral-storage: 8Ti

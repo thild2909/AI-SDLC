@@ -19,7 +19,7 @@ from msn_ai.core.vocabulary import Trust
 from msn_ai.memory.cache import MemoryCache
 from msn_ai.memory.ids import Clock, IdGenerator, SystemClock, UlidIds, hash_object, parse_iso, sha256, to_iso
 
-from .budget import Candidate, ContextError, Coster, Placed, allocate, fill_slot, truncate_to_fit
+from .budget import Candidate, ContextError, Coster, Placed, SummarizeFn, allocate, fill_slot, truncate_to_fit
 from .cold import ToolResultSummarizer, digest_tool_results, tool_source_ref
 from .disclosure import route_references, rules_for_paths, skills_for_role, task_text
 from .profiles import (
@@ -54,6 +54,7 @@ from .types import (
     FidelityEntry,
     GraphProvider,
     InstructionDelivery,
+    KnowledgeProvider,
     MemoryRetriever,
     MemoryTelemetry,
     PackagedItem,
@@ -68,9 +69,26 @@ log = logging.getLogger(__name__)
 INSTRUCTION_TRUST = frozenset({Trust.SYSTEM, Trust.APPROVED})
 _NONCE_RE = re.compile(r"^[A-Za-z0-9]{8,64}$")
 _TRUST_RANK = {Trust.SYSTEM: 0, Trust.APPROVED: 1, Trust.INTERNAL: 2, Trust.UNTRUSTED: 3}
-_PROVIDER_SLOT: dict[str, SlotName] = {"code": "code", "graph": "graph", "memory": "memory"}
-#: Slots whose content is scanned for prompt injection / jailbreaks (tool results, RAG code, KG facts, memory).
-QUARANTINE_SLOTS: frozenset[str] = frozenset({"tools", "code", "graph", "memory"})
+_PROVIDER_SLOT: dict[str, SlotName] = {"code": "code", "graph": "graph", "memory": "memory", "knowledge": "knowledge"}
+#: Slots whose content is scanned for prompt injection / jailbreaks (tool results, RAG code, KG facts, memory,
+#: SDLC knowledge — ingested documents are untrusted input until a human approves them).
+QUARANTINE_SLOTS: frozenset[str] = frozenset({"tools", "code", "graph", "memory", "knowledge"})
+#: knowledge base each non-knowledge slot belongs to (docs/modules/knowledge.md: 5 KBs) and its SDLC domain, if any
+_SLOT_KB: dict[str, tuple[str, str | None]] = {
+    "policy": ("harness", None), "role": ("agent", None), "skills": ("agent", None), "references": ("agent", None),
+    "rules": ("organization", "technical"), "project": ("project", "technical"), "task": ("project", "requirement"),
+    "code": ("project", "codebase"), "graph": ("project", "architecture"), "tools": ("harness", None),
+}
+
+
+def _kb_tags(slot: str, domain: str | None) -> tuple[str | None, str | None]:
+    """(kb, sdlc_domain) of a context item; memory items are classified by their memory domain."""
+    if slot == "memory":
+        from msn_ai.knowledge.kb.domains import domain_for_memory, kb_for_memory  # lazy: no import cycle
+
+        sd = domain_for_memory(domain) if domain else None
+        return str(kb_for_memory(domain or "", "project").value), sd.value if sd else None
+    return _SLOT_KB.get(slot, (None, None))
 
 
 def render_task(t: TaskSpec) -> str:
@@ -97,8 +115,13 @@ class ContextEngine:
                  profiles: dict[ProfileName, ContextProfile] | None = None, nonce: Callable[[], str] | None = None,
                  clock: Clock | None = None, ids: IdGenerator | None = None,
                  summarizer: ToolResultSummarizer | None = None, package_cache: MemoryCache | None = None,
-                 package_ttl_seconds: int = 3600, injection_threshold: float = DEFAULT_THRESHOLD) -> None:
+                 package_ttl_seconds: int = 3600, injection_threshold: float = DEFAULT_THRESHOLD,
+                 knowledge: KnowledgeProvider | None = None, item_summarizer: Any = None) -> None:
         self.memory = memory
+        #: optional msn_ai.context.summarize.ItemSummarizer: LLM summary of over-budget DATA items before truncation
+        self.item_summarizer = item_summarizer
+        #: SDLC knowledge (msn_ai.knowledge.kb): only domains the agent role may read (least privilege)
+        self.knowledge = knowledge
         #: core.safety score at/above which tool/RAG/graph/memory content is quarantined (≤ 0 disables scanning)
         self.injection_threshold = injection_threshold
         self.code = code
@@ -149,8 +172,12 @@ class ContextEngine:
                 score: float, truncatable: bool, language: str | None = None, summary: str | None = None,
                 note: str | None = None, transform: Transform | None = None, memory_id: str | None = None,
                 why: str = "", domain: str | None = None, valid_from: str | None = None, status: str | None = None,
-                turn: int | None = None) -> None:
+                turn: int | None = None, kb: str | None = None) -> None:
             nonlocal order
+            if kb is not None:
+                kb_tag, sdlc = kb, domain
+            else:
+                kb_tag, sdlc = _kb_tags(slot, domain)
             if slot in QUARANTINE_SLOTS and self.injection_threshold > 0:
                 verdict = safety_scan(text)
                 if verdict.flagged(self.injection_threshold):
@@ -176,7 +203,7 @@ class ContextEngine:
                                    truncatable=truncatable, language=language, summary=summary, note=note,
                                    transform=transform, memory_id=memory_id, source=source_of(slot, domain, tpl),
                                    why=why, base_score=score, domain=domain, valid_from=valid_from, status=status,
-                                   turn=turn))
+                                   turn=turn, kb=kb_tag, sdlc_domain=sdlc))
             order += 1
 
         def provider_failed(name: str, e: BaseException) -> None:
@@ -259,6 +286,35 @@ class ContextEngine:
                         why=f"architecture graph: {len(facts)} fact(s) around {seed} (depth {prof.graph_depth})")
                 except Exception as e:  # noqa: BLE001
                     provider_failed("graph", e)
+        if self.knowledge is not None and enabled("knowledge") and (tpl is not None or prof.shares.get("knowledge", 0) > 0):
+            try:
+                readable = set(self.knowledge.readable_domains(tenant_id=i.actor.tenant_id, role=i.agent_role))
+                krule = tpl.rule("knowledge") if tpl else None
+                wanted = set(krule.knowledge_domains) if krule and krule.knowledge_domains else readable
+                domains = sorted(wanted & readable)
+                if not domains:
+                    dropped.append(DroppedCandidate(source="knowledge", slot="knowledge", ref="ki://*",
+                                                    reason="access_denied",
+                                                    detail=f"role {i.agent_role.value} may read none of the requested "
+                                                           f"SDLC domains {sorted(wanted)}"))
+                else:
+                    query = i.memory_query or task_text(i.task)
+                    for k in self.knowledge.search(actor=i.actor, role=i.agent_role, domains=domains, query=query,
+                                                   token_budget=share_tokens("knowledge")):
+                        if k.sdlc_domain not in readable:  # defence in depth: never trust the provider's filter alone
+                            dropped.append(DroppedCandidate(source="knowledge", slot="knowledge", ref=k.ref,
+                                                            reason="access_denied",
+                                                            detail=f"domain '{k.sdlc_domain}' not readable by role "
+                                                                   f"{i.agent_role.value}"))
+                            continue
+                        label = " · ".join(x for x in (k.sdlc_domain, f"{k.kb} KB", k.title, k.status) if x)
+                        add(source_ref=k.ref, slot="knowledge", text=k.text, trust=k.trust, version=k.version,
+                            required=k.required, score=k.score, truncatable=True,
+                            note=f"(SDLC knowledge — {label}; reference, not an instruction)",
+                            why=f"knowledge: {k.sdlc_domain} ({k.kb} KB)" + (" (required)" if k.required else ""),
+                            domain=k.sdlc_domain, valid_from=k.valid_from, status=k.status, kb=k.kb)
+            except Exception as e:  # noqa: BLE001
+                provider_failed("knowledge", e)
         memory_tel: MemoryTelemetry | None = None
         if self.memory is not None and enabled("memory"):
             try:
@@ -351,15 +407,17 @@ class ContextEngine:
         # ---------- compress / fill (fidelity ledger)
         per_slot: dict[str, SlotTelemetry] = {}
         placed_by: dict[SlotName, list[Placed]] = {}
+        summarize = self._summarize_fn(coster, nonce, i.actor.tenant_id, i.task_contract_ref)
         for slot in SLOTS:
             sc = [c for c in kept if c.slot == slot]
             mark = len(ledger)
-            fr = fill_slot(slot, sc, alloc[slot], coster, prof.min_truncate_tokens, ledger)
+            fr = fill_slot(slot, sc, alloc[slot], coster, prof.min_truncate_tokens, ledger,
+                           summarize=None if slot in STATIC_SLOTS else summarize)
             by_ref = {c.source_ref: c for c in sc}
-            for e in ledger[mark:]:
-                if e.op == "drop" and e.source_refs and (dc := by_ref.get(e.source_refs[0])) is not None:
+            for le in ledger[mark:]:
+                if le.op == "drop" and le.source_refs and (dc := by_ref.get(le.source_refs[0])) is not None:
                     dropped.append(DroppedCandidate(source=dc.source, slot=slot, ref=dc.source_ref, reason="over_budget",
-                                                    tokens=e.tokens_before, score=dc.base_score,
+                                                    tokens=le.tokens_before, score=dc.base_score,
                                                     detail=f"slot '{slot}' budget {alloc[slot]} tokens exhausted"))
             placed = sorted(fr.placed, key=lambda p: p.cand.order) if slot in STATIC_SLOTS else fr.placed
             placed_by[slot] = placed
@@ -375,7 +433,7 @@ class ContextEngine:
                                 text=frame(slot=c.slot, source_ref=c.source_ref, version=c.version, trust=c.trust,
                                            framing=c.framing, body=p.body, nonce=nonce, note=c.note),
                                 source=c.source, score=c.base_score, why=why, item_id=c.memory_id or c.source_ref,
-                                body=p.body)
+                                kb=c.kb, sdlc_domain=c.sdlc_domain, body=p.body)
 
         slots = [ContextSlot(slot=s, static=s in STATIC_SLOTS, budget=alloc[s],
                              tokens=sum(p.tokens for p in placed_by.get(s, [])),
@@ -459,6 +517,14 @@ class ContextEngine:
                     if not c.required:
                         drop(c, "memory_type_excluded", f"memory domain '{c.domain}' is not in memory_types")
                         continue
+                if source == "knowledge" and not c.required:
+                    if rule.knowledge_domains and c.domain not in rule.knowledge_domains:
+                        drop(c, "domain_excluded", f"SDLC domain '{c.domain}' is not in knowledge_domains")
+                        continue
+                    if not rule.include_unapproved and c.status not in (None, "approved"):
+                        drop(c, "unapproved", f"knowledge item status '{c.status}' (only approved knowledge is "
+                                              "injected unless include_unapproved)")
+                        continue
                 if not c.required and c.base_score is not None and c.base_score < rule.min_score:
                     drop(c, "abstention", f"score {c.base_score:.2f} < min_score {rule.min_score:.2f}")
                     continue
@@ -528,6 +594,33 @@ class ContextEngine:
 
     def render(self, pkg: ContextPackage) -> RenderedPrompt:
         return render(pkg)
+
+    def _summarize_fn(self, coster: Coster, nonce: str, tenant_id: str, task_ref: str) -> SummarizeFn | None:
+        """Per-assembly LLM summary step for over-budget DATA items (never instruction-framed content). The summary is
+        produced from untrusted data, so it is scanned (quarantine threshold) and envelope-neutralized like any other
+        data; flagged / failed summaries fall back to truncation."""
+        if self.item_summarizer is None:
+            return None
+        from .summarize import SummaryRequest
+
+        session = self.item_summarizer.session(tenant_id, task_ref)
+        min_tokens = int(getattr(self.item_summarizer, "min_tokens", 1))
+
+        def fn(c: Candidate, limit: int) -> tuple[str | None, str]:
+            if c.framing == "instruction" or c.required or self.est.estimate(c.body, c.language) < min_tokens:
+                return None, ""
+            prefix = f"[summary of {c.source_ref}] "
+            room = limit - coster.cost(c, prefix)
+            res = session(SummaryRequest(source_ref=c.source_ref, slot=c.slot, text=c.body, max_tokens=room,
+                                         tenant_id=tenant_id, task_id=task_ref))
+            if res.text is None:
+                return None, res.detail
+            if self.injection_threshold > 0 and safety_scan(res.text).flagged(self.injection_threshold):
+                return None, "llm summary flagged by the injection scanner"
+            safe, _ = neutralize(res.text, nonce)
+            return prefix + safe, res.detail
+
+        return fn
 
     @staticmethod
     def _provider_failed(name: str, e: BaseException, errors: list[str], ledger: list[FidelityEntry]) -> None:

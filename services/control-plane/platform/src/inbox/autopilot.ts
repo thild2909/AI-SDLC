@@ -27,6 +27,13 @@
  * The acting principal is minted by inbox/autopilot-principal.ts (the one narrow exception to "inbox items are answered
  * by humans only"); decisions are attributed to `autopilot:<autopilot_by>` (the human who enabled autopilot) with the
  * rationale "Autopilot (Autonomous mode, enabled by <autopilot_by>): <why>". Each decision emits `autopilot.decided`.
+ *
+ * Requester mode ("Human as Requester", project-runs/autonomy.ts): work items of a project (or project run) in
+ * `requester` autonomy mode are swept too, whether or not autopilot is on. Each item is classified by decision class:
+ * routine / reversible technical items are decided as above (attributed to `autopilot:<requester>`, rationale
+ * "Autonomy policy (requester mode, <rule>)"), business-critical ones (requirements not covered by the confirmed PRD,
+ * financial, production release, irreversible data, security-risk acceptance, external commitments; T3+ caps) are left
+ * to the requester. Both outcomes are appended to the autonomy decision log (work.autonomy_decisions).
  */
 import { createHash } from 'node:crypto';
 import type { Principal } from '../common/tx.js';
@@ -38,6 +45,8 @@ import { AUTOPILOT_REF_PREFIX, mintAutopilotPrincipal } from './autopilot-princi
 import { requiredApprovals, type InboxService } from './inbox.service.js';
 import { AI_AUTHORED_ACTION, requesterMayApprove, type SelfApprovalPolicy } from './self-approval.js';
 import type { ApprovalPackage, EscalationPayload, InboxItem, QuestionPayload } from './types.js';
+import { classifyEscalation, decideApproval, decideQuestion, type AutonomyContext, type Classification, type DecisionOutcome } from '../project-runs/autonomy.js';
+import type { AutonomyPort } from '../project-runs/autonomy.service.js';
 
 export type DecideBody = { decision: 'approve' | 'reject' | 'answer' | 'resolve'; optionId?: string; answer?: string; rationale?: string; reasonCode?: string; packageHash?: string };
 
@@ -61,6 +70,8 @@ export interface AutopilotDeps {
   selfApproval?: SelfApprovalPolicy;
   /** Consecutive failures of one item before `autopilot.failed` is recorded (default 3). */
   failureNoteAfter?: number;
+  /** Autonomy by decision class (requester mode) + decision log; absent ⇒ autopilot work items only. */
+  autonomy?: AutonomyPort;
   logger?: { info?(msg: string, data?: Record<string, unknown>): void; warn(msg: string, data?: Record<string, unknown>): void };
 }
 
@@ -96,6 +107,11 @@ type Plan =
   | { kind: 'skip'; reason: string; gaveUp?: boolean; quiet?: boolean }
   | { kind: 'done'; decision: string; why: string };
 
+/** Who the decider acts for on one work item: legacy autopilot, or the autonomy policy of a requester-mode project. */
+interface Actor { by: string; requester?: AutonomyContext }
+/** Autonomy-policy verdict attached to a plan (requester mode) — written to the decision log. */
+interface PolicyNote { classification: Classification; rule: string; reason: string; action: string; evidence: Record<string, unknown> }
+
 export class AutopilotDecider {
   private readonly clock: Clock;
   private readonly events: EventSink;
@@ -130,6 +146,7 @@ export class AutopilotDecider {
       .filter((i) => !opts.sandboxOnly || isSandboxApproval(i))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     const workItems = new Map<string, WorkItemRecord | null>();
+    const actors = new Map<string, Actor | null>();
     const out: AutopilotOutcome[] = [];
     for (const item of open) {
       if (now - new Date(item.createdAt).getTime() < graceOf(item)) continue;
@@ -138,10 +155,13 @@ export class AutopilotDecider {
       if (!workItemId) continue;
       if (!workItems.has(workItemId)) workItems.set(workItemId, await this.d.workItems.get(tenantId, workItemId).catch(() => null));
       const wi = workItems.get(workItemId);
-      if (!wi?.autopilot || !wi.autopilotBy || TERMINAL.has(wi.status)) continue;
+      if (!wi || TERMINAL.has(wi.status)) continue;
+      if (!actors.has(workItemId)) actors.set(workItemId, await this.actorOf(tenantId, wi));
+      const actor = actors.get(workItemId);
+      if (!actor) continue;
       const fkey = `${tenantId}:${item.itemId}`;
       try {
-        const r = await this.handle(tenantId, item, wi);
+        const r = await this.handle(tenantId, item, wi, actor);
         this.failures.delete(fkey);
         if (r) out.push(r);
       } catch (e) {
@@ -152,40 +172,102 @@ export class AutopilotDecider {
         this.failures.set(fkey, n);
         if (this.failures.size > 10_000) this.failures.clear();
         this.d.logger?.warn('autopilot decision failed', { tenantId, itemId: item.itemId, workItemId, kind: item.kind, error: reason, consecutiveFailures: n });
-        if (n >= (this.d.failureNoteAfter ?? 3)) await this.noteOnce(tenantId, item, wi, 'autopilot.failed', { reason, consecutiveFailures: n }).catch(() => undefined);
+        if (n >= (this.d.failureNoteAfter ?? 3)) await this.noteOnce(tenantId, item, wi, actor.by, 'autopilot.failed', { reason, consecutiveFailures: n }).catch(() => undefined);
         out.push({ itemId: item.itemId, workItemId, kind: item.kind, outcome: 'failed', reason });
       }
     }
     return out;
   }
 
-  private async handle(tenantId: string, item: InboxItem, wi: WorkItemRecord): Promise<AutopilotOutcome | undefined> {
-    const by = wi.autopilotBy!;
-    const plan = await this.plan(tenantId, item, wi);
+  /** Legacy autopilot (work item flag) or the autonomy policy of a requester-mode project (it wins). */
+  private async actorOf(tenantId: string, wi: WorkItemRecord): Promise<Actor | null> {
+    const ctx = this.d.autonomy ? await this.d.autonomy.contextFor(tenantId, wi.workItemId).catch(() => null) : null;
+    if (ctx?.mode === 'requester') {
+      const by = ctx.onBehalfOf ?? wi.autopilotBy;
+      return by ? { by, requester: ctx } : null;
+    }
+    return wi.autopilot && wi.autopilotBy ? { by: wi.autopilotBy } : null;
+  }
+
+  private async handle(tenantId: string, item: InboxItem, wi: WorkItemRecord, actor: Actor): Promise<AutopilotOutcome | undefined> {
+    const { by } = actor;
+    const { plan, policy } = await this.plan(tenantId, item, wi, actor);
     const base = { itemId: item.itemId, workItemId: wi.workItemId, kind: item.kind };
     if (plan.kind === 'skip') {
       if (plan.quiet) return undefined;
       const type = plan.gaveUp ? 'autopilot.gave_up' : 'autopilot.skipped';
-      const first = await this.noteOnce(tenantId, item, wi, type, { reason: plan.reason, needsHuman: true });
+      const first = await this.noteOnce(tenantId, item, wi, by, type, { reason: plan.reason, needsHuman: true });
+      if (first && policy && actor.requester) await this.log(tenantId, item, wi, actor, policy, 'asked_user', plan.reason);
       if (first) this.d.logger?.warn('autopilot left an Inbox item to a human', { tenantId, itemId: item.itemId, workItemId: wi.workItemId, kind: item.kind, reason: plan.reason });
       return { ...base, outcome: plan.gaveUp ? 'gave_up' : 'skipped', reason: plan.reason };
     }
     if (plan.kind === 'done') {
-      await this.emit(tenantId, item, wi, 'autopilot.decided', { decision: plan.decision, rationale: plan.why, enabledBy: by }, `autopilot.decided:${item.itemId}`);
+      await this.emit(tenantId, item, wi, by, 'autopilot.decided', { decision: plan.decision, rationale: plan.why, enabledBy: by }, `autopilot.decided:${item.itemId}`);
       return { ...base, outcome: 'decided', decision: plan.decision };
     }
-    const rationale = `Autopilot (Autonomous mode, enabled by ${by}): ${plan.why}`;
+    const rationale = actor.requester
+      ? `Autonomy policy (requester mode, ${policy?.rule ?? 'technical'}; on behalf of ${by}): ${plan.why}`
+      : `Autopilot (Autonomous mode, enabled by ${by}): ${plan.why}`;
     await this.d.lifecycle.decide(tenantId, item.itemId, mintAutopilotPrincipal(by), { ...plan.body, rationale });
-    await this.emit(tenantId, item, wi, 'autopilot.decided', { decision: plan.decision, rationale, enabledBy: by }, `autopilot.decided:${item.itemId}`);
-    if (plan.gaveUp) await this.noteOnce(tenantId, item, wi, 'autopilot.gave_up', { reason: plan.why, decision: plan.decision });
+    await this.emit(tenantId, item, wi, by, 'autopilot.decided', { decision: plan.decision, rationale, enabledBy: by, ...(actor.requester ? { mode: 'requester', rule: policy?.rule } : {}) }, `autopilot.decided:${item.itemId}`);
+    if (policy && actor.requester) {
+      const outcome: DecisionOutcome = item.kind === 'approval' ? 'auto_approved' : item.kind === 'question' ? 'auto_answered' : 'auto_resolved';
+      await this.log(tenantId, item, wi, actor, { ...policy, evidence: { ...policy.evidence, decision: plan.decision } }, outcome, plan.why);
+    }
+    if (plan.gaveUp) await this.noteOnce(tenantId, item, wi, by, 'autopilot.gave_up', { reason: plan.why, decision: plan.decision });
     this.d.logger?.info?.('autopilot decided inbox item', { tenantId, itemId: item.itemId, workItemId: wi.workItemId, kind: item.kind, decision: plan.decision });
     return { ...base, outcome: plan.gaveUp ? 'gave_up' : 'decided', decision: plan.decision };
   }
 
-  private async plan(tenantId: string, item: InboxItem, wi: WorkItemRecord): Promise<Plan> {
-    if (item.kind === 'question') return this.planQuestion(tenantId, item);
-    if (item.kind === 'approval') return this.planApproval(tenantId, item, wi);
-    return this.planEscalation(tenantId, item, wi);
+  /** Decision log entry (requester mode); best effort — the decision itself already happened (or was left open). */
+  private async log(tenantId: string, item: InboxItem, wi: WorkItemRecord, actor: Actor, p: PolicyNote, outcome: DecisionOutcome, why: string) {
+    const ctx = actor.requester!;
+    await this.d.autonomy?.record(tenantId, {
+      projectId: wi.projectId, runId: ctx.runId ?? null, workItemId: wi.workItemId, inboxItemId: item.itemId, action: p.action,
+      decisionClass: p.classification.decisionClass, subtype: p.classification.subtype ?? null, rule: p.rule, outcome, mode: 'requester', reversible: p.classification.reversible,
+      evidence: { kind: item.kind, ...(item.taskId ? { taskId: item.taskId } : {}), ...p.evidence }, reason: `${p.reason}${why ? ` — ${why}` : ''}`.slice(0, 2000),
+      decidedBy: outcome === 'asked_user' ? 'policy:requester-mode' : `${AUTOPILOT_REF_PREFIX}${actor.by}`,
+    }).catch((e: unknown) => this.d.logger?.warn('autonomy decision log failed', { tenantId, itemId: item.itemId, error: e instanceof Error ? e.message : String(e) }));
+  }
+
+  private async plan(tenantId: string, item: InboxItem, wi: WorkItemRecord, actor: Actor): Promise<{ plan: Plan; policy?: PolicyNote }> {
+    if (actor.requester) return this.planRequester(tenantId, item, wi, actor);
+    if (item.kind === 'question') return { plan: await this.planQuestion(tenantId, item) };
+    if (item.kind === 'approval') return { plan: await this.planApproval(tenantId, item, wi, actor.by) };
+    return { plan: await this.planEscalation(tenantId, item, wi, actor.by) };
+  }
+
+  /** Requester mode: classify, leave business-critical items to the requester, decide the rest like autopilot. */
+  private async planRequester(tenantId: string, item: InboxItem, wi: WorkItemRecord, actor: Actor): Promise<{ plan: Plan; policy?: PolicyNote }> {
+    const ctx = actor.requester!;
+    if (item.kind === 'question') {
+      const q = item.payload as QuestionPayload;
+      const v = decideQuestion(ctx, { question: q.question, ...(item.taskId ? { taskScoped: true } : {}) });
+      const policy: PolicyNote = { classification: v.classification, rule: v.rule, reason: v.reason, action: item.taskId ? 'question:task' : `question:${ctx.level ?? 'story'}`, evidence: { question: q.question.slice(0, 500) } };
+      if (!v.auto) return { plan: { kind: 'skip', reason: v.reason }, policy };
+      return { plan: await this.planQuestion(tenantId, item), policy };
+    }
+    if (item.kind === 'approval') {
+      const a = item.approvalId ? await this.d.inbox.getApproval(tenantId, item.approvalId) : null;
+      if (!a) return { plan: { kind: 'skip', reason: 'approval record missing' } };
+      const pkg = a.package as ApprovalPackage;
+      const tier = (pkg as { risk?: { tier?: RiskTier } }).risk?.tier ?? ctx.tier;
+      const v = decideApproval(ctx, { action: a.action, sideEffectClass: a.sideEffectClass, ...(tier ? { tier } : {}), ...(pkg.twoPersonRule ? { twoPersonRule: true } : {}) });
+      const policy: PolicyNote = { classification: v.classification, rule: v.rule, reason: v.reason, action: a.action,
+        evidence: { approvalId: a.approvalId, sideEffectClass: a.sideEffectClass, ...(tier ? { tier } : {}), packageHash: a.packageHash, ...(v.rule === 'covered_by_prd_confirmation' ? { prdConfirmed: true, runId: ctx.runId } : {}),
+          ...(a.action.startsWith('qa_signoff') ? { gq: 'requested only when every other GQ check passes (tasks, verifier, AC proof, no blocking bug)' } : {}) } };
+      if (!v.auto) return { plan: { kind: 'skip', reason: v.reason }, policy };
+      return { plan: await this.planApproval(tenantId, item, wi, actor.by), policy };
+    }
+    const e = item.payload as EscalationPayload;
+    // project-level escalations (ProjectLifecycle: a story exhausted its rework, budget / deadline reached) are the requester's
+    const c: Classification = ctx.level === 'epic' || ctx.level === 'feature'
+      ? { decisionClass: 'business_critical', subtype: 'requirements', rule: 'project_level_escalation', reversible: true }
+      : classifyEscalation({ reason: e.reason, source: e.source });
+    const policy: PolicyNote = { classification: c, rule: c.rule, reason: c.decisionClass === 'business_critical' ? `business-critical escalation (${c.subtype}): the requester decides` : 'technical failure: bounded retry / replan by policy',
+      action: `escalation:${e.source}`, evidence: { reason: e.reason.slice(0, 500), source: e.source } };
+    if (c.decisionClass === 'business_critical' && e.origin !== 'harness') return { plan: { kind: 'skip', reason: policy.reason }, policy };
+    return { plan: await this.planEscalation(tenantId, item, wi, actor.by), policy };
   }
 
   private async planQuestion(tenantId: string, item: InboxItem): Promise<Plan> {
@@ -214,7 +296,7 @@ export class AutopilotDecider {
     return { kind: 'skip', reason: 'question has no options and no free text allowed' };
   }
 
-  private async planApproval(tenantId: string, item: InboxItem, wi: WorkItemRecord): Promise<Plan> {
+  private async planApproval(tenantId: string, item: InboxItem, _wi: WorkItemRecord, by: string): Promise<Plan> {
     const a = item.approvalId ? await this.d.inbox.getApproval(tenantId, item.approvalId) : null;
     if (!a) return { kind: 'skip', reason: 'approval record missing' };
     const pkg = a.package as ApprovalPackage;
@@ -222,8 +304,8 @@ export class AutopilotDecider {
       return { kind: 'skip', reason: `${a.action} (${a.sideEffectClass}${pkg.twoPersonRule ? ', two-person rule' : ''}) needs two distinct human approvers` };
     }
     const tier = (pkg as { risk?: { tier?: RiskTier } }).risk?.tier;
-    if (AI_AUTHORED_ACTION.test(a.action) && a.requestedBy === wi.autopilotBy && !requesterMayApprove(a.action, tier, this.d.selfApproval)) {
-      return { kind: 'skip', reason: `${a.action} at ${tier ?? 'unknown tier'} needs an approver other than the submitter (${wi.autopilotBy}) — segregation of duties` };
+    if (AI_AUTHORED_ACTION.test(a.action) && a.requestedBy === by && !requesterMayApprove(a.action, tier, this.d.selfApproval)) {
+      return { kind: 'skip', reason: `${a.action} at ${tier ?? 'unknown tier'} needs an approver other than the submitter (${by}) — segregation of duties` };
     }
     if (a.action === BUDGET_EXTEND_ACTION && a.taskId) {
       const max = Math.max(0, this.d.maxBudgetExtensions ?? 2);
@@ -238,7 +320,7 @@ export class AutopilotDecider {
     return { kind: 'decide', decision: 'approve', why: `${a.action} (${a.sideEffectClass}) approved — single-approver action`, body: { decision: 'approve', packageHash: a.packageHash } };
   }
 
-  private async planEscalation(tenantId: string, item: InboxItem, wi: WorkItemRecord): Promise<Plan> {
+  private async planEscalation(tenantId: string, item: InboxItem, wi: WorkItemRecord, by: string): Promise<Plan> {
     const e = item.payload as EscalationPayload;
     const ids = e.options.map((o) => o.id);
     if (e.origin === 'harness') {
@@ -256,8 +338,8 @@ export class AutopilotDecider {
       if (orig?.status === 'open') return { kind: 'skip', quiet: true, reason: `escalation of the open item ${original}` };
       // already decided: the orchestrator escalated because the decision's signal never arrived — re-deliver it
       if (orig && (orig.status === 'decided' || orig.status === 'answered') && this.d.lifecycle.resignal) {
-        if (await this.d.lifecycle.resignal(tenantId, original, `${AUTOPILOT_REF_PREFIX}${wi.autopilotBy}`)) {
-          await this.d.inbox.cancel?.(tenantId, item.itemId, `${AUTOPILOT_REF_PREFIX}${wi.autopilotBy}`, `decision of ${original} re-delivered to the orchestrator`).catch(() => undefined);
+        if (await this.d.lifecycle.resignal(tenantId, original, `${AUTOPILOT_REF_PREFIX}${by}`)) {
+          await this.d.inbox.cancel?.(tenantId, item.itemId, `${AUTOPILOT_REF_PREFIX}${by}`, `decision of ${original} re-delivered to the orchestrator`).catch(() => undefined);
           return { kind: 'done', decision: 'resignal', why: `the decision of ${original} was re-delivered (its signal had been lost)` };
         }
       }
@@ -289,19 +371,19 @@ export class AutopilotDecider {
   }
 
   /** Emits `type` once per item; true when it was emitted now. */
-  private async noteOnce(tenantId: string, item: InboxItem, wi: WorkItemRecord, type: string, payload: Record<string, unknown>): Promise<boolean> {
+  private async noteOnce(tenantId: string, item: InboxItem, wi: WorkItemRecord, by: string, type: string, payload: Record<string, unknown>): Promise<boolean> {
     const key = `${type}:${item.itemId}`;
     if (this.noted.has(`${tenantId}:${key}`)) return false;
-    await this.emit(tenantId, item, wi, type, payload, key);
+    await this.emit(tenantId, item, wi, by, type, payload, key);
     this.noted.add(`${tenantId}:${key}`);
     if (this.noted.size > 10_000) this.noted.clear();
     this.d.logger?.info?.(`${type}`, { tenantId, itemId: item.itemId, workItemId: wi.workItemId, ...payload });
     return true;
   }
 
-  private emit(tenantId: string, item: InboxItem, wi: WorkItemRecord, eventType: string, payload: Record<string, unknown>, idempotencyKey: string) {
+  private emit(tenantId: string, item: InboxItem, wi: WorkItemRecord, by: string, eventType: string, payload: Record<string, unknown>, idempotencyKey: string) {
     return this.events.emit({
-      eventType, tenantId, actor: `${AUTOPILOT_REF_PREFIX}${wi.autopilotBy}`, projectId: wi.projectId, workItemId: wi.workItemId, ...(item.taskId ? { taskId: item.taskId } : {}),
+      eventType, tenantId, actor: `${AUTOPILOT_REF_PREFIX}${by}`, projectId: wi.projectId, workItemId: wi.workItemId, ...(item.taskId ? { taskId: item.taskId } : {}),
       payload: { itemId: item.itemId, kind: item.kind, workItemId: wi.workItemId, ...(item.approvalId ? { approvalId: item.approvalId } : {}), ...payload }, idempotencyKey,
     });
   }

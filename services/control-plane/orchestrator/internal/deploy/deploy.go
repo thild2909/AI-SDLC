@@ -1,9 +1,11 @@
 // Package deploy holds the typed, pluggable deployment-target drivers used by the ReleaseWorkflow activities, and
 // the generic post-deploy verification (health → smoke → canary window → telemetry). Driver behaviour is code; the
 // per-environment target configuration is JSON validated by the platform against the schema stored in
-// deploy.target_schemas and re-validated here (Validate) before anything runs. No cloud/Kubernetes driver exists yet
-// (cloud infrastructure is a later phase): `local-process` runs a configured argv on the worker host, `noop` is the
-// recorded/simulated driver used by tests and demos.
+// deploy.target_schemas and re-validated here (Validate) before anything runs. `local-process` runs a configured argv
+// on the worker host, `noop` is the recorded/simulated driver used by tests and demos, and the tool-backed drivers
+// `docker`, `kubernetes` and `aws-ecs` drive the docker / kubectl / AWS CLI v2 binaries (argv, never a shell) with
+// images pinned by digest, credentials from worker secret references, dry-run mode and a clean `not_configured`
+// condition (Preflighter) when the tooling is missing on the worker.
 package deploy
 
 import (
@@ -100,8 +102,11 @@ func NewRegistry(ds ...Driver) *Registry {
 	return r
 }
 
-// Default returns a registry with the built-in drivers (local-process, noop with the process-wide Recorder).
-func Default() *Registry { return NewRegistry(LocalProcess{}, Noop{Rec: DefaultRecorder}) }
+// Default returns a registry with the built-in drivers (local-process, noop with the process-wide Recorder, and the
+// docker / kubernetes / aws-ecs drivers with the real command runner and the environment secret resolver).
+func Default() *Registry {
+	return NewRegistry(LocalProcess{}, Noop{Rec: DefaultRecorder}, Docker{}, Kubernetes{}, AwsEcs{})
+}
 
 // Register adds or replaces a driver.
 func (r *Registry) Register(d Driver) {

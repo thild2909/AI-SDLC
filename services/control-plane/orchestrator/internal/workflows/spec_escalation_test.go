@@ -42,4 +42,11 @@ func TestSpecEscalationRetryRunsAnotherRound(t *testing.T) {
 	wi, _, _, _ := h.world.Snapshot()
 	require.Contains(t, wi, "specified", "the work item leaves clarifying instead of being rejected")
 	require.NotContains(t, wi, "rejected")
+	// the retry restarts the attempt counter, never the spec version (spec_replay evidence is keyed by version)
+	require.GreaterOrEqual(t, len(h.world.SpecReplayKeys), 2)
+	seen := map[string]bool{}
+	for _, k := range h.world.SpecReplayKeys {
+		require.False(t, seen[k], "spec_replay evidence %s recorded twice: %v", k, h.world.SpecReplayKeys)
+		seen[k] = true
+	}
 }

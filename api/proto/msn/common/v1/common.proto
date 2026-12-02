@@ -20,6 +20,17 @@ enum AgentRole {
   AGENT_ROLE_UNSPECIFIED = 0; AGENT_ROLE_PRODUCT = 1; AGENT_ROLE_BA = 2; AGENT_ROLE_ARCHITECT = 3; AGENT_ROLE_PLANNER = 4;
   AGENT_ROLE_DEVELOPER = 5; AGENT_ROLE_QA = 6; AGENT_ROLE_SECURITY = 7; AGENT_ROLE_DEVOPS = 8; AGENT_ROLE_REVIEWER = 9;
   AGENT_ROLE_VERIFIER = 10; AGENT_ROLE_DOCS = 11; AGENT_ROLE_RELEASE = 12; AGENT_ROLE_ORCHESTRATOR = 13;
+  AGENT_ROLE_DESIGNER = 14;  // UI/UX: user flow, information architecture, wireframes, UI spec (SDLC stage 4)
+  AGENT_ROLE_DATABASE = 15;  // data model: entities, relations/ERD, indexes, migration plan + rollback (read-only, SE0)
+  AGENT_ROLE_FRONTEND = 16;  // builder: UI layer against the designer's ui-spec@1 (write, SE1)
+  AGENT_ROLE_BACKEND = 17;   // builder: API / data / domain logic against the interface contract + data model (write, SE1)
+  AGENT_ROLE_MONITORING = 18;  // incident triage / root-cause analysis from logs and metrics (read-only, SE0)
+  AGENT_ROLE_AI_ENGINEER = 19;   // builder: LLM / RAG / agent / AI-workflow work (write, SE1)
+  AGENT_ROLE_INTEGRATION = 20;   // builder: third-party integrations — webhooks, OAuth providers, payment gateways, external APIs (write, SE1)
+  AGENT_ROLE_COMPLIANCE = 21;    // privacy / PII / GDPR / access-control / audit review: compliance-review@1 (read-only, SE0)
+  AGENT_ROLE_TEST_PLANNER = 22;  // test plan per acceptance criterion before QA automation: test-plan@1 (read-only, SE0)
+  AGENT_ROLE_ESTIMATOR = 23;     // effort estimation per story: estimate@1 (read-only, SE0; project orchestrator)
+  AGENT_ROLE_SUPERVISOR = 24;    // team supervisor (parameterised by team): team-review@1 over its members' results (read-only, SE0)
 }
 
 enum ErrorCode {

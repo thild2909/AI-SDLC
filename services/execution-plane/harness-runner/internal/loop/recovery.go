@@ -172,7 +172,7 @@ func PlanRecovery(in PlanInput) RecoveryDecision {
 
 // deterministicKinds are completion-guard blocker kinds whose root cause and fix are known to the harness.
 var deterministicKinds = map[string]bool{"not_run": true, "claim_schema": true, "unknown_evidence": true, "todo": true, "stub": true, "skip": true,
-	"no_change": true, "entropy": true}
+	"no_change": true, "entropy": true, "migration_safety": true}
 
 // HarnessAttribution attributes a rejected completion whose blockers are all deterministic (deterministicKinds) as a
 // CODE_LOGIC repair without asking the attributor. ok=false ⇒ ask the attributor (gates, executor errors, failed

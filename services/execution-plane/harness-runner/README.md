@@ -20,11 +20,13 @@ Reference design: `../../../docs/architecture/06-harness-reference-architecture.
 | `internal/contract` | Task Contract Compiler: validation, BLOCKED_SPEC without acceptance criteria, tier profiles (autonomy cap, checks, entropy thresholds, repair loops, SLA, protected paths, forbidden actions), `contract_hash = sha256(canonical JSON)`; idempotent |
 | `internal/loop` | Loop Controller, breakers & budget, recovery planner, completion guard, built-in hooks, composite tools (sandbox-local + Tool Gateway) |
 | `internal/adapters` | Executor contract (capabilities manifest + `RunTurn` event channel), Claude Code (`claude -p --output-format stream-json --verbose`, `--resume`, allowed tools, model), Codex (`codex exec --json`), MockExecutor + adversarial scripts, robust stream parsers, conformance bench |
-| `internal/sandbox` | Sandbox Manager, attestation, profiles, `DockerDriver` (Engine API), `K8sJobDriver` (documented stub, fails closed), `LocalDriver` (explicit dev flag), `FakeDriver`, in-sandbox process spawner, git workspace |
+| `internal/sandbox` | Sandbox Manager, attestation, profiles, `DockerDriver` (Engine API), `KubernetesDriver` (pod per sandbox on a RuntimeClass: kata / kata-fc / gVisor), `LocalDriver` (explicit dev flag), `FakeDriver`, in-sandbox process spawner, git workspace |
 | `internal/state` | Hash-chained append-only journal, checkpoints, fencing, side-effect ledger, session registry; `PgStore` (RLS) + `MemStore` |
 | `internal/hooks` | Neutral hook taxonomy, registry (id, version, fail mode, profile, timeout, owner, priority, protected), dispatcher, Claude Code wire protocol + decision mapping, HTTP endpoint, shim logic |
 | `internal/router` | Explainable model router (role, risk, size, failures ⇒ tier ⇒ model; tenant allowlist searched upward first) |
 | `internal/replay` | Rebuilds a session from its journal and re-runs it against the MockExecutor; decision-trace diff detects harness regressions |
+| `internal/browserqa` | `POST /v1/browser-qa` (Tool Gateway `browser.qa` runner): attested `browser-qa` sandbox, Playwright + axe-core runner, screenshots as evidence |
+| `sandbox-images/browser-qa` | browser-qa image (Playwright base, axe-core, `runner.mjs`) |
 | `internal/clients` | Narrow interfaces + gRPC implementations + fakes for every sibling service |
 | `internal/service` | HarnessService implementation, session registry, event bus (StreamEvents), metrics, drain |
 | `../../../db/postgres/migrations/0015_harness.sql` | `exec.harness_sessions`, `exec.side_effects` (RLS, idempotent) |
@@ -93,7 +95,9 @@ MSN_HARNESS_SANDBOX_DRIVER=fake MSN_HARNESS_ALLOW_MOCK=true MSN_DATABASE_URL=mem
 
 Tests: `go vet ./... && go test ./... && go test -tags integration ./...` (integration uses the compose Postgres on
 `localhost:15432` — applies `0015_harness.sql` idempotently — and the local Docker daemon with `alpine:3.20` and
-`alpine/git:latest`).
+`alpine/git:latest`). The Kubernetes driver's integration test needs a real cluster: `MSN_TEST_KUBECONFIG`,
+`MSN_TEST_K8S_IMAGE` (pinned, with `/bin/sh`), optional `MSN_TEST_K8S_NAMESPACE` / `MSN_TEST_K8S_RUNTIME_CLASS` /
+`MSN_TEST_K8S_EGRESS_POLICY` (skipped when unset).
 
 ## Environment
 
@@ -104,7 +108,16 @@ Tests: `go vet ./... && go test ./... && go test -tags integration ./...` (integ
 | `MSN_DATABASE_URL` | compose Postgres | `memory` = in-memory store (requires `MSN_HARNESS_ALLOW_MOCK`) |
 | `MSN_PLATFORM_GRPC_ADDR` / `MSN_TOOL_GATEWAY_GRPC_ADDR` / `MSN_GUARD_GRPC_ADDR` / `MSN_AI_GRPC_ADDR` | 50071 / 50081 / 50091 / 50051 | siblings (`off` disables) |
 | `MSN_HARNESS_RPC_TIMEOUT` | 10s | per-call timeout (×5 tool gateway, ×3 context/attribution) |
-| `MSN_HARNESS_SANDBOX_DRIVER` | docker | docker · k8s (stub) · local (needs `MSN_HARNESS_ALLOW_UNISOLATED`) · fake (needs mock flag) |
+| `MSN_HARNESS_SANDBOX_DRIVER` (alias `MSN_SANDBOX_DRIVER`) | docker | docker · kubernetes (alias k8s) · local (needs `MSN_HARNESS_ALLOW_UNISOLATED`) · fake (needs mock flag) |
+| `MSN_HARNESS_K8S_NAMESPACE` | msn-sandboxes | namespace of the sandbox pods |
+| `MSN_HARNESS_K8S_RUNTIME_CLASS` | kata | RuntimeClass of the pods; the attested isolation comes from its *handler*: kata* ⇒ microvm, runsc/gVisor/runc ⇒ container |
+| `MSN_HARNESS_K8S_KUBECONFIG` | — | kubeconfig path; empty ⇒ in-cluster service account |
+| `MSN_HARNESS_K8S_EGRESS_POLICY` | msn-sandbox-egress | NetworkPolicy that must exist before any pod is created (`off` disables the check) |
+| `MSN_HARNESS_K8S_WORKSPACE_PVC` | — | RWX claim mounted on the runner at `MSN_HARNESS_WORKSPACE_ROOT`; host workspaces map to a `subPath` (unset ⇒ host workspaces refused, emptyDir `/workspace`) |
+| `MSN_HARNESS_K8S_SERVICE_ACCOUNT` / `MSN_HARNESS_K8S_IMAGE_PULL_SECRETS` | — | pod service account (token never mounted) / pull secrets (comma) |
+| `MSN_HARNESS_K8S_POD_START_TIMEOUT` | 3m | pod must be Running within this |
+| `MSN_HARNESS_BROWSER_QA_TOKEN` | — | bearer token required on `POST /v1/browser-qa` (the gateway sends none today: keep the metrics port cluster-internal) |
+| `MSN_HARNESS_BROWSER_QA_CONCURRENCY` | 2 | parallel browser-qa sandboxes (excess ⇒ 429) |
 | `MSN_HARNESS_IMAGE_<PROFILE>` | — | pinned image per profile, e.g. `MSN_HARNESS_IMAGE_DEV_BUILD=reg/img@sha256:…` |
 | `MSN_HARNESS_ALLOW_WEAKER_ISOLATION` | false | accept runc containers for microvm profiles (local dev) |
 | `MSN_HARNESS_DOCKER_RUNTIME` / `MSN_HARNESS_PROXY_NETWORK` / `MSN_HARNESS_EGRESS_PROXY_URL` | — | kata-runtime ⇒ microvm; proxy network + URL for `network=proxy` profiles (else `none`) |
@@ -161,7 +174,9 @@ Metrics: `msn_harness_dispatch_backlog` (KEDA signal), `msn_harness_sessions{sta
 
 ## Deviations / known gaps
 
-* `K8sJobDriver` is a documented stub (fails closed with `PLATFORM_BLOCKED`).
+* Kubernetes driver: per-pod pids limits are not expressible in a PodSpec (set kubelet `podPidsLimit` on sandbox
+  nodes); egress rules are attested but enforced by the egress proxy + NetworkPolicy, not programmed per sandbox.
+* `browser.qa` is HTTP (`POST /v1/browser-qa` on the metrics port), not yet in `harness.proto`.
 * gRPC transport is plaintext (mTLS / workload identity are deployment-phase work).
 * Steering messages queued while a session is paused live in the runner process (journaled as interventions); a
   resume on a *different* runner does not receive them — the orchestrator should re-send via Steer after Resume.
@@ -232,3 +247,100 @@ What is traced:
 
 Privacy rule (tested in `internal/loop/tracing_test.go`): no prompt, tool arguments, tool output, file content, claim
 text or free-text reasons in attributes; errors are recorded by `herr` code only. See `docs/modules/observability.md`.
+
+## Kubernetes sandbox driver
+
+`MSN_HARNESS_SANDBOX_DRIVER=kubernetes`: one Pod per sandbox in `MSN_HARNESS_K8S_NAMESPACE` with
+`runtimeClassName`, `automountServiceAccountToken: false`, no service links / host namespaces, `runAsNonRoot` uid 10001, read-only
+root fs (memory-backed emptyDir `/tmp` and `/home/agent`), `capabilities.drop: [ALL]`, no privilege escalation, seccomp
+`RuntimeDefault`, requests = limits from the profile (cpu, memory, ephemeral-storage), `activeDeadlineSeconds` = profile TTL, image
+`ref@sha256`, labels `app.kubernetes.io/managed-by=msn-harness` + `msn.io/egress=proxy|none` for the NetworkPolicies. Creation
+fails closed when the egress NetworkPolicy or the RuntimeClass is missing, or the image cannot be pulled. Exec uses
+`pods/exec` (WebSocket, SPDY fallback; cwd/env via an `sh` prologue that also records the pid so timeouts kill the process);
+Destroy deletes the pod. **Attestation is based on observation** (`RuntimeObserver`): the running pod must still carry the
+requested RuntimeClass, the hardened security context, a single container and the pinned image digest
+(`containerStatuses[].imageID`); the isolation is derived from the RuntimeClass *handler* and the kernel string binds
+class, handler, node, node kernel and CRI version. An observation failure or an isolation below the profile minimum
+⇒ `SANDBOX_NOT_ATTESTED` (the verifier also re-checks the profile minimum on every exec unless
+`MSN_HARNESS_ALLOW_WEAKER_ISOLATION`). gVisor is attested as `container` and therefore cannot run microvm profiles
+(dev-build, browser-qa, deploy-runner).
+
+Cluster prerequisites (owned by `deploy/`): RuntimeClass(es) `kata` / `kata-fc` / `gvisor` (with node scheduling),
+the namespace, NetworkPolicies (default-deny ingress+egress for `managed-by=msn-harness`; egress for `msn.io/egress=proxy`
+only to the egress-proxy Service + DNS), a Role in the namespace with `pods: create,get,list,watch,delete`,
+`pods/exec: create,get`, `networkpolicies: get`, a ClusterRole with `runtimeclasses: get` and `nodes: get` (node kernel in the
+attestation; optional), Pod Security Admission `restricted` on the namespace, kubelet `podPidsLimit`.
+
+## Browser QA — `POST /v1/browser-qa` (metrics port 9464)
+
+Server side of the Tool Gateway's `HttpPlaywrightRunner` (`services/control-plane/tool-gateway/src/connectors/playwright.ts`).
+Request `{url, steps[{action: goto|click|fill|expect_text|screenshot, selector?, value?}], viewports?, a11y?, tenantId,
+taskId?, timeoutMs}` → `{results: [{viewport, passed, failures[], a11yViolations?, screenshotRef?, consoleErrors?}]}`.
+Validation (BAD_INPUT ⇒ 400): http(s) URL without credentials, not loopback / link-local / metadata hosts; ≤ 6
+viewports in [200, 4000] (default 390/768/1440); ≤ 100 steps (click/fill need a selector, expect_text a value, goto
+stays on the target host); timeoutMs ≥ 5000 (0 ⇒ 120 s, capped at 10 min). The harness provisions a `browser-qa`
+sandbox (pinned `MSN_HARNESS_IMAGE_BROWSER_QA`, microvm minimum) with egress bound to the target host, attests it,
+runs `node /opt/msn/browser-qa/runner.mjs` with the job on stdin (Chromium per viewport, request interception aborts other
+hosts, steps stop at the first failure, axe-core counts violations and serious/critical ones fail the viewport, a
+full-page screenshot), parses the `MSN_BROWSER_QA_RESULT` line, recomputes `passed`, clips page-derived text, stores each
+screenshot as `browser_qa_screenshot` evidence (inline PNG ≤ 2 MiB, bound to the sandbox attestation id; ref
+`evidence:<id>`; without an evidence service `sha256:<hex>`) and destroys the sandbox. Status: 412 not attested / no
+image / isolation too weak, 429 capacity, 504 timeout, 502 runner failure. Image: `sandbox-images/browser-qa`
+(`docker build -t <reg>/browser-qa:1.56.1 sandbox-images/browser-qa`, then pin by digest).
+
+Optional request extensions (older gateways omit them): `trace: true` records a Playwright trace per viewport
+(`traceRef`; evidence kind `browser_qa_trace`), and `visual: {baselineKey, checkId?, threshold?, pixelTolerance?,
+updateBaseline?}` runs a visual regression check per viewport (`internal/visual`): the screenshot is diffed against
+`<tenant>/<baselineKey>/<viewport>.png` in `MSN_HARNESS_VISUAL_BASELINES` (`s3://bucket/prefix` with
+`MSN_HARNESS_VISUAL_S3_ENDPOINT` + `AWS_*`, or a directory), per-channel tolerance (default 16) and a threshold on the
+fraction of differing pixels (default 0.001; size changes count as differences). The result `visualDiff`
+(`{check_id, baseline_key, viewport, status: passed|failed|no_baseline|baseline_created|not_run, passed: bool|null,
+diff_ratio, diff_pixels, total_pixels, threshold, pixel_tolerance, size_mismatch, current_sha256, baseline_sha256,
+diff_ref}`) is recorded as evidence kind `visual_diff`; a failed diff fails the viewport. No baseline / no store / no
+screenshot ⇒ `passed: null` (not_run, never a pass); `updateBaseline` only creates a missing baseline. The grader's
+`FixtureGradingRecord.hard_checks[check_id]` is `visual.HardCheck(results)` (false if any viewport failed, null if any
+did not run). In dev, `browser-qa` (microvm minimum) runs on container isolation only with
+`MSN_HARNESS_ALLOW_WEAKER_ISOLATION=true`.
+
+## Per-sandbox egress enforcement — `cmd/egress-proxy`
+
+`internal/egressproxy` is the only way out of a proxy-mode sandbox. With `MSN_HARNESS_EGRESS_ADMIN_URL` set, the
+Sandbox Manager registers every proxy-mode sandbox (bound profile egress rules, tenant/task, TTL, credential
+bindings) before creating it — registration failure ⇒ no sandbox — and hands it `HTTP(S)_PROXY=http://<sandbox_id>:<token>@proxy`.
+The proxy authenticates the sandbox, resolves the destination, asks the Rust guard (`CheckEgress`: method + host + path
+DSL, metadata/private deny, DNS pinning) and dials only a vetted address; guard unreachable ⇒ 503 deny. HTTPS is
+intercepted with the proxy CA (mounted at `/etc/msn/egress-ca.pem` with `SSL_CERT_FILE`/`NODE_EXTRA_CA_CERTS`/…; the
+browser runner imports it into Chromium's NSS db), so method/path rules hold inside TLS; without a CA, CONNECT is
+refused unless `MSN_EGRESS_OPAQUE_TUNNELS=true` (whole-host rules only). Decisions are logged (JSON) and counted
+(`msn_egress_decisions_total{profile,mode,result}`); the per-sandbox summary (allowed/denied/last denials) is returned
+on unregister and kept on the sandbox (`Sandbox.EgressSummary`).
+
+Credentials: `Spec.Credentials` grants put only a placeholder `msn_cred_<32>` in the sandbox env; the proxy resolves
+the secret (`MSN_EGRESS_SECRET_[<TENANT>__]<REF>` env or `MSN_EGRESS_SECRETS_DIR`) and calls guard
+`SubstituteCredentials` (auth headers only, binding host/path/method/tenant/task/expiry); response headers and bodies
+are scrubbed of the secret, compressed responses to credentialed requests are refused, placeholders toward harness
+infrastructure (`MSN_EGRESS_INFRA_HOSTS`) are never substituted.
+
+| Harness env | Meaning |
+|---|---|
+| `MSN_HARNESS_EGRESS_ADMIN_URL` / `_TOKEN` | egress proxy admin API (register/unregister sandboxes) |
+| `MSN_HARNESS_EGRESS_CA_FILE` | host path of the proxy CA (Docker bind mount) |
+| `MSN_HARNESS_K8S_EGRESS_CA_CONFIGMAP` | ConfigMap with `ca.pem` (Kubernetes) |
+| `MSN_HARNESS_K8S_EGRESS_PROXY_POLICY` | NetworkPolicy opening DNS + proxy for `msn.io/egress=proxy` pods (default `<egress policy>-proxy`); validated before each proxy-mode pod (port-restricted, no `/0`, no all-pods selectors), the base policy must deny all egress |
+| `MSN_HARNESS_REQUIRE_EGRESS_ENFORCEMENT` | refuse to start with a proxy URL but no admin URL |
+| `MSN_HARNESS_COSIGN_KEY` or `MSN_HARNESS_COSIGN_IDENTITY(_REGEXP)` + `MSN_HARNESS_COSIGN_OIDC_ISSUER` | `cosign verify` every sandbox image digest (fail closed; cached 1h, `MSN_HARNESS_COSIGN_CACHE_TTL`; `MSN_HARNESS_COSIGN_BIN`, `_TIMEOUT`) |
+| `MSN_HARNESS_REQUIRE_SIGNED_IMAGES` | refuse to start without a cosign identity (otherwise a startup warning: digest pinning only) |
+
+Proxy env: see `cmd/egress-proxy/main.go` (`MSN_EGRESS_LISTEN` :3128, `MSN_EGRESS_ADMIN_LISTEN` :3129,
+`MSN_EGRESS_ADMIN_TOKEN`, `MSN_GUARD_GRPC_ADDR`, `MSN_EGRESS_CA_DIR` | `MSN_EGRESS_CA_CERT`/`_KEY`, `MSN_EGRESS_INFRA_HOSTS`,
+`MSN_EGRESS_OPAQUE_TUNNELS`, `MSN_EGRESS_SECRETS_DIR`). Image: `tools/sandbox/Dockerfile.egress-proxy`. The static
+tinyproxy (`tools/sandbox/Dockerfile.egress`) is a fallback only.
+
+## `perf` declared checks — `internal/perf`
+
+`{"perf": {"kind": "perf", "script": "perf/load.js", "p95_ms": 500, "p99_ms"?, "max_error_rate": 0.01, "min_requests"?,
+"min_rps"?, "vus"?, "duration"?}}` in a checks manifest: the harness runs `k6 run --summary-export …` in the attested
+sandbox (k6 is in `tools/sandbox/Dockerfile.agent`), parses the summary (`--summary-export` or handleSummary shape) and
+compares thresholds. Evidence kind `perf`: `{check_id, script, passed: bool|null, status, metrics{requests, rps, avg_ms,
+med_ms, p90_ms, p95_ms, p99_ms?, max_ms, error_rate, checks_pass_rate?}, thresholds, violations[], k6_exit_code}`; no
+summary / zero requests ⇒ not_run. (Loop hook: `perf.ParseSpec` for object entries + `perf.Run` instead of a shell call.)

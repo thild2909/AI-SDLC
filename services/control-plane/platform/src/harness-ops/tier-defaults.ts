@@ -17,7 +17,7 @@ export const TIER_BUDGET: Readonly<Record<RiskTier, TierBudget>> = {
 };
 
 /** Read-only roles get at most 120 tool calls (planning.tier_budget). */
-export const READ_ONLY_ROLES: ReadonlySet<AgentRole> = new Set(['architect', 'security', 'reviewer', 'verifier', 'planner', 'product', 'ba']);
+export const READ_ONLY_ROLES: ReadonlySet<AgentRole> = new Set(['architect', 'security', 'reviewer', 'verifier', 'planner', 'product', 'ba', 'designer', 'database', 'monitoring', 'compliance', 'test_planner', 'estimator', 'supervisor']);
 
 export function tierBudget(tier: RiskTier, role?: AgentRole): TierBudget {
   const b = TIER_BUDGET[tier];

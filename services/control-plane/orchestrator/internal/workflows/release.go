@@ -85,6 +85,10 @@ const (
 	// machine allows it and escalated through the Inbox (they were dropped / only kept locally before).
 	changeRollbackErrors  = "rel-rollback-errors"
 	versionRollbackErrors = workflow.Version(1)
+	// rel-rollback-notify: a successful rollback signals `release_rolled_back` to the WorkItemLifecycle of every included
+	// item that is not done yet (it moves to rolled_back for rework instead of waiting for verification until timeout).
+	changeRollbackNotify  = "rel-rollback-notify"
+	versionRollbackNotify = workflow.Version(1)
 )
 
 func (r *releaseRun) listen(ctx workflow.Context) {
@@ -484,6 +488,9 @@ func (r *releaseRun) rollback(ctx workflow.Context, trigger, reason, actor, caus
 		r.phase = model.RelPhaseDone
 		if ok {
 			r.status, r.reason = model.RelRolledBack, prefix+fmt.Sprintf("rolled back (%s) to %s", trigger, firstNonEmpty(run.Plan.ToVersion, run.Plan.Strategy))
+			if workflow.GetVersion(ctx, changeRollbackNotify, workflow.DefaultVersion, versionRollbackNotify) >= versionRollbackNotify {
+				r.notifyRolledBack(ctx, r.reason)
+			}
 		} else {
 			r.status, r.reason = model.RelFailed, prefix+"rollback failed: "+msg
 		}
@@ -546,6 +553,20 @@ func (r *releaseRun) notifyWorkItems(ctx workflow.Context) {
 	var out []model.Finalization
 	if err := workflow.ExecuteActivity(bestEffortCtx(ctx), a.FinalizeWorkItems, model.FinalizeIn{TenantID: r.ref.TenantID, DeploymentID: r.ref.DeploymentID, WorkItemIDs: orphans}).Get(ctx, &out); err != nil {
 		workflow.GetLogger(ctx).Warn("finalize work items failed (best effort)", "error", err)
+	}
+}
+
+// notifyRolledBack tells the lifecycle of every included, not-done work item that this deployment was rolled back
+// (best effort: an item without a running lifecycle stays `releasing` and can be put into another release).
+func (r *releaseRun) notifyRolledBack(ctx workflow.Context, reason string) {
+	for _, w := range r.plan.WorkItems {
+		if w.Status == "done" {
+			continue
+		}
+		p := model.SignalPayload{Actor: model.ReleaseActor, Data: map[string]any{"release_id": r.ref.ReleaseID, "deployment_id": r.ref.DeploymentID, "environment_id": r.plan.EnvironmentID, "reason": reason}}
+		if err := workflow.SignalExternalWorkflow(ctx, model.WorkflowID(r.ref.TenantID, w.WorkItemID), "", model.SignalReleaseRolledBack, p).Get(ctx, nil); err != nil {
+			workflow.GetLogger(ctx).Info("work item lifecycle not running for rollback notice", "work_item", w.WorkItemID, "error", err)
+		}
 	}
 }
 

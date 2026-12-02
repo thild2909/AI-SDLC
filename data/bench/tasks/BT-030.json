@@ -65,5 +65,12 @@
     "readme",
     "onboarding",
     "docs-smoke"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

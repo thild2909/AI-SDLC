@@ -1,0 +1,35 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "supervisor",
+  "version": "1.0.0",
+  "model_tier_hint": "frontier",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "standard",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "supervisor.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "git.read",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "team-review@1",
+  "skills": [
+    "team-supervision",
+    "api-spec-sync",
+    "code-review"
+  ]
+}

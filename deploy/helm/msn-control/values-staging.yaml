@@ -1,0 +1,96 @@
+# msn-control — staging overrides (merged over values.yaml by Argo CD: deploy/argocd/apps/staging/msn-control.yaml).
+# Replace every <placeholder> before the first sync (deploy/README.md "Placeholders").
+
+global:
+  env: staging
+
+externalSecrets:
+  enabled: true
+  keyPrefix: msn/staging
+
+serviceMonitor:
+  labels: { release: kube-prometheus-stack }
+
+networkPolicy:
+  ingressController:
+    cidrs: ["<staging-control-public-subnet-cidrs>"]       # ALB (AWS Load Balancer Controller, IP targets)
+  groups:
+    postgres: { cidrs: ["<staging-control-data-subnet-cidr-a>", "<staging-control-data-subnet-cidr-b>"], ports: [5432] }
+    redis: { cidrs: ["<staging-control-data-subnet-cidr-a>", "<staging-control-data-subnet-cidr-b>"], ports: [6379] }
+    nats: { cidrs: [], namespace: nats, podLabels: { app.kubernetes.io/name: nats }, ports: [4222] }
+    temporal: { cidrs: [], namespace: temporal, podLabels: { app.kubernetes.io/component: frontend }, ports: [7233] }
+    s3: { cidrs: ["<s3-prefix-list-cidrs-for-region>"], ports: [443] }
+    awsApis: { cidrs: ["<staging-control-private-subnet-cidrs>"], ports: [443] }
+    oidc: { cidrs: ["<idp-cidrs-or-0.0.0.0/0>"], ports: [443] }
+    egressProxy: { cidrs: ["<staging-egress-proxy-cidrs>"], ports: [3128] }
+    harnessEndpoint: { cidrs: ["<staging-harness-endpoint-eni-cidrs>"], ports: [50061] }
+    harnessBrowserQa: { cidrs: ["<staging-harness-endpoint-eni-cidrs>"], ports: [9464] }
+    execPlaneClients: { cidrs: ["<staging-exec-vpc-cidr>"] }
+
+platform:
+  replicas: 2
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-staging-platform", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    MSN_HARNESS_ADDR: "<staging-harness-runner-endpoint>:50061"
+    MSN_S3_ENDPOINT: "https://s3.<aws-region>.amazonaws.com"
+    MSN_S3_REGION: "<aws-region>"
+    MSN_S3_BUCKET: "msn-staging-evidence-<control-account-id>"
+    MSN_OIDC_ISSUER: "<staging-oidc-issuer-url>"
+    MSN_OIDC_AUDIENCE: "<staging-oidc-audience>"
+    MSN_OIDC_JWKS_URI: "<staging-oidc-jwks-uri>"
+  rollout: { enabled: false }
+
+toolGateway:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-staging-tool-gateway", automountToken: false }
+  rollout: { enabled: false }
+
+orchestrator:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-staging-orchestrator", automountToken: false }
+  config:
+    MSN_TEMPORAL_ADDRESS: "temporal-frontend.temporal:7233"
+    MSN_TEMPORAL_NAMESPACE: "msn-staging"
+    MSN_HARNESS_ADDR: "<staging-harness-runner-endpoint>:50061"
+
+console:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  config:
+    MSN_CONSOLE_URL: "https://<staging-console-host>"
+    MSN_OIDC_ISSUER: "<staging-oidc-issuer-url>"
+  ingress:
+    enabled: true
+    className: alb
+    host: "<staging-console-host>"
+    annotations:
+      alb.ingress.kubernetes.io/scheme: internet-facing
+      alb.ingress.kubernetes.io/target-type: ip
+      alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+      alb.ingress.kubernetes.io/certificate-arn: "<staging-acm-certificate-arn>"
+      alb.ingress.kubernetes.io/ssl-policy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      alb.ingress.kubernetes.io/wafv2-acl-arn: "<staging-waf-acl-arn>"
+  rollout: { enabled: false }
+
+ai:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-staging-ai", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    MSN_HARNESS_ADDR: "<staging-harness-runner-endpoint>:50061"
+  rollout: { enabled: false }
+
+modelGateway:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  serviceAccount: { roleArn: "arn:aws:iam::<control-account-id>:role/msn-staging-model-gateway", automountToken: false }
+  config:
+    MSN_NATS_URL: "nats://nats.nats:4222"
+    HTTPS_PROXY: "http://<staging-egress-proxy-host>:3128"
+  rollout: { enabled: false }
+
+guard:
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+
+# staging mirrors prod configuration (docs/04 §2.2); benchmark gate runs here before prod promotion.
+

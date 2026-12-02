@@ -1,6 +1,7 @@
 package workflows_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -162,6 +163,32 @@ func TestT2HumanSpecPlanReleaseApprovals(t *testing.T) {
 	require.Equal(t, "agent:planner", d.Ignored[0].Actor)
 }
 
+// More blocking questions than the per-round cap (4): the overflow is asked next round, never dropped
+// (wil-question-carryover). Round 2's Clarify says "ready", yet the carried blocking questions still get asked.
+func TestClarificationOverflowCarriedToNextRound(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
+	var qs []*aiv1.Question
+	for i := 1; i <= 6; i++ {
+		qs = append(qs, &aiv1.Question{QuestionId: fmt.Sprintf("q%d", i), Text: fmt.Sprintf("Question %d?", i), Blocking: true})
+	}
+	h.world.ClarifyScript = []fakes.ClarifyStep{{Ambiguity: 0.7, Questions: qs}}
+	for i := 1; i <= 6; i++ {
+		h.signalAt(time.Hour+time.Duration(i)*time.Minute, model.SignalAnswer, "user:po", map[string]any{"question_id": fmt.Sprintf("q%d", i), "answer": fmt.Sprintf("a%d", i)})
+	}
+	h.signalAt(3*time.Hour, model.SignalSpecApproved, "user:po", nil)
+	res := h.run(input(model.Options{}))
+
+	require.Equal(t, model.StatusDone, res.Status, res.Reason)
+	require.Len(t, h.world.Questions(), 6, "q5 and q6 are asked in round 2")
+	got := map[string]bool{}
+	for _, qa := range h.world.ClarifyAnswered[len(h.world.ClarifyAnswered)-1] {
+		got[qa.GetQuestionId()] = true
+	}
+	for i := 1; i <= 6; i++ {
+		require.True(t, got[fmt.Sprintf("q%d", i)], "q%d answered", i)
+	}
+}
+
 func TestClarificationLoopWithAnswers(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
 	h.world.ClarifyScript = []fakes.ClarifyStep{
@@ -219,6 +246,8 @@ func TestRepeatedFailureEscalatesThenCancel(t *testing.T) {
 	_, tasks, _, _ := h.world.Snapshot()
 	require.Equal(t, []string{"needs_fix", "needs_fix", "escalated", "cancelled"}, tos(transitionsOf(tasks, "task-T-1")))
 	require.NotNil(t, h.world.InboxByAction("escalation"))
+	require.Equal(t, 1, h.world.Consolidations, "lessons of a cancelled item that executed work are consolidated (wil-terminal-consolidate)")
+	require.True(t, h.world.HasEvent("memory.consolidated"))
 	wi, _, _, _ := h.world.Snapshot()
 	require.Equal(t, "cancelled", wi[len(wi)-1])
 	require.NotContains(t, tos(tasks), "completed")
@@ -435,20 +464,26 @@ func TestReleaseRejectedRequestsChanges(t *testing.T) {
 	require.Equal(t, "cancelled", h.world.GraphStatus(res.ThreadID), "the graph thread is released")
 }
 
-func TestReleaseVerificationFailureRollsBack(t *testing.T) {
+// Pre-production release gates fail at T1: nothing was deployed, so nothing is rolled back (wil-release-pending) —
+// the item stays `releasing` and a human is paged.
+func TestReleaseVerificationFailureKeepsReleasingAndEscalates(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
 	h.world.ReleasePass = false
 	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
 	res := h.run(input(model.Options{}))
 
-	require.Equal(t, model.StatusRolledBack, res.Status)
+	require.Equal(t, model.StatusReleasePending, res.Status, res.Reason)
 	wi, _, _, _ := h.world.Snapshot()
-	require.Equal(t, "rolled_back", wi[len(wi)-1])
+	require.Equal(t, "releasing", wi[len(wi)-1])
 	require.NotContains(t, wi, "done")
+	require.NotContains(t, wi, "rolled_back")
+	require.NotNil(t, h.world.InboxByAction("escalation"))
 }
 
 func TestT3PlanMustBeContractFirstWithConsensus(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T3)
+	// G0 discovery sign-off (wil-discovery-signoff)
+	h.signalAt(30*time.Minute, model.SignalApprovalDecided, "user:po", map[string]any{"decision": "approved"})
 	h.world.Plan = fakes.DefaultPlan(commonv1.RiskTier_RISK_TIER_T2) // no contract node, no consensus
 	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
 	res := h.run(input(model.Options{}))
@@ -502,9 +537,12 @@ func TestFailureMidExecutionReleasesTasksGraphAndWorkItem(t *testing.T) {
 
 func TestT3ContractFirstHappyPathSE4Release(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T3)
+	// G0 discovery sign-off (wil-discovery-signoff)
+	h.signalAt(30*time.Minute, model.SignalApprovalDecided, "user:po", map[string]any{"decision": "approved"})
 	h.world.Plan.Tasks[2].SideEffectClass = commonv1.SideEffectClass_SIDE_EFFECT_CLASS_SE4
 	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
 	h.signalAt(2*time.Hour, model.SignalPlanApproved, "user:architect", nil)
+	h.signalAt(150*time.Minute, model.SignalApprovalDecided, "user:lead", map[string]any{"decision": "approved"}) // design review of T-0's contract (wil-design-review)
 	h.signalAt(3*time.Hour, model.SignalApprovalDecided, "user:cab", map[string]any{"approved": true})
 	res := h.run(input(model.Options{}))
 

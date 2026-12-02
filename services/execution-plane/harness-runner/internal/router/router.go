@@ -5,6 +5,7 @@ package router
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
 )
@@ -34,8 +35,10 @@ func down(t Tier) Tier { return tiers[max(0, idx(t)-1)] }
 // RoleBaseTier is the default tier per role.
 var RoleBaseTier = map[string]Tier{
 	"product": Balanced, "ba": Balanced, "architect": Frontier, "planner": Balanced, "developer": Balanced,
-	"qa": Balanced, "security": Frontier, "devops": Balanced, "reviewer": Frontier, "verifier": Frontier,
-	"docs": Fast, "release": Fast, "orchestrator": Balanced,
+	"qa": Balanced, "security": Frontier, "devops": Balanced, "reviewer": Frontier, "verifier": Frontier, "designer": Frontier,
+	"database": Frontier, "frontend": Balanced, "backend": Balanced, "monitoring": Frontier,
+	"ai_engineer": Frontier, "integration": Balanced, "compliance": Frontier, "test_planner": Balanced, "estimator": Balanced,
+	"supervisor": Frontier, "docs": Fast, "release": Fast, "orchestrator": Balanced,
 }
 
 // CriticalRoles are never downgraded for cost.
@@ -55,6 +58,13 @@ type Config struct {
 	LargeTaskTokens   int64
 	LargeTaskAC       int
 	LargeOwnershipLen int
+	// CostAware enables the cost/quality selection for every tenant (adopted weights may enable it per tenant).
+	CostAware bool
+	// ModelSource / WeightsSource feed the catalog (Refresh); nil ⇒ static tables only.
+	ModelSource   ModelSource
+	WeightsSource WeightsSource
+	RefreshTTL    time.Duration
+	Now           func() time.Time
 }
 
 // Request to route.
@@ -68,6 +78,10 @@ type Request struct {
 	PriorFailures []string // failure classes
 	Hint          Tier
 	ForceEscalate bool
+	// TenantID selects the tenant's adopted router weights.
+	TenantID string
+	// Exclude: models that must not be chosen (e.g. the primary model of an ensemble second opinion).
+	Exclude []string
 }
 
 // Decision is explainable.
@@ -78,10 +92,20 @@ type Decision struct {
 	Confidence float64  `json:"confidence"`
 	Reasons    []string `json:"reasons"`
 	Escalated  bool     `json:"escalated"`
+	// Cost/quality data of the chosen model (zero when unknown).
+	Quality        float64 `json:"quality,omitempty"`
+	QualityBar     float64 `json:"quality_bar,omitempty"`
+	PricePer1M     float64 `json:"price_per_1m,omitempty"`
+	ContextWindow  int     `json:"context_window,omitempty"`
+	WeightsVersion int     `json:"weights_version,omitempty"`
+	CostAware      bool    `json:"cost_aware,omitempty"`
 }
 
-// Router routes requests.
-type Router struct{ cfg Config }
+// Router routes requests (safe for concurrent use).
+type Router struct {
+	cfg Config
+	cat catalog
+}
 
 // New creates a router (nil models ⇒ defaults).
 func New(cfg Config) *Router {
@@ -169,6 +193,10 @@ func (r *Router) Route(q Request) (Decision, error) {
 	for _, m := range r.cfg.AllowedModels {
 		allowed[m] = true
 	}
+	excluded := map[string]bool{}
+	for _, m := range q.Exclude {
+		excluded[m] = true
+	}
 	// data policy: search upward first (never silently weaken), then downward
 	order := []Tier{tier}
 	for i := idx(tier) + 1; i < len(tiers); i++ {
@@ -179,15 +207,38 @@ func (r *Router) Route(q Request) (Decision, error) {
 	}
 	var chosen Tier
 	for _, t := range order {
-		if m := table[t]; m != "" && (len(allowed) == 0 || allowed[m]) {
+		if m := table[t]; m != "" && (len(allowed) == 0 || allowed[m]) && !excluded[m] {
 			chosen = t
 			break
 		}
 	}
-	if chosen == "" {
+	model := table[chosen]
+	// cost/quality: cheapest model meeting the tier's quality bar; never below the rule tier for critical roles,
+	// risk-forced tiers (T2+) and escalations
+	noDowngrade := CriticalRoles[q.Role] || escalated || q.RiskTier == "T2" || q.RiskTier == "T3" || q.RiskTier == "T4"
+	ca := allowed
+	if len(excluded) > 0 {
+		ca = map[string]bool{}
+		for _, m := range r.candidates(q.AdapterID) {
+			if (len(allowed) == 0 || allowed[m]) && !excluded[m] {
+				ca[m] = true
+			}
+		}
+		if len(ca) == 0 {
+			ca = map[string]bool{"<none>": true}
+		}
+	}
+	cc, why, ok := r.costAware(q, tier, noDowngrade, ca)
+	if why != "" {
+		reasons = append(reasons, why)
+	}
+	if ok {
+		chosen, model = cc.Tier, cc.Model
+	}
+	if chosen == "" || model == "" {
 		return Decision{}, herr.New(herr.PolicyDeny, "no model allowed by tenant data policy for adapter %s", q.AdapterID)
 	}
-	if chosen != tier {
+	if !ok && chosen != tier {
 		reasons = append(reasons, fmt.Sprintf("tier %s model not allowed by data policy ⇒ %s", tier, chosen))
 		conflicts++
 	}
@@ -196,5 +247,15 @@ func (r *Router) Route(q Request) (Decision, error) {
 		pen = 0.05
 	}
 	conf := math.Max(0.3, math.Round((0.9-0.15*float64(conflicts)-pen)*100)/100)
-	return Decision{Tier: chosen, Model: table[chosen], AdapterID: q.AdapterID, Confidence: conf, Reasons: reasons, Escalated: escalated}, nil
+	d := Decision{Tier: chosen, Model: model, AdapterID: q.AdapterID, Confidence: conf, Reasons: reasons, Escalated: escalated, ContextWindow: r.ContextWindow(model)}
+	if ok {
+		d.CostAware, d.Quality, d.QualityBar = true, cc.Quality, cc.Bar
+		if !math.IsInf(cc.Blended, 1) {
+			d.PricePer1M = cc.Blended
+		}
+	}
+	if w, found := r.weightsFor(q.TenantID); found {
+		d.WeightsVersion = w.Version
+	}
+	return d, nil
 }

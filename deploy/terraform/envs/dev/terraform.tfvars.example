@@ -1,0 +1,89 @@
+# Copy to terraform.tfvars and replace every <placeholder>. Never commit real account ids / ARNs.
+region             = "<aws-region>"
+control_account_id = "<dev-control-account-id>"
+exec_account_id    = "<dev-exec-account-id>"
+control_role_arn   = "arn:aws:iam::<dev-control-account-id>:role/<terraform-deploy-role>"
+exec_role_arn      = "arn:aws:iam::<dev-exec-account-id>:role/<terraform-deploy-role>"
+
+azs = ["<aws-region>a", "<aws-region>b"]
+
+control_network = {
+  cidr            = "10.20.0.0/16"
+  private_subnets = ["10.20.0.0/19", "10.20.32.0/19"]
+  data_subnets    = ["10.20.128.0/24", "10.20.129.0/24"]
+  public_subnets  = ["10.20.192.0/24", "10.20.193.0/24"]
+}
+
+# Exec plane: private subnets only (no IGW/NAT). Add data_subnets to host exec_rds; add public_subnets only to
+# run the in-cluster Envoy egress proxy (Helm msn-exec egressProxy.enabled).
+exec_network = {
+  cidr            = "10.21.0.0/16"
+  private_subnets = ["10.21.0.0/19", "10.21.32.0/19"]
+  data_subnets    = ["10.21.128.0/24", "10.21.129.0/24"]
+}
+
+single_nat_gateway = true
+
+exec_dns_firewall_allowed_domains = [
+  "amazonaws.com", "<aws-region>.amazonaws.com", "cluster.local", "<private-endpoint-zone>",
+]
+
+kubernetes_version    = "1.31"
+eks_api_allowed_cidrs = ["<vpn-or-ci-cidr>"]
+
+admin_principal_arns_control = ["arn:aws:iam::<dev-control-account-id>:role/<sso-admin-role>"]
+admin_principal_arns_exec    = ["arn:aws:iam::<dev-exec-account-id>:role/<sso-admin-role>"]
+
+# Key  /  must match Helm global.nodeSelector (msn.ai/node-group).
+control_node_groups = {
+  control = {
+    instance_types = ["m7i.large"]
+    min_size       = 2
+    max_size       = 8
+    desired_size   = 2
+  }
+}
+
+exec_node_groups = {
+  exec = {
+    instance_types = ["m7i.xlarge"]
+    min_size       = 2
+    max_size       = 8
+    desired_size   = 2
+  }
+  # Kata Containers needs /dev/kvm: bare-metal instances (kata, kata-fc; gVisor runsc also lands here). Label + taint match the msn-exec RuntimeClass scheduling.
+  kata = {
+    instance_types = ["c7i.metal-24xl", "m7i.metal-24xl"]
+    min_size       = 1
+    max_size       = 6
+    desired_size   = 1
+    disk_size_gb   = 500
+    labels         = { "msn.ai/sandbox-runtime" = "kata" }
+    taints         = [{ key = "msn.ai/sandbox", value = "true", effect = "NO_SCHEDULE" }]
+    pod_pids_limit = 4096 # kubelet podPidsLimit (fork-bomb guard for untrusted code)
+  }
+}
+
+rds = {
+  instance_class = "db.t4g.medium"
+  instance_count = 1
+  # dr_backup = { destination_vault_arn = "arn:aws:backup:<dr-region>:<dev-control-account-id>:backup-vault:<vault>", retention_days = 35 }
+}
+
+exec_rds = { instance_class = "db.t4g.medium", instance_count = 1 }
+
+redis = {
+  node_type          = "cache.t4g.small"
+  num_cache_clusters = 1
+}
+
+evidence = {
+  object_lock_mode = "GOVERNANCE"
+  retention_days   = 30
+  # break_glass_role_arns = ["arn:aws:iam::<dev-control-account-id>:role/<break-glass-role>"]
+}
+
+# bedrock_model_arns = ["arn:aws:bedrock:<aws-region>::foundation-model/<model-id>"]
+
+tags = { "cost-center" = "<cost-center>" }
+deletion_protection = false   # dev only

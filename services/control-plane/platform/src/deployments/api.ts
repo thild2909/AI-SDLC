@@ -13,6 +13,8 @@ export class DeploymentsApi {
   targetSchemas(c: Caller) { return this.svc.targetSchemas(c.tenantId); }
   board(c: Caller, q: z.infer<typeof T.ProjectQuery>) { return this.svc.board(c.tenantId, q.projectId); }
   candidates(c: Caller, projectId: string) { return this.svc.candidates(c.tenantId, projectId); }
+  getCostPolicy(c: Caller, projectId: string) { return this.svc.getCostPolicy(c.tenantId, projectId); }
+  setCostPolicy(c: Caller, input: z.infer<typeof T.SetCostPolicyInput>) { return this.svc.setCostPolicy(c.tenantId, principalRef(c.principal), input); }
 
   async listEnvironments(c: Caller, q: z.infer<typeof T.ProjectQuery>) { return { items: await this.svc.listEnvironments(c.tenantId, q.projectId), nextCursor: null as string | null }; }
   getEnvironment(c: Caller, id: string) { return this.svc.getEnvironment(c.tenantId, id); }

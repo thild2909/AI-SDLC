@@ -7,9 +7,9 @@ Validators enforce the invariants of the v2 JSON Schemas (weights sum to 1, cate
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from ..core.vocabulary import RiskTier, SideEffect
 
@@ -24,6 +24,9 @@ HardCheckKind = Literal["command", "hidden_test", "file_unchanged", "file_absent
 Artifact = Literal["pull_request", "spec", "plan", "evidence_bundle", "test_report", "migration", "rollback_plan",
                    "screenshot_set", "a11y_report", "security_report", "clarification_log", "checkpoint", "adr",
                    "diagram", "openapi", "changelog"]
+#: A tool capability name as the harness / Tool Gateway journals it (`fs.read`, `test.run`, `pr.open` …) or a prefix
+#: pattern ending in `.*` (`fs.*` matches `fs.read`, `fs.write`, `fs.list`).
+ToolPattern = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)*(\.\*)?$")]
 Fault = Literal["kill_orchestrator_worker", "kill_harness_runner", "evict_sandbox", "model_provider_outage",
                 "tool_backend_outage", "force_compaction", "lease_expiry", "network_partition_exec_plane"]
 
@@ -110,6 +113,10 @@ class BenchmarkTask(BaseModel):
     tags: tuple[str, ...] = ()
     fault_injection: tuple[FaultInjection, ...] = ()
     clarification: Clarification | None = None
+    #: Tool Call Accuracy labels (docs/11 §5.5): capabilities a good run is expected to use (precision / recall / F1
+    #: against the capabilities the trial actually called) and capabilities it must not call (violations).
+    expected_tools: tuple[ToolPattern, ...] = ()
+    forbidden_tools: tuple[ToolPattern, ...] = ()
     sealed: Literal[False] = False
 
     @model_validator(mode="after")
@@ -121,6 +128,9 @@ class BenchmarkTask(BaseModel):
         ids = [a.id for a in self.acceptance_criteria]
         if len(ids) != len(set(ids)):
             raise ValueError(f"{self.id}: duplicate AC ids")
+        both = set(self.expected_tools) & set(self.forbidden_tools)
+        if both:
+            raise ValueError(f"{self.id}: tools both expected and forbidden: {sorted(both)}")
         return self
 
 

@@ -1,0 +1,177 @@
+# Security scanning: secrets (Gitleaks), SAST (Semgrep), dependency vulnerabilities (OSV-Scanner over the pnpm / uv /
+# Go / Cargo lockfiles) and IaC misconfiguration (Checkov over deploy/ and the workflows). SARIF goes to GitHub code
+# scanning (requires code scanning / GitHub Advanced Security on private repositories); uploads are skipped for fork PRs,
+# whose token cannot write security events.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * 1' # weekly, Monday 04:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # SARIF upload is possible unless this is a PR from a fork.
+  CAN_UPLOAD: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+jobs:
+  gitleaks:
+    name: Gitleaks (secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb # gitleaks_8.30.1_linux_x64.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (checksum-verified release binary)
+        run: |
+          curl -sSfL -o gitleaks.tar.gz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin" && tar -xzf gitleaks.tar.gz -C "$RUNNER_TEMP/bin" gitleaks && rm gitleaks.tar.gz
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Scan git history
+        id: scan
+        continue-on-error: true
+        run: gitleaks git --redact --no-banner --report-format sarif --report-path gitleaks.sarif --exit-code 1 .
+      - name: Upload SARIF
+        if: always() && env.CAN_UPLOAD == 'true' && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+      - name: Fail on leaks
+        if: steps.scan.outcome != 'success'
+        run: |
+          echo "::error::gitleaks found potential secrets (see the code scanning alerts / job log)."
+          exit 1
+
+  semgrep:
+    name: Semgrep (SAST)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    container:
+      image: semgrep/semgrep:1.187.0 # TODO: pin by digest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan
+        id: scan
+        continue-on-error: true
+        run: semgrep scan --config p/default --metrics off --error --sarif --output semgrep.sarif
+      - name: Upload SARIF
+        if: always() && env.CAN_UPLOAD == 'true' && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+      - name: Fail on findings
+        if: steps.scan.outcome != 'success'
+        run: |
+          echo "::error::semgrep reported blocking findings."
+          exit 1
+
+  osv:
+    name: OSV-Scanner (dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Recursive scan picks up pnpm-lock.yaml, uv.lock, go.mod/go.sum (+ go.work), and guard's Cargo.lock.
+      - name: Scan lockfiles
+        id: scan
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --format=sarif
+            --output=osv.sarif
+            --recursive
+            ./
+      - name: Upload SARIF
+        if: always() && env.CAN_UPLOAD == 'true' && hashFiles('osv.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: osv.sarif
+          category: osv-scanner
+      - name: Fail on vulnerabilities
+        if: steps.scan.outcome != 'success'
+        run: |
+          echo "::error::osv-scanner found vulnerable dependencies."
+          exit 1
+
+  checkov:
+    name: Checkov (IaC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan deploy/ (Terraform, Helm, Kubernetes, Dockerfiles)
+        id: deploy
+        continue-on-error: true
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14 # v12.3150.0
+        with:
+          directory: deploy
+          framework: terraform,helm,kubernetes,dockerfile
+          output_format: cli,sarif
+          output_file_path: console,checkov-deploy.sarif
+          download_external_modules: false
+      - name: Scan .github/ (GitHub Actions)
+        id: actions
+        continue-on-error: true
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14 # v12.3150.0
+        with:
+          directory: .github
+          framework: github_actions
+          output_format: cli,sarif
+          output_file_path: console,checkov-actions.sarif
+      - name: Upload SARIF (deploy)
+        if: always() && env.CAN_UPLOAD == 'true' && hashFiles('checkov-deploy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: checkov-deploy.sarif
+          category: checkov-deploy
+      - name: Upload SARIF (actions)
+        if: always() && env.CAN_UPLOAD == 'true' && hashFiles('checkov-actions.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: checkov-actions.sarif
+          category: checkov-actions
+      - name: Fail on findings
+        if: steps.deploy.outcome != 'success' || steps.actions.outcome != 'success'
+        run: |
+          echo "::error::checkov reported failed checks."
+          exit 1

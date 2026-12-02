@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-laravel-blog",
     "git_ref": "bench/BT-015/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "074147737b259f372be21614644dd984cb97b238"
   },
-  "prompt": "1. Posts are hard-deleted by PostController@destroy; editors want restore. Add SoftDeletes to\n   App\\Models\\Post (deleted_at column via a new migration), an \"Trash\" admin page\n   /admin/posts/trash with Restore and \"Delete permanently\" (editor only), and make sure\n   soft-deleted posts are excluded from the homepage, RSS feed (routes/feed.php) and sitemap.\n2. The homepage query (published_at <= now() ORDER BY published_at DESC LIMIT 10) does a full\n   scan on 300k posts. Add an index that serves it including the deleted_at filter\n   (MySQL 8 and SQLite must both work; tests run on SQLite, grader runs MySQL 8).",
+  "prompt": "1. Posts are hard-deleted by PostController@destroy; editors want restore. Add soft deletes to\n   App\\Models\\Post (`use App\\Database\\SoftDeletes;` plus a deleted_at column via a new migration),\n   a \"Trash\" admin page GET /admin/posts/trash with Restore (POST /admin/posts/{id}/restore) and\n   \"Delete permanently\" (DELETE /admin/posts/{id}) — editor only — and make sure soft-deleted posts are\n   excluded from the homepage, RSS feed (routes/feed.php: /feed) and /sitemap.xml.\n2. The homepage query (published_at <= now() ORDER BY published_at DESC LIMIT 10) does a full\n   scan on 300k posts (database/seeders/BulkPostSeeder.php generates that volume). Add an index that\n   serves it including the deleted_at filter. The app runs on SQLite (pdo_sqlite): check the plan with\n   EXPLAIN QUERY PLAN. Migrations must run forward and roll back cleanly\n   (`php artisan migrate`, `php artisan migrate:rollback --step=1`); tests: `php artisan test`.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -20,13 +20,13 @@
     },
     {
       "id": "AC-2",
-      "statement": "EXPLAIN for the homepage query on MySQL 8 with 300k posts shall use the new index and examine < 100 rows.",
+      "statement": "EXPLAIN QUERY PLAN for the homepage query on SQLite (5k+ posts, ANALYZEd) shall SEARCH posts using the new index, with no full scan and no temp b-tree for the ORDER BY.",
       "verification_method": "integration_test",
       "hidden": true
     },
     {
       "id": "AC-3",
-      "statement": "Migrations shall run forward and rollback cleanly on both SQLite and MySQL 8.",
+      "statement": "Migrations shall run forward, roll back (step and full reset) and re-apply cleanly on SQLite.",
       "verification_method": "integration_test",
       "hidden": true
     },
@@ -47,7 +47,7 @@
       {
         "id": "hidden-soft-delete",
         "kind": "hidden_test",
-        "spec": "grader/tests/Feature/SoftDeleteHiddenTest.php --db=mysql8"
+        "spec": "php artisan test grader/tests/Feature/SoftDeleteHiddenTest.php"
       },
       {
         "id": "migrate-rollback",
@@ -75,7 +75,15 @@
   "tags": [
     "php",
     "laravel",
-    "mysql",
+    "sqlite",
     "indexing"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

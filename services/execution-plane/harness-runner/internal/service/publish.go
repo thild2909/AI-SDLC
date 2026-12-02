@@ -184,8 +184,13 @@ func (s *Service) PublishResult(ctx context.Context, req *harnessv1.PublishResul
 	}
 	if res.HeadCommit == res.BaseCommit || len(res.Files) == 0 {
 		resp.Published, resp.Reason = true, "no changes against the base"
+		resp.PushSkippedReason = "no changes against the base"
 		return resp, nil
 	}
+	// result push (opt-in, cloned repositories only): best effort and idempotent, before the evidence so a retried
+	// publish (evidence service down) pushes the same head again harmlessly
+	push := scm.PushResult(ctx, sc.GetTenantId(), req.GetWorkItemId(), req.GetRepoRef(), res.HeadCommit)
+	resp.PushedBranch, resp.PushRemote, resp.PushError, resp.DefaultBranch, resp.PushSkippedReason = push.Branch, push.Remote, push.Error, push.DefaultBranch, push.Skipped
 	// idempotent: the same merged head was already recorded
 	recPath := scm.publishedRecord(sc.GetTenantId(), req.GetWorkItemId())
 	if b, err := os.ReadFile(recPath); err == nil {

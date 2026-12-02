@@ -124,12 +124,17 @@ type CompletionGuard struct {
 	RequireChange *bool
 }
 
+// implRoles implement acceptance criteria in code (developer and the frontend / backend specialists): a completion
+// claim with an empty diff is rejected.
+var implRoles = map[commonv1.AgentRole]bool{commonv1.AgentRole_AGENT_ROLE_DEVELOPER: true,
+	commonv1.AgentRole_AGENT_ROLE_FRONTEND: true, commonv1.AgentRole_AGENT_ROLE_BACKEND: true}
+
 // Check runs the guard. The entropy report (if obtained) is returned for the entropy gate.
 func (g *CompletionGuard) Check(ctx context.Context, s *Session, d diff.Diff) GuardResult {
 	c := s.Contract
 	blockers := ScanDiffProtected(c, s.Protected(), d)
 	req := g.RequireChange == nil || *g.RequireChange
-	if req && len(d.Files) == 0 && c.Role == commonv1.AgentRole_AGENT_ROLE_DEVELOPER {
+	if req && len(d.Files) == 0 && implRoles[c.Role] {
 		blockers = append(blockers, Blocker{Kind: "no_change", Detail: "completion claimed but the workspace has no changes"})
 	}
 	var rep *guardv1.EntropyReport

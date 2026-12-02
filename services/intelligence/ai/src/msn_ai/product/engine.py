@@ -14,16 +14,19 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
-import dspy
-
 from msn_ai.core.safety import scan as safety_scan
 from msn_ai.core.vocabulary import AgentRole, RiskTier, SideEffect, coerce_level, coerce_role
 from msn_ai.decision import AmbiguityThresholdInput, DecisionPlane, JudgmentRecord, RiskSignals, default_plane
 from msn_ai.decision.points import Intent, IntentInput, RiskFlags, kind_for
 
+from . import decompose as decompose_mod
+from . import incident as incident_mod
+from .agent_run import AgentRunner, current_role_context
 from .ambiguity import blend, rule_assessment
 from .clarify import reconcile_questions, rule_questions, target_dimensions
+from .decompose import DecomposeInput, Decomposition
 from .discovery import DiscoveryResult, apply_discovery, assess, merge_model_brief, rule_brief
+from .incident import IncidentAnalysis, IncidentInput
 from .models import (
     MAX_QUESTIONS_PER_ROUND,
     QA,
@@ -40,6 +43,7 @@ from .models import (
 from .planning import consensus, rule_plan, tier_budget, with_devops
 from .programs import AmbiguityProgram, ClarifyProgram, DiscoveryProgram, PlanProgram, ReplayProgram, SpecProgram
 from .replay import rule_replay, score_replay, spec_without_acs, spec_without_behaviours
+from .requirements import apply_requirements
 from .spec import merge_open_questions, min_proof, normalize_draft, rule_draft
 
 log = logging.getLogger(__name__)
@@ -111,21 +115,18 @@ class ProductIntelligence:
     #: Last fallback reasons (observability/tests). Bounded, and holds only program name + exception type: exception
     #: messages may echo tenant request text, and this instance is shared across tenants.
     fallbacks: deque[str] = field(default_factory=lambda: deque(maxlen=FALLBACK_HISTORY))
+    #: Every program call is an agent run of its role (agent_run.py): persona + role memory, per-role budget,
+    #: tokens/latency measurement, `agent.run` span and a durable record (platform evidence in prod).
+    runner: AgentRunner = field(default_factory=AgentRunner)
 
-    def _program(self, name: str, fn: Callable[[], T]) -> T | None:
+    def _program(self, name: str, fn: Callable[[], T], *, query: str = "", role: str | None = None) -> T | None:
         if self.lm is None:
+            self.runner.record_rule(name, "no_lm", role=role)
             return None
-        lm = self.lm
-        tenant = CURRENT_TENANT.get()
-        if tenant and hasattr(lm, "copy") and isinstance(getattr(lm, "kwargs", None), dict):
-            lm = lm.copy(extra_headers={**(lm.kwargs.get("extra_headers") or {}), "x-msn-tenant-id": tenant})
-        try:
-            with dspy.context(lm=lm):
-                return fn()
-        except Exception as exc:  # noqa: BLE001 - invalid/failed program output ⇒ rule twin
-            log.warning("dspy program %s failed; using rule twin: %s", name, exc)
-            self.fallbacks.append(f"{name}: {type(exc).__name__}")
-            return None
+        out, rec = self.runner.run(name, fn, self.lm, query=query, role=role, tenant_header=CURRENT_TENANT.get())
+        if rec.outcome != "ok":
+            self.fallbacks.append(f"{name}: {rec.fallback_reason}")
+        return out
 
     # ------------------------------------------------------------------ risk
     def assess_risk(self, tenant_id: str, title: str, description: str = "", touched_paths: Sequence[str] = (),
@@ -166,7 +167,7 @@ class ProductIntelligence:
                     for d in pred.dimensions]
             return blend(rule, dims, answered)
 
-        return self._program("ScoreAmbiguity", run) or rule
+        return self._program("ScoreAmbiguity", run, query=request) or rule
 
     def threshold(self, tenant_id: str, tier: RiskTier, request: str) -> float:
         rec: JudgmentRecord[float] = self.plane.decide("ambiguity_threshold", AmbiguityThresholdInput(risk_tier=tier, request_text=request),
@@ -196,7 +197,7 @@ class ProductIntelligence:
                         self.fallbacks.append(f"ClarifyRequirement: dropped question: {type(exc).__name__}")
                 return reconcile_questions(model_qs, request, assessment, answered, tier)
 
-            questions = self._program("ClarifyRequirement", run) or rule_questions(request, assessment, answered, tier)
+            questions = self._program("ClarifyRequirement", run, query=request) or rule_questions(request, assessment, answered, tier)
         return ClarifyResult(ambiguity=assessment, threshold=threshold, questions=questions, ready_for_spec=ready)
 
     # ------------------------------------------------------------------ discovery (before spec)
@@ -209,7 +210,7 @@ class ProductIntelligence:
             pred = DiscoveryProgram()(request=request, answered=_qa_lines(answered))
             return merge_model_brief(rule, pred.discovery.model_dump(), answered)
 
-        brief = self._program("DiscoverProduct", run) or rule
+        brief = self._program("DiscoverProduct", run, query=request) or rule
         return assess(brief, tier, request, answered)
 
     # ------------------------------------------------------------------ spec
@@ -242,10 +243,11 @@ class ProductIntelligence:
                     best, best_score, gaps = cand, score, cand_gaps
             return best
 
-        spec = self._program("DraftSpec", run) or rule_draft(request, answered, tier)
+        spec = self._program("DraftSpec", run, query=request) or rule_draft(request, answered, tier)
         # discovery is carried into every draft (rule or model): unvalidated assumptions / missing discovery topics
         # become open questions (blocking from T3), WON'T-have scope → non-goals, success metrics → constraints
-        return apply_discovery(spec, self.discover(request, answered, tier))
+        # typed BR/FR/NFR requirements + contradictions as open questions (blocking from T2) — SDLC stage 1
+        return apply_requirements(apply_discovery(spec, self.discover(request, answered, tier)), tier)
 
     # ------------------------------------------------------------------ plan
     def plan_work(self, spec: SpecDraft, tier: RiskTier, work_item_id: str,
@@ -265,12 +267,12 @@ class ProductIntelligence:
             plan = WorkPlan(tasks=tasks, risk_tier=tier)  # validates DAG
             notes: list[str] = []
             if tier in (RiskTier.T3, RiskTier.T4):
-                crit = prog.critic(plan=plan.model_dump_json(), spec=spec.model_dump_json(), risk_tier=tier.value)
+                crit = prog.critic(role_context=current_role_context(), plan=plan.model_dump_json(), spec=spec.model_dump_json(), risk_tier=tier.value)
                 notes = [f"model critic: {f}" for f in crit.findings] + [f"model pre-mortem: {p}"
                                                                           for p in crit.pre_mortem]
             return plan, notes
 
-        proposed = self._program("PlanWork", run)
+        proposed = self._program("PlanWork", run, query=" ".join([spec.goal, *(a.statement for a in spec.acceptance)]))
         if proposed is None:
             return consensus(rule_plan(spec, tier, work_item_id, touched_paths), spec, tier, work_item_id)
         plan, notes = proposed
@@ -290,11 +292,38 @@ class ProductIntelligence:
             return score_replay(spec, list(pred.acceptance_checks), list(pred.behaviours), source="model")
 
         rule = rule_replay(spec)
-        model = self._program("ReplaySpec", run)
+        model = self._program("ReplaySpec", run, query=spec.goal)
         # Two independent reconstructions (model sample + deterministic rule twin): the spec is self-consistent when
         # either reproduces its intent. A single model sample alone swung 0.66-0.95 for the same spec, so G1 flipped
         # between rounds and the clarify -> draft -> replay loop never converged.
         return model if model is not None and model.score >= rule.score else rule
+
+    # ------------------------------------------------------------------ monitoring agent (stage 8)
+    def analyze_incident(self, i: IncidentInput) -> IncidentAnalysis:
+        """AI root-cause hypotheses (role `monitoring`) on top of the deterministic RCA; rule twin = the RCA restated."""
+        rule = incident_mod.rule_analysis(i)
+
+        def run() -> IncidentAnalysis:
+            pred = incident_mod.IncidentProgram()(**incident_mod.program_inputs(i))
+            return incident_mod.validate_model(i, pred, rule)
+
+        out = self._program("AnalyzeIncident", run, query=f"{i.title} {i.classification}", role="monitoring")
+        res = out or rule
+        res.agent_run_id = self.runner.last_run_id()
+        return res
+
+    # ------------------------------------------------------------------ backlog decomposition (product agent)
+    def decompose_backlog(self, i: DecomposeInput) -> Decomposition:
+        rule = decompose_mod.rule_decomposition(i)
+
+        def run() -> Decomposition:
+            pred = decompose_mod.DecomposeProgram()(**decompose_mod.program_inputs(i))
+            return decompose_mod.validate_model(i, pred)
+
+        out = self._program("DecomposeBacklog", run, query=f"{i.title} {i.description[:1000]}", role="product")
+        res = out or rule
+        res.agent_run_id = self.runner.last_run_id()
+        return res
 
     def _safe_replay_score(self, spec: SpecDraft) -> tuple[float, list[str]]:
         try:

@@ -16,7 +16,18 @@
         "verifier",
         "docs",
         "release",
-        "orchestrator"
+        "orchestrator",
+        "designer",
+        "database",
+        "frontend",
+        "backend",
+        "monitoring",
+        "ai_engineer",
+        "integration",
+        "compliance",
+        "test_planner",
+        "estimator",
+        "supervisor"
       ],
       "title": "AgentRole",
       "type": "string"

@@ -68,18 +68,27 @@ export async function forEachTenant(tenants: readonly string[], fn: (tenantId: s
   return { failed };
 }
 
-/** Tenants with open Inbox items on autopilot work items (owner role: cross-tenant discovery only, decisions run under RLS). */
+/** Work items the decider acts on: autopilot on, or the project is in `requester` autonomy mode (0045). */
+const DECIDER_SCOPE = `(w.autopilot OR EXISTS (SELECT 1 FROM core.projects p WHERE p.project_id = w.project_id AND p.tenant_id = w.tenant_id AND p.autonomy_mode = 'requester')
+    OR EXISTS (SELECT 1 FROM work.project_runs r WHERE r.tenant_id = w.tenant_id AND r.project_id = w.project_id AND r.mode = 'requester' AND r.status IN ('starting','running','waiting_user')))`;
+
+/** Tenants with open Inbox items on autopilot / requester-mode work items (owner role: cross-tenant discovery only, decisions run under RLS). */
 export const AUTOPILOT_TENANTS_SQL = `SELECT DISTINCT i.tenant_id FROM exec.inbox_items i JOIN work.work_items w ON w.work_item_id = i.work_item_id AND w.tenant_id = i.tenant_id
-  WHERE i.status = 'open' AND w.autopilot`;
+  WHERE i.status = 'open' AND ${DECIDER_SCOPE}`;
 
 /** Open SE0–SE1 approvals of autopilot work items (the fast autopilot loop). */
 export const AUTOPILOT_SANDBOX_TENANTS_SQL = `SELECT DISTINCT i.tenant_id FROM exec.inbox_items i JOIN work.work_items w ON w.work_item_id = i.work_item_id AND w.tenant_id = i.tenant_id
-  WHERE i.status = 'open' AND i.kind = 'approval' AND i.payload->>'sideEffectClass' IN ('SE0', 'SE1') AND w.autopilot`;
+  WHERE i.status = 'open' AND i.kind = 'approval' AND i.payload->>'sideEffectClass' IN ('SE0', 'SE1') AND ${DECIDER_SCOPE}`;
 
 export class InboxSweeper extends Loop {
   constructor(private readonly db: Db, private readonly inbox: InboxService, intervalMs: number, log?: pino.Logger, private readonly autopilot?: AutopilotDecider,
-    private readonly signals?: { retryFailedSignals(): Promise<number> }) { super(intervalMs, log); }
+    private readonly signals?: { retryFailedSignals(): Promise<number>; resubmitPending?(): Promise<{ submitted: number; failed: number }> }) { super(intervalMs, log); }
   protected async tick() {
+    // stories whose submit failed while the orchestrator / Temporal was down are re-submitted once it is back
+    if (this.signals?.resubmitPending) {
+      const r = await this.signals.resubmitPending().catch((e: unknown) => { this.log?.warn({ err: e instanceof Error ? e.message : String(e) }, 'pending_submit re-submit failed'); return { submitted: 0, failed: 0 }; });
+      if (r.submitted || r.failed) this.log?.info(r, 're-submitted pending work items to the orchestrator');
+    }
     // orchestrator signals whose delivery failed (LifecycleService.signal) are re-sent first
     if (this.signals) {
       const n = await this.signals.retryFailedSignals().catch((e: unknown) => { this.log?.warn({ err: e instanceof Error ? e.message : String(e) }, 'signal retry failed'); return 0; });
@@ -115,5 +124,23 @@ export class LeaseReaper extends Loop {
   constructor(private readonly db: Db, private readonly workflows: WorkflowService, intervalMs: number, log?: pino.Logger) { super(intervalMs, log); }
   protected async tick() {
     await forEachTenant(await activeTenants(this.db, 'SELECT DISTINCT tenant_id FROM work.task_leases WHERE expires_at <= now()'), (t) => this.workflows.recoverExpiredLeases(t), this.log, 'lease recovery');
+  }
+}
+
+/** Monitoring (SDLC stage 8): probes the health URL of deployed environments, tenant by tenant (monitoring/monitoring.service.ts pollAllTenants). */
+export class HealthPollLoop extends Loop {
+  constructor(private readonly sweep: () => Promise<{ tenants: number; failed: string[] }>, intervalMs: number, log?: pino.Logger) { super(intervalMs, log); }
+  protected async tick() {
+    const r = await this.sweep();
+    if (r.failed.length) this.log?.warn({ failed: r.failed, tenants: r.tenants }, 'health poll failed for some tenants');
+  }
+}
+
+/** Autonomous incident recovery (monitoring/remediation.ts): gated automatic rollbacks + recovery verification / escalation. */
+export class AutoRemediationLoop extends Loop {
+  constructor(private readonly sweep: () => Promise<{ tenants: number; failed: string[] }>, intervalMs: number, log?: pino.Logger) { super(intervalMs, log); }
+  protected async tick() {
+    const r = await this.sweep();
+    if (r.failed.length) this.log?.warn({ failed: r.failed, tenants: r.tenants }, 'auto-remediation sweep failed for some tenants');
   }
 }

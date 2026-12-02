@@ -1,0 +1,279 @@
+# CI for the polyglot monorepo: Go (orchestrator, harness-runner), Rust (guard), TypeScript (platform, tool-gateway,
+# console), Python (ai, model-gateway) and generated-contract drift (api/proto -> libs/). Each language job only runs
+# when its paths changed (dorny/paths-filter); `ci-ok` is the single required status check for branch protection.
+# Actions are pinned to full commit SHAs (resolved from the upstream release tags noted in the trailing comments).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      go: ${{ steps.filter.outputs.go }}
+      rust: ${{ steps.filter.outputs.rust }}
+      ts: ${{ steps.filter.outputs.ts }}
+      python: ${{ steps.filter.outputs.python }}
+      proto: ${{ steps.filter.outputs.proto }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            go:
+              - 'go.work'
+              - 'go.work.sum'
+              - 'libs/go/**'
+              - 'services/control-plane/orchestrator/**'
+              - 'services/execution-plane/harness-runner/**'
+              - '.github/workflows/ci.yml'
+            rust:
+              - 'api/proto/**'
+              - 'services/execution-plane/guard/**'
+              - '.github/workflows/ci.yml'
+            ts:
+              - 'api/proto/**'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'services/control-plane/platform/**'
+              - 'services/control-plane/tool-gateway/**'
+              - 'apps/console/**'
+              - 'data/context-templates/**'
+              - '.github/workflows/ci.yml'
+            python:
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - 'libs/python/**'
+              - 'services/intelligence/**'
+              - 'agents/**'
+              - 'data/**'
+              - '.github/workflows/ci.yml'
+            proto:
+              - 'api/proto/**'
+              - 'libs/go/contracts/**'
+              - 'libs/python/msn-contracts/**'
+              - 'tools/gen-proto.sh'
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/workflows/ci.yml'
+
+  go:
+    name: Go (${{ matrix.module }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-latest
+    # harness-runner pulls k8s.io/client-go (large module graph); cold caches need the headroom.
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - services/control-plane/orchestrator
+          - services/execution-plane/harness-runner
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          # One shared key over every go.sum in the workspace (orchestrator + harness-runner incl. client-go + contracts).
+          cache-dependency-path: |
+            go.work.sum
+            libs/go/contracts/go.sum
+            services/control-plane/orchestrator/go.sum
+            services/execution-plane/harness-runner/go.sum
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test (unit; `integration` build tag excluded)
+        run: go test -count=1 ./...
+
+  rust:
+    name: Rust (guard)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: services/execution-plane/guard
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust stable (+clippy)
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: services/execution-plane/guard -> target
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  ts:
+    name: TypeScript (${{ matrix.package }})
+    needs: changes
+    if: needs.changes.outputs.ts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # platform / tool-gateway: `test:unit` excludes *.int.test.ts (they need the docker-compose stack).
+          - package: '@msn/platform'
+            test-script: test:unit
+            build: false
+          - package: '@msn/tool-gateway'
+            test-script: test:unit
+            build: false
+          - package: '@msn/console'
+            test-script: test
+            build: true
+    env:
+      PKG: ${{ matrix.package }}
+      TEST_SCRIPT: ${{ matrix.test-script }}
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # pnpm version comes from the root package.json `packageManager` (pnpm@9.15.9).
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --filter "$PKG" typecheck
+      - name: Test
+        run: pnpm --filter "$PKG" run "$TEST_SCRIPT"
+      - name: Build (next build)
+        if: matrix.build
+        run: pnpm --filter "$PKG" build
+
+  python:
+    name: Python (ai, model-gateway)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Sync workspace (all members + dev groups)
+        run: uv sync --frozen --all-packages --all-groups
+      # TODO: ruff currently reports existing findings in both services (and model-gateway has no [tool.ruff] config,
+      # so ruff defaults apply). Drop continue-on-error once the backlog is fixed.
+      - name: Ruff (ai)
+        continue-on-error: true
+        run: uv run --frozen --no-sync ruff check --output-format=github services/intelligence/ai
+      - name: Ruff (model-gateway)
+        continue-on-error: true
+        run: uv run --frozen --no-sync ruff check --output-format=github services/intelligence/model-gateway
+      # TODO: mypy runs in strict mode for ai ([tool.mypy] in its pyproject); model-gateway has no mypy config and mypy is
+      # not in its dev group. Make blocking once both type-check cleanly.
+      - name: Mypy (ai)
+        continue-on-error: true
+        working-directory: services/intelligence/ai
+        run: uv run --frozen --no-sync mypy src
+      - name: Mypy (model-gateway)
+        continue-on-error: true
+        working-directory: services/intelligence/model-gateway
+        run: uv run --frozen --no-sync mypy --ignore-missing-imports src
+      - name: Pytest (ai, unit)
+        working-directory: services/intelligence/ai
+        run: uv run --frozen --no-sync pytest -m "not integration" -q
+      - name: Pytest (model-gateway, unit)
+        working-directory: services/intelligence/model-gateway
+        run: uv run --frozen --no-sync pytest -m "not integration" -q
+
+  proto-drift:
+    name: Generated contracts up to date
+    needs: changes
+    if: needs.changes.outputs.proto == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Must match the `versions:` headers in libs/go/contracts/**/*.pb.go and *_grpc.pb.go.
+      PROTOC_GEN_GO_VERSION: v1.36.12
+      PROTOC_GEN_GO_GRPC_VERSION: v1.6.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install grpc_tools (root dev group; protoc version is pinned by uv.lock)
+        run: uv sync --frozen --only-group dev
+      - name: Install protoc-gen-go / protoc-gen-go-grpc
+        run: |
+          go install "google.golang.org/protobuf/cmd/protoc-gen-go@${PROTOC_GEN_GO_VERSION}"
+          go install "google.golang.org/grpc/cmd/protoc-gen-go-grpc@${PROTOC_GEN_GO_GRPC_VERSION}"
+      - name: Regenerate
+        run: PYTHON="$PWD/.venv/bin/python" bash tools/gen-proto.sh
+      - name: Fail on drift
+        run: |
+          git diff --stat --exit-code -- libs/ || { echo "::error::libs/ is out of date with api/proto — run 'bash tools/gen-proto.sh' and commit."; exit 1; }
+          untracked="$(git status --porcelain --untracked-files=all -- libs/)"
+          if [ -n "$untracked" ]; then echo "$untracked"; echo "::error::gen-proto.sh produced files that are not committed."; exit 1; fi
+
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [changes, go, rust, ts, python, proto-drift]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check job results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for r in $RESULTS; do
+            case "$r" in success|skipped) ;; *) echo "::error::a required CI job finished with '$r'"; exit 1;; esac
+          done

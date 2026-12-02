@@ -1,4 +1,4 @@
-/** Inbound gRPC bearer authentication (opt-in via MSN_TOOL_GATEWAY_GRPC_TOKEN). */
+/** Inbound gRPC bearer authentication (MSN_TOOL_GATEWAY_GRPC_TOKEN; mandatory outside local/dev/test, see config.ts). */
 import { timingSafeEqual } from 'node:crypto';
 import type * as grpc from '@grpc/grpc-js';
 

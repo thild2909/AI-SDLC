@@ -47,6 +47,9 @@ func specFromPB(d *aiv1.SpecDraft, specID string, version int32) model.Spec {
 	for _, q := range d.GetOpenQuestions() {
 		s.OpenQuestions = append(s.OpenQuestions, questionFromPB(q))
 	}
+	for _, r := range d.GetRequirements() {
+		s.Requirements = append(s.Requirements, model.Requirement{ID: r.GetId(), Kind: r.GetKind(), Text: r.GetText(), Priority: r.GetPriority(), AcceptanceRefs: r.GetAcceptanceRefs(), Source: r.GetSource()})
+	}
 	return s
 }
 
@@ -57,6 +60,9 @@ func specPB(s model.Spec) *aiv1.SpecDraft {
 	}
 	for _, q := range s.OpenQuestions {
 		d.OpenQuestions = append(d.OpenQuestions, questionPB(q))
+	}
+	for _, r := range s.Requirements {
+		d.Requirements = append(d.Requirements, &aiv1.Requirement{Id: r.ID, Kind: r.Kind, Text: r.Text, Priority: r.Priority, AcceptanceRefs: r.AcceptanceRefs, Source: r.Source})
 	}
 	return d
 }

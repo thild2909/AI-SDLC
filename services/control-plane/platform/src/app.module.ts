@@ -11,6 +11,13 @@ import { ReviewsModule } from './reviews/reviews.module.js';
 import { DeploymentsModule } from './deployments/deployments.module.js';
 import { HarnessOpsModule } from './harness-ops/harness-ops.module.js';
 import { ContextModelsModule } from './context-models/context-models.module.js';
+import { MonitoringModule } from './monitoring/monitoring.module.js';
+import { TraceabilityModule } from './traceability/traceability.module.js';
+import { ProjectRunsModule } from './project-runs/project-runs.module.js';
+import { KnowledgeModule } from './knowledge/knowledge.module.js';
+import { AuditExportModule } from './events/audit-export.module.js';
+import { ImpactModule } from './impact/impact.module.js';
+import { VersionsModule } from './versions/versions.module.js';
 import { ApiFacade } from './api/facade.js';
 import { AuthGuard, DrainState, ProblemFilter, Public } from './api/http.js';
 import { Authenticator } from './auth/authenticator.js';
@@ -46,7 +53,7 @@ export class MetricsController {
 }
 
 @Module({
-  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule],
+  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule, MonitoringModule, TraceabilityModule, ProjectRunsModule, KnowledgeModule, ImpactModule, VersionsModule, AuditExportModule],
   controllers: [...REST_CONTROLLERS, HealthController, MetricsController],
   providers: [DrainState, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
   exports: [DrainState],

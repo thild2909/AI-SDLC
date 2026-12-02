@@ -52,8 +52,12 @@ func TestHappyPathReadyForVerification(t *testing.T) {
 	if h.exec.Started[0].Model != "mock-balanced" || !strings.Contains(h.exec.Started[0].SystemPrompt, "<msn:completion>") {
 		t.Fatalf("spec %+v", h.exec.Started[0])
 	}
-	if !strings.Contains(h.exec.Inputs[0].Input.Message, "<msn:memory") || !strings.Contains(h.exec.Inputs[0].Input.Message, "AC-1") {
-		t.Fatal("brief must carry acceptance and memory (framed as data)")
+	brief := h.exec.Inputs[0].Input.Message
+	if !strings.Contains(brief, `<msn:context name="memory" framing="untrusted">`) || !strings.Contains(brief, "AC-1") {
+		t.Fatal("brief must carry acceptance and the Context Engine's memory slot (framed as data)")
+	}
+	if strings.Contains(brief, "<msn:memory") || strings.Count(brief, "auth lives in src/auth") != 1 {
+		t.Fatal("memory reaches the agent through ONE path (the engine's slot), never a second harness-rendered block")
 	}
 	if r.Usage.Tokens != 1800 {
 		t.Fatalf("tokens %d", r.Usage.Tokens)
@@ -85,8 +89,8 @@ func TestHappyPathReadyForVerification(t *testing.T) {
 	if !contains(h.events.Types(), "harness.task_ready_for_verification") {
 		t.Fatal("ready event not emitted")
 	}
-	if len(h.memory.Retrieved) != 1 || len(h.memory.Captured) != 1 || h.memory.Captured[0].Outcome != "ready_for_verification" {
-		t.Fatal("memory hooks")
+	if len(h.memory.Retrieved) != 0 || len(h.memory.Captured) != 1 || h.memory.Captured[0].Outcome != "ready_for_verification" {
+		t.Fatal("memory hooks: retrieval is the Context Engine's (no direct harness retrieve), capture at task end")
 	}
 	run, _ := h.store.GetRun(context.Background(), tenant, r.AgentRunID)
 	if run.Status != "ready_for_verification" || run.SandboxAttestation != h.att.Digest || run.ContractHash != h.contract.ContractHash {

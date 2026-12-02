@@ -398,8 +398,11 @@ Khi bổ sung được, độ tin cậy của re-plan, routing và quarantine s�
 
 **14.15 Các lỗ hổng luồng đã nêu ở lần review trước, vẫn còn mở:**
 - harness chưa checkout SCM, chưa có merge coordinator và PR, nên verifier chưa thấy diff thật;
-- G0 chưa được đánh giá;
-- chưa có analyzer `iac_scan`, nên T3/T4 chỉ qua G4 được bằng waiver;
+- ~~G0 chưa được đánh giá~~ — đã đóng: orchestrator ghi evidence `discovery_brief` mỗi vòng sign-off, platform đánh giá
+  G0 (brief ready + approval `discovery_signoff`), G0 không đạt ⇒ escalate (retry/cancel); transition
+  `discovery → clarifying` lý do `g0_passed` được platform kiểm (`wil-g0-evaluation`);
+- ~~chưa có analyzer `iac_scan`~~ — đã đóng: `msn_ai/review/iac.py` (rule tất định + Checkov/tfsec/trivy nếu có trên
+  PATH), chạy khi change chạm IaC và luôn từ T3, `not_run` khi không chạy được (migration 0052);
 - verifier giải quyết conflict memory chưa có (chỉ có phát hiện).
 
 Mục đầu là ảnh hưởng lớn nhất tới độ thông minh thực tế: agent verify trên evidence, không trên code thật của người

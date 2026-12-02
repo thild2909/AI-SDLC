@@ -77,7 +77,7 @@ export interface BridgedEvent extends HarnessEvent { cursor: number }
 // ---------------------------------------------------------------- inputs
 export const SESSION_STATES = ['queued', 'provisioning', 'running', 'pausing', 'paused', 'ready_for_verification', 'escalated', 'refused', 'failed', 'cancelled'] as const;
 export const SessionId = z.string().regex(/^[A-Za-z0-9_.:-]{1,128}$/, 'invalid session id');
-const AgentRoleName = z.enum(['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'orchestrator']);
+const AgentRoleName = z.enum(['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'orchestrator', 'designer', 'database', 'frontend', 'backend', 'monitoring', 'ai_engineer', 'integration', 'compliance', 'test_planner', 'estimator', 'supervisor']);
 
 export const ListSessionsQuery = z.object({
   states: z.preprocess((v) => (typeof v === 'string' ? v.split(',').filter(Boolean) : v), z.array(z.enum(SESSION_STATES)).max(10)).optional(),

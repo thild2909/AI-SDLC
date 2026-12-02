@@ -1,0 +1,90 @@
+# Argo CD AppProjects (ADR-011), one per environment. Destinations reference clusters by the NAME of their Argo CD
+# cluster secret (`argocd cluster add <kube-context> --name msn-<env>-control|msn-<env>-exec`), so no API-server
+# URLs or account ids appear here. <repo-url> and <sso-group-*> are placeholders (deploy/README.md).
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: msn-dev
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  description: MSN AI SDLC dev (control + exec planes)
+  sourceRepos: ["<repo-url>"]
+  destinations:
+    - { name: in-cluster, namespace: argocd }
+    - { name: msn-dev-control, namespace: msn }
+    - { name: msn-dev-exec, namespace: msn-exec }
+    - { name: msn-dev-exec, namespace: msn-sandboxes }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+    - { group: node.k8s.io, kind: RuntimeClass }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }         # msn-exec: harness-runner attestation reads
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+  orphanedResources: { warn: true }
+  roles:
+    - name: developer
+      description: Engineers - read + sync in dev
+      policies:
+        - p, proj:msn-dev:developer, applications, get, msn-dev/*, allow
+        - p, proj:msn-dev:developer, applications, sync, msn-dev/*, allow
+      groups: ["<sso-group-engineers>"]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: msn-staging
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  description: MSN AI SDLC staging (control + exec planes)
+  sourceRepos: ["<repo-url>"]
+  destinations:
+    - { name: in-cluster, namespace: argocd }
+    - { name: msn-staging-control, namespace: msn }
+    - { name: msn-staging-exec, namespace: msn-exec }
+    - { name: msn-staging-exec, namespace: msn-sandboxes }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+    - { group: node.k8s.io, kind: RuntimeClass }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }         # msn-exec: harness-runner attestation reads
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+  orphanedResources: { warn: true }
+  roles:
+    - name: sre
+      policies:
+        - p, proj:msn-staging:sre, applications, *, msn-staging/*, allow
+      groups: ["<sso-group-sre>"]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: msn-prod
+  namespace: argocd
+  finalizers: [resources-finalizer.argocd.argoproj.io]
+spec:
+  description: MSN AI SDLC prod (control + exec planes) - manual sync inside the sync window only
+  sourceRepos: ["<repo-url>"]
+  destinations:
+    - { name: in-cluster, namespace: argocd }
+    - { name: msn-prod-control, namespace: msn }
+    - { name: msn-prod-exec, namespace: msn-exec }
+    - { name: msn-prod-exec, namespace: msn-sandboxes }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }
+    - { group: node.k8s.io, kind: RuntimeClass }
+    - { group: rbac.authorization.k8s.io, kind: ClusterRole }         # msn-exec: harness-runner attestation reads
+    - { group: rbac.authorization.k8s.io, kind: ClusterRoleBinding }
+  orphanedResources: { warn: true }
+  syncWindows:
+    - kind: allow
+      schedule: "0 2 * * 1-4"       # Mon-Thu 02:00 UTC, 4h
+      duration: 4h
+      applications: ["*"]
+      manualSync: true
+  roles:
+    - name: sre
+      policies:
+        - p, proj:msn-prod:sre, applications, get, msn-prod/*, allow
+        - p, proj:msn-prod:sre, applications, sync, msn-prod/*, allow
+      groups: ["<sso-group-sre>"]

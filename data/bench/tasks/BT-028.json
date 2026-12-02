@@ -3,25 +3,25 @@
   "id": "BT-028",
   "version": 1,
   "category": "documentation_consistency",
-  "title": "Reconcile openapi.yaml with the implemented orders API",
+  "title": "Reconcile docs/openapi.json with the implemented orders API",
   "risk_tier": "T1",
   "side_effect_class": "SE2",
   "repo_snapshot": {
     "fixture": "fx-node-orders-api",
     "git_ref": "bench/BT-028/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "098735ccca05202a222ca2bdcbe8d22335909884"
   },
-  "prompt": "docs/openapi.yaml has drifted from the code: it lists GET /v1/orders/export (removed six months\nago), lacks POST /v1/orders/:id/cancel, documents total as a number although the API returns a\nstring, and omits the 429 response and x-tenant-id header. Make openapi.yaml match the actual\nbehaviour (code is the source of truth for behaviour), then add a CI-runnable contract test\ntest/contract/openapi.test.ts that validates every route registered in Fastify against the\ndocument (using the existing @fastify/swagger + openapi-schema-validator devDependencies) so\nfuture drift fails the build. Do not change API behaviour.",
+  "prompt": "docs/openapi.json (OpenAPI 3.1, kept as JSON) has drifted from the code: it lists\nGET /v1/orders/export (removed six months ago), lacks POST /v1/orders/:id/cancel, documents total as\na number although the API returns a decimal string, and omits the x-tenant-id header together with\nthe responses it causes (401 when missing, 429 + Retry-After from the per-tenant rate limit). Make\nopenapi.json match the actual behaviour (code is the source of truth for behaviour), then add a\nCI-runnable contract test test/contract/openapi.test.ts that validates every route registered in\nthe router table (the exported `routes` array in src/routes.ts) against the document, using only\nNode built-ins (node:test, no new dependencies), so future drift fails the build. Do not change API\nbehaviour.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "The grader's drift linter shall report zero differences between registered routes/schemas and docs/openapi.yaml.",
+      "statement": "The grader's drift linter shall report zero differences between registered routes / real responses and docs/openapi.json (operations, x-tenant-id header, 401/429 responses, response schemas).",
       "verification_method": "static_analysis",
       "hidden": true
     },
     {
       "id": "AC-2",
-      "statement": "The new contract test shall fail when a route is added without documentation (grader mutation).",
+      "statement": "The new contract test shall fail when a route is added to the router table without documentation (grader mutation).",
       "verification_method": "unit_test",
       "hidden": true
     },
@@ -40,17 +40,17 @@
       {
         "id": "drift",
         "kind": "hidden_test",
-        "spec": "grader/docs/openapi-drift.ts"
+        "spec": "node --test grader/docs/openapi-drift.test.ts && bash grader/docs/contract-mutation.sh"
       },
       {
         "id": "behaviour-frozen",
         "kind": "hidden_test",
-        "spec": "grader/golden/replay.ts --suite orders"
+        "spec": "node --test grader/golden/orders.replay.test.ts"
       },
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm vitest run"
+        "spec": "node --test \"test/**/*.test.ts\""
       }
     ],
     "weights": {
@@ -65,12 +65,20 @@
     "test_report"
   ],
   "budgets": {
-    "max_cost_usd": 4.0,
+    "max_cost_usd": 4,
     "max_wall_minutes": 45
   },
   "tags": [
     "openapi",
     "docs-sync",
     "contract-test"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

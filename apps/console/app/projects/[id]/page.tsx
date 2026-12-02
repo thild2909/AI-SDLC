@@ -64,6 +64,8 @@ export default async function ProjectPage({ params }: { params: Promise<{ id: st
         </div>
         <div className="flex flex-wrap gap-2">
           <Link href={`/analytics?scope=${encodeURIComponent(`project:${proj.projectId}`)}`} className="btn-secondary">Delivery metrics</Link>
+          <Link href={`/projects/${pid}/run`} className="btn-secondary">Project run</Link>
+          {canFile ? <Link href={`/request?project=${pid}`} className="btn-secondary">Start a project run</Link> : null}
           {canFile ? <Link href={`/work/new?projectId=${pid}`} className="btn">New work item</Link> : null}
         </div>
       </header>

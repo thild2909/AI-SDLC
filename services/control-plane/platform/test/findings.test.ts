@@ -210,3 +210,41 @@ describe('G4 reads persisted findings', () => {
     expect(g.result.status).toBe('passed');
   });
 });
+
+describe('GQ (QA sign-off) over the plan, persisted findings and the qa_signoff approval', () => {
+  const gp = (gate: string) => ({ gateResultId: `gr_${gate}`, tenantId: T, taskId: 't', workItemId: 'wi1', gate, status: 'passed', evidenceIds: ['ev_t'], evidenceVersions: {}, reasons: [], evaluatedAt: NOW.toISOString() });
+  const tasks = [{ taskId: 't_dev', status: 'completed', role: 'developer', title: 'reset endpoint', acceptanceRefs: ['AC-1'] }, { taskId: 't_ver', status: 'completed', role: 'verifier', acceptanceRefs: ['AC-1'] }];
+  const resolver: EvidenceContextResolver = {
+    forTask: async () => { throw new Error('unused'); },
+    forWorkItem: async (_t, id) => ({ workItemId: id, projectId: 'p1', tier: 'T2', acceptanceCriteria: [], blockingOpenQuestions: 0 }),
+    tasksOfWorkItem: async () => tasks,
+  };
+  function fakeRepo(approvals: unknown[]): PgEvidenceRepository {
+    const repo = {
+      runInTx: (_t: string, fn: (ctx: { tenantId: string }) => Promise<unknown>) => fn({ tenantId: T }),
+      listUnknowns: async () => [], listApprovals: async () => approvals, insertGateResult: async () => undefined,
+      listGateResults: async (_c: unknown, q: { taskId?: string }) => (q.taskId ? ['G1', 'G2', 'G3', 'G4', 'GD'].map(gp) : []),
+      listBindings: async () => [], getEvidenceMany: async () => [], latestVersions: async () => ({}),
+    };
+    return new Proxy(repo, { get: (o, k) => (k in o ? (o as Record<string | symbol, unknown>)[k] : async () => []) }) as unknown as PgEvidenceRepository;
+  }
+  const signoff = { approvalId: 'ap_qa', tenantId: T, workItemId: 'wi1', action: 'qa_signoff:wi1', sideEffectClass: 'SE0', packageHash: 'h', requestedBy: 'orchestrator', approver: 'human:qa', decision: 'approved', requestedAt: NOW.toISOString(), decidedAt: NOW.toISOString(), expiresAt: '2099-01-01T00:00:00Z' };
+
+  it('blocked on the sign-off only, failed on an open high bug, passed once signed off and the bug is fixed', async () => {
+    const { svc, add } = setup();
+    const unsigned = new EvidenceService(fakeRepo([]), resolver, undefined, undefined, { now: () => NOW }, 900, svc);
+    const b = (await unsigned.evaluateGates(T, { workItemId: 'wi1' }, { gates: ['GQ'] })).gates[0]!;
+    expect(b.status).toBe('blocked');
+    expect(b.reasons).toContain('BLOCK missing approved approval: qa_signoff');
+
+    const signed = new EvidenceService(fakeRepo([signoff]), resolver, undefined, undefined, { now: () => NOW }, 900, svc);
+    expect((await signed.evaluateGates(T, { workItemId: 'wi1' }, { gates: ['GQ'] })).gates[0]!.status).toBe('passed');
+    const { finding } = await svc.report(T, report({ evidenceIds: [add(ev('sast', 'failed'))] }), agent);
+    const f = (await signed.evaluateGates(T, { workItemId: 'wi1' }, { gates: ['GQ'] })).gates[0]!;
+    expect(f.status).toBe('failed');
+    expect(f.reasons.join(' ')).toContain(finding.findingId);
+    const qa = await signed.qaReport(T, 'wi1');
+    expect(qa).toMatchObject({ verdict: 'failed', verifier: { status: 'passed', taskId: 't_ver' }, totals: { tasks: 2, proven: 1, blockingBugs: 1 } });
+    expect(qa.bugs.map((x) => x.id)).toContain(finding.findingId);
+  });
+});

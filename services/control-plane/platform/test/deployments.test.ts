@@ -1,14 +1,15 @@
 /** Deployments: pure rules (state machine, approvals, freeze windows, promotion, readiness, rollback plan, evidence mapping) + target-schema validator. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { assertSupportedSchema, validateJson, type JsonSchema } from '../src/deployments/json-schema.js';
 import {
-  canTransitionRelease, evidenceMethod, freezeStatus, itemReadiness, maxTier, previousStage, readiness, releaseGates, requiredApprovals, riskSummary, rollbackPlan, sanitizeLogLine, type ItemFacts,
+  DEFAULT_COST_POLICY, canTransitionRelease, costGuardrail, costSnapshot, desiredReplicas, requiredApprovalsWithCost, evidenceMethod, freezeStatus, itemReadiness, maxTier, previousStage, readiness, releaseGates, requiredApprovals, riskSummary, rollbackPlan, sanitizeLogLine, type ItemFacts,
 } from '../src/deployments/rules.js';
-import { CreateEnvironmentInput, CreateReleaseInput, FreezeWindow, Protection, type EnvironmentRecord } from '../src/deployments/types.js';
+import { CostConfig, CreateEnvironmentInput, CreateReleaseInput, FreezeWindow, Protection, SetCostPolicyInput, type EnvironmentRecord } from '../src/deployments/types.js';
 
 const env = (over: Partial<EnvironmentRecord> = {}): EnvironmentRecord => ({
   environmentId: 'env_s', tenantId: 't', projectId: 'p', name: 'staging', kind: 'staging', position: 1, description: '', protection: Protection.parse({}),
-  driver: 'noop', targetConfig: {}, currentReleaseId: null, currentDeploymentId: null, healthStatus: 'unknown', healthDetail: {}, healthCheckedAt: null, revision: 1,
+  driver: 'noop', targetConfig: {}, cost: {}, currentReleaseId: null, currentDeploymentId: null, healthStatus: 'unknown', healthDetail: {}, healthCheckedAt: null, revision: 1,
   createdBy: 'u', createdAt: '', updatedAt: '', archivedAt: null, ...over,
 });
 const passedGates = { G1: { status: 'passed' as const }, G2: { status: 'passed' as const }, G3: { status: 'passed' as const }, G4: { status: 'passed' as const }, GD: { status: 'passed' as const } };
@@ -100,6 +101,7 @@ describe('rollback plan and risk summary', () => {
     expect(rollbackPlan(env({ driver: 'noop' }), null).strategy).toBe('undeploy');
     expect(rollbackPlan(env({ driver: 'local-process', targetConfig: { undeployCommand: ['stop'] } }), null).strategy).toBe('undeploy');
     expect(rollbackPlan(env({ driver: 'local-process', targetConfig: {} }), null).strategy).toBe('none');
+    for (const driver of ['docker', 'kubernetes', 'aws-ecs']) expect(rollbackPlan(env({ driver }), null).strategy).toBe('undeploy');
   });
   it('summarises the risk of a production deploy', () => {
     const prod = env({ kind: 'production', name: 'production' });
@@ -152,5 +154,94 @@ describe('target-config JSON Schema subset', () => {
   it('refuses schemas with keywords it does not implement', () => {
     expect(() => assertSupportedSchema({ type: 'object', oneOf: [] })).toThrow(/unsupported schema keyword 'oneOf'/);
     expect(() => assertSupportedSchema(schema)).not.toThrow();
+  });
+});
+
+describe('cloud cost guardrails', () => {
+  const policy = { autoApproveMonthlyDelta: 100, currency: 'USD' };
+  const k8s = (over: Partial<EnvironmentRecord> = {}) => env({ driver: 'kubernetes', targetConfig: { replicas: 3 }, cost: { estimatedMonthlyCost: 450, currency: 'USD', maxReplicas: 4, instanceSize: 'm' }, currentReleaseId: 'rel_0', currentDeploymentId: 'dep_0', ...over });
+  const prev = { estimatedMonthlyCost: 400, currency: 'USD', replicas: 3, maxReplicas: 4, instanceSize: 'm' as const };
+
+  it('auto-approves a delta within the project threshold (and records the snapshot as the next baseline)', () => {
+    const g = costGuardrail({ env: k8s(), previous: prev, policy });
+    expect(g).toMatchObject({ requiresApproval: false, delta: 50, threshold: 100, newProduction: false, reasons: [] });
+    expect(g.snapshot).toEqual({ estimatedMonthlyCost: 450, currency: 'USD', replicas: 3, maxReplicas: 4, instanceSize: 'm' });
+    expect(g.notes[0]).toContain('+50 USD');
+    expect(requiredApprovalsWithCost(k8s(), 'T1', g)).toBe(0);
+  });
+  it('a delta above the threshold needs a human; the reason shows the cost', () => {
+    const g = costGuardrail({ env: k8s({ cost: { estimatedMonthlyCost: 1250, maxReplicas: 4 } }), previous: prev, policy });
+    expect(g.requiresApproval).toBe(true);
+    expect(g.delta).toBe(850);
+    expect(g.reasons[0]).toBe("estimated monthly cost +850 USD (400 USD → 1,250 USD) exceeds the project's auto-approve threshold of 100 USD");
+    expect(g.summary).toMatch(/^Cost approval required: /);
+    expect(requiredApprovalsWithCost(k8s(), 'T0', g)).toBe(1);
+    expect(requiredApprovalsWithCost(k8s({ kind: 'production' }), 'T0', g)).toBe(2);
+    // the default policy (threshold 0) asks for any increase; no recorded baseline ⇒ the whole estimate counts
+    const d = costGuardrail({ env: k8s(), previous: null, policy: DEFAULT_COST_POLICY });
+    expect(d.requiresApproval).toBe(true);
+    expect(d.reasons[0]).toContain('no recorded baseline → 450 USD');
+    // decreases never need approval
+    expect(costGuardrail({ env: k8s({ cost: { estimatedMonthlyCost: 100 } }), previous: prev, policy: DEFAULT_COST_POLICY }).requiresApproval).toBe(false);
+  });
+  it('any scale-up beyond the configured maximum needs a human', () => {
+    const g = costGuardrail({ env: k8s({ targetConfig: { replicas: 6 } }), previous: prev, policy });
+    expect(g.requiresApproval).toBe(true);
+    expect(g.reasons).toEqual(['scale-up to 6 replicas exceeds the configured maximum of 4 on staging']);
+    expect(g.notes).toContain('replicas 3 → 6');
+    expect(costGuardrail({ env: env({ driver: 'aws-ecs', targetConfig: { desiredCount: 9 }, cost: { maxReplicas: 8 } }), previous: null, policy }).requiresApproval).toBe(true);
+    expect(desiredReplicas('docker', {})).toBe(1);
+    expect(desiredReplicas('noop', {})).toBeNull();
+  });
+  it('provisioning a new production environment always needs a human, even without a cost estimate', () => {
+    const g = costGuardrail({ env: env({ kind: 'production', name: 'prod', currentReleaseId: null }), previous: null, policy });
+    expect(g).toMatchObject({ requiresApproval: true, newProduction: true });
+    expect(g.reasons[0]).toBe('provisions the new production environment prod (no cost estimate configured)');
+    const est = costGuardrail({ env: env({ kind: 'production', name: 'prod', cost: { estimatedMonthlyCost: 50 } }), previous: null, policy });
+    expect(est.reasons).toEqual(['provisions the new production environment prod (estimated 50 USD/month)']);
+    expect(costGuardrail({ env: env({ kind: 'production', currentReleaseId: 'rel_1' }), previous: null, policy }).requiresApproval).toBe(false);
+  });
+  it('a currency mismatch is never converted silently; environments without cost config are untouched', () => {
+    expect(costGuardrail({ env: k8s({ cost: { estimatedMonthlyCost: 10, currency: 'EUR' } }), previous: null, policy }).reasons[0]).toContain('in EUR but');
+    const none = costGuardrail({ env: env(), previous: null, policy: DEFAULT_COST_POLICY });
+    expect(none).toMatchObject({ requiresApproval: false, delta: null });
+    expect(costSnapshot(env()).estimatedMonthlyCost).toBeNull();
+  });
+  it('the risk summary carries the cost decision', () => {
+    const g = costGuardrail({ env: k8s({ targetConfig: { replicas: 6 } }), previous: prev, policy });
+    const s = riskSummary({ version: '2', env: k8s(), items: [], maxTier: 'T1', required: 1, plan: rollbackPlan(k8s(), null), artifacts: [], now: new Date(), cost: g });
+    expect(s.cost?.requiresApproval).toBe(true);
+    expect(s.notes).toContain(g.summary);
+  });
+  it('validates cost inputs', () => {
+    expect(CostConfig.safeParse({ estimatedMonthlyCost: -1 }).success).toBe(false);
+    expect(CostConfig.safeParse({ currency: 'usd' }).success).toBe(false);
+    expect(CostConfig.safeParse({ instanceSize: 'huge' }).success).toBe(false);
+    expect(CostConfig.safeParse({ extra: 1 }).success).toBe(false);
+    expect(CreateEnvironmentInput.parse({ projectId: 'p', name: 'prod', kind: 'production', driver: 'noop' }).cost).toEqual({});
+    expect(SetCostPolicyInput.parse({ projectId: 'p', autoApproveMonthlyDelta: 250 })).toMatchObject({ currency: 'USD' });
+    expect(SetCostPolicyInput.safeParse({ projectId: 'p', autoApproveMonthlyDelta: -5 }).success).toBe(false);
+  });
+});
+
+describe('target schemas of the docker / kubernetes / aws-ecs drivers (migration 0042)', () => {
+  const sql = readFileSync(new URL('../../../../db/postgres/migrations/0042_deploy_targets.sql', import.meta.url), 'utf8');
+  const schemas = new Map<string, JsonSchema>();
+  for (const m of sql.matchAll(/\('([a-z-]+)', 1, '(?:[^']|'')*',\s*'(\{[\s\S]*?\})'::jsonb\)/g)) schemas.set(m[1]!, JSON.parse(m[2]!) as JsonSchema);
+  const digestless = { image: 'ghcr.io/acme/api' };
+  it('are supported by the validator', () => {
+    expect([...schemas.keys()].sort()).toEqual(['aws-ecs', 'docker', 'kubernetes']);
+    for (const s of schemas.values()) expect(() => assertSupportedSchema(s)).not.toThrow();
+  });
+  it('accept typical configs and refuse inline credentials / injection', () => {
+    expect(validateJson(schemas.get('docker')!, { ...digestless, containerName: 'api', ports: ['8080:80'], env: { LOG: 'info' }, envFileSecretRef: 'API_ENV', dryRun: true })).toEqual([]);
+    expect(validateJson(schemas.get('docker')!, { image: 'ghcr.io/acme/api:latest', containerName: 'api' })[0]).toMatch(/config.image: must match/);
+    expect(validateJson(schemas.get('docker')!, { ...digestless, containerName: 'api', ports: ['80; rm -rf /'] })[0]).toMatch(/config.ports\[0\]/);
+    expect(validateJson(schemas.get('kubernetes')!, { namespace: 'shop', deployment: 'api', container: 'api', ...digestless, kubeconfigSecretRef: 'PROD_KUBE', replicas: 3, rollbackStrategy: 'undo' })).toEqual([]);
+    expect(validateJson(schemas.get('kubernetes')!, { namespace: 'shop', deployment: 'api', container: 'api', ...digestless, kubeconfigSecretRef: 'PROD_KUBE', kubeconfig: 'apiVersion: v1' })).toContain('config.kubeconfig: is not allowed');
+    expect(validateJson(schemas.get('kubernetes')!, { namespace: 'shop', deployment: 'api', container: 'api', ...digestless, kubeconfigSecretRef: 'line1\nclusters:' })[0]).toMatch(/kubeconfigSecretRef: must match/);
+    expect(validateJson(schemas.get('aws-ecs')!, { region: 'eu-west-1', cluster: 'prod', service: 'api', container: 'api', ...digestless, profileSecretRef: 'ECS_DEPLOYER', desiredCount: 2 })).toEqual([]);
+    expect(validateJson(schemas.get('aws-ecs')!, { region: 'eu-west-1', cluster: 'prod', service: 'api', container: 'api', ...digestless, profileSecretRef: 'ECS_DEPLOYER', secretAccessKey: 'x' })).toContain('config.secretAccessKey: is not allowed');
+    expect(validateJson(schemas.get('aws-ecs')!, { cluster: 'prod' })).toEqual(expect.arrayContaining(['config.region: is required', 'config.profileSecretRef: is required']));
   });
 });

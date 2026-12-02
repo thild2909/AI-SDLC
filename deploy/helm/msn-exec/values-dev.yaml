@@ -1,0 +1,46 @@
+# msn-exec — dev overrides (Argo CD: deploy/argocd/apps/dev/msn-exec.yaml). Replace every <placeholder>.
+
+global:
+  env: dev
+
+externalSecrets:
+  enabled: true
+  keyPrefix: msn/dev
+
+serviceMonitor:
+  labels: { release: kube-prometheus-stack }
+
+networkPolicy:
+  groups:
+    kubeApiServer: { cidrs: ["<dev-exec-private-subnet-cidrs>"], ports: [443] }
+    awsApis: { cidrs: ["<dev-exec-private-subnet-cidrs>"], ports: [443] }
+    controlPlatform: { cidrs: ["<dev-control-endpoint-eni-cidrs>"], ports: [50071] }
+    controlToolGateway: { cidrs: ["<dev-control-endpoint-eni-cidrs>"], ports: [50081] }
+    controlAi: { cidrs: ["<dev-control-endpoint-eni-cidrs>"], ports: [50051] }
+    modelGateway: { cidrs: ["<dev-control-endpoint-eni-cidrs>"], ports: [4000] }
+    egressProxy: { cidrs: ["<dev-egress-proxy-cidrs>"], ports: [3128] }
+    execDatabase: { cidrs: ["<dev-exec-db-subnet-cidrs>"], ports: [5432] }
+    controlPlaneClients: { cidrs: ["<dev-control-vpc-cidr>"] }
+    toolGatewayClients: { cidrs: ["<dev-tool-gateway-source-cidrs>"] }
+
+harnessRunner:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 60 }
+  serviceAccount: { roleArn: "arn:aws:iam::<exec-account-id>:role/msn-dev-exec-harness-runner", automountToken: true }
+  config:
+    MSN_HARNESS_MODEL_GATEWAY_URL: "https://<dev-model-gateway-endpoint>:4000"
+    MSN_PLATFORM_GRPC_ADDR: "<dev-control-platform-endpoint>:50071"
+    MSN_TOOL_GATEWAY_GRPC_ADDR: "<dev-control-tool-gateway-endpoint>:50081"
+    MSN_AI_GRPC_ADDR: "<dev-control-ai-endpoint>:50051"
+    MSN_HARNESS_IMAGE_DEV_BUILD: "<registry>/msn-sandbox-dev-build@sha256:<digest>"
+    MSN_HARNESS_IMAGE_BROWSER_QA: "<registry>/msn-sandbox-browser-qa@sha256:<digest>"
+
+guard:
+  hpa: { enabled: true, minReplicas: 1, maxReplicas: 4, targetCPUUtilizationPercentage: 70 }
+
+sandbox:
+  quota:
+    pods: "20"
+    requests.cpu: "40"
+    requests.memory: 80Gi
+    limits.memory: 160Gi
+    requests.ephemeral-storage: 400Gi

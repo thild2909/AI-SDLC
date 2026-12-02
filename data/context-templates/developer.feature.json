@@ -25,7 +25,7 @@
       "enabled": true,
       "required": false,
       "priority": 90,
-      "budget_share": 0.28,
+      "budget_share": 0.24,
       "ranking": "score",
       "compression": "truncate",
       "max_items": 40
@@ -107,6 +107,17 @@
       "budget_share": 0.06,
       "ranking": "position",
       "compression": "truncate"
+    },
+    {
+      "source": "knowledge",
+      "enabled": true,
+      "required": false,
+      "priority": 75,
+      "budget_share": 0.1,
+      "min_score": 0.2,
+      "ranking": "score",
+      "compression": "truncate",
+      "max_items": 12
     }
   ]
 }

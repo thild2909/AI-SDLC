@@ -1,0 +1,1098 @@
+[
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"},{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"},{\"id\":\"cus_0002\",\"name\":\"Grace Hopper\",\"email\":\"grace.hopper@example.com\"},{\"id\":\"cus_0009\",\"name\":\"Margaret Hamilton\",\"email\":\"margaret.hamilton@example.com\"},{\"id\":\"cus_0011\",\"name\":\"Radia Perlman\",\"email\":\"radia.perlman@example.com\"}],\"total\":9,\"limit\":10,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0004\",\"name\":\"Edsger Dijkstra\",\"email\":\"edsger.dijkstra@example.com\"},{\"id\":\"cus_0012\",\"name\":\"John Backus\",\"email\":\"john.backus@example.com\"},{\"id\":\"cus_0008\",\"name\":\"Ken Thompson\",\"email\":\"ken.thompson@example.com\"}],\"total\":3,\"limit\":10,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?limit=3",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"}],\"total\":9,\"limit\":3,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?limit=3&offset=3",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"}],\"total\":9,\"limit\":3,\"offset\":3}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?limit=0",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"},{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"},{\"id\":\"cus_0002\",\"name\":\"Grace Hopper\",\"email\":\"grace.hopper@example.com\"},{\"id\":\"cus_0009\",\"name\":\"Margaret Hamilton\",\"email\":\"margaret.hamilton@example.com\"},{\"id\":\"cus_0011\",\"name\":\"Radia Perlman\",\"email\":\"radia.perlman@example.com\"}],\"total\":9,\"limit\":10,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?limit=500",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"},{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"},{\"id\":\"cus_0002\",\"name\":\"Grace Hopper\",\"email\":\"grace.hopper@example.com\"},{\"id\":\"cus_0009\",\"name\":\"Margaret Hamilton\",\"email\":\"margaret.hamilton@example.com\"},{\"id\":\"cus_0011\",\"name\":\"Radia Perlman\",\"email\":\"radia.perlman@example.com\"}],\"total\":9,\"limit\":50,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?offset=-4",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"},{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"},{\"id\":\"cus_0002\",\"name\":\"Grace Hopper\",\"email\":\"grace.hopper@example.com\"},{\"id\":\"cus_0009\",\"name\":\"Margaret Hamilton\",\"email\":\"margaret.hamilton@example.com\"},{\"id\":\"cus_0011\",\"name\":\"Radia Perlman\",\"email\":\"radia.perlman@example.com\"}],\"total\":9,\"limit\":10,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?limit=abc",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"},{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"},{\"id\":\"cus_0002\",\"name\":\"Grace Hopper\",\"email\":\"grace.hopper@example.com\"},{\"id\":\"cus_0009\",\"name\":\"Margaret Hamilton\",\"email\":\"margaret.hamilton@example.com\"},{\"id\":\"cus_0011\",\"name\":\"Radia Perlman\",\"email\":\"radia.perlman@example.com\"}],\"total\":9,\"limit\":10,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?offset=100",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[],\"total\":9,\"limit\":10,\"offset\":100}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers",
+   "headers": {}
+  },
+  "response": "{\"status\":401,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"missing_tenant\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0004",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0004",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0004\",\"name\":\"Edsger Dijkstra\",\"email\":\"edsger.dijkstra@example.com\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0012",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0012",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0012\",\"name\":\"John Backus\",\"email\":\"john.backus@example.com\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_9999",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_9999",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0005",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0005",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00024\",\"customer_id\":\"cus_0001\",\"amount_cents\":4288,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-25\",\"paid_on\":\"2026-02-25\"},{\"id\":\"inv_00012\",\"customer_id\":\"cus_0001\",\"amount_cents\":2644,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-13\",\"paid_on\":\"2026-02-13\"}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001/balance",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"customer_id\":\"cus_0001\",\"open_cents\":0,\"paid_cents\":6932,\"invoices\":2}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001/balance",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0002/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00019\",\"customer_id\":\"cus_0002\",\"amount_cents\":3603,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-20\",\"paid_on\":null},{\"id\":\"inv_00007\",\"customer_id\":\"cus_0002\",\"amount_cents\":1959,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-08\",\"paid_on\":null}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0002/balance",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"customer_id\":\"cus_0002\",\"open_cents\":5562,\"paid_cents\":0,\"invoices\":2}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0002/balance",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0004/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0004/balance",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0004/balance",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"customer_id\":\"cus_0004\",\"open_cents\":0,\"paid_cents\":6110,\"invoices\":2}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0008/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0008/balance",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0008/balance",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"customer_id\":\"cus_0008\",\"open_cents\":3918,\"paid_cents\":0,\"invoices\":3}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0404/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0404/balance",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0404/balance",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "name": "Tim Berners-Lee",
+    "email": "TimBL@Example.org"
+   }
+  },
+  "response": "{\"status\":201,\"headers\":{\"content-type\":\"application/json\",\"location\":\"/v1/customers/cus_0013\"},\"body\":{\"id\":\"cus_0013\",\"name\":\"Tim Berners-Lee\",\"email\":\"timbl@example.org\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "name": "Tim Again",
+    "email": "timbl@example.org"
+   }
+  },
+  "response": "{\"status\":409,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"email_taken\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t2"
+   },
+   "body": {
+    "name": "Tim Other Tenant",
+    "email": "timbl@example.org"
+   }
+  },
+  "response": "{\"status\":201,\"headers\":{\"content-type\":\"application/json\",\"location\":\"/v1/customers/cus_0014\"},\"body\":{\"id\":\"cus_0014\",\"name\":\"Tim Other Tenant\",\"email\":\"timbl@example.org\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "name": "   ",
+    "email": "x@example.org"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_customer\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "name": "No Email"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_customer\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "name": "Bad",
+    "email": "not-an-email"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_customer\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_customer\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/customers",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "name": "  Padded Name ",
+    "email": "pad@example.org"
+   }
+  },
+  "response": "{\"status\":201,\"headers\":{\"content-type\":\"application/json\",\"location\":\"/v1/customers/cus_0015\"},\"body\":{\"id\":\"cus_0015\",\"name\":\"Padded Name\",\"email\":\"pad@example.org\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers?limit=50",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"},{\"id\":\"cus_0003\",\"name\":\"Alan Turing\",\"email\":\"alan.turing@example.com\"},{\"id\":\"cus_0005\",\"name\":\"Barbara Liskov\",\"email\":\"barbara.liskov@example.com\"},{\"id\":\"cus_0010\",\"name\":\"Dennis Ritchie\",\"email\":\"dennis.ritchie@example.com\"},{\"id\":\"cus_0006\",\"name\":\"Donald Knuth\",\"email\":\"donald.knuth@example.com\"},{\"id\":\"cus_0007\",\"name\":\"Frances Allen\",\"email\":\"frances.allen@example.com\"},{\"id\":\"cus_0002\",\"name\":\"Grace Hopper\",\"email\":\"grace.hopper@example.com\"},{\"id\":\"cus_0009\",\"name\":\"Margaret Hamilton\",\"email\":\"margaret.hamilton@example.com\"},{\"id\":\"cus_0015\",\"name\":\"Padded Name\",\"email\":\"pad@example.org\"},{\"id\":\"cus_0011\",\"name\":\"Radia Perlman\",\"email\":\"radia.perlman@example.com\"},{\"id\":\"cus_0013\",\"name\":\"Tim Berners-Lee\",\"email\":\"timbl@example.org\"}],\"total\":11,\"limit\":50,\"offset\":0}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0013",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0013\",\"name\":\"Tim Berners-Lee\",\"email\":\"timbl@example.org\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0014",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0014\",\"name\":\"Tim Other Tenant\",\"email\":\"timbl@example.org\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00027\",\"customer_id\":\"cus_0010\",\"amount_cents\":4699,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-28\",\"paid_on\":\"2026-02-28\"},{\"id\":\"inv_00026\",\"customer_id\":\"cus_0003\",\"amount_cents\":4562,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-27\",\"paid_on\":null},{\"id\":\"inv_00024\",\"customer_id\":\"cus_0001\",\"amount_cents\":4288,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-25\",\"paid_on\":\"2026-02-25\"},{\"id\":\"inv_00023\",\"customer_id\":\"cus_0006\",\"amount_cents\":4151,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-24\",\"paid_on\":null},{\"id\":\"inv_00022\",\"customer_id\":\"cus_0011\",\"amount_cents\":4014,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-23\",\"paid_on\":null},{\"id\":\"inv_00020\",\"customer_id\":\"cus_0009\",\"amount_cents\":3740,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-01-21\",\"paid_on\":null},{\"id\":\"inv_00019\",\"customer_id\":\"cus_0002\",\"amount_cents\":3603,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-20\",\"paid_on\":null},{\"id\":\"inv_00018\",\"customer_id\":\"cus_0007\",\"amount_cents\":3466,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-19\",\"paid_on\":\"2026-02-19\"},{\"id\":\"inv_00016\",\"customer_id\":\"cus_0005\",\"amount_cents\":3192,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-17\",\"paid_on\":null},{\"id\":\"inv_00015\",\"customer_id\":\"cus_0010\",\"amount_cents\":3055,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-16\",\"paid_on\":null},{\"id\":\"inv_00014\",\"customer_id\":\"cus_0003\",\"amount_cents\":2918,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-15\",\"paid_on\":null},{\"id\":\"inv_00012\",\"customer_id\":\"cus_0001\",\"amount_cents\":2644,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-13\",\"paid_on\":\"2026-02-13\"},{\"id\":\"inv_00011\",\"customer_id\":\"cus_0006\",\"amount_cents\":2507,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-12\",\"paid_on\":null},{\"id\":\"inv_00010\",\"customer_id\":\"cus_0011\",\"amount_cents\":2370,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-01-11\",\"paid_on\":null},{\"id\":\"inv_00008\",\"customer_id\":\"cus_0009\",\"amount_cents\":2096,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-09\",\"paid_on\":null},{\"id\":\"inv_00007\",\"customer_id\":\"cus_0002\",\"amount_cents\":1959,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-08\",\"paid_on\":null},{\"id\":\"inv_00006\",\"customer_id\":\"cus_0007\",\"amount_cents\":1822,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-07\",\"paid_on\":\"2026-02-07\"},{\"id\":\"inv_00004\",\"customer_id\":\"cus_0005\",\"amount_cents\":1548,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-05\",\"paid_on\":null},{\"id\":\"inv_00003\",\"customer_id\":\"cus_0010\",\"amount_cents\":1411,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-04\",\"paid_on\":\"2026-02-04\"},{\"id\":\"inv_00030\",\"customer_id\":\"cus_0007\",\"amount_cents\":5110,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-01-03\",\"paid_on\":null},{\"id\":\"inv_00002\",\"customer_id\":\"cus_0003\",\"amount_cents\":1274,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-03\",\"paid_on\":null},{\"id\":\"inv_00028\",\"customer_id\":\"cus_0005\",\"amount_cents\":4836,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-01\",\"paid_on\":null}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00025\",\"customer_id\":\"cus_0008\",\"amount_cents\":4425,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-26\",\"paid_on\":null},{\"id\":\"inv_00021\",\"customer_id\":\"cus_0004\",\"amount_cents\":3877,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-22\",\"paid_on\":\"2026-02-22\"},{\"id\":\"inv_00017\",\"customer_id\":\"cus_0012\",\"amount_cents\":3329,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-18\",\"paid_on\":null},{\"id\":\"inv_00013\",\"customer_id\":\"cus_0008\",\"amount_cents\":2781,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-14\",\"paid_on\":null},{\"id\":\"inv_00009\",\"customer_id\":\"cus_0004\",\"amount_cents\":2233,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-10\",\"paid_on\":\"2026-02-10\"},{\"id\":\"inv_00005\",\"customer_id\":\"cus_0012\",\"amount_cents\":1685,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-06\",\"paid_on\":null},{\"id\":\"inv_00029\",\"customer_id\":\"cus_0012\",\"amount_cents\":4973,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-02\",\"paid_on\":null},{\"id\":\"inv_00001\",\"customer_id\":\"cus_0008\",\"amount_cents\":1137,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-02\",\"paid_on\":null}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices?status=open",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00026\",\"customer_id\":\"cus_0003\",\"amount_cents\":4562,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-27\",\"paid_on\":null},{\"id\":\"inv_00023\",\"customer_id\":\"cus_0006\",\"amount_cents\":4151,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-24\",\"paid_on\":null},{\"id\":\"inv_00022\",\"customer_id\":\"cus_0011\",\"amount_cents\":4014,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-23\",\"paid_on\":null},{\"id\":\"inv_00019\",\"customer_id\":\"cus_0002\",\"amount_cents\":3603,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-20\",\"paid_on\":null},{\"id\":\"inv_00016\",\"customer_id\":\"cus_0005\",\"amount_cents\":3192,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-17\",\"paid_on\":null},{\"id\":\"inv_00014\",\"customer_id\":\"cus_0003\",\"amount_cents\":2918,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-15\",\"paid_on\":null},{\"id\":\"inv_00011\",\"customer_id\":\"cus_0006\",\"amount_cents\":2507,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-12\",\"paid_on\":null},{\"id\":\"inv_00008\",\"customer_id\":\"cus_0009\",\"amount_cents\":2096,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-09\",\"paid_on\":null},{\"id\":\"inv_00007\",\"customer_id\":\"cus_0002\",\"amount_cents\":1959,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-08\",\"paid_on\":null},{\"id\":\"inv_00004\",\"customer_id\":\"cus_0005\",\"amount_cents\":1548,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-05\",\"paid_on\":null},{\"id\":\"inv_00002\",\"customer_id\":\"cus_0003\",\"amount_cents\":1274,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-03\",\"paid_on\":null},{\"id\":\"inv_00028\",\"customer_id\":\"cus_0005\",\"amount_cents\":4836,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-01\",\"paid_on\":null}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices?status=paid",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00027\",\"customer_id\":\"cus_0010\",\"amount_cents\":4699,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-28\",\"paid_on\":\"2026-02-28\"},{\"id\":\"inv_00024\",\"customer_id\":\"cus_0001\",\"amount_cents\":4288,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-25\",\"paid_on\":\"2026-02-25\"},{\"id\":\"inv_00018\",\"customer_id\":\"cus_0007\",\"amount_cents\":3466,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-19\",\"paid_on\":\"2026-02-19\"},{\"id\":\"inv_00012\",\"customer_id\":\"cus_0001\",\"amount_cents\":2644,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-13\",\"paid_on\":\"2026-02-13\"},{\"id\":\"inv_00006\",\"customer_id\":\"cus_0007\",\"amount_cents\":1822,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-07\",\"paid_on\":\"2026-02-07\"},{\"id\":\"inv_00003\",\"customer_id\":\"cus_0010\",\"amount_cents\":1411,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-04\",\"paid_on\":\"2026-02-04\"}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices?status=void",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00025\",\"customer_id\":\"cus_0008\",\"amount_cents\":4425,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-26\",\"paid_on\":null},{\"id\":\"inv_00005\",\"customer_id\":\"cus_0012\",\"amount_cents\":1685,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-06\",\"paid_on\":null}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices?status=OPEN",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_status\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices?status=",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_status\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00001",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00001",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00001\",\"customer_id\":\"cus_0008\",\"amount_cents\":1137,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-02\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00003",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00003\",\"customer_id\":\"cus_0010\",\"amount_cents\":1411,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-04\",\"paid_on\":\"2026-02-04\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00003",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00005",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00005",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00005\",\"customer_id\":\"cus_0012\",\"amount_cents\":1685,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-06\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00012",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00012\",\"customer_id\":\"cus_0001\",\"amount_cents\":2644,\"currency\":\"USD\",\"status\":\"paid\",\"issued_on\":\"2026-01-13\",\"paid_on\":\"2026-02-13\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00012",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00099",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices/inv_00099",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0013",
+    "amount_cents": 12345,
+    "currency": "EUR",
+    "issued_on": "2026-03-01"
+   }
+  },
+  "response": "{\"status\":201,\"headers\":{\"content-type\":\"application/json\",\"location\":\"/v1/invoices/inv_00031\"},\"body\":{\"id\":\"inv_00031\",\"customer_id\":\"cus_0013\",\"amount_cents\":12345,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-03-01\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0013",
+    "amount_cents": 500,
+    "currency": "USD",
+    "issued_on": "2026-03-02"
+   }
+  },
+  "response": "{\"status\":201,\"headers\":{\"content-type\":\"application/json\",\"location\":\"/v1/invoices/inv_00032\"},\"body\":{\"id\":\"inv_00032\",\"customer_id\":\"cus_0013\",\"amount_cents\":500,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-03-02\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0004",
+    "amount_cents": 500,
+    "currency": "USD",
+    "issued_on": "2026-03-02"
+   }
+  },
+  "response": "{\"status\":422,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"unknown_customer\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t2"
+   },
+   "body": {
+    "customer_id": "cus_0004",
+    "amount_cents": 777,
+    "currency": "USD",
+    "issued_on": "2026-03-02"
+   }
+  },
+  "response": "{\"status\":201,\"headers\":{\"content-type\":\"application/json\",\"location\":\"/v1/invoices/inv_00033\"},\"body\":{\"id\":\"inv_00033\",\"customer_id\":\"cus_0004\",\"amount_cents\":777,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-03-02\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0013",
+    "amount_cents": 0,
+    "currency": "EUR",
+    "issued_on": "2026-03-01"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_invoice\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0013",
+    "amount_cents": 10,
+    "currency": "eur",
+    "issued_on": "2026-03-01"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_invoice\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0013",
+    "amount_cents": 10,
+    "currency": "EUR",
+    "issued_on": "03/01/2026"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_invoice\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "customer_id": "cus_0013",
+    "amount_cents": 10.5,
+    "currency": "EUR",
+    "issued_on": "2026-03-01"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_invoice\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_invoice\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00031/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "paid_on": "2026-03-05"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00031\",\"customer_id\":\"cus_0013\",\"amount_cents\":12345,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-03-01\",\"paid_on\":\"2026-03-05\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00031/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "paid_on": "2026-03-06"
+   }
+  },
+  "response": "{\"status\":409,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invoice_not_open\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00032/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {}
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_paid_on\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00032/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "paid_on": "tomorrow"
+   }
+  },
+  "response": "{\"status\":400,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invalid_paid_on\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00099/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "paid_on": "2026-03-05"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00033/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "paid_on": "2026-03-05"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00001/pay",
+   "headers": {
+    "x-tenant-id": "t2"
+   },
+   "body": {
+    "paid_on": "2026-03-05"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00001\",\"customer_id\":\"cus_0008\",\"amount_cents\":1137,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-02\",\"paid_on\":\"2026-03-05\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00032/void",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00032\",\"customer_id\":\"cus_0013\",\"amount_cents\":500,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-03-02\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00032/void",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00032\",\"customer_id\":\"cus_0013\",\"amount_cents\":500,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-03-02\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00031/void",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":409,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"invoice_paid\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00099/void",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00002/void",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"inv_00002\",\"customer_id\":\"cus_0003\",\"amount_cents\":1274,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-01-03\",\"paid_on\":null}}"
+ },
+ {
+  "request": {
+   "method": "POST",
+   "url": "/v1/invoices/inv_00005/pay",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {
+    "paid_on": "2026-03-07"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0013/invoices",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00032\",\"customer_id\":\"cus_0013\",\"amount_cents\":500,\"currency\":\"USD\",\"status\":\"void\",\"issued_on\":\"2026-03-02\",\"paid_on\":null},{\"id\":\"inv_00031\",\"customer_id\":\"cus_0013\",\"amount_cents\":12345,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-03-01\",\"paid_on\":\"2026-03-05\"}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0013/balance",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"customer_id\":\"cus_0013\",\"open_cents\":0,\"paid_cents\":12345,\"invoices\":2}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0004/balance",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"customer_id\":\"cus_0004\",\"open_cents\":777,\"paid_cents\":6110,\"invoices\":3}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices?status=open",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00026\",\"customer_id\":\"cus_0003\",\"amount_cents\":4562,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-27\",\"paid_on\":null},{\"id\":\"inv_00023\",\"customer_id\":\"cus_0006\",\"amount_cents\":4151,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-24\",\"paid_on\":null},{\"id\":\"inv_00022\",\"customer_id\":\"cus_0011\",\"amount_cents\":4014,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-23\",\"paid_on\":null},{\"id\":\"inv_00019\",\"customer_id\":\"cus_0002\",\"amount_cents\":3603,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-20\",\"paid_on\":null},{\"id\":\"inv_00016\",\"customer_id\":\"cus_0005\",\"amount_cents\":3192,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-17\",\"paid_on\":null},{\"id\":\"inv_00014\",\"customer_id\":\"cus_0003\",\"amount_cents\":2918,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-15\",\"paid_on\":null},{\"id\":\"inv_00011\",\"customer_id\":\"cus_0006\",\"amount_cents\":2507,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-12\",\"paid_on\":null},{\"id\":\"inv_00008\",\"customer_id\":\"cus_0009\",\"amount_cents\":2096,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-09\",\"paid_on\":null},{\"id\":\"inv_00007\",\"customer_id\":\"cus_0002\",\"amount_cents\":1959,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-08\",\"paid_on\":null},{\"id\":\"inv_00004\",\"customer_id\":\"cus_0005\",\"amount_cents\":1548,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-05\",\"paid_on\":null},{\"id\":\"inv_00028\",\"customer_id\":\"cus_0005\",\"amount_cents\":4836,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-01-01\",\"paid_on\":null}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/invoices",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"items\":[{\"id\":\"inv_00033\",\"customer_id\":\"cus_0004\",\"amount_cents\":777,\"currency\":\"USD\",\"status\":\"open\",\"issued_on\":\"2026-03-02\",\"paid_on\":null},{\"id\":\"inv_00025\",\"customer_id\":\"cus_0008\",\"amount_cents\":4425,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-26\",\"paid_on\":null},{\"id\":\"inv_00021\",\"customer_id\":\"cus_0004\",\"amount_cents\":3877,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-22\",\"paid_on\":\"2026-02-22\"},{\"id\":\"inv_00017\",\"customer_id\":\"cus_0012\",\"amount_cents\":3329,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-18\",\"paid_on\":null},{\"id\":\"inv_00013\",\"customer_id\":\"cus_0008\",\"amount_cents\":2781,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-14\",\"paid_on\":null},{\"id\":\"inv_00009\",\"customer_id\":\"cus_0004\",\"amount_cents\":2233,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-10\",\"paid_on\":\"2026-02-10\"},{\"id\":\"inv_00005\",\"customer_id\":\"cus_0012\",\"amount_cents\":1685,\"currency\":\"EUR\",\"status\":\"void\",\"issued_on\":\"2026-01-06\",\"paid_on\":null},{\"id\":\"inv_00029\",\"customer_id\":\"cus_0012\",\"amount_cents\":4973,\"currency\":\"EUR\",\"status\":\"open\",\"issued_on\":\"2026-01-02\",\"paid_on\":null},{\"id\":\"inv_00001\",\"customer_id\":\"cus_0008\",\"amount_cents\":1137,\"currency\":\"EUR\",\"status\":\"paid\",\"issued_on\":\"2026-01-02\",\"paid_on\":\"2026-03-05\"}]}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/orders/ord_1",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"ord_1\",\"customer_id\":\"cus_0001\",\"total_cents\":4200,\"created_at\":\"2026-01-02T10:00:00.000Z\",\"status\":\"paid\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/orders/ord_1",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/orders/ord_2",
+   "headers": {
+    "x-tenant-id": "t2"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"ord_2\",\"customer_id\":\"cus_0004\",\"total_cents\":990,\"created_at\":\"2026-01-03T10:00:00.000Z\",\"status\":\"pending\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/orders/nope",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/nope",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"route_not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/health",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"route_not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "DELETE",
+   "url": "/v1/customers/cus_0001",
+   "headers": {
+    "x-tenant-id": "t1"
+   }
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"route_not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "PUT",
+   "url": "/v1/invoices/inv_00001",
+   "headers": {
+    "x-tenant-id": "t1"
+   },
+   "body": {}
+  },
+  "response": "{\"status\":404,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"route_not_found\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001",
+   "headers": {
+    "X-Tenant-Id": "t1"
+   }
+  },
+  "response": "{\"status\":200,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"id\":\"cus_0001\",\"name\":\"Ada Lovelace\",\"email\":\"ada.lovelace@example.com\"}}"
+ },
+ {
+  "request": {
+   "method": "GET",
+   "url": "/v1/customers/cus_0001",
+   "headers": {
+    "x-tenant-id": "bad tenant!"
+   }
+  },
+  "response": "{\"status\":401,\"headers\":{\"content-type\":\"application/json\"},\"body\":{\"error\":\"missing_tenant\"}}"
+ }
+]

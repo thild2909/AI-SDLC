@@ -1,0 +1,140 @@
+{{- /*
+  Generic per-service workload: a Deployment, or an Argo Rollout (canary) when <svc>.rollout.enabled.
+*/ -}}
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled }}
+{{- $ctx := dict "root" $ "key" $key "svc" $svc }}
+{{- $rollout := dig "rollout" "enabled" false $svc }}
+---
+{{- if $rollout }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- else }}
+apiVersion: apps/v1
+kind: Deployment
+{{- end }}
+metadata:
+  name: {{ $svc.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "msn.labels" $ctx | nindent 4 }}
+spec:
+  {{- if not (dig "hpa" "enabled" false $svc) }}
+  replicas: {{ $svc.replicas | default 1 }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "msn.selectorLabels" $ctx | nindent 6 }}
+  strategy:
+  {{- if $rollout }}
+    # Replica-weighted canary (no traffic router required). Optional AnalysisTemplate gates promotion.
+    canary:
+      maxSurge: "25%"
+      maxUnavailable: 0
+      {{- with (dig "rollout" "analysisTemplate" "" $svc) }}
+      analysis:
+        templates:
+          - templateName: {{ . }}
+        startingStep: 1
+        args:
+          - name: service-name
+            value: {{ $svc.name }}
+          - name: namespace
+            value: {{ $.Release.Namespace }}
+      {{- end }}
+      steps:
+        {{- toYaml (dig "rollout" "steps" $.Values.global.rollout.steps $svc) | nindent 8 }}
+  {{- else }}
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 0
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "msn.labels" $ctx | nindent 8 }}
+        {{- with $.Values.global.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include "msn.configData" $ctx | sha256sum }}
+        {{- with $svc.checksumFile }}
+        checksum/files: {{ tpl ($.Files.Get .) $ | sha256sum }}
+        {{- end }}
+        {{- with $.Values.global.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with $svc.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $svc.name }}
+      # IRSA injects a projected web-identity token; the Kubernetes API token is only mounted where a
+      # service talks to the API server (harness-runner, which creates sandbox pods).
+      automountServiceAccountToken: {{ dig "serviceAccount" "automountToken" false $svc }}
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ $svc.terminationGracePeriodSeconds | default $.Values.global.terminationGracePeriodSeconds }}
+      {{- with $svc.runtimeClassName }}
+      runtimeClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- include "msn.podSecurityContext" $ctx | nindent 8 }}
+      {{- with $.Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- include "msn.topologySpread" $ctx | nindent 6 }}
+      {{- with ($svc.nodeSelector | default $.Values.global.nodeSelector) }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ($svc.tolerations | default $.Values.global.tolerations) }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $svc.name }}
+          image: {{ include "msn.image" $ctx }}
+          imagePullPolicy: {{ $.Values.global.imagePullPolicy }}
+          {{- with $svc.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $svc.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            {{- include "msn.containerPorts" $ctx | nindent 12 }}
+          env:
+            {{- include "msn.env" $ctx | nindent 12 }}
+          envFrom:
+            - configMapRef:
+                name: {{ $svc.name }}-config
+            {{- with (dig "secret" "existingSecret" "" $svc) }}
+            # Secret values (DB URLs with credentials, tokens, keys) — created by External Secrets or by hand.
+            - secretRef:
+                name: {{ . }}
+                optional: {{ dig "secret" "optional" false $svc }}
+            {{- end }}
+          {{- include "msn.probes" $ctx | nindent 10 }}
+          {{- if gt (int $.Values.global.preStopSleepSeconds) 0 }}
+          lifecycle:
+            preStop:
+              # Let endpoints/load balancers deregister before SIGTERM (sleep action: no shell in distroless images).
+              sleep:
+                seconds: {{ $.Values.global.preStopSleepSeconds }}
+          {{- end }}
+          resources:
+            {{- toYaml $svc.resources | nindent 12 }}
+          securityContext:
+            {{- include "msn.containerSecurityContext" $ctx | nindent 12 }}
+          volumeMounts:
+            {{- include "msn.volumeMounts" $ctx | nindent 12 }}
+      volumes:
+        {{- include "msn.volumes" $ctx | nindent 8 }}
+{{- end }}
+{{- end }}

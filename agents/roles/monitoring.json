@@ -1,0 +1,37 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "monitoring",
+  "version": "1.0.0",
+  "model_tier_hint": "frontier",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "standard",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "monitoring.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "git.read",
+    "log.read",
+    "metric.read",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "incident-analysis@1",
+  "skills": [
+    "incident-triage",
+    "root-cause-analysis",
+    "debugging"
+  ]
+}

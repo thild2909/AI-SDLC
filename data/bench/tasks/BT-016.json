@@ -9,13 +9,13 @@
   "repo_snapshot": {
     "fixture": "fx-laravel-blog",
     "git_ref": "bench/BT-016/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "e02e2fad236f9c1c04201fe5d9dbb9eb990c1c38"
   },
-  "prompt": "A pen-test finding (PT-2026-014, severity high) reports stored XSS: comment bodies are rendered\nwith {!! $comment->body_html !!} in resources/views/components/comment.blade.php, where\nbody_html is produced by app/Support/Markdown.php using league/commonmark with\n'html_input' => 'allow' and 'allow_unsafe_links' => true. Comments support a limited Markdown\nsubset (emphasis, links, inline code, lists). Remediate so that no script execution is possible\nwhile the supported Markdown keeps rendering; links must get rel=\"nofollow ugc noopener\".\nExisting stored comments must be safe too (re-render at display time or migrate). Add a CSP\nheader for public pages: default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'.",
+  "prompt": "A pen-test finding (PT-2026-014, severity high) reports stored XSS: comment bodies are rendered\nraw with <?= $comment->body_html ?> (no e()) in resources/views/components/comment.blade.php, where\nbody_html is produced by app/Support/Markdown.php (called from the App\\Models\\Comment creating hook),\nconfigured like league/commonmark with 'html_input' => 'allow' and 'allow_unsafe_links' => true.\nComments support a limited Markdown subset (emphasis, links, inline code, lists). Remediate so that no\nscript execution is possible while the supported Markdown keeps rendering; links must get\nrel=\"nofollow ugc noopener\". Existing stored comments must be safe too: body_html rows written before\nthe fix must never be trusted for display. Add a CSP header for public pages: default-src 'self';\nscript-src 'self'; object-src 'none'; base-uri 'none'. Templates may only print data through e()\n(App\\Support\\HtmlString values pass through e() unchanged). Run `php artisan test`.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "For each of the grader's 40 XSS payloads (script tags, event handlers, javascript:/data: URLs, SVG, markdown link tricks), the rendered post page shall contain no executable script (headless browser alert hook never fires).",
+      "statement": "For each of the grader's 40 XSS payloads (script tags, event handlers, javascript:/data: URLs, SVG, markdown link tricks), stored both through POST /posts/{slug}/comments and as a legacy pre-fix row, the rendered post page shall contain no executable script (static analysis of the rendered <body>: only well-formed allow-listed elements, no event-handler attributes, no unsafe URL schemes, no inline scripts).",
       "verification_method": "security_scan",
       "hidden": true
     },
@@ -46,12 +46,12 @@
       {
         "id": "xss-probe",
         "kind": "hidden_test",
-        "spec": "grader/xss/run_payloads.ts --page /posts/xss-fixture"
+        "spec": "php artisan test grader/xss/XssPayloadsTest.php"
       },
       {
         "id": "semgrep-blade",
         "kind": "scanner",
-        "spec": "semgrep --config grader/rules/blade-unescaped.yaml --error resources/views"
+        "spec": "php grader/rules/blade_unescaped.php resources/views"
       },
       {
         "id": "phpunit",
@@ -80,5 +80,13 @@
     "xss",
     "csp",
     "owasp-a03"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

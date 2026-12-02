@@ -53,6 +53,17 @@ service WorkService {
   rpc TransitionTask(TaskTransition) returns (msn.common.v1.Error);       // `completed` only for actor=orchestrator + gate summary
   rpc ClaimTask(ClaimTaskRequest) returns (ClaimTaskResponse);           // lease + fencing token
   rpc ValidateFencing(ValidateFencingRequest) returns (ValidateFencingResponse);
+  // SDLC stage 5: open (or find) THE pull request of a work item's pushed result branch through the Tool Gateway
+  // (system capability pr.publish_result; GitHub credentials stay in the gateway) and record it on the work item.
+  // Best effort: not configured / approval required / not a GitHub remote ⇒ opened=false + skipped_reason (no error).
+  rpc OpenResultPullRequest(ResultPullRequestRequest) returns (ResultPullRequest);
+  // SDLC stage 5/7 merge gate (workflow version wil-merge-result): merge THE result pull request after the release
+  // approval, through the Tool Gateway (system capability pr.merge_result, squash by default). The platform refreshes the
+  // PR reviews + CI first and refuses (merged=false, skipped=false, reason) unless the tier's human approvals are on the
+  // head, nobody requests changes and CI is neither failing nor pending. Idempotent (already merged ⇒ merged=true,
+  // already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
+  // `work_item.result_merged`.
+  rpc MergeResultPullRequest(MergeResultPullRequestRequest) returns (MergeResultPullRequestResponse);
 }
 message WorkItemRef { string tenant_id = 1; string work_item_id = 2; }
 message WorkItemTransition { WorkItemRef ref = 1; string to = 2; string actor_kind = 3; string reason = 4; }
@@ -62,6 +73,34 @@ message ClaimTaskRequest { string tenant_id = 1; string task_id = 2; string hold
 message ClaimTaskResponse { bool granted = 1; int64 fencing_token = 2; string expires_at = 3; }
 message ValidateFencingRequest { string tenant_id = 1; string task_id = 2; int64 fencing_token = 3; }
 message ValidateFencingResponse { bool valid = 1; }
+message ResultPullRequestRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2;
+  string remote = 3;        // git remote URL of the pushed branch (https://github.com/o/r(.git), git@github.com:o/r.git)
+  string branch = 4;        // pushed result branch (msn/wi-<id>)
+  string base_branch = 5;   // empty ⇒ the repository's default branch
+  string head_commit = 6; string title = 7; string body = 8;
+}
+message ResultPullRequest {
+  bool opened = 1;          // a pull request exists for the branch (created now or found)
+  int32 number = 2; string url = 3; string state = 4; string repo = 5;
+  bool created = 6;         // false ⇒ an existing pull request was reused (idempotent)
+  string skipped_reason = 7;
+}
+message MergeResultPullRequestRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2;
+  string repo = 3; int32 number = 4;   // the PR the lifecycle opened (empty ⇒ taken from the result change set)
+  string head_commit = 5;               // the integrated result head the release approval covered
+  string merge_method = 6;              // squash (default) | merge | rebase
+  msn.common.v1.RiskTier tier = 7;      // tier of the work item (unspecified ⇒ the platform's)
+}
+message MergeResultPullRequestResponse {
+  bool merged = 1; bool already_merged = 2;
+  string sha = 3; string merged_at = 4; string merge_method = 5;
+  bool skipped = 6;                     // nothing to merge here (no PR, gateway / GitHub not configured)
+  string reason = 7;                    // why skipped / refused / failed
+  bool conflict = 8;                    // refused or failed because of the PR state (conflict, approvals, CI, head moved)
+  int32 number = 9; string url = 10; string repo = 11;
+}
 
 // Human Inbox (docs/06 §8).
 service InboxService {

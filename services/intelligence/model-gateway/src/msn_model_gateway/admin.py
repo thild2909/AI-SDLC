@@ -14,6 +14,16 @@
   POST /admin/providers/{id}/discard       drop the pending change {actor}
   POST /admin/providers/{id}/approval      attach the Inbox approval id to the pending change {approval_id}
   POST /admin/providers/{id}/test          one test call through LiteLLM with the effective credential
+  GET  /admin/prompt-log/settings          effective opt-in prompt log settings (source admin|config|default, ZDR block)
+  PUT  /admin/prompt-log/settings          {enabled, sample_rate?, max_chars?, retention_days?, actor}; 409 for ZDR tenants
+  GET  /admin/prompt-logs                  metadata (no content) filtered by task_id / run_id / trace_id / request_id /
+                                           project_id / since_hours; paging `before=<next_before>`, `limit` ≤ 200
+  GET  /admin/prompt-logs/{log_id}         decrypted redacted request + completion + the llm.usage row (audited)
+  GET  /admin/models/comparison            per-model success/error rate, p50/p95, cost per call / per successful task,
+                                           quality score + price (`since_hours`, `group_by=deployment|logical_model`)
+  POST /admin/models/quality               ingest benchmark quality scores {suite, source?, run_id?, measured_at?,
+                                           scores:[{model, score 0-1, samples?, pass_rate?, metrics?}]} (tenant optional)
+  GET  /admin/models/scores                price + quality (+ observed reliability with a tenant) per chat deployment
 
 Every change is a typed `RoutingOverride` (never YAML) and is refused when invalid (422) or stale (409).
 """
@@ -31,7 +41,12 @@ import time
 from .credentials import CredentialError, KINDS, now_iso, view
 from .gateway import Gateway
 from .overrides import describe_tiers, override_hash, parse_override, validate_override
-from .persistence import VersionConflict, summarize
+from .config import PromptLogPolicy, TenantPolicy
+from .modelstats import GLOBAL_TENANT, QualityIngest, QualityRecord, compare, quality_for
+from .overrides import effective_policy
+from .persistence import VersionConflict, summarize, usage_by_request
+from .promptlog import PromptLogQuery, PromptLogRefused, char_cap, query_limit
+from pydantic import ValidationError
 
 
 def _err(status: int, code: str, message: str, **extra: Any) -> JSONResponse:
@@ -289,5 +304,188 @@ def build_admin_router(gw: Gateway, authenticate: Any) -> APIRouter:
                                              enabled=base.enabled if base else False)
         v = await one(tenant, pid)
         return {**v, "lastTest": result}
+
+    # ------------------------------------------------------------------ prompt log (opt-in, promptlog.py)
+    async def tenant_policy_of(tenant: str) -> TenantPolicy:
+        base = gw.tenant_policy(tenant) or gw.cfg.default_tenant
+        active = await gw.overrides.active(tenant)
+        return effective_policy(base, active.override if active else None)
+
+    def prompt_log_or_err() -> Any:
+        return gw.prompt_log if gw.prompt_log is not None else _err(503, "unavailable", "prompt log is not configured")
+
+    @r.get("/prompt-log/settings")
+    async def get_prompt_log_settings(request: Request) -> Any:
+        tenant, err = service(request)
+        if err:
+            return err
+        assert tenant is not None
+        pl = prompt_log_or_err()
+        if isinstance(pl, JSONResponse):
+            return pl
+        pol = await tenant_policy_of(tenant)
+        eff = await pl.effective(tenant, pol)
+        return {"tenant_id": tenant, "zdr_required": pol.zdr_required, "max_context_tokens": pol.max_context_tokens,
+                "char_cap": char_cap(eff.policy, pol), **eff.as_dict()}
+
+    @r.put("/prompt-log/settings")
+    async def put_prompt_log_settings(request: Request) -> Any:
+        tenant, err = service(request)
+        if err:
+            return err
+        assert tenant is not None
+        pl = prompt_log_or_err()
+        if isinstance(pl, JSONResponse):
+            return pl
+        b = await body_of(request)
+        if isinstance(b, JSONResponse):
+            return b
+        actor = b.pop("actor", None)
+        if not isinstance(actor, str) or not actor:
+            return _err(400, "invalid_request_error", "actor is required")
+        try:
+            p = PromptLogPolicy.model_validate(b)
+        except ValidationError as e:
+            return _err(422, "invalid_settings", "prompt log settings are invalid",
+                        errors=[f"{'.'.join(str(x) for x in d['loc'])}: {d['msg']}" for d in e.errors()])
+        pol = await tenant_policy_of(tenant)
+        try:
+            eff = await pl.put_settings(tenant, pol, p, actor)
+        except PromptLogRefused as e:
+            return _err(409, "zdr_required", str(e))
+        await audit_event(tenant, "model.prompt_log_settings_changed",
+                          {"actor": actor, **p.model_dump(mode="json")})
+        return {"tenant_id": tenant, "zdr_required": pol.zdr_required, "max_context_tokens": pol.max_context_tokens,
+                "char_cap": char_cap(eff.policy, pol), **eff.as_dict()}
+
+    @r.get("/prompt-logs")
+    async def list_prompt_logs(request: Request, task_id: str | None = None, run_id: str | None = None,
+                               trace_id: str | None = None, request_id: str | None = None, project_id: str | None = None,
+                               since_hours: int | None = None, before: str | None = None, limit: int = 50) -> Any:
+        tenant, err = service(request)
+        if err:
+            return err
+        assert tenant is not None
+        pl = prompt_log_or_err()
+        if isinstance(pl, JSONResponse):
+            return pl
+        q = PromptLogQuery(task_id=task_id, run_id=run_id, trace_id=trace_id.lower() if trace_id else None,
+                           request_id=request_id, project_id=project_id,
+                           since=_since(gw, since_hours) if since_hours else None, before=before, limit=query_limit(limit))
+        rows = await pl.store.query(tenant, q)
+        return {"items": [x.meta() for x in rows],
+                "next_before": rows[-1].created_at if len(rows) == q.limit else None}
+
+    @r.get("/prompt-logs/{log_id}")
+    async def get_prompt_log(log_id: str, request: Request) -> Any:
+        tenant, err = service(request)
+        if err:
+            return err
+        assert tenant is not None
+        pl = prompt_log_or_err()
+        if isinstance(pl, JSONResponse):
+            return pl
+        row = await pl.store.get(tenant, log_id)
+        if row is None:
+            return _err(404, "not_found_error", "prompt log entry not found (or expired)")
+        try:
+            content = pl.open(row)
+        except Exception:  # noqa: BLE001 - wrong/rotated-away KEK: metadata only
+            return _err(500, "decrypt_failed", "prompt log entry cannot be decrypted with the configured keys")
+        usage = await usage_by_request(gw.ledger, tenant, row.request_id)
+        await audit_event(tenant, "model.prompt_log_viewed", {"log_id": log_id, "request_id": row.request_id,
+                                                              "viewer": request.headers.get("x-msn-actor", "")[:128]})
+        return {**row.meta(), "request": content.get("request"), "completion": content.get("completion"),
+                "usage": asdict(usage) if usage else None}
+
+    # ------------------------------------------------------------------ model comparison & quality (modelstats.py)
+    def price_of(dep_id: str, logical: str | None) -> dict[str, Any] | None:
+        p = gw.cfg.prices.get(dep_id) or (gw.cfg.prices.get(logical) if logical else None)
+        return p.model_dump() if p else None
+
+    @r.get("/models/comparison")
+    async def models_comparison(request: Request, since_hours: int = 168, group_by: str = "deployment",
+                                suite: str | None = None) -> Any:
+        tenant, err = service(request)
+        if err:
+            return err
+        assert tenant is not None
+        if group_by not in ("deployment", "logical_model"):
+            return _err(400, "invalid_request_error", "group_by must be deployment or logical_model")
+        since = _since(gw, since_hours)
+        rows = await gw.ledger.recent(tenant, since, 50_000)
+        task_ids = sorted({x.task_id for x in rows if x.task_id})
+        try:
+            outcomes = await gw.task_outcomes.outcomes(tenant, task_ids)
+            outcomes_ok = True
+        except Exception:  # noqa: BLE001 - outcomes unavailable: per-task figures are omitted, not guessed
+            outcomes, outcomes_ok = {}, False
+        tq, gq = await gw.quality.latest(tenant), await gw.quality.latest(GLOBAL_TENANT)
+        out = []
+        for m in compare(rows, outcomes, group_by):  # type: ignore[arg-type]
+            logical = m.logical_model if group_by == "deployment" else m.model
+            dep = m.model if group_by == "deployment" else None
+            q = quality_for(dep or m.model, logical, tq, gq, suite)
+            m.quality = q.as_dict() if q else None
+            m.price = price_of(dep, logical) if dep else (price_of("", logical) if logical else None)
+            out.append(asdict(m))
+        return {"tenant_id": tenant, "since": since, "group_by": group_by, "calls_considered": len(rows),
+                "task_outcomes_available": outcomes_ok, "models": out}
+
+    @r.post("/models/quality")
+    async def ingest_quality(request: Request) -> Any:
+        tenant, err = service(request, tenant_required=False)
+        if err:
+            return err
+        b = await body_of(request)
+        if isinstance(b, JSONResponse):
+            return b
+        try:
+            ing = QualityIngest.model_validate(b)
+        except ValidationError as e:
+            return _err(422, "invalid_quality_report", "quality report is invalid",
+                        errors=[f"{'.'.join(str(x) for x in d['loc'])}: {d['msg']}" for d in e.errors()])
+        scope = tenant or GLOBAL_TENANT
+        measured = (ing.measured_at or dt.datetime.fromtimestamp(gw.clock(), tz=dt.UTC)).astimezone(dt.UTC)
+        at = measured.isoformat().replace("+00:00", "Z")
+        known = {c.id for c in gw.catalog.all_candidates()} | set(gw.cfg.models)
+        recs = [QualityRecord(scope, s.model, ing.suite, s.score, ing.source, at, ing.run_id, s.samples, s.pass_rate,
+                              dict(s.metrics)) for s in ing.scores]
+        await gw.quality.add(recs)
+        return JSONResponse({"stored": len(recs), "scope": "global" if scope == GLOBAL_TENANT else "tenant",
+                             "suite": ing.suite, "measured_at": at,
+                             "unknown_models": sorted({s.model for s in ing.scores} - known)}, status_code=201)
+
+    @r.get("/models/scores")
+    async def model_scores(request: Request, since_hours: int = 168, suite: str | None = None) -> Any:
+        """Price + quality (+ observed reliability when a tenant is given) per chat deployment — for the Go router."""
+        tenant, err = service(request, tenant_required=False)
+        if err:
+            return err
+        gq = await gw.quality.latest(GLOBAL_TENANT)
+        tq = await gw.quality.latest(tenant) if tenant else []
+        observed: dict[str, Any] = {}
+        if tenant:
+            for m in compare(await gw.ledger.recent(tenant, _since(gw, since_hours), 50_000), {}):
+                observed[m.model] = {"calls": m.calls, "success_rate": m.success_rate, "p50_ms": m.p50_ms,
+                                     "p95_ms": m.p95_ms, "cost_per_call": m.cost_per_call}
+        models = []
+        for c in gw.catalog.all_candidates():
+            if gw.catalog.mode_of(c) != "chat":
+                continue
+            q = quality_for(c.id, c.logical, tq, gq, suite)
+            models.append({"model": c.id, "logical_model": c.logical, "provider": c.provider.id, "zdr": c.provider.zdr,
+                           "posture": c.posture,
+                           "tiers": sorted(n for n in gw.catalog.names_matching(c) if n in gw.cfg.tiers),
+                           "configured": gw.catalog.configured is None or c.provider.id in gw.catalog.configured,
+                           "price": price_of(c.id, c.logical), "quality": q.as_dict() if q else None,
+                           "observed": observed.get(c.id)})
+        return {"tenant_id": tenant, "generated_at": now_iso(), "models": models}
+
+    async def audit_event(tenant: str, event_type: str, payload: dict[str, Any]) -> Any:
+        from .metering import envelope as ev
+
+        return await gw.events.emit(ev(event_type, tenant, payload, task_id=None, correlation_id=None,
+                                       now=dt.datetime.fromtimestamp(gw.clock(), tz=dt.UTC)))
 
     return r

@@ -239,6 +239,7 @@ export class AdminFacade {
     return { ...sso, passwordLogin: policy?.passwordLogin ?? false };
   }
   passwordLogin(tenantId: string, email: string, password: string, userAgent?: string) { return this.d.passwords.login(tenantId, email, password, userAgent); }
+  passwordLoginByEmail(email: string, password: string, userAgent?: string) { return this.d.passwords.loginByEmail(email, password, userAgent); }
   passwordResetInfo(token: string) { return this.d.passwords.resetInfo(token); }
   completePasswordReset(token: string, password: string, userAgent?: string) { return this.d.passwords.completeReset(token, password, userAgent); }
   ssoStart(tenantId: string, input: { redirectUri: string; returnTo?: string | undefined; invitationToken?: string | undefined }) { return this.d.sso.start(tenantId, { ...input, purpose: 'login' }); }

@@ -1,9 +1,11 @@
 'use client';
-/** Tasks of a work item, refreshed by polling `workItems.get`; selecting a task opens its live event stream + steer. */
+/** Tasks of a work item grouped by team (lib/agents groupByTeam; a team's supervisor task last in its group), refreshed by
+ * polling `workItems.get`; selecting a task opens its live event stream + steer. */
 import Link from 'next/link';
 import { useState } from 'react';
 import { Badge, Level } from '@/components/ui';
 import { EventStream } from '@/components/tasks/event-stream';
+import { groupByTeam } from '@/lib/agents';
 import { SteerForm } from '@/components/tasks/steer-form';
 import { describeError } from '@/lib/errors';
 import { trpc } from '@/lib/trpc/react';
@@ -23,8 +25,10 @@ export function LiveTasks({ workItemId, initial, canSteer }: { workItemId: strin
       <div className="-mx-4 overflow-x-auto px-4" role="region" aria-label="Tasks" tabIndex={0}>
         <table className="tbl">
           <thead><tr><th scope="col">Task</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Verification</th><th scope="col">Proof</th><th scope="col">SE</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-          <tbody>
-            {tasks.map((t) => (
+          {groupByTeam(tasks).map((g) => (
+          <tbody key={g.team ?? 'other'}>
+            <tr><th scope="colgroup" colSpan={7} className="pt-3 text-left text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">{g.label} <span className="font-normal normal-case">({g.tasks.length})</span></th></tr>
+            {g.tasks.map((t) => (
               <tr key={t.taskId} className={t.taskId === selected ? 'bg-hover dark:bg-hover-dark' : ''}>
                 <td><Link href={`/tasks/${encodeURIComponent(t.taskId)}`} className="font-medium">{t.title}</Link><div className="mono muted">{t.nodeId}</div></td>
                 <td>{t.role ?? '-'}</td>
@@ -40,6 +44,7 @@ export function LiveTasks({ workItemId, initial, canSteer }: { workItemId: strin
               </tr>
             ))}
           </tbody>
+          ))}
         </table>
       </div>
       {sel ? (

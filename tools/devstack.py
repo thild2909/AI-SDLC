@@ -1,7 +1,9 @@
 """MSN AI SDLC local dev stack: build, start, stop, status and logs for every service as a local process.
 
 Infrastructure (Postgres, Redis, NATS, Temporal, S3) comes from deploy/local/compose.yaml and must already be
-running. Usage (from the repo root, with the uv venv):
+running. Observability (optional, same compose file): `otel-collector` (OTLP :4317/:4318), `jaeger` (:16686),
+`prometheus` (:9090), `grafana` (:3001); when the collector is up, every service gets OTEL_EXPORTER_OTLP_ENDPOINT
+(see otel_env, MSN_DEVSTACK_OTEL=auto|on|off). Usage (from the repo root, with the uv venv):
 
     .venv/Scripts/python.exe tools/devstack.py build            # go build, cargo build --release, pnpm build
     .venv/Scripts/python.exe tools/devstack.py start [svc ...]  # migrate + start (dependency order) + wait healthy
@@ -13,12 +15,13 @@ running. Usage (from the repo root, with the uv venv):
     .venv/Scripts/python.exe tools/devstack.py env <svc>        # print the environment a service runs with
 
 State lives in .devstack/: pids/<svc>.pid, logs/<svc>.log, bin/ (Go binaries), workspaces/ (harness sandboxes),
-model-gateway.mock.json (offline LiteLLM mock_response deployments).
+model-gateway.mock.json (gateway config: DeepSeek deployments only; the file name is historical).
 
 Local profile (documented deviations from production):
-* model-gateway runs the REAL gateway with `mock_response` deployments (no provider keys); the AI service uses it
-  (MSN_LLM_MODE=gateway) — DSPy / judge outputs are not parseable, so every model-backed step falls back to its rule twin.
-  Embeddings use the deterministic hashing embedder (MSN_EMBEDDING_MODE=hashing): the mock has no 256-d vectors.
+* model-gateway runs the REAL gateway with DeepSeek deployments only (no offline mock provider); the AI service uses it
+  (MSN_LLM_MODE=gateway) with the tenant's DeepSeek key from Settings → AI providers. Without a key, model calls fail
+  and model-backed steps fall back to their rule twins.
+  Embeddings use the deterministic hashing embedder (MSN_EMBEDDING_MODE=hashing): no embedding deployment.
 * harness-runner: Docker sandbox driver (alpine/git pinned by digest; git is needed for the workspace diff) with MSN_HARNESS_ALLOW_WEAKER_ISOLATION=true
   (runc accepted for microvm profiles) and the contract-driven MockExecutor (MSN_HARNESS_ALLOW_MOCK=true,
   adapter "mock"). Set MSN_DEVSTACK_SANDBOX=fake to use the FakeDriver when Docker images are unavailable.
@@ -52,28 +55,20 @@ DEV_TOKENS = ("dev-acme=acme:ann:admin|lead|member,dev-acme-approver=acme:bob:ap
               "dev-acme-viewer=acme:vic:viewer,dev-globex=globex:gus:admin|lead|member|approver")
 SERVICE_TOKEN = "dev-service-token"
 GATEWAY_MOCK_CONFIG = {
-    "providers": [{"id": "mock", "kind": "ollama", "api_base": "http://127.0.0.1:9", "region": "local", "zdr": True,
-                   "posture": 100},
-                  # Real DeepSeek (only usable when the tenant stored a key under Settings → AI providers, provider id
-                  # "deepseek", or DEEPSEEK_API_KEY is set). Used by the console Workspace assistant through /v1/messages.
-                  {"id": "deepseek", "kind": "deepseek", "api_base": "https://api.deepseek.com", "api_key_env": "DEEPSEEK_API_KEY"}],
+    # Real DeepSeek only (no offline mock provider): usable when the tenant stored a key under Settings → AI providers
+    # (provider id "deepseek") or DEEPSEEK_API_KEY is set. Used by the console Workspace assistant through /v1/messages.
+    "providers": [{"id": "deepseek", "kind": "deepseek", "api_base": "https://api.deepseek.com", "api_key_env": "DEEPSEEK_API_KEY"}],
     "models": {
-        "mock-chat": {"deployments": [{"provider": "mock", "model": "mock-chat", "litellm_params": {
-            "mock_response": "{\"note\": \"offline mock deployment (devstack)\"}"}}]},
-        "mock-embed": {"mode": "embedding", "deployments": [{"provider": "mock", "model": "mock-embed",
-                                                              "litellm_params": {"mock_response": [0.0]}}]},
         # DeepSeek's Anthropic-compatible endpoint, called natively (anthropic/ provider) so Claude Code's thinking,
         # tool_use and streaming pass through unchanged; the key is the tenant's stored DeepSeek credential.
         **{m: {"deployments": [{"provider": "deepseek", "model": m, "litellm_params": {
             "model": f"anthropic/{m}", "api_base": "https://api.deepseek.com/anthropic"}}]}
            for m in ("deepseek-flash", "deepseek-v4-pro")},
     },
-    # AI-service tiers (spec drafting, architecture, planning, verification) use the tenant's DeepSeek key when it has
-    # one (Settings → AI providers); the offline mock is only the last resort for tenants without a key — it answers
-    # `{"note": …}`, which is why drafts came back empty ("missing_kind …") while routing was mock-only.
-    "tiers": {"msn-fast": ["deepseek-flash", "mock-chat"], "msn-balanced": ["deepseek-flash", "mock-chat"],
-              "msn-frontier": ["deepseek-v4-pro", "deepseek-flash", "mock-chat"],
-              "msn-local": ["deepseek-flash", "mock-chat"], "msn-embed": ["mock-embed"]},
+    # AI-service tiers (spec drafting, architecture, planning, verification) use the tenant's DeepSeek key
+    # (Settings → AI providers). No embedding tier: devstack embeds with MSN_EMBEDDING_MODE=hashing.
+    "tiers": {"msn-fast": ["deepseek-flash"], "msn-balanced": ["deepseek-flash"],
+              "msn-frontier": ["deepseek-v4-pro", "deepseek-flash"], "msn-local": ["deepseek-flash"]},
     # agent CLIs in the sandbox ask for claude-* names (harness router); the tier decides the real model
     "model_aliases": {"claude-opus-*": "msn-frontier", "claude-haiku-*": "msn-fast", "claude-*": "msn-balanced", "gpt-*": "msn-balanced"},
     "allow_unknown_tenants": True,
@@ -123,6 +118,26 @@ def _sandbox_image() -> str:
 HARNESS_PORT_FILE = STATE / "harness.port"
 
 
+OTEL_COLLECTOR = "http://localhost:4318"  # deploy/local/compose.yaml `otel-collector` (OTLP/HTTP)
+
+
+def otel_env() -> dict[str, str]:
+    """Tracing for every service through the local OpenTelemetry Collector (→ Jaeger :16686, span metrics → Prometheus).
+    MSN_DEVSTACK_OTEL=auto (default: on when the collector answers on localhost:4318) | on | off. An explicit
+    OTEL_EXPORTER_OTLP_ENDPOINT in the caller's environment is inherited by the services and wins."""
+    mode = os.environ.get("MSN_DEVSTACK_OTEL", "auto").lower()
+    if mode == "off" or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        return {}
+    if mode != "on":
+        try:
+            with socket.create_connection(("localhost", 4318), timeout=0.5):
+                pass
+        except OSError:
+            return {}
+    return {"OTEL_EXPORTER_OTLP_ENDPOINT": OTEL_COLLECTOR, "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+            "OTEL_RESOURCE_ATTRIBUTES": "deployment.environment=local"}
+
+
 def harness_port() -> str:
     """The harness-runner gRPC port, shared by every service that dials it (platform, ai). Order: MSN_DEVSTACK_HARNESS_PORT,
     else the port the RUNNING harness-runner was started on (.devstack/harness.port, written at start), else 50061.
@@ -141,7 +156,7 @@ def harness_port() -> str:
 def services() -> dict[str, Svc]:
     global AGENT_ADAPTER
     AGENT_ADAPTER = os.environ.get("MSN_DEVSTACK_ADAPTER") or ("claude-code" if _agent_image() and os.environ.get("MSN_DEVSTACK_SANDBOX", "docker") == "docker" else "mock")
-    common = {"MSN_ENV": "local", "MSN_DATABASE_URL": DB_URL, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1"}
+    common = {"MSN_ENV": "local", "MSN_DATABASE_URL": DB_URL, "PYTHONUNBUFFERED": "1", "NO_COLOR": "1", **otel_env()}
     sandbox = os.environ.get("MSN_DEVSTACK_SANDBOX", "docker")
     # override when 50061 is taken (on Windows an editor/IDE can hold it as an ephemeral port); remembered while running
     hport = harness_port()

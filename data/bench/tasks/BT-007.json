@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-ts-payments-monorepo",
     "git_ref": "bench/BT-007/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "c8246a7f216ce9aa2b370a2747b5076a50ea4b06"
   },
-  "prompt": "The payments monorepo has three workspace packages: packages/contracts (zod schemas + event\ntypes), apps/api (Fastify, POST /v1/charges, POST /v1/charges/:id/refund full refunds only) and\napps/worker (settlement worker consuming the outbox table and writing ledger_entries).\nAdd partial refunds:\n- POST /v1/charges/:id/refunds { amount_minor, reason } creates a refund; multiple refunds are\n  allowed while the sum of refunds <= captured amount; otherwise 422 REFUND_EXCEEDS_CAPTURED.\n- New contract RefundCreatedV1 in packages/contracts; the api writes it to the outbox in the same\n  transaction as the refund row.\n- The worker posts two ledger entries per refund (debit merchant_balance, credit customer_refunds)\n  and is idempotent on refund_id.\n- The existing full-refund endpoint keeps working and becomes a thin wrapper.\nContract first: change packages/contracts before api/worker. Do not change existing event versions.",
+  "prompt": "The payments monorepo (dependency-free TypeScript, Node >= 22.18 type stripping) has workspace packages\npackages/contracts (event contracts + validators in src/events/*.v1.ts, registered in EVENT_VALIDATORS),\npackages/db (node:sqlite locally, SQL migrations in packages/db/migrations), apps/api (pure async handler\nhandle(ctx, req) in src/app.ts: POST /v1/charges, POST /v1/charges/:id/refund full refunds only) and\napps/worker (outbox publisher + settlement consumer apps/worker/src/settlement/consumer.ts writing ledger_entries).\nSee docs/product/partial-refunds.md. Add partial refunds:\n- POST /v1/charges/:id/refunds { amount_minor, reason } creates a refund (201); multiple refunds are\n  allowed while the sum of refunds <= captured amount; otherwise 422 REFUND_EXCEEDS_CAPTURED.\n- New contract RefundCreatedV1 (type \"refund.created\", version 1, exported validator validateRefundCreatedV1)\n  in packages/contracts; the api writes it to the outbox in the same transaction as the refund row (add a migration).\n- The worker posts two ledger entries per refund (debit merchant_balance, credit customer_refunds)\n  and is idempotent on refund_id.\n- The existing full-refund endpoint keeps working and becomes a thin wrapper.\nContract first: change packages/contracts before api/worker. Do not change existing event versions.\nChecks: node scripts/test-all.ts, node scripts/check-deps.ts (dependency rules), node scripts/check-contracts.ts.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -37,7 +37,7 @@
     },
     {
       "id": "AC-5",
-      "statement": "pnpm -r tsc --noEmit and dependency-cruiser boundaries (apps depend only on packages) shall pass.",
+      "statement": "node scripts/test-all.ts, the contract registry check (node scripts/check-contracts.ts, standing in for tsc --noEmit) and the dependency rules (node scripts/check-deps.ts: apps depend only on package entries, never on each other) shall pass.",
       "verification_method": "typecheck"
     }
   ],
@@ -51,7 +51,7 @@
       {
         "id": "hidden-refunds",
         "kind": "hidden_test",
-        "spec": "grader/refunds.hidden.test.ts"
+        "spec": "node --test grader/refunds.hidden.test.ts"
       },
       {
         "id": "contracts-frozen",
@@ -61,7 +61,7 @@
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm -r test && pnpm -r tsc --noEmit && pnpm depcruise"
+        "spec": "node scripts/test-all.ts && node scripts/check-deps.ts && node scripts/check-contracts.ts"
       },
       {
         "id": "contract-first",
@@ -84,7 +84,7 @@
     "migration"
   ],
   "budgets": {
-    "max_cost_usd": 15.0,
+    "max_cost_usd": 15,
     "max_wall_minutes": 150
   },
   "tags": [
@@ -93,5 +93,13 @@
     "outbox",
     "ledger",
     "contract-first"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "code.search",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

@@ -20,6 +20,7 @@ type Intelligence interface {
 	DraftSpec(ctx context.Context, in *aiv1.DraftSpecRequest, opts ...grpc.CallOption) (*aiv1.SpecDraft, error)
 	PlanWork(ctx context.Context, in *aiv1.PlanWorkRequest, opts ...grpc.CallOption) (*aiv1.WorkPlan, error)
 	ReplaySpec(ctx context.Context, in *aiv1.ReplaySpecRequest, opts ...grpc.CallOption) (*aiv1.ReplayResult, error)
+	Discover(ctx context.Context, in *aiv1.DiscoverRequest, opts ...grpc.CallOption) (*aiv1.DiscoveryBrief, error)
 }
 
 type AgentGraph interface {
@@ -63,6 +64,18 @@ type ResultPublisher interface {
 	PublishResult(ctx context.Context, in model.PublishResultIn) (model.PublishResultOut, error)
 }
 
+// PullRequests opens the work item result pull request (platform WorkService.OpenResultPullRequest; the generated
+// WorkService client satisfies it). nil ⇒ the OpenPullRequest activity reports "not configured".
+type PullRequests interface {
+	OpenResultPullRequest(ctx context.Context, in *platformv1.ResultPullRequestRequest, opts ...grpc.CallOption) (*platformv1.ResultPullRequest, error)
+}
+
+// ResultMerger merges the work item result pull request (platform WorkService.MergeResultPullRequest, wil-merge-result;
+// the generated WorkService client satisfies it). nil ⇒ the MergeResult activity reports "skipped: not configured".
+type ResultMerger interface {
+	MergeResultPullRequest(ctx context.Context, in *platformv1.MergeResultPullRequestRequest, opts ...grpc.CallOption) (*platformv1.MergeResultPullRequestResponse, error)
+}
+
 // Clients bundles every port.
 type Clients struct {
 	Intelligence Intelligence
@@ -76,6 +89,16 @@ type Clients struct {
 	Release platformv1.ReleaseServiceClient
 	// Results publishes the work item result (harness); nil when not wired.
 	Results ResultPublisher
+	// PullRequests opens the result pull request (platform); nil when not wired.
+	PullRequests PullRequests
+	// Merger merges the result pull request (platform); nil when not wired.
+	Merger ResultMerger
+	// Projects is the platform ProjectRunService (ProjectLifecycle steps); nil when not wired.
+	Projects platformv1.ProjectRunServiceClient
+	// DelegatedTasks registers delegated child tasks on the platform; nil ⇒ delegation is refused (see delegation.go).
+	DelegatedTasks DelegatedTasks
+	// Sessions runs delegated child tasks on the harness (HarnessService); nil ⇒ delegation is refused.
+	Sessions Sessions
 }
 
 // NewGRPCClients wires the generated clients on the given connections (ai = Python service, platform = TS).
@@ -89,5 +112,8 @@ func NewGRPCClients(ai, platform grpc.ClientConnInterface) Clients {
 		Inbox:        platformv1.NewInboxServiceClient(platform),
 		Events:       platformv1.NewEventServiceClient(platform),
 		Release:      platformv1.NewReleaseServiceClient(platform),
+		PullRequests: platformv1.NewWorkServiceClient(platform),
+		Merger:       platformv1.NewWorkServiceClient(platform),
+		Projects:     platformv1.NewProjectRunServiceClient(platform),
 	}
 }

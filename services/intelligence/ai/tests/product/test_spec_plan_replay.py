@@ -90,10 +90,13 @@ def test_plan_is_dag_and_contract_first() -> None:
     assert order[0] == "T-contract" and plan.plan_hash == plan.compute_hash()
     contract = plan.task("T-contract")
     assert contract.output_contract == "contract://WI-1/interface" and contract.side_effect_class is SideEffect.SE0
+    impl = (AgentRole.DEVELOPER, AgentRole.BACKEND, AgentRole.FRONTEND)
     for t in plan.tasks:
-        if t.role in (AgentRole.DEVELOPER, AgentRole.QA, AgentRole.DOCS):
+        if t.role in (*impl, AgentRole.QA, AgentRole.DOCS):
             assert "T-contract" in plan.ancestors(t.id), t.id
-    devs = [t for t in plan.tasks if t.role is AgentRole.DEVELOPER]
+    # API / data slices go to the backend specialist, after the contract and the data model (T-data)
+    devs = [t for t in plan.tasks if t.role in impl]
+    assert all(t.role is AgentRole.BACKEND for t in devs) and all("T-data" in plan.ancestors(t.id) for t in devs)
     assert len(devs) == 2 and not plan.ordered(devs[0].id, devs[1].id)  # vertical slices fan out
     assert not ownership_conflict(devs[0].ownership_paths, devs[1].ownership_paths)
     assert not plan.consensus_required and not critique(plan, [a.ac_id for a in _spec().acceptance], RiskTier.T2)
@@ -110,7 +113,8 @@ def test_every_plan_ends_with_verifier_waiting_for_all_builders() -> None:
     for tier in (RiskTier.T2, RiskTier.T3):
         plan = ProductIntelligence().plan_work(_spec(tier), tier, "WI-V")
         assert plan.sinks() == ["T-verify"]
-        builders = {t.id for t in plan.tasks if t.role in (AgentRole.DEVELOPER, AgentRole.QA, AgentRole.DOCS)}
+        builders = {t.id for t in plan.tasks if t.role in (AgentRole.DEVELOPER, AgentRole.BACKEND, AgentRole.FRONTEND,
+                                                            AgentRole.QA, AgentRole.DOCS)}
         assert builders <= plan.ancestors("T-verify")
         assert plan.task("T-verify").side_effect_class is SideEffect.SE0
 
@@ -120,7 +124,7 @@ def test_t3_consensus_with_premortem() -> None:
     assert plan.consensus_required and plan.consensus_agreed and plan.pre_mortem
     assert plan.rounds[0].architect == "accepted"
     assert {"T-threat", "T-secreview"} <= {t.id for t in plan.tasks}
-    assert "T-threat" in plan.ancestors("T-01-dev")
+    assert "T-threat" in plan.ancestors("T-01-be") and "T-data" in plan.ancestors("T-01-be")
     assert plan.consensus_notes[0] == "risk_tier=T3" and any(n.startswith("pre-mortem") for n in plan.consensus_notes)
 
 

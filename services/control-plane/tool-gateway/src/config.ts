@@ -63,7 +63,7 @@ const EnvSchema = z.object({
   MSN_WEB_SEARCH_BRAVE_URL: z.string().url().default('https://api.search.brave.com'),
   MSN_WEB_SEARCH_DEFAULT_LIMIT: z.coerce.number().int().min(1).max(20).default(10),
   MSN_TOOL_MCP_SERVERS: z.string().optional(),
-  /** Opt-in: inbound gRPC calls must carry `authorization: Bearer <token>` (its callers do not send one yet). */
+  /** Inbound gRPC calls must carry `authorization: Bearer <token>`; required (non-dev, ≥ 16 chars) unless MSN_ENV is local/dev/test. */
   MSN_TOOL_GATEWAY_GRPC_TOKEN: z.string().min(1).optional(),
   /** Outbound bearer for the platform's PolicyService (the platform requires MSN_GRPC_TOKEN in staging/prod). */
   MSN_GRPC_TOKEN: z.string().min(1).optional(),
@@ -72,6 +72,8 @@ const EnvSchema = z.object({
 
 /** Same acceptance rule as the platform's config: long enough and not an obvious dev placeholder. */
 export const isStrongGrpcToken = (t: string | undefined): boolean => !!t && t.trim().length >= 16 && !/dev|changeme|password|secret|example|test/i.test(t);
+/** Environments where inbound gRPC bearer auth may be left off. */
+export const DEV_ENVS: readonly string[] = ['local', 'dev', 'test'];
 
 export type McpServerEnv = z.infer<typeof McpServerSchema>;
 
@@ -102,7 +104,7 @@ export interface GatewayConfig {
   webSearch: { order: ('searxng' | 'brave')[]; searxngUrl?: string; braveApiKey?: string; braveUrl: string; defaultLimit: number };
   mcpServers: McpServerEnv[];
   logLevel: string;
-  /** Inbound gRPC bearer token (opt-in). */
+  /** Inbound gRPC bearer token (required outside local/dev/test). */
   grpcToken?: string;
   /** Bearer token sent to the platform PolicyService. */
   platformGrpcToken?: string;
@@ -113,6 +115,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
   // the platform refuses unauthenticated gRPC in staging/prod: the policy client must present the shared bearer token
   if (['staging', 'prod'].includes(env['MSN_ENV'] ?? 'local') && !isStrongGrpcToken(e.MSN_GRPC_TOKEN)) {
     throw new Error('MSN_GRPC_TOKEN (non-dev value, ≥ 16 chars) is required when MSN_ENV is staging/prod');
+  }
+  // inbound bearer auth is mandatory outside dev mode: refuse to start an unauthenticated gateway in staging/prod
+  if (!DEV_ENVS.includes(env['MSN_ENV'] ?? 'local') && !isStrongGrpcToken(e.MSN_TOOL_GATEWAY_GRPC_TOKEN)) {
+    throw new Error('MSN_TOOL_GATEWAY_GRPC_TOKEN (non-dev value, ≥ 16 chars) is required when MSN_ENV is not local/dev/test');
   }
   let pem = e.MSN_GITHUB_APP_PRIVATE_KEY;
   if (!pem && e.MSN_GITHUB_APP_PRIVATE_KEY_FILE) pem = readFileSync(e.MSN_GITHUB_APP_PRIVATE_KEY_FILE, 'utf8');

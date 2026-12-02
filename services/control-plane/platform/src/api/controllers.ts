@@ -6,6 +6,7 @@ import { Body, Controller, Get, Headers, HttpCode, Inject, Param, Post, Put, Que
 import * as S from './schemas.js';
 import { ApiFacade, type Caller } from './facade.js';
 import { AllowService, CallerCtx, noRoute, parse, Roles, splitAction } from './http.js';
+import { BacklogController } from './backlog.controller.js';
 
 const WRITE = ['member', 'lead', 'approver', 'admin'];
 
@@ -33,13 +34,16 @@ export class WorkItemsController {
     const { id, action } = splitAction(raw);
     if (action === 'cancel') return this.f.cancelWorkItem(c, id, parse(S.CancelInput, b).reason);
     if (action === 'start') return this.f.startWorkItem(c, id);
+    if (action === 'rework') return this.f.reworkWorkItem(c, id, parse(S.ReworkInput, b).feedback);
     if (action === 'autopilot') return this.f.setAutopilot(c, id, parse(S.SetAutopilotInput, b).enabled);
+    if (action === 'decompose') return this.f.decomposeWorkItem(c, id, parse(S.DecomposeInput, b ?? {}));
     return noRoute('POST', `/v1/work-items/${raw}`);
   }
   @Get(':id/questions') questions(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.listQuestions(c, id); }
   @Post(':id/spec') @HttpCode(201) @Roles(...WRITE) draftSpec(@CallerCtx() c: Caller, @Param('id') id: string, @Body() b: unknown) { return this.f.draftSpec(c, id, parse(S.DraftSpecInput, b)); }
   @Get(':id/plan') plan(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.planOfWorkItem(c, id); }
   @Get(':id/traceability') traceability(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.traceability(c, id); }
+  @Get(':id/qa-report') qaReport(@CallerCtx() c: Caller, @Param('id') id: string) { return this.f.qaReport(c, id); }
 }
 
 @Controller('v1/questions')
@@ -155,4 +159,4 @@ export class OutboxDeadLettersController {
   }
 }
 
-export const REST_CONTROLLERS = [ProjectsController, WorkItemsController, QuestionsController, SpecsController, PlansController, TasksController, InboxController, EvidenceController, FindingsController, PoliciesController, MetricsAuditController, OutboxDeadLettersController];
+export const REST_CONTROLLERS = [ProjectsController, WorkItemsController, QuestionsController, SpecsController, PlansController, TasksController, InboxController, EvidenceController, FindingsController, PoliciesController, MetricsAuditController, OutboxDeadLettersController, BacklogController];

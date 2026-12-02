@@ -72,8 +72,54 @@ services:
     ports: ["8888:8080"]
     volumes: ["./searxng/settings.yml:/etc/searxng/settings.yml:ro"]
 
+  # ---------------------------------------------------------------- observability (docs/modules/observability.md)
+  # Start only these: docker compose -f deploy/local/compose.yaml up -d otel-collector jaeger prometheus grafana
+  # OTLP in on localhost:4317 (gRPC) / :4318 (HTTP) — tools/devstack.py sets OTEL_EXPORTER_OTLP_ENDPOINT when it is up.
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.115.1
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["4317:4317", "4318:4318"]
+    depends_on: [jaeger]
+
+  # Traces UI: http://localhost:16686 (OTLP from the collector on the compose network only)
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports: ["16686:16686"]
+
+  # Metrics: http://localhost:9090 — scrapes every service's /metrics on the host (observability/prometheus.yml)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d", "--web.enable-lifecycle"]
+    volumes:
+      - "./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
+      - "prom-data:/prometheus"
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["9090:9090"]
+
+  # Dashboards: http://localhost:3001 (admin / msn_dev_password; anonymous viewer enabled). Console keeps :3000.
+  grafana:
+    image: grafana/grafana:11.3.1
+    depends_on: [prometheus, jaeger]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: msn_dev_password
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: system
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/msn-llm-overview.json
+    volumes:
+      - "./observability/grafana/provisioning:/etc/grafana/provisioning:ro"
+      - "./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro"
+      - "grafana-data:/var/lib/grafana"
+    ports: ["3001:3000"]
+
 volumes:
   pg-data: {}
   nats-data: {}
   temporal-db: {}
   s3-data: {}
+  prom-data: {}
+  grafana-data: {}

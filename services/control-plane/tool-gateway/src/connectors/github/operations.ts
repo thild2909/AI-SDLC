@@ -91,6 +91,39 @@ export const prOpen: GitHubOp = async (t, args, signal) => {
   return [{ repo, number: r.number, url: r.html_url, state: r.state, head, base, head_sha: r.head?.sha }];
 };
 
+interface PullSummary { number: number; html_url: string; state: string; head: { sha: string; ref: string }; base: { ref: string } }
+const pullItem = (repo: string, r: PullSummary, created: boolean) =>
+  ({ repo, number: r.number, url: r.html_url, state: r.state, head: r.head?.ref, base: r.base?.ref, head_sha: r.head?.sha, created });
+
+/**
+ * Lookup-or-create the pull request of a head branch (work item result PR): an OPEN pull request from
+ * `<owner>:<head>` is reused (`created: false`); otherwise one is opened against `base` (default branch when omitted).
+ * A concurrent duplicate (422 "A pull request already exists") resolves to the existing one.
+ */
+export const resultPrOpen: GitHubOp = async (t, args, signal) => {
+  const repo = repoOf(args);
+  const head = need(args, 'head');
+  const owner = repo.split('/')[0]!;
+  const find = async () => {
+    const open = await t.call<PullSummary[]>(repo, { method: 'GET', path: `/repos/${repo}/pulls`, query: { head: `${owner}:${head}`, state: 'open', per_page: 5 } }, signal);
+    return (open ?? []).find((p) => p.head?.ref === head);
+  };
+  const existing = await find();
+  if (existing) return [pullItem(repo, existing, false)];
+  let base = str(args['base']);
+  if (!base) base = (await t.call<{ default_branch: string }>(repo, { method: 'GET', path: `/repos/${repo}` }, signal)).default_branch;
+  try {
+    const r = await t.call<PullSummary>(repo, {
+      method: 'POST', path: `/repos/${repo}/pulls`, body: { title: need(args, 'title'), head, base, body: str(args['body']) ?? '', draft: args['draft'] === true },
+    }, signal);
+    return [pullItem(repo, r, true)];
+  } catch (e) {
+    const again = e instanceof GatewayError ? await find().catch(() => undefined) : undefined;
+    if (again) return [pullItem(repo, again, false)];
+    throw e;
+  }
+};
+
 export const prComment: GitHubOp = async (t, args, signal) => {
   const repo = repoOf(args);
   const n = Number(args['number']);
@@ -131,6 +164,143 @@ export const prFiles: GitHubOp = async (t, args, signal) => {
     repo, number: n, filename: f.filename, ...(f.previous_filename ? { previous_filename: f.previous_filename } : {}), status: f.status, additions: f.additions,
     deletions: f.deletions, changes: f.changes, ...(typeof f.patch === 'string' ? { patch: f.patch } : {}), ...(f.sha ? { sha: f.sha } : {}),
   }));
+};
+
+// ---------------------------------------------------------------- result PR status + merge (system tools, stage 5/7)
+
+interface PullDetail {
+  number: number; html_url: string; state: string; merged?: boolean; merged_at?: string | null; merge_commit_sha?: string | null; draft?: boolean;
+  mergeable?: boolean | null; mergeable_state?: string; user?: { login?: string }; head: { sha: string; ref: string }; base: { ref: string };
+}
+interface Review { user?: { login?: string; type?: string } | null; state: string; commit_id?: string; submitted_at?: string }
+
+const getPull = (t: GitHubTransport, repo: string, n: number, signal?: AbortSignal) => t.call<PullDetail>(repo, { method: 'GET', path: `/repos/${repo}/pulls/${n}` }, signal);
+
+/**
+ * Review state of a pull request: the latest APPROVED / CHANGES_REQUESTED / DISMISSED review per human reviewer
+ * (COMMENTED and PENDING do not change a reviewer's state; bots and the PR author never count). An approval counts only
+ * when it was given on the CURRENT head commit (a new push invalidates it, like the reviews module's revision rule).
+ */
+export async function reviewState(t: GitHubTransport, repo: string, pr: PullDetail, signal?: AbortSignal) {
+  const reviews: Review[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await t.call<Review[]>(repo, { method: 'GET', path: `/repos/${repo}/pulls/${pr.number}/reviews`, query: { per_page: 100, page } }, signal);
+    reviews.push(...(r ?? []));
+    if (!r || r.length < 100) break;
+  }
+  const author = (pr.user?.login ?? '').toLowerCase();
+  const latest = new Map<string, Review>();
+  for (const rv of reviews) {
+    const login = rv.user?.login ?? '';
+    if (!login || rv.user?.type === 'Bot' || login.endsWith('[bot]') || login.toLowerCase() === author) continue;
+    if (!['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(rv.state)) continue;
+    latest.set(login, rv);
+  }
+  const approvals: string[] = []; const staleApprovals: string[] = []; const changesRequested: string[] = [];
+  for (const [login, rv] of [...latest.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    if (rv.state === 'CHANGES_REQUESTED') changesRequested.push(login);
+    else if (rv.state === 'APPROVED') (rv.commit_id && rv.commit_id !== pr.head.sha ? staleApprovals : approvals).push(login);
+  }
+  return { approvals, stale_approvals: staleApprovals, changes_requested: changesRequested };
+}
+
+const pullStatusItem = (repo: string, pr: PullDetail) => ({
+  repo, number: pr.number, url: pr.html_url, state: pr.merged ? 'merged' : pr.state, merged: pr.merged === true, merged_at: pr.merged_at ?? '',
+  merge_commit_sha: pr.merged ? (pr.merge_commit_sha ?? '') : '', head_sha: pr.head?.sha ?? '', head_ref: pr.head?.ref ?? '', base_ref: pr.base?.ref ?? '',
+  author: pr.user?.login ?? '', draft: pr.draft === true, mergeable: pr.mergeable ?? null, mergeable_state: pr.mergeable_state ?? '',
+});
+
+/** pulls.get + pulls.listReviews: state of the PR and who approved / requested changes on its current head. */
+export const prReviews: GitHubOp = async (t, args, signal) => {
+  const repo = repoOf(args);
+  const pr = await getPull(t, repo, prNumber(args), signal);
+  return [{ ...pullStatusItem(repo, pr), ...(await reviewState(t, repo, pr, signal)) }];
+};
+
+type CheckState = 'passed' | 'failed' | 'pending' | 'skipped';
+interface CheckRun { name: string; status: string; conclusion: string | null; html_url?: string; details_url?: string; app?: { slug?: string } }
+interface CommitStatus { context: string; state: string; target_url?: string | null; description?: string | null }
+
+const runState = (r: CheckRun): CheckState => {
+  if (r.status !== 'completed') return 'pending';
+  if (r.conclusion === 'success' || r.conclusion === 'neutral') return 'passed';
+  if (r.conclusion === 'skipped') return 'skipped';
+  return 'failed'; // failure, cancelled, timed_out, action_required, stale, startup_failure
+};
+const statusState = (s: CommitStatus): CheckState => (s.state === 'success' ? 'passed' : s.state === 'pending' ? 'pending' : 'failed');
+
+/**
+ * CI status of a commit (the PR head when `number` is given): every check run (GitHub Actions / Checks API apps) and
+ * every commit status context (legacy status API), aggregated — any failed ⇒ failed, else any pending ⇒ pending,
+ * else passed; no check at all ⇒ `none` (no CI configured for the repository).
+ */
+export async function ciState(t: GitHubTransport, repo: string, sha: string, signal?: AbortSignal) {
+  const checks: { name: string; kind: 'check_run' | 'status'; state: CheckState; conclusion: string; url: string }[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await t.call<{ total_count: number; check_runs: CheckRun[] }>(repo, { method: 'GET', path: `/repos/${repo}/commits/${sha}/check-runs`, query: { per_page: 100, page } }, signal);
+    for (const c of r?.check_runs ?? []) checks.push({ name: c.name, kind: 'check_run', state: runState(c), conclusion: c.conclusion ?? c.status, url: c.html_url ?? c.details_url ?? '' });
+    if (!r || (r.check_runs ?? []).length < 100) break;
+  }
+  const combined = await t.call<{ state: string; statuses: CommitStatus[] }>(repo, { method: 'GET', path: `/repos/${repo}/commits/${sha}/status`, query: { per_page: 100 } }, signal);
+  for (const s of combined?.statuses ?? []) checks.push({ name: s.context, kind: 'status', state: statusState(s), conclusion: s.state, url: s.target_url ?? '' });
+  checks.sort((a, b) => a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
+  const status = !checks.length ? 'none' : checks.some((c) => c.state === 'failed') ? 'failed' : checks.some((c) => c.state === 'pending') ? 'pending' : 'passed';
+  return { head_sha: sha, status, total: checks.length, checks };
+}
+
+/** CI checks of a pull request head (or of `ref`): see ciState. */
+export const prChecks: GitHubOp = async (t, args, signal) => {
+  const repo = repoOf(args);
+  let sha = str(args['ref']);
+  let number: number | undefined;
+  if (args['number'] !== undefined) { number = prNumber(args); sha = (await getPull(t, repo, number, signal)).head.sha; }
+  if (!sha) throw new GatewayError('BAD_INPUT', 'number or ref is required');
+  return [{ repo, ...(number ? { number } : {}), ...(await ciState(t, repo, sha, signal)) }];
+};
+
+const MERGE_METHODS = new Set(['squash', 'merge', 'rebase']);
+
+/**
+ * Merge THE result pull request of a work item (system tool `github.pr_merge`, the lifecycle's merge gate after the
+ * release approval). Refuses (CONFLICT, nothing written) unless: the PR is open and its head is a `msn/` result branch,
+ * the head is still the approved `sha`, at least `min_approvals` humans approved that head and nobody requests
+ * changes, and CI on the head is not failing or pending (`none` = no CI configured is accepted). Idempotent: an
+ * already merged PR returns `already_merged: true` with its merge commit. Merge method squash by default.
+ */
+export const prMerge: GitHubOp = async (t, args, signal) => {
+  const repo = repoOf(args);
+  const n = prNumber(args);
+  const method = str(args['merge_method']) ?? 'squash';
+  if (!MERGE_METHODS.has(method)) throw new GatewayError('BAD_INPUT', `merge_method must be squash, merge or rebase, got '${method}'`);
+  const minApprovals = Math.max(0, Number(args['min_approvals'] ?? 0) || 0);
+  const pr = await getPull(t, repo, n, signal);
+  const merged = (p: PullDetail, already: boolean) => [{ ...pullStatusItem(repo, p), merged: true, already_merged: already, sha: p.merge_commit_sha ?? '', merged_at: p.merged_at ?? '', merge_method: method }];
+  if (pr.merged) return merged(pr, true);
+  if (pr.state !== 'open') throw new GatewayError('CONFLICT', `merge refused: pull request #${n} is ${pr.state}`);
+  if (!/^msn\//.test(pr.head?.ref ?? '')) throw new GatewayError('PERMISSION_DENIED', `merge refused: #${n} is not a result branch (head ${pr.head?.ref ?? '?'} is not under msn/)`);
+  const expected = str(args['sha']);
+  if (expected && expected !== pr.head.sha) throw new GatewayError('CONFLICT', `merge refused: head of #${n} moved to ${pr.head.sha.slice(0, 12)} (approved ${expected.slice(0, 12)})`);
+  const rv = await reviewState(t, repo, pr, signal);
+  if (rv.changes_requested.length) throw new GatewayError('CONFLICT', `merge refused: changes requested by ${rv.changes_requested.join(', ')}`);
+  if (rv.approvals.length < minApprovals) throw new GatewayError('CONFLICT', `merge refused: ${rv.approvals.length}/${minApprovals} approval(s) on head ${pr.head.sha.slice(0, 12)}`);
+  if (args['require_ci'] !== false) {
+    const ci = await ciState(t, repo, pr.head.sha, signal);
+    if (ci.status === 'failed' || ci.status === 'pending') {
+      const names = ci.checks.filter((c) => c.state === ci.status).map((c) => c.name).slice(0, 5).join(', ');
+      throw new GatewayError('CONFLICT', `merge refused: CI ${ci.status} on ${pr.head.sha.slice(0, 12)} (${names})`);
+    }
+  }
+  try {
+    await t.call<{ sha: string; merged: boolean; message: string }>(repo, {
+      method: 'PUT', path: `/repos/${repo}/pulls/${n}/merge`,
+      body: { merge_method: method, sha: pr.head.sha, ...(str(args['commit_title']) ? { commit_title: str(args['commit_title']) } : {}) },
+    }, signal);
+  } catch (e) {
+    const again = e instanceof GatewayError ? await getPull(t, repo, n, signal).catch(() => undefined) : undefined;
+    if (again?.merged) return merged(again, true); // merged concurrently (or by a human) — same outcome
+    throw e;
+  }
+  return merged(await getPull(t, repo, n, signal), false);
 };
 
 export const workflowDispatch: GitHubOp = async (t, args, signal) => {

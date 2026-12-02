@@ -1,0 +1,19 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Http\Request;
+use App\Http\Response;
+use App\Models\Post;
+
+/** /admin/posts — editors only (route middleware role:editor). */
+final class PostController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $posts = Post::query()->orderBy('created_at', 'desc')->orderBy('id', 'desc')->paginate(25);
+
+        return view('admin.posts.index', ['posts' => $posts]);
+    }
+}

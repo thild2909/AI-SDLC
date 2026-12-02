@@ -1,0 +1,136 @@
+# Nightly benchmark + regression gate (docs/architecture/09-build-plan.md §9; invariant "harness/prompt/skill changes
+# adopted only via held-out benchmark"). Runs the evaluation CLI of the AI service:
+#   python -m msn_ai.evaluation run      <config>  → report.json
+#   python -m msn_ai.evaluation gate     report (+ previous main report as baseline) → exit 0 pass · 1 regression ·
+#                                        2 critical · 3 invalid
+#   python -m msn_ai.evaluation compare  model-pin arms on paired seeds → comparison.json (Model Router input)
+#   python -m msn_ai.evaluation publish-quality  comparison.json → Model Gateway POST /admin/models/quality
+# The baseline is the report artifact of the last successful nightly run on main. Reports are kept 90 days.
+# No provider keys are configured here: configs run with the runner the benchmark config selects (simulated / fake
+# gateway); a real-model run needs MSN_* secrets wired in explicitly.
+name: Nightly benchmark
+
+on:
+  schedule:
+    - cron: '17 2 * * *' # daily 02:17 UTC
+  workflow_dispatch:
+    inputs:
+      config:
+        description: Benchmark configuration (data/bench/configs/<name>.json)
+        default: baseline
+        required: true
+      compare:
+        description: Comma-separated model-pin configs for the model comparison (empty = skip)
+        default: models-claude-code,models-codex
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-bench-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    name: Benchmark + regression gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read # download the previous nightly report (baseline)
+    env:
+      CONFIG: ${{ inputs.config || 'baseline' }}
+      COMPARE: ${{ github.event_name == 'schedule' && 'models-claude-code,models-codex' || inputs.compare }}
+      OUT: ${{ github.workspace }}/bench-out
+      GH_TOKEN: ${{ github.token }}
+      LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+      # optional: publish per-model quality scores to the Model Gateway (POST /admin/models/quality); unset = skipped
+      MSN_MODEL_GATEWAY_URL: ${{ secrets.MSN_MODEL_GATEWAY_URL }}
+      MSN_MODEL_GATEWAY_TOKEN: ${{ secrets.MSN_MODEL_GATEWAY_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Sync workspace
+        run: uv sync --frozen --all-packages --all-groups
+      - name: Fetch baseline (last successful nightly report on main)
+        id: baseline
+        run: |
+          mkdir -p "$OUT/baseline"
+          run_id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow nightly-bench.yml --branch main --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -n "$run_id" ] && gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n bench-report -D "$OUT/baseline"; then
+            echo "path=$OUT/baseline/report.json" >> "$GITHUB_OUTPUT"
+            echo "baseline: run $run_id"
+          else
+            echo "::notice::no previous nightly report — gating without a baseline"
+          fi
+      - name: Run benchmark
+        run: |
+          mkdir -p "$OUT"
+          uv run --frozen --no-sync python -m msn_ai.evaluation run \
+            --config "data/bench/configs/${CONFIG}.json" --out "$OUT/report.json"
+      - name: Regression gate
+        id: gate
+        env:
+          BASELINE: ${{ steps.baseline.outputs.path }}
+        run: |
+          set +e
+          args=(--report "$OUT/report.json" --out "$OUT/gate.json")
+          [ -n "$BASELINE" ] && args+=(--baseline "$BASELINE")
+          uv run --frozen --no-sync python -m msn_ai.evaluation gate "${args[@]}"
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          case "$code" in
+            0) echo "gate: pass" ;;
+            1) echo "::error::benchmark regression against the previous nightly (see gate.json)" ;;
+            2) echo "::error::critical benchmark failure (see gate.json)" ;;
+            *) echo "::error::benchmark report invalid / gate undecidable (exit $code)" ;;
+          esac
+          exit 0
+      - name: Model comparison
+        if: env.COMPARE != ''
+        run: |
+          args=()
+          IFS=',' read -ra arms <<< "$COMPARE"
+          for a in "${arms[@]}"; do args+=(--config "data/bench/configs/${a}.json"); done
+          uv run --frozen --no-sync python -m msn_ai.evaluation compare "${args[@]}" --out "$OUT/comparison.json"
+      - name: Publish model quality (Model Gateway)
+        # simulated comparisons are skipped by the CLI itself (they never steer routing)
+        if: env.COMPARE != '' && env.MSN_MODEL_GATEWAY_URL != '' && hashFiles('bench-out/comparison.json') != ''
+        run: |
+          uv run --frozen --no-sync python -m msn_ai.evaluation publish-quality --comparison "$OUT/comparison.json"
+      - name: Upload report (next night's baseline)
+        if: always() && hashFiles('bench-out/report.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-report
+          path: bench-out/report.json
+          retention-days: 90
+      - name: Upload gate + comparison
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-details
+          path: |
+            bench-out/gate.json
+            bench-out/comparison.json
+          if-no-files-found: ignore
+          retention-days: 90
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Nightly benchmark (\`${CONFIG}\`)"
+            echo "gate exit code: \`${{ steps.gate.outputs.code }}\` (0 pass · 1 regression · 2 critical · 3 invalid)"
+            [ -f "$OUT/gate.json" ] && { echo '```json'; head -c 6000 "$OUT/gate.json"; echo; echo '```'; }
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail on regression
+        if: steps.gate.outputs.code != '0'
+        run: exit 1

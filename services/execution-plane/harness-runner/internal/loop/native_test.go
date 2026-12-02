@@ -73,12 +73,12 @@ func nativeHarness(t *testing.T, o hopts) (*harness, *nativeWS) {
 func TestRelativizeWorkdir(t *testing.T) {
 	for in, want := range map[string]string{
 		"mkdir -p /workspace/.msn && cat > /workspace/.msn/checks/t.json": "mkdir -p ./.msn && cat > ./.msn/checks/t.json",
-		"cd /workspace && npm test":     "cd . && npm test",
-		"ls '/workspace/src'":           "ls './src'",
-		"echo x > /workspaces/a":        "echo x > /workspaces/a",
-		"cat /x/workspace/a":            "cat /x/workspace/a",
-		"rm -rf /workspace/../etc":      "rm -rf ./../etc",
-		"npm --prefix=/workspace/app t": "npm --prefix=./app t",
+		"cd /workspace && npm test":                                       "cd . && npm test",
+		"ls '/workspace/src'":                                             "ls './src'",
+		"echo x > /workspaces/a":                                          "echo x > /workspaces/a",
+		"cat /x/workspace/a":                                              "cat /x/workspace/a",
+		"rm -rf /workspace/../etc":                                        "rm -rf ./../etc",
+		"npm --prefix=/workspace/app t":                                   "npm --prefix=./app t",
 	} {
 		if got := RelativizeWorkdir(in, "/workspace"); got != want {
 			t.Errorf("%q → %q, want %q", in, got, want)

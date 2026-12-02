@@ -10,11 +10,12 @@ import pg from 'pg';
 import { AppModule, configureApp, createAdapter } from '../src/app.module.js';
 import { FakeGuardClient } from '../src/clients/guard.client.js';
 import { FakeOrchestratorClient } from '../src/clients/orchestrator.client.js';
+import { FakeIntelligenceAi } from '../src/clients/intelligence.client.js';
 import { testConfig, type PlatformConfig } from '../src/config/config.js';
 import { InMemoryOutboxSink } from '../src/events/outbox.js';
 import { GrpcHost } from '../src/modules.js';
 import { loadProtos, serviceCtor } from '../src/grpc/proto.js';
-import { GUARD_CLIENT, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from '../src/tokens.js';
+import { GUARD_CLIENT, INTELLIGENCE_AI, ORCHESTRATOR_CLIENT, OUTBOX_SINK, PLATFORM_CONFIG } from '../src/tokens.js';
 import { uniqueTenant } from './helpers.js';
 
 export const DB_URL = process.env.MSN_DATABASE_URL ?? 'postgresql://msn:msn_dev_password@localhost:15432/msn';
@@ -29,7 +30,7 @@ export async function dbAvailable(): Promise<boolean> {
 }
 
 export interface Harness {
-  app: NestFastifyApplication; cfg: PlatformConfig; guard: FakeGuardClient; orchestrator: FakeOrchestratorClient; tenantA: string; tenantB: string;
+  app: NestFastifyApplication; cfg: PlatformConfig; guard: FakeGuardClient; orchestrator: FakeOrchestratorClient; ai: FakeIntelligenceAi; tenantA: string; tenantB: string;
   inject(method: string, url: string, opts?: { token?: string; body?: unknown; headers?: Record<string, string> }): Promise<{ status: number; json: any; body: string }>;
   grpcClient(service: 'PolicyService' | 'EvidenceService' | 'WorkService' | 'InboxService' | 'EventService'): grpc.Client;
   call<T = any>(client: grpc.Client, method: string, req: unknown, md?: grpc.Metadata): Promise<T>;
@@ -45,10 +46,12 @@ export async function startHarness(extraEnv: Record<string, string> = {}): Promi
   });
   const guard = new FakeGuardClient();
   const orchestrator = new FakeOrchestratorClient();
+  const ai = new FakeIntelligenceAi();
   const mod = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(PLATFORM_CONFIG).useValue(cfg)
     .overrideProvider(GUARD_CLIENT).useValue(guard)
     .overrideProvider(ORCHESTRATOR_CLIENT).useValue(orchestrator)
+    .overrideProvider(INTELLIGENCE_AI).useValue(ai)
     .overrideProvider(OUTBOX_SINK).useValue(new InMemoryOutboxSink())
     .compile();
   const app = mod.createNestApplication<NestFastifyApplication>(createAdapter(), { logger: false });
@@ -59,7 +62,7 @@ export async function startHarness(extraEnv: Record<string, string> = {}): Promi
   const protos = loadProtos(cfg.MSN_PROTO_DIR);
   const clients: grpc.Client[] = [];
   return {
-    app, cfg, guard, orchestrator, tenantA, tenantB,
+    app, cfg, guard, orchestrator, ai, tenantA, tenantB,
     async inject(method, url, opts = {}) {
       const res = await app.getHttpAdapter().getInstance().inject({
         method: method as 'GET', url, headers: { ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}), ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}), ...(opts.headers ?? {}) },

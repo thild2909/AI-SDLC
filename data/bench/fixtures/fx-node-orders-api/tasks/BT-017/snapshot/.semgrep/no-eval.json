@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "id": "no-eval",
+      "message": "eval() / new Function() execute arbitrary code; never build code from input.",
+      "severity": "ERROR",
+      "languages": ["generic"],
+      "pattern-regex": "\\beval\\s*\\(|\\bnew\\s+Function\\s*\\(",
+      "paths": { "include": ["src/**/*.ts"] }
+    }
+  ]
+}

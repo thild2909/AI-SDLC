@@ -40,14 +40,20 @@ const needGate = (gate: Gate) => (c: WorkItemTransitionContext) => {
 
 export const WORK_ITEM_TRANSITIONS: readonly TransitionDef<WorkItemStatus, WorkItemTransitionContext, unknown>[] = [
   { from: 'intake', to: 'discovery', actors: WI_ACTORS, reasons: ['triaged'] },
-  { from: 'discovery', to: 'clarifying', actors: WI_ACTORS, reasons: ['discovery_complete'] },
+  // `g0_passed` (orchestrator wil-g0-evaluation, tiers requiring G0): the stored work-item G0 (discovery sign-off) must
+  // have passed (or be validly waived). `discovery_complete` stays for tiers without G0 and runs started before it.
+  { from: 'discovery', to: 'clarifying', actors: WI_ACTORS, reasons: ['discovery_complete', 'g0_passed'],
+    guard: (c) => (c.reason === 'g0_passed' ? needGate('G0')(c) : null) },
   { from: 'clarifying', to: 'specified', actors: ['orchestrator', 'system'], reasons: ['g1_passed'], guard: needGate('G1') },
   { from: 'clarifying', to: 'rejected', actors: ['orchestrator', 'human'], reasons: ['rejected'], guard: needNote('rejection') },
   { from: 'specified', to: 'planned', actors: WI_ACTORS, reasons: ['plan_approved'], guard: (c) => (c.planApprovalId ? null : 'plan approval required') },
   { from: 'planned', to: 'in_progress', actors: ['orchestrator', 'system'], reasons: ['execution_started'] },
   { from: 'in_progress', to: 'verifying', actors: ['orchestrator', 'system'], reasons: ['tasks_completed'] },
   { from: 'verifying', to: 'in_progress', actors: ['orchestrator', 'system'], reasons: ['needs_fix'] },
-  { from: 'verifying', to: 'awaiting_approval', actors: ['orchestrator', 'system'], reasons: ['verification_passed'] },
+  // `qa_passed` (orchestrator wil-qa-signoff): the work-item QA sign-off GQ passed on the integrated result.
+  // `verification_passed` is kept only for lifecycle runs started before GQ existed (deprecated: no QA evidence).
+  { from: 'verifying', to: 'awaiting_approval', actors: ['orchestrator', 'system'], reasons: ['qa_passed', 'verification_passed'],
+    guard: (c) => (c.reason === 'qa_passed' ? needGate('GQ')(c) : null) },
   { from: 'awaiting_approval', to: 'releasing', actors: ['orchestrator', 'human'], reasons: ['approved'], guard: (c) => (c.approvalId ? null : 'approved release approval required') },
   { from: 'awaiting_approval', to: 'in_progress', actors: ['orchestrator', 'human'], reasons: ['changes_requested'], guard: needNote('changes request') },
   { from: 'releasing', to: 'done', actors: ['orchestrator', 'system'], reasons: ['g6_passed'], guard: (c) => needGate('G6')(c) ?? (c.evidenceIds && c.evidenceIds.length > 0 ? null : 'release evidence required') },
@@ -79,8 +85,15 @@ export const TASK_TRANSITIONS: readonly TransitionDef<TaskStatus, TaskTransition
   { from: 'running', to: 'checkpointed', actors: ORCH_HARNESS, reasons: ['periodic', 'pre_compaction'] },
   { from: 'checkpointed', to: 'running', actors: ORCH_HARNESS, reasons: ['resumed'] },
   { from: 'running', to: 'verifying', actors: ORCH_HARNESS, reasons: ['completion_claim_accepted'], guard: (c) => (c.completionGuardPassed ? null : 'completion claim did not pass the completion guard') },
-  { from: 'verifying', to: 'needs_fix', actors: ORCH, reasons: ['gate_failed'],
-    guard: (c) => (!c.gateSummary ? 'gate summary required' : evaluateGateSummary(c.gateSummary).passed ? 'gates passed — cannot send to needs_fix' : null) },
+  // `design_changes_requested` (orchestrator wil-design-review): a human reviewer requested changes to a design task
+  // (contract / UI spec) whose gates passed — the revised design is a new session; no failing gate summary needed.
+  // `team_review_needs_fix` (orchestrator wil-team-supervisor): a team supervisor's gates passed but its team-review@1
+  // sent member tasks back — the supervisor re-runs after the members' repairs.
+  { from: 'verifying', to: 'needs_fix', actors: ORCH, reasons: ['gate_failed', 'design_changes_requested', 'team_review_needs_fix'],
+    guard: (c) => (c.reason === 'design_changes_requested' || c.reason === 'team_review_needs_fix' ? null : !c.gateSummary ? 'gate summary required' : evaluateGateSummary(c.gateSummary).passed ? 'gates passed — cannot send to needs_fix' : null) },
+  // a team supervisor (team-review@1) sent a COMPLETED member task back for repair (wil-team-supervisor): the repair is a
+  // new session under a NEW fencing token (needs_fix → leased), then the supervisor re-reviews.
+  { from: 'completed', to: 'needs_fix', actors: ORCH, reasons: ['team_review_needs_fix'] },
   { from: 'needs_fix', to: 'running', actors: ORCH, reasons: ['repair_started'], guard: (_c, t) => (t.attempt < t.maxAttempts ? null : `repair limit reached (${t.attempt}/${t.maxAttempts}) — escalate`) },
   // repair attempt re-leased by the orchestrator with a NEW fencing token (docs/03 §6.2; Go orchestrator "new token next time")
   { from: 'needs_fix', to: 'leased', actors: ORCH, reasons: ['repair_claimed'],

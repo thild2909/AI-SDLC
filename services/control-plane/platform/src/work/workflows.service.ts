@@ -63,7 +63,12 @@ export class WorkflowService {
    * `externalSpec`: the spec lives in the AI service (Go orchestrator flow) — the caller MUST have verified that the
    * work item's G1 gate passed on recorded spec evidence; AC refs are then not cross-checked against a platform spec.
    */
-  upsertPlan(tenantId: string, descriptor: unknown, actor: Actor, opts: { temporalWorkflowId?: string; externalSpec?: boolean } = {}, outer?: TxContext): Promise<{ workflow: WorkflowRecord; tasks: TaskRecord[]; changed: boolean }> {
+  /**
+   * `supersede`: a re-plan / rework round (orchestrator `plan_round` > 0) seals a NEW plan id; the work item's previous
+   * plan is superseded — cancelled when still sealed/running (its open tasks were already cancelled by the orchestrator),
+   * kept as history when completed. A sealed plan is never rewritten after it started.
+   */
+  upsertPlan(tenantId: string, descriptor: unknown, actor: Actor, opts: { temporalWorkflowId?: string; externalSpec?: boolean; supersede?: boolean } = {}, outer?: TxContext): Promise<{ workflow: WorkflowRecord; tasks: TaskRecord[]; changed: boolean }> {
     return this.store.runInTx(tenantId, async (ctx) => {
       const raw = this.preValidate(descriptor);
       const acIds = opts.externalSpec ? undefined : await this.approvedSpecAcIds(ctx, raw);
@@ -71,8 +76,15 @@ export class WorkflowService {
       if (!existing) {
         const sealed = this.seal(tenantId, descriptor, acIds);
         const other = await this.store.getWorkflowByWorkItem(ctx, sealed.workItemId);
-        if (other && other.status !== 'cancelled' && other.status !== 'failed') throw new PlatformError('BUSY', `work item ${sealed.workItemId} already has plan ${other.workflowId}`, 'INVALID_STATE');
         const now = this.clock.now().toISOString();
+        if (other && other.status !== 'cancelled' && other.status !== 'failed') {
+          if (!opts.supersede) throw new PlatformError('BUSY', `work item ${sealed.workItemId} already has plan ${other.workflowId}`, 'INVALID_STATE');
+          if (other.status === 'sealed' || other.status === 'running') await this.store.updateWorkflowStatus(ctx, other.workflowId, other.status, 'cancelled', now);
+          await this.events.emit({
+            eventType: 'plan.superseded', tenantId, workItemId: sealed.workItemId, actor: actorRef(actor),
+            payload: { workflowId: other.workflowId, supersededBy: sealed.workflowId, previousStatus: other.status }, idempotencyKey: `plan.superseded:${other.workflowId}:${sealed.workflowId}`,
+          }, ctx);
+        }
         const workflow: WorkflowRecord = {
           workflowId: sealed.workflowId, tenantId, workItemId: sealed.workItemId, specId: sealed.specId, specVersion: sealed.specVersion,
           descriptor: sealed as WorkflowDescriptor, profileHash: sealed.profileHash, temporalWorkflowId: opts.temporalWorkflowId ?? `msn-wf-${sealed.workflowId}`,

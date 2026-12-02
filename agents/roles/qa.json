@@ -17,7 +17,8 @@
     "git.read",
     "test.run",
     "lint.run",
-    "todo.write"
+    "todo.write",
+    "ci.run_status"
   ],
   "denied_capabilities": [
     "git.push",

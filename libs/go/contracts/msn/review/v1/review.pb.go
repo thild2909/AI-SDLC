@@ -33,8 +33,11 @@ type ReviewRequest struct {
 	SkipLlm            bool                   `protobuf:"varint,7,opt,name=skip_llm,json=skipLlm,proto3" json:"skip_llm,omitempty"`                                 // deterministic analyzers only
 	AcceptanceCriteria []string               `protobuf:"bytes,8,rep,name=acceptance_criteria,json=acceptanceCriteria,proto3" json:"acceptance_criteria,omitempty"` // "AC-1: statement" (context for the LLM pass; data)
 	Title              string                 `protobuf:"bytes,9,opt,name=title,proto3" json:"title,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Preview / staging deployment of this change (http/https). When set, the DAST probe suite runs against it and the
+	// report carries a `dast` check (method `dast`, gate G4 watched method); empty = no dast check (never a pass).
+	PreviewUrl    string `protobuf:"bytes,10,opt,name=preview_url,json=previewUrl,proto3" json:"preview_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReviewRequest) Reset() {
@@ -126,6 +129,13 @@ func (x *ReviewRequest) GetAcceptanceCriteria() []string {
 func (x *ReviewRequest) GetTitle() string {
 	if x != nil {
 		return x.Title
+	}
+	return ""
+}
+
+func (x *ReviewRequest) GetPreviewUrl() string {
+	if x != nil {
+		return x.PreviewUrl
 	}
 	return ""
 }
@@ -240,7 +250,7 @@ func (x *ReviewFinding) GetSuggestedPatch() string {
 
 type SecurityCheck struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
-	Method         string                 `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"` // secret_scan | sca | sast | docs_links | api_docs_sync
+	Method         string                 `protobuf:"bytes,1,opt,name=method,proto3" json:"method,omitempty"` // secret_scan | sca | sast | iac_scan | dast | docs_links | api_docs_sync | architecture_rules
 	Result         string                 `protobuf:"bytes,2,opt,name=result,proto3" json:"result,omitempty"` // passed | failed | not_run
 	Examined       int32                  `protobuf:"varint,3,opt,name=examined,proto3" json:"examined,omitempty"`
 	Total          int32                  `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`
@@ -602,7 +612,7 @@ var File_msn_review_v1_review_proto protoreflect.FileDescriptor
 
 const file_msn_review_v1_review_proto_rawDesc = "" +
 	"\n" +
-	"\x1amsn/review/v1/review.proto\x12\rmsn.review.v1\x1a\x1amsn/common/v1/common.proto\"\xbc\x02\n" +
+	"\x1amsn/review/v1/review.proto\x12\rmsn.review.v1\x1a\x1amsn/common/v1/common.proto\"\xdd\x02\n" +
 	"\rReviewRequest\x120\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\"\n" +
 	"\rchange_set_id\x18\x02 \x01(\tR\vchangeSetId\x12\x1a\n" +
@@ -612,7 +622,10 @@ const file_msn_review_v1_review_proto_rawDesc = "" +
 	"\trisk_tier\x18\x06 \x01(\tR\briskTier\x12\x19\n" +
 	"\bskip_llm\x18\a \x01(\bR\askipLlm\x12/\n" +
 	"\x13acceptance_criteria\x18\b \x03(\tR\x12acceptanceCriteria\x12\x14\n" +
-	"\x05title\x18\t \x01(\tR\x05title\"\xfd\x01\n" +
+	"\x05title\x18\t \x01(\tR\x05title\x12\x1f\n" +
+	"\vpreview_url\x18\n" +
+	" \x01(\tR\n" +
+	"previewUrl\"\xfd\x01\n" +
 	"\rReviewFinding\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x17\n" +
 	"\arule_id\x18\x02 \x01(\tR\x06ruleId\x12\x1a\n" +

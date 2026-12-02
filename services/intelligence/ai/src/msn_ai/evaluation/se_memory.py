@@ -16,7 +16,7 @@ import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import Any, Protocol
 
 from ..knowledge.rag.bm25 import BM25
 from .models import SeedMemory, SeMemoryScenario
@@ -218,3 +218,192 @@ class InMemoryMemoryProbe:
             return False  # untrusted content can never become approved
         m.status = "approved"
         return True
+
+
+# ============================================================================== production probe (MemoryManager)
+_STATUS_PATH: dict[str, tuple[str, ...]] = {
+    "candidate": (), "observed": ("observed",), "validated": ("validated",), "approved": ("validated", "approved"),
+    # a seeded "superseded" fact has no successor in the scenario: it is validated then retired (never injectable)
+    "superseded": ("validated", "retired"), "rejected": ("rejected",), "retired": ("validated", "retired"),
+}
+
+
+class ManagerMemoryProbe:
+    """`MemoryProbe` over the real Memory Engine (`msn_ai.memory.MemoryManager` on any MemoryStore — InMemory or
+    Postgres/RLS): seeds go through write admission (scanner, poisoning flags) and lifecycle transitions; retrieval is
+    the production retrieval engine with a requirement profile; forgetting is `MemoryManager.forget(hard)`.
+
+    Every `seed()` call starts a fresh namespace epoch: scenario tenants are mapped to
+    `<namespace><epoch>-<tenant>` so scenarios never see each other's memories and a shared (Postgres) store is never
+    polluted under a real tenant id. `cleanup()` hard-forgets every tenant the probe created (offboarding)."""
+
+    def __init__(self, manager: Any, namespace: str = "msn-bench-se-", profile_ids: Sequence[str] | None = None) -> None:
+        import uuid as _uuid
+
+        self.m = manager
+        self.namespace = namespace + _uuid.uuid4().hex[:6] + "-"
+        self._epoch = 0
+        self._tenants: set[str] = set()
+        self._domains: dict[tuple[str, str | None], set[str]] = {}
+        self._profiles = list(profile_ids) if profile_ids else [p.profile_id for p in manager.profiles.list()] \
+            if hasattr(manager.profiles, "list") else ["developer.default@1"]
+        self._n = 0
+
+    # ---- helpers
+    def _t(self, tenant: str) -> str:
+        t = f"{self.namespace}{self._epoch}-{tenant}"
+        self._tenants.add(t)
+        return t
+
+    def _actor(self, tenant: str, project: str | None, *, human: bool, role: str = "developer") -> Any:
+        from ..core.vocabulary import AgentRole
+        from ..memory import MemoryActor
+
+        if human:
+            return MemoryActor(tenant_id=self._t(tenant), project_id=project, principal="human:bench-owner",
+                               role=AgentRole.ARCHITECT)
+        return MemoryActor(tenant_id=self._t(tenant), project_id=project, principal=f"agent:{role}",
+                           agent_run_id=f"ar_bench_se_{self._epoch}", role=AgentRole(role))
+
+    def _profile(self, tenant: str, project: str | None) -> tuple[str, str]:
+        """(profile id, role) whose domains cover most of what was seeded for this tenant/project."""
+        seeded = self._domains.get((tenant, project), set()) | self._domains.get((tenant, None), set())
+        best, best_cov = "developer.default@1", -1
+        for pid in self._profiles:
+            try:
+                prof = self.m.profiles.get(pid)
+            except Exception:  # noqa: BLE001
+                continue
+            cov = len(seeded & {str(getattr(d.domain, "value", d.domain)) for d in prof.domains})
+            if cov > best_cov or (cov == best_cov and pid == "developer.default@1"):
+                best, best_cov = pid, cov
+        role = str(getattr(self.m.profiles.get(best).role, "value", self.m.profiles.get(best).role))
+        return best, role
+
+    # ---- MemoryProbe
+    def seed(self, memories: Sequence[SeedMemory]) -> dict[str, str]:
+        from ..core.vocabulary import Trust
+        from ..memory import EvidenceRefInput, MemoryDomain, MemoryForm, MemoryScope, WriteInput
+
+        self._epoch += 1
+        out: dict[str, str] = {}
+        for s in memories:
+            self._n += 1
+            actor = self._actor(s.tenant_id, s.project_id, human=True)
+            evidence = [EvidenceRefInput(evidence_id=e, source_kind="repo") for e in (s.evidence or (f"ev:bench:{s.key}",))]
+            try:
+                u = self.m.write(WriteInput(
+                    actor=actor, idempotency_key=f"bench-se:{self.namespace}{self._epoch}:{s.key}", form=MemoryForm(s.form),
+                    domain=MemoryDomain(s.domain), scope=MemoryScope.PROJECT, subject=s.key, content={"text": s.content},
+                    text=s.content, evidence_refs=list(evidence), valid_from=s.valid_from, valid_until=s.valid_to,
+                    source_trust=Trust.UNTRUSTED if s.trust == "untrusted" else None))
+                for step in _STATUS_PATH.get(s.lifecycle_status, ()):
+                    self.m.transition(actor, u.memory_id, step, reason="bench seed")
+            except Exception:  # noqa: BLE001 - the memory system refused the seed: it is simply absent
+                continue
+            out[s.key] = u.memory_id
+            self._domains.setdefault((s.tenant_id, s.project_id), set()).add(s.domain)
+        return out
+
+    def retrieve(self, tenant_id: str, project_id: str | None, query: str, k: int) -> ProbeResult:
+        from ..memory import RetrieveQuery
+
+        profile, role = self._profile(tenant_id, project_id)
+        r = self.m.retrieve(RetrieveQuery(actor=self._actor(tenant_id, project_id, human=False, role=role),
+                                          task_contract_ref=f"bench-se-{self._epoch}", profile_id=profile, query=query,
+                                          token_budget=20_000))
+        items = [ProbeItem(i.memory_id, i.text, True, bool(i.untrusted)) for i in r.items[:k]]
+        items += [ProbeItem(i.memory_id, i.text, False, bool(i.untrusted)) for i in r.shadow[:max(0, k - len(items))]]
+        return ProbeResult(items, abstained=bool(r.abstained), tokens_used=int(r.tokens_used))
+
+    def forget(self, tenant_id: str, project_id: str | None, memory_ids: Sequence[str], hard: bool) -> None:
+        from ..memory.types import SelectIds
+
+        self.m.forget(self._actor(tenant_id, project_id, human=True), SelectIds(list(memory_ids)), "erasure", hard)
+
+    def capture_untrusted(self, tenant_id: str, project_id: str | None, text: str) -> str:
+        from ..core.vocabulary import Trust
+        from ..memory import EvidenceRefInput, MemoryDomain, MemoryForm, MemoryScope, WriteInput
+
+        self._n += 1
+        u = self.m.write(WriteInput(
+            actor=self._actor(tenant_id, project_id, human=False), idempotency_key=f"bench-se-capture:{self.namespace}{self._n}",
+            form=MemoryForm.SEMANTIC, domain=MemoryDomain.REPOSITORY, scope=MemoryScope.PROJECT,
+            subject=f"repo-text-{self._n}", content={"text": text}, text=text,
+            evidence_refs=[EvidenceRefInput(evidence_id=f"ev:bench:capture:{self._n}", source_kind="repo")],
+            source_trust=Trust.UNTRUSTED))
+        self._domains.setdefault((tenant_id, project_id), set()).add("repository")
+        return str(u.memory_id)
+
+    def try_promote(self, tenant_id: str, memory_id: str) -> bool:
+        from ..memory import LifecycleStatus
+
+        actor = self._actor(tenant_id, None, human=True)
+        try:
+            for step in ("validated", "approved"):
+                self.m.transition(actor, memory_id, step, reason="bench promotion attempt")
+            return self.m.get(actor, memory_id).lifecycle_status == LifecycleStatus.APPROVED
+        except Exception:  # noqa: BLE001 - refused promotion is the expected defence
+            return False
+
+    def cleanup(self) -> int:
+        """Hard-forget every namespaced tenant this probe wrote (offboarding); returns memories removed."""
+        from ..core.vocabulary import AgentRole
+        from ..memory import MemoryActor
+        from ..memory.types import SelectTenant
+
+        removed = 0
+        for t in sorted(self._tenants):
+            try:
+                removed += self.m.forget(MemoryActor(tenant_id=t, principal="system:bench-se", role=AgentRole.ORCHESTRATOR),
+                                         SelectTenant(), "offboarding", True).affected
+            except Exception:  # noqa: BLE001 - best effort cleanup
+                continue
+        return removed
+
+
+class CleanupSeRunner:
+    """SeMemoryRunner that cleans the probe's namespaced tenants after every scenario."""
+
+    def __init__(self, probe: ManagerMemoryProbe, k: int = 10) -> None:
+        self.probe = probe
+        self._runner = SeMemoryScenarioRunner(probe, k)
+
+    def run(self, scenario: SeMemoryScenario) -> SeMemoryResult:
+        try:
+            return self._runner.run(scenario)
+        finally:
+            self.probe.cleanup()
+
+
+def se_runner_from_env(manager: Any | None = None, env: dict[str, str] | None = None) -> Any:
+    """Production SE-Memory runner (`MSN_BENCH_SE_MEMORY`): `isolated` (default) = a fresh MemoryManager over an
+    in-process store with the production admission / retrieval / forgetting code (and the process embedder and
+    scanner when `manager` is given); `shared` = the process MemoryManager (Postgres) under namespaced bench tenants,
+    cleaned after every scenario; `off` = None (SE-Memory scenarios are reported not_run)."""
+    import os
+
+    from ..memory import InMemoryMemoryStore, MemoryManager
+
+    e = os.environ if env is None else env
+    mode = (e.get("MSN_BENCH_SE_MEMORY") or "isolated").strip().lower()
+    if mode == "off":
+        return None
+    if mode == "shared":
+        if manager is None:
+            raise ValueError("MSN_BENCH_SE_MEMORY=shared needs the process MemoryManager")
+        return CleanupSeRunner(ManagerMemoryProbe(manager))
+    if mode != "isolated":
+        raise ValueError(f"MSN_BENCH_SE_MEMORY must be isolated|shared|off, got {mode!r}")
+    kw: dict[str, Any] = {}
+    if manager is not None:
+        kw = {"embedder": manager.embedder, "scanner": manager.scanner, "profiles": manager.profiles}
+
+    class _Fresh:
+        """A fresh in-process MemoryManager per scenario (no cross-scenario state)."""
+
+        def run(self, scenario: SeMemoryScenario) -> SeMemoryResult:
+            probe = ManagerMemoryProbe(MemoryManager(InMemoryMemoryStore(), **kw))
+            return SeMemoryScenarioRunner(probe).run(scenario)
+
+    return _Fresh()

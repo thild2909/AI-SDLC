@@ -245,6 +245,23 @@ class KnowledgeService:
             out.append(n)
         return out
 
+    # ------------------------------------------------------------------ end-to-end traceability (platform projection)
+    def record_projection(self, tenant_id: str, payload: Mapping[str, Any]) -> dict[str, int]:
+        """Apply a batch projected from platform domain events (projects, backlog, typed requirements, design,
+        tests, releases, incidents, feedback). See knowledge/traceability.py."""
+        from .traceability import apply_projection
+
+        if not tenant_id:
+            raise KgError("BAD_INPUT", "tenant_id is required")
+        return apply_projection(self.kg, tenant_id, payload)
+
+    def end_to_end_traceability(self, tenant_id: str, kind: str, identity_key: str) -> dict[str, Any]:
+        """Requirements → stories → design → tasks → agent runs → commits → tests → releases → incidents → feedback
+        for a project (`project:<id>`) or a work item of any backlog level (`work_item:<id>`), with gaps."""
+        from .traceability import end_to_end
+
+        return end_to_end(self.kg, tenant_id, kind, identity_key)
+
     def requirement_traceability(self, tenant_id: str, spec_id: str, ac_id: str) -> TraceabilityReport:
         """Requirement (AC) → anchored tasks → agent runs → evidence / code changes / failures (two-graph query)."""
         return self.traceability(tenant_id, NodeKind.REQUIREMENT.value, f"req:{spec_id}|{ac_id}")

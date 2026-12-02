@@ -29,6 +29,8 @@ type relHarness struct {
 	rel     *fakes.ReleaseWorld
 	rec     *deploy.Recorder
 	signals []string // external signals (workflow ids)
+	// rolledBack: workflow ids that received release_rolled_back
+	rolledBack []string
 }
 
 func newRelHarness(t *testing.T) *relHarness {
@@ -49,6 +51,11 @@ func newRelHarness(t *testing.T) *relHarness {
 	h := &relHarness{t: t, env: env, world: w, rel: w.Rel, rec: rec}
 	env.OnSignalExternalWorkflow(mock.Anything, mock.Anything, mock.Anything, model.SignalReleaseVerified, mock.Anything).Return(
 		func(_ string, id, _ string, _ string, _ any) error { h.signals = append(h.signals, id); return nil })
+	env.OnSignalExternalWorkflow(mock.Anything, mock.Anything, mock.Anything, model.SignalReleaseRolledBack, mock.Anything).Return(
+		func(_ string, id, _ string, _ string, _ any) error {
+			h.rolledBack = append(h.rolledBack, id)
+			return nil
+		})
 	return h
 }
 
@@ -205,6 +212,7 @@ func TestReleaseDeployFailureRollsBackAutomatically(t *testing.T) {
 	require.Equal(t, "1.3.2", runs[1].Version, "rollback redeploys the previous release")
 	require.NotEmpty(t, h.rel.LogLines("dep_rb_dep_1"), "rollback logs go to the rollback deployment")
 	require.Empty(t, h.signals)
+	require.Equal(t, []string{model.WorkflowID("acme", "WI-1")}, h.rolledBack, "the included work item's lifecycle learns its release was rolled back")
 }
 
 func TestReleaseVerifyFailedAutoRollback(t *testing.T) {
@@ -393,9 +401,12 @@ func TestReleaseFinalizesWorkItemsWithoutLifecycle(t *testing.T) {
 
 func TestT3LifecycleWaitsForReleaseVerifiedThenDone(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T3)
+	// G0 discovery sign-off (wil-discovery-signoff)
+	h.signalAt(30*time.Minute, model.SignalApprovalDecided, "user:po", map[string]any{"decision": "approved"})
 	h.world.ReleasePass = false // G6 needs production evidence that only a deployment records
 	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
 	h.signalAt(2*time.Hour, model.SignalPlanApproved, "user:architect", nil)
+	h.signalAt(150*time.Minute, model.SignalApprovalDecided, "user:lead", map[string]any{"decision": "approved"}) // design review of T-0's contract (wil-design-review)
 	h.signalAt(3*time.Hour, model.SignalApprovalDecided, "user:cab", map[string]any{"approved": true})
 	h.env.RegisterDelayedCallback(func() {
 		d := h.describe()
@@ -417,12 +428,34 @@ func TestT3LifecycleWaitsForReleaseVerifiedThenDone(t *testing.T) {
 	require.True(t, h.world.HasEvent("work_item.release_verified"))
 }
 
-func TestT2LifecycleReleaseWaitTimesOutToRolledBack(t *testing.T) {
+// Nothing was deployed before the timeout: that is not a rollback (wil-release-pending). The item stays `releasing`
+// (a later verified deployment finalizes it) and a human is paged.
+func TestT2LifecycleReleaseWaitTimesOutToReleasePending(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T2)
 	h.world.ReleasePass = false
 	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
 	h.signalAt(2*time.Hour, model.SignalPlanApproved, "user:lead", nil)
 	h.signalAt(3*time.Hour, model.SignalApprovalDecided, "user:rm", map[string]any{"approved": true})
 	res := h.run(input(model.Options{ReleaseVerifyTimeout: 7 * 24 * time.Hour}))
-	require.Equal(t, model.StatusRolledBack, res.Status)
+	require.Equal(t, model.StatusReleasePending, res.Status, res.Reason)
+	wi, _, _, _ := h.world.Snapshot()
+	require.Equal(t, "releasing", wi[len(wi)-1], "the item is not rolled back")
+	require.NotContains(t, wi, "rolled_back")
+	require.NotNil(t, h.world.InboxByAction("escalation"))
+	require.True(t, h.world.HasEvent("work_item.release_pending"))
+}
+
+// A deployment of a release containing the item was rolled back: the item really is rolled back (rework possible).
+func TestT2LifecycleReleaseRolledBackSignal(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T2)
+	h.world.ReleasePass = false
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	h.signalAt(2*time.Hour, model.SignalPlanApproved, "user:lead", nil)
+	h.signalAt(3*time.Hour, model.SignalApprovalDecided, "user:rm", map[string]any{"approved": true})
+	h.signalAt(24*time.Hour, model.SignalReleaseRolledBack, model.ReleaseActor, map[string]any{"release_id": "rel_1", "deployment_id": "dep_1", "reason": "smoke failed"})
+	res := h.run(input(model.Options{ReleaseVerifyTimeout: 7 * 24 * time.Hour}))
+	require.Equal(t, model.StatusRolledBack, res.Status, res.Reason)
+	require.Contains(t, res.Reason, "smoke failed")
+	wi, _, _, _ := h.world.Snapshot()
+	require.Equal(t, "rolled_back", wi[len(wi)-1])
 }

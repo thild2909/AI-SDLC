@@ -87,8 +87,20 @@ type Expectations struct {
 	ProfileHash      string
 	// AllowedIsolation default: microvm + container. "none" must be allowed explicitly (dev only).
 	AllowedIsolation []Isolation
-	Signer           Signer
-	Now              time.Time
+	// MinIsolation: the profile's minimum isolation (empty ⇒ not checked; the AllowWeakerIsolation dev flag clears it).
+	// isolation=none is gated by AllowedIsolation alone.
+	MinIsolation Isolation
+	Signer       Signer
+	Now          time.Time
+}
+
+// MeetsIsolation reports whether got satisfies the minimum want (microvm > container > none).
+func MeetsIsolation(got, want Isolation) bool {
+	if want == "" {
+		return true
+	}
+	g, ok := isoRank[got]
+	return ok && g >= isoRank[want]
 }
 
 // VerifyAttestation returns the list of reasons it is not acceptable (empty = ok).
@@ -118,6 +130,9 @@ func VerifyAttestation(a *Attestation, x Expectations) []string {
 	}
 	if !ok {
 		r = append(r, "isolation '"+string(a.Isolation)+"' not allowed")
+	}
+	if a.Isolation != IsolationNone && !MeetsIsolation(a.Isolation, x.MinIsolation) {
+		r = append(r, "isolation '"+string(a.Isolation)+"' is weaker than the profile minimum '"+string(x.MinIsolation)+"'")
 	}
 	if x.TenantID != "" && a.TenantID != x.TenantID {
 		r = append(r, "attestation bound to another tenant")

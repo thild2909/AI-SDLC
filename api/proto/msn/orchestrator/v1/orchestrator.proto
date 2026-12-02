@@ -17,10 +17,58 @@ service OrchestratorService {
   rpc StartRelease(StartReleaseRequest) returns (WorkflowRef);
   // Manual rollback: signals `rollback` to a running ReleaseWorkflow, else starts RollbackWorkflow (id rb-<tenant>-<deployment_id>).
   rpc RequestRollback(RollbackReleaseRequest) returns (WorkflowRef);
+  // "Human as Requester": ProjectLifecycle (id prj-<tenant>-<run_id>) — natural-language request → project discovery
+  // (blocking business questions only) → PRD confirmation → decomposition → estimates → stories scheduled under a WIP
+  // limit (child WorkItemLifecycles via the platform intake) → acceptance → release → delivery package. Idempotent per
+  // run id. Signals answer | approval_decided | cancel via Signal (the epic's Inbox items are routed to it).
+  rpc StartProject(StartProjectRequest) returns (WorkflowRef);
+  // Agent self-delegation (platform level): a running agent (through its harness, which proves the parent's live lease
+  // with its fencing token) asks the work item's lifecycle to insert a child task into the running plan DAG. The
+  // workflow validates it (policy-checked capability, depth / fan-out / per-work-item limits, budget inheritance, child
+  // ownership ⊆ parent ownership and disjoint from every other active task, same tenant, SE ceiling, no cycles), seals
+  // the child contract, schedules it under its own lease and runs it on the harness; the parent cannot be completed
+  // while a child is open. Every step is journaled as work-item events. Refusals come back in-band (accepted=false).
+  rpc DelegateTask(DelegateTaskRequest) returns (DelegateTaskResponse);
+  rpc GetDelegation(DelegationRef) returns (Delegation);
+  rpc CancelDelegation(CancelDelegationRequest) returns (Delegation);
 }
-message SubmitWorkItemRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string title = 3; string description = 4; string repo_ref = 5; string base_commit = 6; repeated string touched_paths = 7; }
+message SubmitWorkItemRequest { msn.common.v1.TenantScope scope = 1; string work_item_id = 2; string title = 3; string description = 4; string repo_ref = 5; string base_commit = 6; repeated string touched_paths = 7;
+  // Set to start a rework run of a work item whose previous lifecycle run ended in `in_progress` (release changes
+  // requested) or `rolled_back`: a NEW run under the same workflow id (signals keep reaching it) that re-specifies with
+  // the feedback, re-plans (new plan round) and executes again. Unset = first run (idempotent submit).
+  ReworkRequest rework = 8; }
+message ReworkRequest { int32 round = 1; string from_status = 2; string feedback = 3; string requested_by = 4; }
 message WorkflowRef { string tenant_id = 1; string workflow_id = 2; string run_id = 3; }
 message SignalRequest { WorkflowRef ref = 1; string name = 2; google.protobuf.Struct payload = 3; string actor = 4; }
 message WorkflowState { WorkflowRef ref = 1; string phase = 2; string status = 3; google.protobuf.Struct detail = 4; repeated string pending_signals = 5; }
 message StartReleaseRequest { msn.common.v1.TenantScope scope = 1; string release_id = 2; string deployment_id = 3; }
 message RollbackReleaseRequest { msn.common.v1.TenantScope scope = 1; string release_id = 2; string deployment_id = 3; string reason = 4; string actor = 5; }
+// mode: supervised | requester. budget: stop conditions {maxUsd, maxTokens, deadlineAt (RFC 3339), maxRounds, maxReworkPerStory, wipLimit, includeShould}.
+message StartProjectRequest { msn.common.v1.TenantScope scope = 1; string run_id = 2; string epic_work_item_id = 3; string title = 4; string request = 5; string mode = 6;
+  google.protobuf.Struct budget = 7; }
+
+// ---- agent self-delegation ----
+message DelegateTaskRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2;
+  string parent_task_id = 3;          // platform task id of the delegating (parent) task
+  int64 parent_fencing_token = 4;     // the parent's live lease token (stale ⇒ refused)
+  string idempotency_key = 5;         // same key ⇒ same delegation (harness replay / retries)
+  string role = 6; string goal = 7;   // role name (developer, qa, …)
+  repeated string ownership_paths = 8;
+  string side_effect_class = 9;       // SE0..SE4 (ceiling: orchestrator Options.DelegationMaxSE)
+  msn.common.v1.TaskContract child_contract = 10;  // unsealed draft built by the harness from the parent contract
+  string requested_by = 11;           // agent:<role>:<agent_run_id>
+  string reason = 12;
+}
+message DelegateTaskResponse {
+  bool accepted = 1; string delegation_id = 2; string child_task_id = 3; string reason = 4;
+  int32 depth = 5; msn.common.v1.Budget budget = 6;  // the budget granted to the child (≤ requested, ≤ parent share)
+}
+message DelegationRef { string tenant_id = 1; string work_item_id = 2; string delegation_id = 3; }
+// status: accepted | running | completed | failed | cancelled | rejected
+message Delegation {
+  string delegation_id = 1; string parent_task_id = 2; string child_task_id = 3; string status = 4; string role = 5;
+  string summary = 6; repeated string evidence_ids = 7; string head_commit = 8; string output_json = 9; string reason = 10;
+  int32 depth = 11; string session_id = 12;
+}
+message CancelDelegationRequest { DelegationRef ref = 1; string actor = 2; string reason = 3; }

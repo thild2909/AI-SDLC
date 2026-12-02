@@ -1,0 +1,236 @@
+{{- /*
+  Sandbox namespace for agent-run pods (docs/04 §2.1, §5) and the cluster prerequisites of the harness Kubernetes
+  driver (services/execution-plane/harness-runner/README.md "Kubernetes sandbox driver"). The NetworkPolicies here
+  render whenever the sandbox is enabled, independent of networkPolicy.enabled: the driver refuses to create pods
+  when the egress policy is missing.
+*/ -}}
+{{- $sb := .Values.sandbox }}
+{{- $ns := $sb.namespace }}
+{{- $hr := .Values.harnessRunner }}
+{{- $hrCtx := dict "root" $ "key" "harnessRunner" "svc" $hr }}
+{{- $np := .Values.networkPolicy }}
+{{- $ws := $hr.workspace }}
+{{- if $sb.create }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+    msn.ai/role: sandbox
+    # Pod Security Admission `restricted` (not `baseline`): sandboxes run untrusted, agent-generated code. The
+    # microVM (kata) is the primary boundary; `restricted` is defence in depth inside the guest and is satisfiable
+    # because the harness driver sets runAsNonRoot (uid 10001), readOnlyRootFilesystem, allowPrivilegeEscalation=false,
+    # drop ALL and seccomp RuntimeDefault on every sandbox pod. RuntimeClass is not restricted by PSA.
+    pod-security.kubernetes.io/enforce: {{ $sb.podSecurity }}
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+{{- end }}
+---
+# Node-level hardening that cannot be expressed here: kubelet podPidsLimit on the sandbox node group (Terraform).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox-quota
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  hard:
+    {{- toYaml $sb.quota | nindent 4 }}
+    # Sandboxes never expose services; the only claim is the optional shared workspace.
+    services: "0"
+    services.loadbalancers: "0"
+    services.nodeports: "0"
+    persistentvolumeclaims: {{ ternary "1" "0" $ws.enabled | quote }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sandbox-limits
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  limits:
+    - type: Container
+      default:
+        {{- toYaml $sb.limitRange.default | nindent 8 }}
+      defaultRequest:
+        {{- toYaml $sb.limitRange.defaultRequest | nindent 8 }}
+      max:
+        {{- toYaml $sb.limitRange.max | nindent 8 }}
+---
+# Namespace-wide default deny (ingress + egress). The runner reaches sandboxes via pods/exec through the API server.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-default-deny
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Name checked by the driver before every pod creation (MSN_HARNESS_K8S_EGRESS_POLICY): default deny ingress + egress
+# for every harness-managed pod. Egress is opened only by msn-sandbox-egress-proxy below.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $sb.egressPolicyName }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: msn-harness
+  policyTypes: [Ingress, Egress]
+---
+# Pods whose profile allows the proxy (msn.io/egress=proxy) may reach ONLY DNS and the egress proxy (docs/04 §2.1);
+# `msn.io/egress=none` pods keep the deny above. 169.254.169.254 and private ranges are never allowed.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $sb.egressPolicyName }}-proxy
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/managed-by: msn-harness
+      msn.io/egress: proxy
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.dns.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.dns.podLabels | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if .Values.egressProxy.enabled }}
+    # in-chart Envoy egress-proxy Service
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .Values.egressProxy.name }}
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.egressProxy.ports.proxy }}
+    {{- else }}
+    {{- $g := $np.groups.egressProxy }}
+    {{- if or $g.cidrs $g.namespace }}
+    # external egress proxy (brokers VPC / PrivateLink ENIs)
+    - to:
+        {{- include "msn.groupPeers" $g | nindent 8 }}
+      ports:
+        {{- include "msn.ports" $g.ports | nindent 8 }}
+    {{- end }}
+    {{- end }}
+    {{- if and $hr.enabled $sb.allowHarnessRelay }}
+    # optional: harness-runner hooks / model relay port, direct (instead of through the proxy)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              {{- include "msn.selectorLabels" $hrCtx | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $hr.ports.hooks }}
+    {{- end }}
+    {{- $mg := $np.groups.modelGateway }}
+    {{- if and $sb.allowDirectModelGateway (or $mg.cidrs $mg.namespace) }}
+    # optional: model-gateway relay endpoint (control plane, PrivateLink ENIs)
+    - to:
+        {{- include "msn.groupPeers" $mg | nindent 8 }}
+      ports:
+        {{- include "msn.ports" $mg.ports | nindent 8 }}
+    {{- end }}
+{{- if .Values.rbac.create }}
+---
+# Least privilege for harness-runner in the sandbox namespace (no secrets/configmaps/services).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: harness-runner-sandbox
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, get, list, watch, delete]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get]
+  {{- with .Values.rbac.extraRules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: harness-runner-sandbox
+  namespace: {{ $ns }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: harness-runner-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: {{ $hr.name }}
+    namespace: {{ .Release.Namespace }}
+---
+# Cluster-scoped reads for attestation: RuntimeClass handler (isolation level) and, optionally, the node (kernel/CRI).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ printf "%s-harness-runner-attest" .Release.Name }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [node.k8s.io]
+    resources: [runtimeclasses]
+    verbs: [get]
+  {{- if .Values.rbac.nodeRead }}
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ printf "%s-harness-runner-attest" .Release.Name }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ printf "%s-harness-runner-attest" .Release.Name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $hr.name }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}

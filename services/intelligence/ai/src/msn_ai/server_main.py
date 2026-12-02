@@ -3,7 +3,7 @@
 gRPC (MSN_GRPC_PORT, default 50051) mounts, with one shared `AiDeps`:
   IntelligenceService (product) · AgentGraphService (agents) · Decision Plane (in-process, no gRPC surface) ·
   MemoryService · ContextService · KnowledgeService · AttributionService · EvaluationService ·
-  ArchitectureService (architecture: repo extractors + Architect drafting)
+  ArchitectureService (architecture: repo extractors + Architect drafting) · AdoptionService (Loop C adoptions)
 HTTP (MSN_HTTP_PORT, default 8090): /healthz, /readyz and the memory/skills admin endpoints of docs/08 §9
 (`msn_ai.http_api`).
 
@@ -34,6 +34,8 @@ from msn_ai.core.settings import Settings, get_settings
 log = logging.getLogger("msn_ai")
 
 _TENANT: contextvars.ContextVar[str] = contextvars.ContextVar("msn_ai_tenant", default="")
+# agent role of the context being assembled (role × SDLC-domain least privilege for KG facts, migration 0050)
+_ROLE: contextvars.ContextVar[str] = contextvars.ContextVar("msn_ai_role", default="")
 
 
 # ====================================================================== adapters (knowledge → memory / context)
@@ -109,13 +111,38 @@ class KgCodeProvider:
         return out
 
 
+class RoleScopedGraph:
+    """GraphProvider decorator: drops KG facts whose SDLC domain the assembling agent role may not read
+    (knowledge.role_domain_access; msn_ai.knowledge.kb.kg_filter). Without a role / access it passes through."""
+
+    def __init__(self, inner: Any, access: Any) -> None:
+        self._inner = inner
+        self._access = access
+
+    def neighbors(self, node_id: str, rels: list[str] | None, depth: int) -> list[Any]:
+        from msn_ai.knowledge.kb.kg_filter import filter_facts
+
+        facts = self._inner.neighbors(node_id, rels, depth)
+        tenant, role = _TENANT.get(), _ROLE.get()
+        if not tenant or not role or self._access is None:
+            return list(facts)
+        try:
+            readable = self._access.readable(tenant, role)
+        except Exception as exc:  # noqa: BLE001 - fail closed on classified facts, keep unclassified
+            log.warning("role access lookup failed (%s/%s): %s", tenant, role, exc)
+            readable = frozenset()
+        return filter_facts(facts, readable)
+
+
 def tenant_scoped_engine(engine_cls: type) -> type:
     class TenantScopedContextEngine(engine_cls):  # type: ignore[misc, valid-type]
         def assemble(self, i: Any) -> Any:
             tok = _TENANT.set(i.actor.tenant_id)
+            rtok = _ROLE.set(str(getattr(i.agent_role, "value", i.agent_role) or ""))
             try:
                 return super().assemble(i)
             finally:
+                _ROLE.reset(rtok)
                 _TENANT.reset(tok)
 
     return TenantScopedContextEngine
@@ -261,6 +288,21 @@ class AiDeps:
     marketplaces: Any = None       # msn_ai.agents.marketplace.MarketplaceService (/v1/marketplaces*)
     event_sink: Any = None         # msn_ai.core.events.EventSink (platform EventService.Append | log)
     loop_c_admin: Any = None       # msn_ai.evaluation.admin.LoopCAdmin (/v1/loop-c admin API)
+    # ---- Knowledge Infrastructure (docs/modules/knowledge.md; msn_ai.knowledge.kb.http.mount_knowledge)
+    knowledge_items: Any = None      # KnowledgeItemStore
+    knowledge_access: Any = None     # RoleDomainAccess (role × SDLC domain)
+    knowledge_sources: Any = None    # SourceStore (documents → chunks)
+    knowledge_ingestor: Any = None   # DocumentIngestor
+    knowledge_retriever: Any = None  # KnowledgeRetriever (context KnowledgeProvider)
+    # ---- Learning Knowledge (msn_ai.learning.http.mount_learning)
+    loop_c: Any = None               # msn_ai.evaluation.loop_c.LoopC
+    attribution_store: Any = None    # verification AttributionStore
+    llm: Any = None                  # LLMClient for the lesson proposer (FakeLLM in tests)
+    review_agent: Any = None         # msn_ai.review.CodeReviewAgent (org policy + ADR conformance)
+    # ---- Loop C adoptions → runtime (msn_ai.learning.adopted; AdoptionService gRPC, GET /v1/loop-c/active)
+    adoptions: Any = None            # LoopCAdoptions (skill / prompt / memory profile / router weights overlays)
+    working_memory: Any = None       # msn_ai.memory.working.WorkingMemory (MemoryService *Working RPCs)
+    context_summarizer: Any = None   # msn_ai.context.summarize.LlmItemSummarizer (MSN_CONTEXT_LLM_SUMMARIZE)
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -315,8 +357,16 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
             from msn_ai.knowledge.pg_store import PgKgStore
             kg_store = PgKgStore()  # shared pool from msn_ai.core.db (MSN_DATABASE_URL)
     kg = KnowledgeGraph(kg_store)
+    # ---- Knowledge Infrastructure: items / sources / role access / retriever (Postgres knowledge.*, migration 0050)
+    from msn_ai.knowledge.kb.http import in_memory_components, postgres_components
     from msn_ai.knowledge.rag.rerank import reranker_from_settings  # MSN_RAG_RERANK_MODE=off|rule|model
-    knowledge = KnowledgeService(kg, CodeSearchIndex(kg_emb), reranker=reranker_from_settings(s),
+    kb_pg = os.environ.get("MSN_KNOWLEDGE_STORE", "memory" if memory_store is not None else "postgres") == "postgres"
+    kb = postgres_components() if kb_pg else in_memory_components()
+    code_store: Any = None
+    if kb_pg and os.environ.get("MSN_KG_STORE", "postgres").lower() != "memory":
+        from msn_ai.knowledge.kb.code_store import PgCodeChunkStore
+        code_store = PgCodeChunkStore()  # code index survives restarts (knowledge.code_chunks)
+    knowledge = KnowledgeService(kg, CodeSearchIndex(kg_emb, store=code_store), reranker=reranker_from_settings(s),
                                  relevance_threshold=s.rag_relevance_threshold,
                                  min_term_coverage=s.rag_min_term_coverage)
 
@@ -328,21 +378,40 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
         from msn_ai.memory.store.pg_store import PgMemoryStore
         memory_store = PgMemoryStore()
         invalidators.append(RedisMemoryCache(url=s.redis_url))
+    # ---- Loop C (built before its consumers: adopted payloads overlay skills / prompts / memory profiles)
+    from msn_ai.evaluation.admin import LoopCAdmin, build_loop_c
+    from msn_ai.learning.adopted import LoopCAdoptions
+    loop_store: Any = None
+    if not postgres_memory:
+        from msn_ai.evaluation.loop_c import InMemoryLoopCStore
+        loop_store = InMemoryLoopCStore()
+    loop_c = build_loop_c(s, store=loop_store)
+    adoptions = LoopCAdoptions(loop_c, ttl_s=s.loop_c_overlay_ttl_sec)
+    # memory: authoritative-source verifier over the knowledge items (ADR / spec revalidation) + adopted profiles
+    from msn_ai.memory.source_verifier import KnowledgeItemSourceVerifier, SourceChangeNotifier
+    from msn_ai.memory.working import WorkingMemory
     manager = MemoryManager(memory_store, embedder=mem_emb, invalidators=invalidators,
                             rule_extractors=DEFAULT_EXTRACTOR_IDS, graph=KgMemoryGraph(kg),
-                            scanner=memory_scanner(s))
+                            scanner=memory_scanner(s), verifier=KnowledgeItemSourceVerifier(kb.items),
+                            profile_overlay=adoptions.memory_profile)
+    working = WorkingMemory(manager, invalidators[0] if invalidators else None)  # per-run scratch (Redis + Postgres)
 
-    # ---- context (tenant-scoped engine with KG graph + code providers)
-    graph_provider, code_provider = KgContextGraph(kg), KgCodeProvider(knowledge)
+    # ---- context (tenant-scoped engine with KG graph + code providers + SDLC knowledge; optional LLM compression)
+    from msn_ai.context.summarize import summarizer_from_settings
+    summarizer = summarizer_from_settings(s)
+    graph_provider, code_provider = RoleScopedGraph(KgContextGraph(kg), kb.access), KgCodeProvider(knowledge)
     engine = tenant_scoped_engine(ContextEngine)(memory=ManagerMemoryRetriever(manager), code=code_provider,
-                                                 graph=graph_provider, injection_threshold=s.injection_threshold)
+                                                 graph=graph_provider, knowledge=kb.retriever,
+                                                 injection_threshold=s.injection_threshold,
+                                                 item_summarizer=summarizer)
 
     # ---- verification (failure memory from the memory store, symbols from the code index)
     from msn_ai.verification.store import PgAttributionStore
     att_engine = FailureAttributionEngine(EngineDeps(
         symbols=KnowledgeSymbolIndex(knowledge), memory=MemoryFailureMemory(manager),
         judge=LlmClosedQuestionJudge(default_llm(s), samples=s.judge_self_consistency_k), judge_mode="shadow"))
-    attribution = AttributionDeps(FailureAttributionService(att_engine, PgAttributionStore()))
+    att_store = PgAttributionStore()
+    attribution = AttributionDeps(FailureAttributionService(att_engine, att_store))
 
     # ---- agents: harness client (retrying + KG recording)
     if harness is None:
@@ -354,10 +423,12 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
                                verifier_adapter=os.environ.get("MSN_AGENT_VERIFIER_ADAPTER", "codex"),
                                role_adapters=parse_role_adapters(os.environ.get("MSN_AGENT_ROLE_ADAPTERS", "")))
     # ---- skills: built-in agents/skills + tenant versions / role bindings (Postgres agents.*, migration 0023)
-    from msn_ai.agents.skills import InMemorySkillStore, PgSkillStore, SkillRegistry
+    from msn_ai.agents.skills import InMemorySkillStore, PgSkillStore, SkillRegistry, loop_c_adoption_check
     skill_store: Any = (InMemorySkillStore() if os.environ.get("MSN_SKILL_STORE", "postgres").lower() == "memory"
                         else PgSkillStore())
-    skills = SkillRegistry(skill_store, four_eyes=os.environ.get("MSN_ENV", "local") not in ("local", "dev", "test"))
+    # learned skills activate only after a Loop C adoption; adopted Lessons append to the skills agents receive
+    skills = SkillRegistry(skill_store, four_eyes=os.environ.get("MSN_ENV", "local") not in ("local", "dev", "test"),
+                           adoption_check=loop_c_adoption_check(loop_c), overlays=adoptions)
     from msn_ai.agents.marketplace import (
         GitHubSource,
         InMemoryMarketplaceStore,
@@ -374,19 +445,24 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
     # ---- decision plane (ONE per process, shared by product + agents) / events / Loop C admin
     plane = decision_plane(s, postgres=postgres_memory)
     from msn_ai.core.events import default_event_sink
-    from msn_ai.evaluation.admin import LoopCAdmin, build_loop_c
     events = default_event_sink(s)
-    loop_store: Any = None
-    if not postgres_memory:
-        from msn_ai.evaluation.loop_c import InMemoryLoopCStore
-        loop_store = InMemoryLoopCStore()
-    loop_c = build_loop_c(s, store=loop_store)
+    # ---- code review: organization policy (tech stack / licenses) + accepted-ADR conformance from knowledge.items
+    from msn_ai.review import CodeReviewAgent, PgPolicySource
+    from msn_ai.review.diff import GrpcGuard
+    from msn_ai.review.iac import ExternalScanners
+    review_agent = CodeReviewAgent(default_llm(s), GrpcGuard(s.guard_addr), iac_external=ExternalScanners.detect(),
+                                   policy_source=PgPolicySource(ttl_s=60) if kb_pg else None)
     return AiDeps(settings=s, knowledge=KnowledgeDeps(knowledge), memory_manager=manager, graph_config=graph_config,
                   graph_provider=graph_provider, code_provider=code_provider, context_engine=engine,
                   attribution=attribution, harness=RecordingHarness(harness, knowledge, retry_window_s=retry),
                   checkpointer=checkpointer, skill_registry=skills, skill_usage=skill_usage, marketplaces=marketplaces,
                   verdict_recorder=GraphVerdictRecorder(knowledge), decision_plane=plane, event_sink=events,
-                  loop_c_admin=LoopCAdmin(loop_c, events))
+                  loop_c_admin=LoopCAdmin(loop_c, events), loop_c=loop_c, attribution_store=att_store,
+                  llm=default_llm(s), review_agent=review_agent,
+                  # knowledge writes (approve / supersede / retire / new version) revalidate citing memories
+                  knowledge_items=SourceChangeNotifier(kb.items, manager), knowledge_access=kb.access,
+                  knowledge_sources=kb.sources, knowledge_ingestor=kb.ingestor, knowledge_retriever=kb.retriever,
+                  adoptions=adoptions, working_memory=working, context_summarizer=summarizer)
 
 
 def decision_plane(s: Settings, *, postgres: bool, model: Any = None) -> Any:
@@ -413,13 +489,14 @@ def registrars() -> list[Registrar]:
     from msn_ai.context import grpc_service as context_grpc
     from msn_ai.evaluation import grpc_service as evaluation_grpc
     from msn_ai.knowledge import grpc_service as knowledge_grpc
+    from msn_ai.learning import adoption_grpc
     from msn_ai.memory import grpc_service as memory_grpc
     from msn_ai.review import grpc_service as review_grpc
     from msn_ai.verification import grpc_service as verification_grpc
 
     return [product.register, agents.register, decision.register, memory_grpc.register, context_grpc.register,
             knowledge_grpc.register, verification_grpc.register, evaluation_grpc.register,
-            architecture_grpc.register, review_grpc.register]
+            architecture_grpc.register, review_grpc.register, adoption_grpc.register]
 
 
 @dataclass
@@ -446,9 +523,11 @@ def start_memory_sweeper(s: Settings, d: AiDeps) -> Any:
     """Per-tenant periodic MemoryManager.sweep() (MSN_MEMORY_SWEEP_INTERVAL_SEC, default 1 h; 0 or MSN_ENV=test ⇒ off)."""
     if s.memory_sweep_interval_sec <= 0 or s.env == "test" or d.memory_manager is None:
         return None
-    from msn_ai.memory.maintenance import MemorySweeper
+    from msn_ai.memory.maintenance import FlagPolicy, MemorySweeper
 
-    return MemorySweeper(d.memory_manager, s.memory_sweep_interval_sec).start()
+    flag = FlagPolicy(enabled=s.learning_flag_ineffective, min_injections=s.learning_flag_min_injections,
+                      max_uplift=s.learning_flag_max_uplift)  # learning effectiveness → dispute (shadow) per sweep
+    return MemorySweeper(d.memory_manager, s.memory_sweep_interval_sec, flag=flag).start()
 
 
 def start(settings: Settings | None = None, *, deps: AiDeps | None = None, grpc_port: int | None = None,

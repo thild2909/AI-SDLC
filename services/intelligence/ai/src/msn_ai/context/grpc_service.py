@@ -34,7 +34,15 @@ from .templates import (
     task_type_from,
     validate_template,
 )
-from .types import AcceptanceItem, AssembleInput, ContextPackage, InstructionDelivery, TaskConstraints, TaskSpec
+from .types import (
+    AcceptanceItem,
+    AssembleInput,
+    ContextPackage,
+    InstructionDelivery,
+    TaskConstraints,
+    TaskSpec,
+    ToolResultInput,
+)
 
 log = logging.getLogger(__name__)
 INSPECTION_SERVICE_NAME = "msn.ai.v1.ContextInspectionService"
@@ -53,6 +61,21 @@ def task_from_contract(c: Any) -> TaskSpec:
         constraints=TaskConstraints(protected_paths=list(c.protected_paths), ownership_paths=list(c.ownership_paths),
                                     forbidden_actions=list(c.forbidden_actions)),
         risk_tier=RISK_FROM_PB.get(c.risk_tier), version=c.contract_hash or None)
+
+
+#: hard cap on tool results accepted per Assemble (the cold digest bounds what reaches the package anyway)
+MAX_TOOL_RESULTS = 500
+
+
+def tool_results_from_pb(items: Any) -> list[ToolResultInput]:
+    """`AssembleRequest.tool_results` → engine inputs. Tool output is DATA: trust is never taken from the caller (the
+    engine frames it untrusted)."""
+    out: list[ToolResultInput] = []
+    for n, r in enumerate(list(items)[:MAX_TOOL_RESULTS]):
+        out.append(ToolResultInput(call_id=r.call_id or f"call_{n}", capability=r.capability or "unknown",
+                                   output=r.output, turn=max(0, int(r.turn)), ok=False if r.failed else None,
+                                   evidence_ref=r.evidence_ref or None, summary=r.summary or None))
+    return out
 
 
 def package_to_pb(pkg: ContextPackage, system: str, prefix: str) -> Any:
@@ -83,7 +106,8 @@ class ContextBuilder:
 
     def build(self, c: Any, *, profile: str, token_budget: int, delivery: str, touched_paths: list[str],
               task_type: str | None, draft: ResolvedTemplate | None, kind: ManifestKind, run_id: str | None,
-              requested_by: str | None, persist: bool) -> tuple[ContextPackage, ContextManifest]:
+              requested_by: str | None, persist: bool, tool_results: list[ToolResultInput] | None = None,
+              current_turn: int | None = None) -> tuple[ContextPackage, ContextManifest]:
         scope = c.scope
         role = ROLE_FROM_PB.get(c.role) or ROLE_FROM_PB.get(scope.role)
         if role is None or not scope.tenant_id:
@@ -100,14 +124,16 @@ class ContextBuilder:
         contract = json_format.MessageToDict(c, preserving_proto_field_name=True)
         bundle = self.sources.collect(actor=actor, role=agent_role, contract=contract)
         budget = token_budget or int(c.budget.tokens) or (tpl.token_budget if tpl else 16_000)
+        tools = [*bundle.tool_results, *(tool_results or [])]
+        turn = current_turn if current_turn else bundle.current_turn
         pkg = self.engine.assemble(AssembleInput(
             actor=actor, task_contract_ref=f"{c.task_id}@{c.contract_hash}" if c.contract_hash else c.task_id,
             agent_role=agent_role, context_profile=cast(ProfileName, profile), token_budget=budget,
             adapter_instruction_delivery=InstructionDelivery(delivery or "per_turn"),
             task=task_from_contract(c), policy=bundle.policy, role=bundle.role, project=bundle.project,
             skills=bundle.skills, rules=bundle.rules, touched_paths=touched_paths,
-            symbols=bundle.symbols, graph_seeds=bundle.graph_seeds, tool_results=bundle.tool_results,
-            current_turn=bundle.current_turn, memory_profile_id=c.memory_profile or None, extra=bundle.extra,
+            symbols=bundle.symbols, graph_seeds=bundle.graph_seeds, tool_results=tools,
+            current_turn=turn, memory_profile_id=c.memory_profile or None, extra=bundle.extra,
             template=tpl))
         manifest = build_manifest(
             pkg, manifest_id=self.engine.ids.next("cm"), tenant_id=scope.tenant_id, project_id=scope.project_id or None,
@@ -150,7 +176,9 @@ class ContextServicer(ai_pb2_grpc.ContextServiceServicer):  # type: ignore[misc]
             pkg, _ = self.builder.build(
                 request.contract, profile=request.profile, token_budget=request.token_budget,
                 delivery=request.instruction_delivery, touched_paths=list(request.touched_paths), task_type=None,
-                draft=None, kind="build", run_id=_metadata(context, "x-msn-run-id"), requested_by=None, persist=True)
+                draft=None, kind="build", run_id=_metadata(context, "x-msn-run-id"), requested_by=None, persist=True,
+                tool_results=tool_results_from_pb(request.tool_results),
+                current_turn=int(request.current_turn) or None)
             self._record_skill_usage(request.contract, pkg)
             rendered = self.engine.render(pkg)
             return package_to_pb(pkg, rendered.system, rendered.prefix)
@@ -247,7 +275,10 @@ def register(server: Any, deps: Any) -> Iterable[str]:
 
         manager = getattr(deps, "memory_manager", None)
         engine = ContextEngine(memory=ManagerMemoryRetriever(manager) if manager is not None else None,
-                               code=getattr(deps, "code_provider", None), graph=getattr(deps, "graph_provider", None))
+                               code=getattr(deps, "code_provider", None), graph=getattr(deps, "graph_provider", None),
+                               knowledge=getattr(deps, "knowledge_provider", None)
+                               or getattr(deps, "knowledge_retriever", None),
+                               item_summarizer=getattr(deps, "context_summarizer", None))
     registry = getattr(deps, "context_registry", None) or default_registry(deps)
     manifests = getattr(deps, "context_manifests", None)
     if manifests is None:
@@ -263,7 +294,8 @@ def register(server: Any, deps: Any) -> Iterable[str]:
         from msn_ai.agents.skills import SkillContextSources, SkillRegistry
 
         skill_registry = getattr(deps, "skill_registry", None) or SkillRegistry()
-        sources = SkillContextSources(BuiltinContextSources(), skill_registry)
+        sources = SkillContextSources(BuiltinContextSources(), skill_registry,
+                                      overlays=getattr(deps, "adoptions", None))
     builder = ContextBuilder(engine, sources, registry, manifests)
     servicer = ContextServicer(engine, sources, registry, manifests)
     servicer.builder = builder

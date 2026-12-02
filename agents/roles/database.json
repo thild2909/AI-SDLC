@@ -1,0 +1,36 @@
+{
+  "$schema": "../schema/role.schema.json",
+  "role": "database",
+  "version": "1.0.0",
+  "model_tier_hint": "frontier",
+  "side_effect_ceiling": "SE0",
+  "hooks_profile": "standard",
+  "sandbox_profile": "readonly-analysis",
+  "memory_profile": "database.default@1",
+  "shared_sections": [
+    "platform-rules"
+  ],
+  "allowed_capabilities": [
+    "fs.read",
+    "git.read",
+    "web.fetch",
+    "todo.write"
+  ],
+  "denied_capabilities": [
+    "fs.write",
+    "fs.edit",
+    "shell.exec",
+    "git.push",
+    "git.commit",
+    "git.reset",
+    "git.branch_delete",
+    "deploy.run",
+    "pkg.install"
+  ],
+  "output_schema": "data-model@1",
+  "skills": [
+    "erd-modeling",
+    "migration-safety",
+    "rollback-planning"
+  ]
+}

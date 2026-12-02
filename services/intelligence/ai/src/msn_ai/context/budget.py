@@ -58,6 +58,9 @@ class Candidate:
     valid_from: str | None = None
     status: str | None = None
     turn: int | None = None
+    #: knowledge-base / SDLC-domain tags of the item (context inspection: which KB fed this context)
+    kb: str | None = None
+    sdlc_domain: str | None = None
 
 
 @dataclass
@@ -167,8 +170,13 @@ def truncate_to_fit(c: Candidate, limit: int, coster: Coster) -> str | None:
     return with_chars(n)
 
 
+#: (candidate, tokens left) → (summarized body or None, ledger detail). Optional LLM summarization step tried before
+#: truncation for over-budget items (msn_ai.context.summarize); None body ⇒ deterministic truncation fallback.
+SummarizeFn = Callable[[Candidate, int], tuple[str | None, str]]
+
+
 def fill_slot(slot: SlotName, cands: list[Candidate], budget: int, coster: Coster, min_truncate: int,
-              ledger: list[FidelityEntry]) -> FillResult:
+              ledger: list[FidelityEntry], summarize: SummarizeFn | None = None) -> FillResult:
     res = FillResult()
     remaining = budget
     for c in sorted(cands, key=_fill_key):
@@ -181,6 +189,19 @@ def fill_slot(slot: SlotName, cands: list[Candidate], budget: int, coster: Coste
             raise ContextBudgetError(f"required item {c.source_ref} ({t} tokens) does not fit slot '{slot}' "
                                      f"({remaining} left)", slot=slot, source_refs=[c.source_ref], needed=t,
                                      available=remaining)
+        fallback: str | None = None
+        if summarize is not None and c.truncatable and remaining >= min_truncate:
+            body_s, detail = summarize(c, remaining)
+            if body_s is not None:
+                st = coster.cost(c, body_s)
+                if st <= remaining:
+                    res.placed.append(Placed(c, body_s, st, "summarized"))
+                    remaining -= st
+                    ledger.append(FidelityEntry(op="summarize", slot=slot, source_refs=[c.source_ref],
+                                                reason="over_budget", tokens_before=t, tokens_after=st, detail=detail))
+                    continue
+                detail = f"{detail}: summary still over budget ({st} > {remaining})"
+            fallback = detail or None
         if c.truncatable and remaining >= min_truncate:
             body = truncate_to_fit(c, remaining, coster)
             if body is not None:
@@ -189,7 +210,8 @@ def fill_slot(slot: SlotName, cands: list[Candidate], budget: int, coster: Coste
                 remaining -= nt
                 res.truncated += 1
                 ledger.append(FidelityEntry(op="truncate", slot=slot, source_refs=[c.source_ref], reason="over_budget",
-                                            tokens_before=t, tokens_after=nt))
+                                            tokens_before=t, tokens_after=nt,
+                                            detail=f"fallback after {fallback}" if fallback else None))
                 continue
         if c.summary:
             body = f"[summary of {c.source_ref}] {c.summary}"

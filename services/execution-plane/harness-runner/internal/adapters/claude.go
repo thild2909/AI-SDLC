@@ -296,12 +296,15 @@ func ParseClaudeStreamLine(line string, st *ClaudeStreamState) []Event {
 				m = "claude result " + subtype
 			}
 			out = append(out, Event{Type: EvError, Code: code, Message: m, Retryable: retryableCode(code)})
-		} else if mk, found, why := ParseCompletionMarker(text); found {
-			if why != "" {
-				st.InvalidMarkers++
-				out = append(out, Event{Type: EvCompletionInvalid, Message: why})
-			} else {
-				out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs, Payload: mk.Payload})
+		} else {
+			out = append(out, ParseDelegateMarkers(text, st.SessionID)...)
+			if mk, found, why := ParseCompletionMarker(text); found {
+				if why != "" {
+					st.InvalidMarkers++
+					out = append(out, Event{Type: EvCompletionInvalid, Message: why})
+				} else {
+					out = append(out, Event{Type: EvCompletionClaim, Summary: mk.Summary, EvidenceRefs: mk.EvidenceRefs, Payload: mk.Payload})
+				}
 			}
 		}
 		out = append(out, Event{Type: EvTurnComplete})

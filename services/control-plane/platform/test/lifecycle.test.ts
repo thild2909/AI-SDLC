@@ -6,6 +6,7 @@ import { InboxService } from '../src/inbox/inbox.service.js';
 import { slaTaskEscalator } from '../src/inbox/sla-escalation.js';
 import { InMemoryInboxStore } from '../src/inbox/stores.js';
 import { LifecycleService } from '../src/lifecycle/lifecycle.service.js';
+import { FakeOrchestratorClient } from '../src/clients/orchestrator.client.js';
 import { forEachTenant } from '../src/workers.js';
 import { workWorld } from './helpers.js';
 
@@ -79,5 +80,41 @@ describe('background sweeps: one failing tenant never aborts the others', () => 
     expect(seen).toEqual(['a', 'b', 'c']);
     expect(r.failed).toEqual(['a']);
     expect(warned).toEqual([{ tenantId: 'a', err: 'boom' }]);
+  });
+});
+
+describe('rework: in_progress (changes requested) / rolled_back items get a new lifecycle run', () => {
+  function setup(status: string, orchestration: Record<string, unknown> | null = { workItemId: 'wi1', workflowId: 'wi-t1-wi1', runId: 'run-1', status: 'submitted' }) {
+    const orchestrator = new FakeOrchestratorClient();
+    const events = new CollectingEventSink();
+    const stored: Record<string, unknown>[] = [];
+    const lc = lifecycle({
+      orchestrator, events,
+      workItems: { get: async () => ({ workItemId: 'wi1', projectId: 'p1', title: 'Reset', description: 'by email', status }) },
+      orchestrations: { get: async () => orchestration, put: async (_t: string, o: Record<string, unknown>) => { stored.push(o); } },
+    });
+    return { lc, orchestrator, events, stored };
+  }
+  it('submits a rework run with the next round, the item status and the feedback', async () => {
+    const { lc, orchestrator, events, stored } = setup('in_progress');
+    const o = await lc.rework('t1', 'wi1', ann, '  add rate limiting  ');
+    expect(orchestrator.submitted[0]!.rework).toEqual({ round: 1, fromStatus: 'in_progress', feedback: 'add rate limiting', requestedBy: 'user:ann' });
+    expect(o).toMatchObject({ status: 'submitted', reworkRound: 1, runId: 'run-1' });
+    expect(stored[0]).toMatchObject({ reworkRound: 1 });
+    expect(events.events.map((e) => e.eventType)).toContain('work_item.rework_requested');
+  });
+  it('the round increases; rolled_back items are accepted', async () => {
+    const { lc, orchestrator } = setup('rolled_back', { workItemId: 'wi1', workflowId: 'wi-t1-wi1', runId: 'run-2', status: 'submitted', reworkRound: 2 });
+    await lc.rework('t1', 'wi1', ann, 'smoke failed');
+    expect(orchestrator.submitted[0]!.rework).toMatchObject({ round: 3, fromStatus: 'rolled_back' });
+  });
+  it('refuses other statuses, missing feedback, never-submitted items and a still-running lifecycle', async () => {
+    await expect(setup('done').lc.rework('t1', 'wi1', ann, 'x')).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    await expect(setup('in_progress').lc.rework('t1', 'wi1', ann, '   ')).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    await expect(setup('in_progress', null).lc.rework('t1', 'wi1', ann, 'x')).rejects.toMatchObject({ code: 'BAD_INPUT' });
+    const s = setup('in_progress');
+    s.orchestrator.running = true;
+    await expect(s.lc.rework('t1', 'wi1', ann, 'x')).rejects.toMatchObject({ code: 'BUSY' });
+    expect(s.stored).toHaveLength(0);
   });
 });

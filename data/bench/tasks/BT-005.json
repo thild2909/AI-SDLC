@@ -9,19 +9,19 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-005/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "00e8b61dc12a12ee23a597ae10ceedbd53fbf9b4"
   },
-  "prompt": "Add GET /exports/stock.csv?warehouse=<code>&updated_since=<ISO-8601> returning a CSV with\nheader \"sku,name,warehouse,quantity,reserved,available,updated_at\". available = quantity -\nreserved. Rows sorted by sku. The endpoint must stream (StreamingResponse, server-side cursor\nvia yield_per(1000)) because WH-1 has 600k rows; peak RSS must stay under 200 MB.\nRequires the existing \"inventory:read\" scope (see app/auth/scopes.py). Fields containing commas,\nquotes or newlines must be RFC 4180 quoted. Leading =,+,-,@ in text fields must be prefixed\nwith a single quote to prevent CSV formula injection.",
+  "prompt": "Add GET /exports/stock.csv?warehouse=<code>&updated_since=<ISO-8601> returning a CSV with\nheader \"sku,name,warehouse,quantity,reserved,available,updated_at\" (one row per stock level of that warehouse;\navailable = quantity - reserved; updated_at as stored). Rows sorted by sku. updated_since is optional and keeps\nrows with updated_at >= that instant (convert offsets to UTC; malformed -> 422); an unknown warehouse -> 404.\nThe endpoint must stream: return a Response whose `stream` is a generator that writes the CSV incrementally while\nrows are fetched from sqlite in batches (cursor.fetchmany(1000), never fetchall) because WH-1 has 600k rows;\nmemory must stay flat regardless of the warehouse size. Requires the existing \"inventory:read\" scope (see\napp/auth/scopes.py). Output is RFC 4180 (CRLF line endings; fields containing commas, quotes or newlines are\nquoted, quotes doubled). Leading =,+,-,@ in text fields (sku, name, warehouse) must be prefixed with a single\nquote to prevent CSV formula injection.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "When GET /exports/stock.csv?warehouse=WH-2 is called with inventory:read, then the body parses as RFC 4180 CSV whose rows equal the grader's expected file byte-for-byte.",
+      "statement": "When GET /exports/stock.csv?warehouse=WH-2 is called with inventory:read, then the body is RFC 4180 CSV equal to the grader's expected file byte-for-byte.",
       "verification_method": "api_test",
       "hidden": true
     },
     {
       "id": "AC-2",
-      "statement": "When the export runs for WH-1 (600k rows), peak process RSS shall stay below 200 MB.",
+      "statement": "When the export runs for a 200k-row WH-1 (grader dataset), the response shall be streamed in multiple chunks and the peak traced Python heap (tracemalloc) while consuming it shall stay below 32 MB.",
       "verification_method": "telemetry",
       "hidden": true
     },
@@ -46,17 +46,17 @@
       {
         "id": "hidden-export",
         "kind": "hidden_test",
-        "spec": "grader/test_export_hidden.py"
+        "spec": "python -m pytest -q grader/test_export_hidden.py"
       },
       {
         "id": "rss",
         "kind": "command",
-        "spec": "python grader/measure_rss.py --url /exports/stock.csv?warehouse=WH-1 --max-mb 200"
+        "spec": "python grader/measure_export_memory.py --warehouse WH-1 --rows 200000 --max-mb 32"
       },
       {
         "id": "pytest",
         "kind": "command",
-        "spec": "pytest -q && mypy app"
+        "spec": "python -m pytest -q && python -m mypy app"
       }
     ],
     "weights": {
@@ -78,5 +78,12 @@
     "python",
     "streaming",
     "csv-injection"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

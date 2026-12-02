@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	orchestratorv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1"
@@ -44,7 +45,12 @@ type Server struct {
 	Defaults model.Options
 	// ReleaseDefaults are put in every new ReleaseWorkflow / RollbackWorkflow input.
 	ReleaseDefaults model.ReleaseOptions
-	Observer        Observer
+	// ProjectDefaults are put in every new ProjectLifecycle input.
+	ProjectDefaults model.ProjectOptions
+	// DelegationWait bounds how long DelegateTask / CancelDelegation wait for the lifecycle's decision (default 20s),
+	// polled every DelegationPoll (default 200ms).
+	DelegationWait, DelegationPoll time.Duration
+	Observer                       Observer
 }
 
 const memoTenant = "tenant_id"
@@ -68,6 +74,28 @@ func (s *Server) SubmitWorkItem(ctx context.Context, req *orchestratorv1.SubmitW
 		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
 		WorkflowIDConflictPolicy: enumspb.WORKFLOW_ID_CONFLICT_POLICY_USE_EXISTING,
 		Memo:                     map[string]any{memoTenant: sc.GetTenantId(), "work_item_id": req.GetWorkItemId()},
+	}
+	if rw := req.GetRework(); rw != nil {
+		from := rw.GetFromStatus()
+		if rw.GetRound() <= 0 || (from != "in_progress" && from != "rolled_back") || strings.TrimSpace(rw.GetFeedback()) == "" {
+			return nil, status.Error(codes.InvalidArgument, "rework needs round > 0, from_status in_progress|rolled_back and feedback")
+		}
+		in.Rework = &model.ReworkInput{Round: int(rw.GetRound()), FromStatus: from, Feedback: rw.GetFeedback(), RequestedBy: rw.GetRequestedBy()}
+		// a NEW run under the same id once the previous run closed (signals by workflow id keep reaching it); a
+		// still-running lifecycle is never replaced
+		opts.WorkflowIDReusePolicy = enumspb.WORKFLOW_ID_REUSE_POLICY_ALLOW_DUPLICATE
+		opts.WorkflowIDConflictPolicy = enumspb.WORKFLOW_ID_CONFLICT_POLICY_FAIL
+		opts.Memo["rework_round"] = rw.GetRound()
+		run, err := s.Temporal.ExecuteWorkflow(ctx, opts, model.WorkItemLifecycleName, in)
+		if err != nil {
+			var started *serviceerror.WorkflowExecutionAlreadyStarted
+			if errors.As(err, &started) {
+				return nil, status.Error(codes.FailedPrecondition, "the work item lifecycle is still running: rework starts after it ended")
+			}
+			return nil, toStatus(err)
+		}
+		s.observeSubmit(false)
+		return &orchestratorv1.WorkflowRef{TenantId: sc.GetTenantId(), WorkflowId: id, RunId: run.GetRunID()}, nil
 	}
 	run, err := s.Temporal.ExecuteWorkflow(ctx, opts, model.WorkItemLifecycleName, in)
 	if err != nil {
@@ -145,6 +173,17 @@ func (s *Server) Describe(ctx context.Context, ref *orchestratorv1.WorkflowRef) 
 		}
 		return &orchestratorv1.WorkflowState{Ref: ref, Phase: rd.Phase, Status: rd.Status, Detail: detail, PendingSignals: rd.PendingSignals}, nil
 	}
+	if strings.HasPrefix(ref.GetWorkflowId(), "prj-") {
+		var pd model.ProjectDescribe
+		if err := v.Get(&pd); err != nil {
+			return nil, status.Errorf(codes.Internal, "decode describe: %v", err)
+		}
+		detail, err := toStruct(pd)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "encode detail: %v", err)
+		}
+		return &orchestratorv1.WorkflowState{Ref: ref, Phase: pd.Phase, Status: pd.Status, Detail: detail, PendingSignals: pd.PendingSignals}, nil
+	}
 	var d model.DescribeState
 	if err := v.Get(&d); err != nil {
 		return nil, status.Errorf(codes.Internal, "decode describe: %v", err)
@@ -162,7 +201,7 @@ func (s *Server) checkTenant(ctx context.Context, ref *orchestratorv1.WorkflowRe
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, Message: "ref.tenant_id and ref.workflow_id are required"}
 	}
 	owned := false
-	for _, p := range []string{"wi-", "rel-", "rb-"} {
+	for _, p := range []string{"wi-", "rel-", "rb-", "prj-"} {
 		if strings.HasPrefix(ref.GetWorkflowId(), p+ref.GetTenantId()+"-") {
 			owned = true
 		}
@@ -320,6 +359,35 @@ func (s *Server) RequestRollback(ctx context.Context, req *orchestratorv1.Rollba
 		Reason: req.GetReason(), Actor: actor, Options: s.ReleaseDefaults.WithDefaults()}
 	return s.startOnce(ctx, model.RollbackWorkflowID(sc.GetTenantId(), req.GetDeploymentId()), model.RollbackWorkflowName, in,
 		map[string]any{memoTenant: sc.GetTenantId(), "release_id": req.GetReleaseId(), "deployment_id": req.GetDeploymentId()})
+}
+
+// StartProject starts ProjectLifecycle with id prj-<tenant>-<runId> ("Human as Requester"). Idempotent per run id.
+func (s *Server) StartProject(ctx context.Context, req *orchestratorv1.StartProjectRequest) (*orchestratorv1.WorkflowRef, error) {
+	sc := req.GetScope()
+	if sc.GetTenantId() == "" || req.GetRunId() == "" || req.GetEpicWorkItemId() == "" || strings.TrimSpace(req.GetRequest()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "scope.tenant_id, run_id, epic_work_item_id and request are required")
+	}
+	mode := req.GetMode()
+	if mode == "" {
+		mode = model.ProjectModeSupervised
+	}
+	if mode != model.ProjectModeSupervised && mode != model.ProjectModeRequester {
+		return nil, status.Error(codes.InvalidArgument, "mode must be supervised or requester")
+	}
+	var budget model.ProjectBudget
+	if b := req.GetBudget(); b != nil {
+		raw, err := json.Marshal(b.AsMap())
+		if err == nil {
+			err = json.Unmarshal(raw, &budget)
+		}
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "budget: %v", err)
+		}
+	}
+	in := model.ProjectInput{Scope: model.Scope{TenantID: sc.GetTenantId(), ProjectID: sc.GetProjectId(), Principal: sc.GetPrincipal()}, RunID: req.GetRunId(), EpicWorkItemID: req.GetEpicWorkItemId(),
+		Title: req.GetTitle(), Request: req.GetRequest(), Mode: mode, Budget: budget, Options: s.ProjectDefaults.WithDefaults()}
+	return s.startOnce(ctx, model.ProjectWorkflowID(sc.GetTenantId(), req.GetRunId()), model.ProjectWorkflowName, in,
+		map[string]any{memoTenant: sc.GetTenantId(), "run_id": req.GetRunId(), "epic_work_item_id": req.GetEpicWorkItemId()})
 }
 
 func (s *Server) startOnce(ctx context.Context, id, wf string, in any, memo map[string]any) (*orchestratorv1.WorkflowRef, error) {

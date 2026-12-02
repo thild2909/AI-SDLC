@@ -64,6 +64,24 @@ export const EnvSchema = z.object({
   MSN_AUTOPILOT_MAX_BUDGET_EXTENSIONS: int(2),
   /** EvaluateGates waits this long for the in-flight change review of a task's workspace diff (G2/G4/GD evidence). */
   MSN_GATES_REVIEW_WAIT_MS: int(25_000),
+  /** monitoring (src/monitoring): health poll of environments with a `healthUrl` (0 = off), probe timeout, RCA window, console link base in bug descriptions. */
+  MSN_MONITORING_POLL_INTERVAL_MS: int(60_000),
+  MSN_MONITORING_PROBE_TIMEOUT_MS: int(5000),
+  MSN_MONITORING_RCA_WINDOW_HOURS: int(24),
+  MSN_MONITORING_CONSOLE_URL: z.string().default(''),
+  /** Autonomous incident recovery (src/monitoring/remediation.ts): sweep interval of gated auto-rollbacks + recovery verification (0 = off; per-environment opt-in, default off). */
+  MSN_AUTO_REMEDIATION_INTERVAL_MS: int(60_000),
+  /** AI proposals (msn.ai.v1.IntelligenceService): Monitoring Agent RCA hypotheses + Product Agent backlog decomposition. Empty address disables both. */
+  MSN_INTELLIGENCE_AI_ADDR: z.string().default('localhost:50051'),
+  MSN_MONITORING_AI_DEADLINE_MS: int(60_000),
+  MSN_BACKLOG_AI_DEADLINE_MS: int(120_000),
+  /** traceability (src/traceability): projector of domain events into the Knowledge Graph (0 = off) + knowledge RPC deadline. */
+  MSN_TRACEABILITY_INTERVAL_MS: int(5000),
+  MSN_TRACEABILITY_DEADLINE_MS: int(10_000),
+  /** msn.ai.v1.KnowledgeService address; empty = MSN_INTELLIGENCE_AI_ADDR (same AI service process). */
+  MSN_KNOWLEDGE_ADDR: z.string().default(''),
+  /** change impact analysis (src/impact): per-seed KnowledgeService.Impact deadline (approvals fall back to the risk-tier heuristic) */
+  MSN_IMPACT_DEADLINE_MS: int(3000),
 
   MSN_PROTO_DIR: z.string().default(defaultProtoDir()),
   MSN_GUARD_ADDR: z.string().default('localhost:50091'),
@@ -73,6 +91,8 @@ export const EnvSchema = z.object({
   MSN_REVIEW_AI_ADDR: z.string().default('localhost:50051'),
   MSN_REVIEW_TOOL_GATEWAY_ADDR: z.string().default('localhost:50081'),
   MSN_REVIEW_DEADLINE_MS: int(120_000),
+  /** Merge method of the work item result pull request (lifecycle merge gate, wil-merge-result) when the workflow names none. */
+  MSN_RESULT_MERGE_METHOD: z.enum(['squash', 'merge', 'rebase']).default('squash'),
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),
   MSN_ARCH_AI_DEADLINE_MS: int(180_000), // real frontier models drafting ~8k tokens take 1–2 min
@@ -81,6 +101,8 @@ export const EnvSchema = z.object({
   MSN_HARNESS_DEADLINE_MS: int(5000),
   /** When set, inbound gRPC calls must carry `authorization: Bearer <token>` (mTLS is the production plan). Required in staging/prod. */
   MSN_GRPC_TOKEN: z.string().optional(),
+  /** Outbound bearer for the Tool Gateway (it requires MSN_TOOL_GATEWAY_GRPC_TOKEN outside local/dev/test); sent by every tool-gateway client. */
+  MSN_TOOL_GATEWAY_GRPC_TOKEN: z.string().min(1).optional(),
 
   MSN_BLOB_DRIVER: z.enum(['s3', 'fs']).default('s3'),
   MSN_BLOB_FS_ROOT: z.string().default('.data/blobs'),
@@ -92,6 +114,16 @@ export const EnvSchema = z.object({
   MSN_S3_SECRET_KEY: z.string().default('msn_dev_password'),
   MSN_S3_OBJECT_LOCK: bool(false),
   MSN_S3_PRESIGN_TTL_SEC: int(900),
+  /** audit export (src/events/audit-export.ts): sealed event-log segments → WORM bucket (0 = loop off; off in test). */
+  MSN_AUDIT_EXPORT_INTERVAL_MS: int(3_600_000),
+  MSN_AUDIT_EXPORT_SEAL_SEC: int(300),
+  MSN_AUDIT_EXPORT_MAX_ENTRIES: int(5000),
+  /** Dedicated (Object Lock) bucket for audit segments in production; empty = MSN_S3_BUCKET (keys under `audit/`). */
+  MSN_AUDIT_EXPORT_BUCKET: z.string().default(''),
+  MSN_AUDIT_EXPORT_FS_ROOT: z.string().default('.data/audit'),
+  MSN_AUDIT_RETENTION_DAYS: int(2555),
+  /** S3 Object Lock (COMPLIANCE) on audit segments; the bucket must support it (AWS S3, MinIO). SeaweedFS dev: false → retention as metadata. */
+  MSN_AUDIT_OBJECT_LOCK: bool(false),
 
   MSN_OIDC_ISSUER: z.string().optional(),
   MSN_OIDC_JWKS_URI: z.string().optional(),
@@ -111,6 +143,9 @@ export const EnvSchema = z.object({
   }
   if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_GRPC_TOKEN)) {
     ctx.addIssue({ code: 'custom', path: ['MSN_GRPC_TOKEN'], message: 'a non-dev gRPC bearer token (≥ 16 chars) is required when MSN_ENV is staging/prod' });
+  }
+  if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_TOOL_GATEWAY_GRPC_TOKEN)) {
+    ctx.addIssue({ code: 'custom', path: ['MSN_TOOL_GATEWAY_GRPC_TOKEN'], message: 'the Tool Gateway bearer token (non-dev, ≥ 16 chars) is required when MSN_ENV is staging/prod' });
   }
 });
 

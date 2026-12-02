@@ -35,7 +35,9 @@ def test_named_files_are_owned_and_greenfield_slices_build_on_the_scaffold() -> 
 
 
 def test_tolerant_model_values() -> None:
-    assert coerce_role("Backend Engineer") is AgentRole.DEVELOPER and coerce_role("QA") is AgentRole.QA
+    assert coerce_role("Backend Engineer") is AgentRole.BACKEND and coerce_role("QA") is AgentRole.QA
+    assert coerce_role("Frontend Developer") is AgentRole.FRONTEND and coerce_role("Software Engineer") is AgentRole.DEVELOPER
+    assert coerce_role("Data Modeler") is AgentRole.DATABASE and coerce_role("Monitoring") is AgentRole.MONITORING
     with pytest.raises(ValueError):
         coerce_role("wizard")
     assert coerce_level(ProofLevel, "P2 (unit tests)", ProofLevel.P1) is ProofLevel.P2

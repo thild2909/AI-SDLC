@@ -63,7 +63,7 @@ def test_defaults_come_from_role_json(reg: SkillRegistry) -> None:
     dev = next(v for v in reg.role_skills(T) if v.role is AgentRole.DEVELOPER)
     assert dev.skills == ROLES[AgentRole.DEVELOPER].skills == dev.default_skills and dev.binding_version == 0
     tdd = reg.get(T, "tdd")
-    assert tdd.effective and tdd.effective.source == "builtin" and tdd.roles == [AgentRole.DEVELOPER]
+    assert tdd.effective and tdd.effective.source == "builtin" and tdd.roles == [AgentRole.DEVELOPER, AgentRole.FRONTEND, AgentRole.BACKEND, AgentRole.AI_ENGINEER, AgentRole.INTEGRATION]
     assert AgentRole.ORCHESTRATOR not in {v.role for v in reg.role_skills(T)}
 
 
@@ -213,7 +213,7 @@ def test_http_skill_admin_flow(client: Any) -> None:
     r = client.get("/v1/skills", headers=_h("dev"))
     assert r.status_code == 200
     tdd = next(s for s in r.json()["items"] if s["skillId"] == "tdd")
-    assert tdd["effective"]["source"] == "builtin" and tdd["roles"] == ["developer"]
+    assert tdd["effective"]["source"] == "builtin" and tdd["roles"] == ["developer", "frontend", "backend", "ai_engineer", "integration"]
     body = {"skillId": "api-versioning", "title": "API versioning", "summary": "Never break clients.",
             "body": "- Add, never rename.", "keywords": ["api"]}
     assert client.post("/v1/skills", json=body, headers=_h("dev")).status_code == 403

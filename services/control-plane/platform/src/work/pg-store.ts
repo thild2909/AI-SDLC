@@ -4,7 +4,7 @@ import type { DecidedBy, RiskTier, SpecBody, SpecVersionStatus, TaskStatus, Work
 import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { iso, json, optIso, optNum, optStr } from '../common/util.js';
-import type { AcAmendment, AutopilotPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
+import type { AcAmendment, AutopilotPatch, BacklogPatch, Lease, SpecRecord, SpecVersionRecord, TaskPatch, TaskRecord, WorkItemListQuery, WorkItemRecord, WorkStore, WorkflowRecord, WorkflowStatus } from './types.js';
 
 type Row = Record<string, unknown>;
 function x(ctx: TxContext): SqlExecutor { if (!ctx.tx) throw new PlatformError('INTERNAL', 'PgWorkStore requires a transaction context (use runInTx)'); return ctx.tx; }
@@ -19,6 +19,10 @@ const toWorkItem = (r: Row): WorkItemRecord => {
   w.autopilot = r.autopilot === true;
   const ab = optStr(r.autopilot_by); if (ab) w.autopilotBy = ab;
   const as = optIso(r.autopilot_since); if (as) w.autopilotSince = as;
+  if (r.level !== undefined) w.level = (r.level ?? 'story') as NonNullable<WorkItemRecord['level']>;
+  const pw = optStr(r.parent_work_item_id); if (pw) w.parentWorkItemId = pw;
+  const pr = optStr(r.priority); if (pr) w.priority = pr as NonNullable<WorkItemRecord['priority']>;
+  const vs = optNum(r.value_score); if (vs !== undefined) w.valueScore = vs;
   return w;
 };
 const toVersion = (r: Row): SpecVersionRecord => {
@@ -75,16 +79,28 @@ export class PgWorkStore implements WorkStore {
 
   async insertWorkItem(ctx: TxContext, w: WorkItemRecord) {
     await x(ctx).query(
-      `INSERT INTO work.work_items (work_item_id, tenant_id, project_id, kind, title, description, risk_tier, risk_decided_by, autonomy, status, ambiguity_score, created_by, created_at, updated_at, autopilot, autopilot_by, autopilot_since)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+      `INSERT INTO work.work_items (work_item_id, tenant_id, project_id, kind, title, description, risk_tier, risk_decided_by, autonomy, status, ambiguity_score, created_by, created_at, updated_at, autopilot, autopilot_by, autopilot_since,
+         level, parent_work_item_id, priority, value_score)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
       [w.workItemId, w.tenantId, w.projectId, w.kind, w.title, w.description, w.riskTier, w.riskDecidedBy, w.autonomy, w.status, w.ambiguityScore ?? null, w.createdBy, w.createdAt, w.updatedAt,
-        w.autopilot === true, w.autopilotBy ?? null, w.autopilot ? (w.autopilotSince ?? w.createdAt) : null]);
+        w.autopilot === true, w.autopilotBy ?? null, w.autopilot ? (w.autopilotSince ?? w.createdAt) : null, w.level ?? 'story', w.parentWorkItemId ?? null, w.priority ?? null, w.valueScore ?? null]);
   }
   async getWorkItem(ctx: TxContext, id: string) { const r = await x(ctx).query<Row>('SELECT * FROM work.work_items WHERE work_item_id = $1', [id]); return r.rows[0] ? toWorkItem(r.rows[0]) : null; }
-  async listWorkItems(ctx: TxContext, q: { projectId?: string; status?: string; riskTier?: string }) {
-    const r = await x(ctx).query<Row>(`SELECT * FROM work.work_items WHERE ($1::text IS NULL OR project_id = $1) AND ($2::text IS NULL OR status = $2) AND ($3::text IS NULL OR risk_tier = $3) ORDER BY created_at DESC, work_item_id`,
-      [q.projectId ?? null, q.status ?? null, q.riskTier ?? null]);
+  async listWorkItems(ctx: TxContext, q: WorkItemListQuery) {
+    const r = await x(ctx).query<Row>(`SELECT * FROM work.work_items WHERE ($1::text IS NULL OR project_id = $1) AND ($2::text IS NULL OR status = $2) AND ($3::text IS NULL OR risk_tier = $3)
+         AND ($4::text IS NULL OR level = $4) AND (NOT $5::boolean OR parent_work_item_id IS NOT DISTINCT FROM $6::text) ORDER BY created_at DESC, work_item_id`,
+      [q.projectId ?? null, q.status ?? null, q.riskTier ?? null, q.level ?? null, q.parentWorkItemId !== undefined, q.parentWorkItemId ?? null]);
     return r.rows.map(toWorkItem);
+  }
+  async updateWorkItemBacklog(ctx: TxContext, id: string, p: BacklogPatch, at: string) {
+    const cols: Array<[string, unknown]> = [];
+    if (p.parentWorkItemId !== undefined) cols.push(['parent_work_item_id', p.parentWorkItemId]);
+    if (p.priority !== undefined) cols.push(['priority', p.priority]);
+    if (p.valueScore !== undefined) cols.push(['value_score', p.valueScore]);
+    if (p.title !== undefined) cols.push(['title', p.title]);
+    if (p.description !== undefined) cols.push(['description', p.description]);
+    const sets = ['updated_at = $2', ...cols.map(([k], i) => `${k} = $${i + 3}`)];
+    return (await x(ctx).query(`UPDATE work.work_items SET ${sets.join(', ')} WHERE work_item_id = $1`, [id, at, ...cols.map(([, v]) => v)])).rowCount === 1;
   }
   async updateWorkItemStatus(ctx: TxContext, id: string, from: WorkItemStatus, to: WorkItemStatus, at: string) {
     return (await x(ctx).query('UPDATE work.work_items SET status = $3, updated_at = $4 WHERE work_item_id = $1 AND status = $2', [id, from, to, at])).rowCount === 1;

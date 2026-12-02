@@ -265,6 +265,88 @@ class ValidateFencingResponse(_message.Message):
     valid: bool
     def __init__(self, valid: _Optional[bool] = ...) -> None: ...
 
+class ResultPullRequestRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "remote", "branch", "base_branch", "head_commit", "title", "body")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    REMOTE_FIELD_NUMBER: _ClassVar[int]
+    BRANCH_FIELD_NUMBER: _ClassVar[int]
+    BASE_BRANCH_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    TITLE_FIELD_NUMBER: _ClassVar[int]
+    BODY_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    remote: str
+    branch: str
+    base_branch: str
+    head_commit: str
+    title: str
+    body: str
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., remote: _Optional[str] = ..., branch: _Optional[str] = ..., base_branch: _Optional[str] = ..., head_commit: _Optional[str] = ..., title: _Optional[str] = ..., body: _Optional[str] = ...) -> None: ...
+
+class ResultPullRequest(_message.Message):
+    __slots__ = ("opened", "number", "url", "state", "repo", "created", "skipped_reason")
+    OPENED_FIELD_NUMBER: _ClassVar[int]
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    STATE_FIELD_NUMBER: _ClassVar[int]
+    REPO_FIELD_NUMBER: _ClassVar[int]
+    CREATED_FIELD_NUMBER: _ClassVar[int]
+    SKIPPED_REASON_FIELD_NUMBER: _ClassVar[int]
+    opened: bool
+    number: int
+    url: str
+    state: str
+    repo: str
+    created: bool
+    skipped_reason: str
+    def __init__(self, opened: _Optional[bool] = ..., number: _Optional[int] = ..., url: _Optional[str] = ..., state: _Optional[str] = ..., repo: _Optional[str] = ..., created: _Optional[bool] = ..., skipped_reason: _Optional[str] = ...) -> None: ...
+
+class MergeResultPullRequestRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "repo", "number", "head_commit", "merge_method", "tier")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    REPO_FIELD_NUMBER: _ClassVar[int]
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    MERGE_METHOD_FIELD_NUMBER: _ClassVar[int]
+    TIER_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    repo: str
+    number: int
+    head_commit: str
+    merge_method: str
+    tier: _common_pb2.RiskTier
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., repo: _Optional[str] = ..., number: _Optional[int] = ..., head_commit: _Optional[str] = ..., merge_method: _Optional[str] = ..., tier: _Optional[_Union[_common_pb2.RiskTier, str]] = ...) -> None: ...
+
+class MergeResultPullRequestResponse(_message.Message):
+    __slots__ = ("merged", "already_merged", "sha", "merged_at", "merge_method", "skipped", "reason", "conflict", "number", "url", "repo")
+    MERGED_FIELD_NUMBER: _ClassVar[int]
+    ALREADY_MERGED_FIELD_NUMBER: _ClassVar[int]
+    SHA_FIELD_NUMBER: _ClassVar[int]
+    MERGED_AT_FIELD_NUMBER: _ClassVar[int]
+    MERGE_METHOD_FIELD_NUMBER: _ClassVar[int]
+    SKIPPED_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    CONFLICT_FIELD_NUMBER: _ClassVar[int]
+    NUMBER_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    REPO_FIELD_NUMBER: _ClassVar[int]
+    merged: bool
+    already_merged: bool
+    sha: str
+    merged_at: str
+    merge_method: str
+    skipped: bool
+    reason: str
+    conflict: bool
+    number: int
+    url: str
+    repo: str
+    def __init__(self, merged: _Optional[bool] = ..., already_merged: _Optional[bool] = ..., sha: _Optional[str] = ..., merged_at: _Optional[str] = ..., merge_method: _Optional[str] = ..., skipped: _Optional[bool] = ..., reason: _Optional[str] = ..., conflict: _Optional[bool] = ..., number: _Optional[int] = ..., url: _Optional[str] = ..., repo: _Optional[str] = ...) -> None: ...
+
 class AskRequest(_message.Message):
     __slots__ = ("scope", "task_id", "question", "options", "recommended", "sla_minutes")
     SCOPE_FIELD_NUMBER: _ClassVar[int]

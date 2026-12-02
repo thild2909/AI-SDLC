@@ -16,7 +16,9 @@
     "git.read",
     "test.run",
     "deploy.run",
-    "todo.write"
+    "todo.write",
+    "ci.dispatch",
+    "ci.run_status"
   ],
   "denied_capabilities": [
     "git.reset",

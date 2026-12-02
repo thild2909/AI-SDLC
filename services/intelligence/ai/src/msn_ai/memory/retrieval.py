@@ -3,7 +3,7 @@
 detection & resolution → per-domain k → abstention → token budget → nonce envelopes → shadow/inject usage log."""
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -70,7 +70,12 @@ DEFAULT_ROLE_CLEARANCE: dict[AgentRole, Classification] = {
     AgentRole.SECURITY: Classification.RESTRICTED, AgentRole.DEVOPS: Classification.CONFIDENTIAL,
     AgentRole.REVIEWER: Classification.CONFIDENTIAL, AgentRole.VERIFIER: Classification.CONFIDENTIAL,
     AgentRole.DOCS: Classification.INTERNAL, AgentRole.RELEASE: Classification.CONFIDENTIAL,
-    AgentRole.ORCHESTRATOR: Classification.CONFIDENTIAL,
+    AgentRole.ORCHESTRATOR: Classification.CONFIDENTIAL, AgentRole.DESIGNER: Classification.CONFIDENTIAL,
+    AgentRole.DATABASE: Classification.CONFIDENTIAL, AgentRole.FRONTEND: Classification.CONFIDENTIAL,
+    AgentRole.BACKEND: Classification.CONFIDENTIAL, AgentRole.MONITORING: Classification.CONFIDENTIAL,
+    AgentRole.AI_ENGINEER: Classification.CONFIDENTIAL, AgentRole.INTEGRATION: Classification.CONFIDENTIAL,
+    AgentRole.COMPLIANCE: Classification.RESTRICTED, AgentRole.TEST_PLANNER: Classification.CONFIDENTIAL,
+    AgentRole.ESTIMATOR: Classification.INTERNAL, AgentRole.SUPERVISOR: Classification.CONFIDENTIAL,
 }
 
 SEARCH_LIMIT = 50
@@ -105,6 +110,8 @@ class RetrievalDeps:
     verify_on_retrieve: bool = True
     role_clearance: dict[AgentRole, Classification] = field(default_factory=lambda: dict(DEFAULT_ROLE_CLEARANCE))
     envelope_secret: str = ""
+    #: (tenant, profile name) → Loop C-adopted profile (exact ids of adopted versions resolve through it)
+    profile_overlay: Callable[[str, str], RequirementProfile | None] | None = None
 
 
 @dataclass
@@ -143,12 +150,26 @@ class RetrievalEngine:
     def __init__(self, deps: RetrievalDeps) -> None:
         self.d = deps
 
+    def profile_for(self, tenant_id: str, profile_id: str) -> RequirementProfile:
+        """Registry profile, or — for an exact id the registry does not know — the tenant's Loop C-adopted version of
+        that name when its id matches exactly (adopted profiles exist only per tenant)."""
+        try:
+            return self.d.profiles.get(profile_id)
+        except MemoryError as e:
+            name, _, version = profile_id.partition("@")
+            if self.d.profile_overlay is None or not version:
+                raise
+            adopted = self.d.profile_overlay(tenant_id, name)
+            if adopted is None or adopted.profile_id != profile_id:
+                raise e from None
+            return adopted
+
     @trace_memory_retrieve
     def retrieve(self, q: RetrieveQuery) -> RetrieveResult:
         d = self.d
         store, actions = d.store, d.actions
         actor = q.actor
-        profile = d.profiles.get(q.profile_id)
+        profile = self.profile_for(actor.tenant_id, q.profile_id)
         if profile.role != actor.role:
             raise MemoryError("FORBIDDEN", f"Profile {profile.profile_id} is for role '{profile.role.value}', actor role "
                                            f"is '{actor.role.value}'")

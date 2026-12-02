@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Protocol
 
 from psycopg.types.json import Jsonb
@@ -13,21 +15,45 @@ from .loop_c import Adoption, CandidateChange
 from .report import BenchmarkReport
 
 
+@dataclass(frozen=True)
+class StoredReport:
+    """Listing row of a stored report (read API: console, CI, model comparison)."""
+    report: BenchmarkReport
+    gate_exit_code: int | None
+    created_at: str
+
+
 class ReportStore(Protocol):
     def save(self, tenant_id: str, report: BenchmarkReport, gate_exit_code: int | None = None) -> None: ...
     def get(self, tenant_id: str, report_id: str) -> BenchmarkReport | None: ...
     def latest(self, tenant_id: str, config: str, heldout: bool | None = None,
                simulated: bool | None = None) -> BenchmarkReport | None: ...
+    # optional (read API): newest first
+    # def list(self, tenant_id, config=None, simulated=None, limit=50) -> list[StoredReport]
+    # def gate_exit_code(self, tenant_id, report_id) -> int | None
 
 
 class InMemoryReportStore:
     def __init__(self) -> None:
         self._rows: list[tuple[str, BenchmarkReport, int | None]] = []
+        self._at: dict[str, str] = {}
         self._lock = threading.Lock()
 
     def save(self, tenant_id: str, report: BenchmarkReport, gate_exit_code: int | None = None) -> None:
         with self._lock:
+            self._rows = [r for r in self._rows if not (r[0] == tenant_id and r[1].report_id == report.report_id)]
             self._rows.append((tenant_id, report, gate_exit_code))
+            self._at.setdefault(report.report_id, datetime.now(UTC).isoformat())
+
+    def list(self, tenant_id: str, config: str | None = None, simulated: bool | None = None,
+             limit: int = 50) -> list[StoredReport]:
+        rows = [StoredReport(r, g, self._at.get(r.report_id, "")) for t, r, g in reversed(self._rows)
+                if t == tenant_id and (config is None or r.metadata.config == config)
+                and (simulated is None or r.metadata.simulated == simulated)]
+        return rows[:max(1, limit)]
+
+    def gate_exit_code(self, tenant_id: str, report_id: str) -> int | None:
+        return next((g for t, r, g in self._rows if t == tenant_id and r.report_id == report_id), None)
 
     def get(self, tenant_id: str, report_id: str) -> BenchmarkReport | None:
         return next((r for t, r, _ in self._rows if t == tenant_id and r.report_id == report_id), None)
@@ -60,6 +86,21 @@ class PgReportStore:
 
     def get(self, tenant_id: str, report_id: str) -> BenchmarkReport | None:
         return self._one(tenant_id, "SELECT report FROM evaluation.benchmark_reports WHERE report_id = %s", (report_id,))
+
+    def list(self, tenant_id: str, config: str | None = None, simulated: bool | None = None,
+             limit: int = 50) -> list[StoredReport]:
+        sql = ("SELECT report, gate_exit_code, created_at FROM evaluation.benchmark_reports WHERE (%s::text IS NULL OR "
+               "config = %s) AND (%s::boolean IS NULL OR simulated = %s) ORDER BY created_at DESC LIMIT %s")
+        with tenant_tx(tenant_id, self._pool) as conn:
+            rows: Any = conn.execute(sql, (config, config, simulated, simulated, max(1, min(limit, 500)))).fetchall()
+        return [StoredReport(BenchmarkReport.model_validate(r["report"]), r["gate_exit_code"],
+                             r["created_at"].isoformat()) for r in rows]
+
+    def gate_exit_code(self, tenant_id: str, report_id: str) -> int | None:
+        with tenant_tx(tenant_id, self._pool) as conn:
+            row: Any = conn.execute("SELECT gate_exit_code FROM evaluation.benchmark_reports WHERE report_id = %s",
+                                    (report_id,)).fetchone()
+        return row["gate_exit_code"] if row else None
 
     def latest(self, tenant_id: str, config: str, heldout: bool | None = None,
                simulated: bool | None = None) -> BenchmarkReport | None:

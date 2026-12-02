@@ -11,7 +11,7 @@ const cache = new Map<string, grpc.GrpcObject>();
 export function loadProtos(protoDir: string): grpc.GrpcObject {
   const hit = cache.get(protoDir);
   if (hit) return hit;
-  const files = ['msn/common/v1/common.proto', 'msn/platform/v1/platform.proto', 'msn/guard/v1/guard.proto', 'msn/orchestrator/v1/orchestrator.proto'];
+  const files = ['msn/common/v1/common.proto', 'msn/platform/v1/platform.proto', 'msn/guard/v1/guard.proto', 'msn/orchestrator/v1/orchestrator.proto', 'msn/platform/v1/project.proto'];
   for (const f of files) if (!existsSync(resolve(protoDir, f))) throw new Error(`proto file ${f} not found under ${protoDir} (set MSN_PROTO_DIR)`);
   const def = protoLoader.loadSync(files, { ...LOADER_OPTIONS, includeDirs: [protoDir] });
   const obj = grpc.loadPackageDefinition(def);

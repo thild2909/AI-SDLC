@@ -135,37 +135,3 @@ func orDiscard(w io.Writer) io.Writer {
 	}
 	return w
 }
-
-// ---------------------------------------------------------------- Kubernetes Job driver (interface stub)
-
-// K8sJobDriver is the production execution-plane driver (docs/04 §5): one Job per sandbox in a per-tenant
-// namespace, RuntimeClass kata (microVM), securityContext {runAsNonRoot, runAsUser 10001, readOnlyRootFilesystem,
-// allowPrivilegeEscalation false, capabilities.drop [ALL], seccompProfile RuntimeDefault}, emptyDir tmpfs for
-// /tmp,/home/agent,/workspace, NetworkPolicy egress only to the egress-proxy Service, image by digest, ttl =
-// activeDeadlineSeconds. Exec uses the pods/exec subresource (SPDY/WebSocket streaming); Destroy deletes the Job
-// with propagationPolicy=Foreground.
-//
-// Not implemented in this milestone: every call fails closed with PLATFORM_BLOCKED, so a misconfigured runner can
-// never execute without an attested sandbox.
-type K8sJobDriver struct {
-	Namespace    string
-	RuntimeClass string
-}
-
-func (k *K8sJobDriver) Name() string { return "k8s-job/" + k.RuntimeClass }
-func (k *K8sJobDriver) Isolation() Isolation {
-	if k.RuntimeClass == "kata" {
-		return IsolationMicroVM
-	}
-	return IsolationContainer
-}
-func (k *K8sJobDriver) Kernel(context.Context) string { return "k8s-runtimeclass:" + k.RuntimeClass }
-func (k *K8sJobDriver) Create(context.Context, DriverCreateRequest) (string, error) {
-	return "", herr.New(herr.PlatformBlocked, "K8sJobDriver is not implemented yet")
-}
-func (k *K8sJobDriver) Exec(context.Context, string, []string, ExecOptions) (ExecResult, error) {
-	return ExecResult{}, herr.New(herr.PlatformBlocked, "K8sJobDriver is not implemented yet")
-}
-func (k *K8sJobDriver) Destroy(context.Context, string) error {
-	return herr.New(herr.PlatformBlocked, "K8sJobDriver is not implemented yet")
-}

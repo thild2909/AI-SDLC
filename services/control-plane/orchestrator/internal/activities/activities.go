@@ -6,6 +6,8 @@ package activities
 import (
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	aiv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1"
@@ -103,6 +105,19 @@ func (a *Activities) Clarify(ctx context.Context, in model.ClarifyIn) (model.Cla
 	return out, a.done("Clarify", nil)
 }
 
+// Discover → IntelligenceService.Discover (product discovery brief; the G0 sign-off package).
+func (a *Activities) Discover(ctx context.Context, in model.ClarifyIn) (model.DiscoverOut, error) {
+	r, err := a.C.Intelligence.Discover(ctx, &aiv1.DiscoverRequest{Scope: scopePB(in.Scope), WorkItemId: in.WorkItemID, Request: in.Request, Answered: qaPB(in.Answered), Tier: in.Tier.Proto()})
+	if err != nil {
+		return model.DiscoverOut{}, a.done("Discover", Classify("Discover", err))
+	}
+	out := model.DiscoverOut{Ready: r.GetReady(), Phase: r.GetPhase(), Gaps: r.GetGaps(), RequiredTopics: r.GetRequiredTopics()}
+	if r.GetBrief() != nil {
+		out.Brief = r.GetBrief().AsMap()
+	}
+	return out, a.done("Discover", nil)
+}
+
 // AskQuestions → InboxService.Ask, one inbox item per question. AskRequest has no work_item_id: the work item id
 // is carried in task_id with the "wi:" prefix for work-item level questions (contract gap, see README).
 func (a *Activities) AskQuestions(ctx context.Context, in model.AskIn) ([]model.AskedQuestion, error) {
@@ -132,7 +147,15 @@ func (a *Activities) DraftSpec(ctx context.Context, in model.DraftSpecIn) (model
 
 // ReplaySpec → IntelligenceService.ReplaySpec (fresh-session replay test, G1 input).
 func (a *Activities) ReplaySpec(ctx context.Context, in model.ReplayIn) (model.ReplayOut, error) {
-	r, err := a.C.Intelligence.ReplaySpec(ctx, &aiv1.ReplaySpecRequest{Scope: scopePB(in.Scope), Spec: specPB(in.Spec)})
+	// work_item_id lets the intelligence service load the work item's context (requirement documents, parent goals)
+	wi := in.WorkItemID
+	if wi == "" {
+		wi = strings.TrimPrefix(in.Spec.SpecID, "SPEC-")
+		if wi == in.Spec.SpecID {
+			wi = ""
+		}
+	}
+	r, err := a.C.Intelligence.ReplaySpec(ctx, &aiv1.ReplaySpecRequest{Scope: scopePB(in.Scope), Spec: specPB(in.Spec), WorkItemId: wi})
 	if err != nil {
 		return model.ReplayOut{}, a.done("ReplaySpec", Classify("ReplaySpec", err))
 	}
@@ -156,6 +179,68 @@ func (a *Activities) EvaluateSpecGate(ctx context.Context, in model.SpecGateIn) 
 	}
 	sum, err := a.evaluate(ctx, model.GatesIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Tier: in.Tier, Gates: []string{"G1"}})
 	return sum, a.done("EvaluateSpecGate", err)
+}
+
+// RecordDiscoveryBrief records the discovery brief as `discovery_brief` evidence (EvidenceService.Record; the platform
+// binds it to the work item as verification): gate G0 requires a recorded, ready brief (no open gaps on the tier's
+// required topics) besides the human `discovery_signoff` approval (wil-g0-evaluation). Returns the evidence id.
+func (a *Activities) RecordDiscoveryBrief(ctx context.Context, in model.DiscoveryEvidenceIn) (string, error) {
+	gaps := in.Brief.Gaps
+	if gaps == nil {
+		gaps = []string{}
+	}
+	topics := in.Brief.RequiredTopics
+	if topics == nil {
+		topics = []string{}
+	}
+	ev, err := toStruct(map[string]any{
+		"kind": "discovery_brief", "work_item_id": in.WorkItemID, "tier": string(in.Tier), "round": in.Round,
+		"ready": in.Brief.Ready, "phase": in.Brief.Phase, "gaps": toAnySlice(gaps), "required_topics": toAnySlice(topics),
+		"brief_topics":    toAnySlice(briefTopics(in.Brief.Brief)),
+		"idempotency_key": fmt.Sprintf("discovery_brief:%s:%d", in.WorkItemID, in.Round),
+	})
+	if err != nil {
+		return "", a.done("RecordDiscoveryBrief", AppError("RecordDiscoveryBrief", commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, err.Error(), false, err))
+	}
+	ref, err := a.C.Evidence.Record(ctx, &platformv1.RecordEvidenceRequest{Scope: scopePB(in.Scope), Evidence: ev})
+	if err != nil {
+		return "", a.done("RecordDiscoveryBrief", Classify("RecordDiscoveryBrief", err))
+	}
+	return ref.GetEvidenceId(), a.done("RecordDiscoveryBrief", nil)
+}
+
+func toAnySlice(xs []string) []any {
+	out := make([]any, 0, len(xs))
+	for _, x := range xs {
+		out = append(out, x)
+	}
+	return out
+}
+
+// briefTopics lists the brief sections that carry content (sorted; the brief itself stays in the sign-off package).
+func briefTopics(brief map[string]any) []string {
+	out := make([]string, 0, len(brief))
+	for k, v := range brief {
+		switch x := v.(type) {
+		case nil:
+			continue
+		case string:
+			if strings.TrimSpace(x) == "" {
+				continue
+			}
+		case []any:
+			if len(x) == 0 {
+				continue
+			}
+		case map[string]any:
+			if len(x) == 0 {
+				continue
+			}
+		}
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // RequestApproval → InboxService.RequestApproval (2-person rule for SE4 is enforced by the platform).
@@ -183,7 +268,7 @@ func (a *Activities) PublishResult(ctx context.Context, in model.PublishResultIn
 		return model.PublishResultOut{Reason: "no task produced a commit"}, a.done("PublishResult", nil)
 	}
 	if a.C.Results == nil {
-		return model.PublishResultOut{Reason: "result publisher not configured (HarnessService.PublishResult)"}, a.done("PublishResult", nil)
+		return model.PublishResultOut{Reason: "result publisher not configured (HarnessService.PublishResult)", NotConfigured: true}, a.done("PublishResult", nil)
 	}
 	out, err := a.C.Results.PublishResult(ctx, in)
 	if err != nil {
@@ -229,7 +314,7 @@ func (a *Activities) UpsertPlan(ctx context.Context, in model.UpsertPlanIn) (mod
 	desc, err := toStruct(map[string]any{
 		"work_item_id": in.WorkItemID, "tier": string(in.Tier), "spec_id": in.SpecID, "spec_version": in.SpecVer,
 		"plan_hash": in.Plan.PlanHash, "consensus_required": in.Plan.ConsensusRequired, "consensus_notes": in.Plan.ConsensusNotes,
-		"tasks": in.Plan.Tasks, "critic_findings": in.Findings, "temporal_workflow_id": activity.GetInfo(ctx).WorkflowExecution.ID,
+		"tasks": in.Plan.Tasks, "critic_findings": in.Findings, "temporal_workflow_id": activity.GetInfo(ctx).WorkflowExecution.ID, "plan_round": in.PlanRound,
 	})
 	if err != nil {
 		return model.UpsertPlanOut{}, a.done("UpsertPlan", AppError("UpsertPlan", commonv1.ErrorCode_ERROR_CODE_BAD_INPUT, err.Error(), false, err))

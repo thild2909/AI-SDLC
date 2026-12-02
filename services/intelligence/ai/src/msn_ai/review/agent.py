@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import secrets
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from msn_ai.context.trust import TRUST_PREAMBLE, data_preface, frame, neutralize
 from msn_ai.core.llm import LLMClient, LLMRequest, Message, structured
@@ -19,7 +20,15 @@ from msn_ai.core.vocabulary import Trust
 
 from . import analyzers
 from .diff import DiffError, GuardPort, ResilientGuard, parse_unified_diff
-from .sca import Advisory, run_sca
+from .dast import Transport as DastTransport
+from .dast import run_dast
+from .iac import ExternalScanners, run_iac_scan
+from .osv import OsvSource, merge_advisories
+from .semgrep import SemgrepScanner, run_sast_checked
+from .sca import Advisory, collect_dependencies, default_advisories, run_sca
+
+if TYPE_CHECKING:
+    from .org_policy import PolicySource
 from .types import SEVERITY_RANK, DiffFile, Finding, LlmReview, ReviewInput, ReviewReport, SecurityCheck
 
 log = logging.getLogger("msn_ai.review")
@@ -101,16 +110,45 @@ def ground_findings(llm_findings: list[Finding], files: list[DiffFile]) -> list[
 
 class CodeReviewAgent:
     def __init__(self, llm: LLMClient, guard: GuardPort, *, advisories: Callable[[], tuple[Advisory, ...]] | None = None,
-                 nonce: Callable[[], str] = lambda: secrets.token_hex(12)) -> None:
-        self.llm, self.guard, self._advisories, self._nonce = llm, guard, advisories, nonce
+                 nonce: Callable[[], str] = lambda: secrets.token_hex(12), policy_source: PolicySource | None = None,
+                 iac_external: ExternalScanners | None = None, semgrep: SemgrepScanner | None = None,
+                 osv: OsvSource | None = None, dast_transport: DastTransport | None = None) -> None:
+        """`policy_source` (optional): approved organization policy (license / tech stack → findings in the `sca` check)
+        and architecture constraints (→ the `architecture_rules` check). None = neither runs (previous behaviour).
+        `iac_external` (optional): Checkov / tfsec / trivy detected on PATH, merged into `iac_scan`; None = built-in rules only.
+        `semgrep` (optional): Semgrep merged into `sast`; None = built-in regex rules only.
+        `osv` (optional): OSV.dev advisories (cached, offline fallback) merged with the committed snapshot for `sca`.
+        `dast_transport`: HTTP transport of the DAST probes (tests); the probes run only when the input has preview_url."""
+        self.llm, self.guard, self._advisories, self._nonce, self.policy_source = llm, guard, advisories, nonce, policy_source
+        self.iac_external = iac_external
+        self.semgrep, self.osv, self.dast_transport = semgrep, osv, dast_transport
+
+    def _sca(self, files: list[DiffFile]) -> SecurityCheck:
+        if self.osv is None:
+            return run_sca(files, self._advisories() if self._advisories else None)
+        deps = collect_dependencies(files)
+        if not deps:
+            return run_sca(files, self._advisories() if self._advisories else None)
+        try:
+            snap = self._advisories() if self._advisories else default_advisories()
+        except Exception:  # noqa: BLE001 - snapshot unavailable: OSV alone (still never a silent pass)
+            snap = ()
+        res = self.osv.advisories_for(deps)
+        chk = run_sca(files, merge_advisories(snap, res.advisories))
+        note = (f"OSV.dev queried for {res.queried} dependency version(s): {len(res.advisories)} advisory record(s)"
+                if res.online else "OSV.dev offline")
+        lims = tuple(x for x in chk.limitations if not x.startswith("offline advisory snapshot"))
+        return chk.model_copy(update={"limitations": (*lims, note, *res.limitations),
+                                      "rule_set_version": f"{chk.rule_set_version}+osv{'' if res.online else '-offline'}"})
 
     def review(self, inp: ReviewInput) -> ReviewReport:
         guard = ResilientGuard(self.guard)
         try:
             files = parse_unified_diff(inp.unified_diff)
         except DiffError as exc:
+            # iac_scan is listed too: from T3 gate G4 requires it, and an unparseable diff is not_run (never a pass)
             not_run = tuple(SecurityCheck(method=m, result="not_run", summary=f"diff could not be parsed: {exc}")  # type: ignore[arg-type]
-                            for m in ("secret_scan", "sca", "sast", "docs_links", "api_docs_sync"))
+                            for m in ("secret_scan", "sca", "sast", "iac_scan", "docs_links", "api_docs_sync"))
             return ReviewReport(checks=not_run, llm_status="skipped", llm_error=str(exc))
         analyzers_run = ["guard.parse_diff"]
         gfiles = guard.parse_diff(inp.unified_diff)
@@ -119,9 +157,21 @@ class CodeReviewAgent:
             limitations.append("guard ParseDiff file list differs from the local parser; local numbering used")
         checks = [analyzers.run_secret_scan(files, guard)]
         analyzers_run.append("guard.scan_secrets" if guard.used_guard else "local.scan_secrets")
-        checks += [run_sca(files, self._advisories() if self._advisories else None), analyzers.run_sast(files),
+        checks += [self._sca(files), run_sast_checked(files, self.semgrep) if self.semgrep else analyzers.run_sast(files),
                    analyzers.run_docs_links(files), analyzers.run_api_docs_sync(files)]
         analyzers_run += ["sca", "sast", "docs_links", "api_docs_sync", "rules"]
+        # iac_scan: reported when the change touches IaC, and always from T3 (G4 requires it there)
+        iac = run_iac_scan(files, risk_tier=inp.risk_tier, external=self.iac_external)
+        if iac is not None:
+            checks.insert(3, iac)
+            analyzers_run.append("iac_scan")
+        if inp.preview_url:
+            checks.append(run_dast(inp.preview_url, self.dast_transport))
+            analyzers_run.append("dast")
+        if self.policy_source is not None:
+            from .org_policy import apply_policies
+            checks = apply_policies(self.policy_source, inp.tenant_id, inp.project_id, files, checks)
+            analyzers_run += ["org_policy", "adr_conformance"]
         if not guard.used_guard:
             limitations.append(f"Rust guard unreachable ({', '.join(guard.errors)}); local parser/secret rules used")
         if limitations:

@@ -1,14 +1,15 @@
 'use client';
 /**
- * Sidebar account row + popover menu (ChatGPT-style): identity header → profile, personalisation, account & security,
- * settings, help, sign out. Opens upward from the sidebar footer; closes on outside click, Escape and navigation.
+ * Sidebar account row + popover menu (Claude/ChatGPT-style): identity header → profile, personalisation, account &
+ * security, settings, administration (RBAC), theme (light / dark / system), help, sign out. Opens upward from the sidebar footer; closes on outside click, Escape and navigation.
  * Arrow keys move between items (WAI-ARIA menu pattern).
  */
-import { ChevronRight, CircleUserRound, LifeBuoy, LogIn, LogOut, Settings, ShieldCheck, Sparkles, type LucideIcon } from 'lucide-react';
+import { ChevronRight, CircleUserRound, LifeBuoy, LogIn, LogOut, Monitor, Moon, Settings, Settings2, ShieldCheck, Sparkles, Sun, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { canAccessRoute } from '@/lib/permissions';
+import { useTheme, type ThemePref } from '@/lib/theme';
 import { trpc } from '@/lib/trpc/react';
 
 export function initials(name: string): string {
@@ -25,7 +26,7 @@ export function primaryRole(roles: string[]): string {
 
 export function UserAvatar({ name, size = 'sm' }: { name: string; size?: 'sm' | 'md' | 'xl' }) {
   const cls = size === 'xl' ? 'size-28 text-4xl' : size === 'md' ? 'size-8 text-xs' : 'size-7 text-[11px]';
-  return <span className={`grid shrink-0 place-items-center rounded-full bg-brand-600 font-semibold text-white ring-1 ring-white/15 ${cls}`} aria-hidden>{initials(name)}</span>;
+  return <span className={`grid shrink-0 place-items-center rounded-full bg-zinc-700 font-semibold text-zinc-50 dark:bg-zinc-200 dark:text-ink ${cls}`} aria-hidden>{initials(name)}</span>;
 }
 
 const HELP: { href: string; label: string }[] = [
@@ -43,6 +44,7 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
   const trigger = useRef<HTMLButtonElement>(null);
   const me = trpc.admin.me.useQuery(undefined, { enabled: !!subject, staleTime: 60_000, retry: false });
   const name = me.data?.displayName ?? subject ?? '';
+  const theme = useTheme();
 
   useEffect(() => { setOpen(false); setHelp(false); }, [path]);
   useEffect(() => {
@@ -55,8 +57,8 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
 
   if (!subject) {
     return (
-      <div className="shrink-0 border-t border-rail-line p-2">
-        <Link href="/login" className={`rail-link ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
+      <div className="shrink-0 border-t border-line p-2 dark:border-line-dark">
+        <Link href="/login" className={`side-link ${collapsed ? 'md:justify-center md:px-0' : ''}`}>
           <LogIn className="size-[18px]" aria-hidden /><span className={collapsed ? 'md:sr-only' : ''}>Sign in</span>
         </Link>
       </div>
@@ -75,10 +77,10 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
 
   const dev = mode === 'dev';
   return (
-    <div ref={root} className="relative shrink-0 border-t border-rail-line p-2">
+    <div ref={root} className="relative shrink-0 border-t border-line p-2 dark:border-line-dark">
       {open ? (
         <div ref={menu} role="menu" aria-label="Account" onKeyDown={onKey} onClick={(e) => { if ((e.target as HTMLElement).closest('a')) setOpen(false); }}
-          className="absolute bottom-full left-2 z-50 mb-1 w-[244px] rounded-xl border border-line bg-canvas p-1.5 text-sm text-ink shadow-float dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
+          className="absolute bottom-full left-2 z-50 mb-1 w-[244px] rounded-2xl border border-line bg-canvas p-1.5 text-sm text-ink shadow-float dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
           <Item href="/profile" icon={null} trailing={<ChevronRight className="size-4 text-zinc-400" aria-hidden />}>
             <UserAvatar name={name} />
             <span className="min-w-0 flex-1 leading-tight"><span className="block truncate font-medium">{name}</span><span className="block truncate text-xs text-zinc-500">{primaryRole(roles)}</span></span>
@@ -88,6 +90,9 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
           <Item href="/profile" icon={CircleUserRound}>Profile</Item>
           <Item href="/account" icon={ShieldCheck}>Account & security</Item>
           <Item href="/settings" icon={Settings}>Settings</Item>
+          {canAccessRoute({ roles }, '/admin') ? <Item href="/admin" icon={Settings2}>Administration</Item> : null}
+          <Sep />
+          <ThemeSwitch value={theme.pref} onChange={theme.set} />
           <Sep />
           <div className="relative" onMouseLeave={() => setHelp(false)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={help} className={ITEM} onMouseEnter={() => setHelp(true)} onClick={() => setHelp((v) => !v)}
@@ -113,18 +118,18 @@ export function UserMenu({ subject, mode, roles, collapsed }: { subject: string 
       ) : null}
 
       <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)} title={collapsed ? name : undefined}
-        className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-white/[0.06] ${open ? 'bg-white/[0.09]' : ''} ${collapsed ? 'md:justify-center' : ''}`}>
+        className={`flex w-full items-center gap-2.5 rounded-lg p-2 text-left transition-colors hover:bg-hover dark:hover:bg-hover-dark ${open ? 'bg-hover dark:bg-hover-dark' : ''} ${collapsed ? 'md:justify-center' : ''}`}>
         <UserAvatar name={name} />
         <span className={`min-w-0 flex-1 leading-tight ${collapsed ? 'md:hidden' : ''}`}>
-          <span className="block truncate text-[13.5px] font-medium text-white">{name}</span>
-          <span className="block truncate text-xs text-rail-muted">{dev ? `dev token · ${primaryRole(roles)}` : primaryRole(roles)}</span>
+          <span className="block truncate text-[13.5px] font-medium text-ink dark:text-zinc-50">{name}</span>
+          <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">{dev ? `dev token · ${primaryRole(roles)}` : primaryRole(roles)}</span>
         </span>
       </button>
     </div>
   );
 }
 
-const ITEM = 'flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-ink no-underline outline-none hover:bg-hover hover:no-underline focus-visible:bg-hover dark:text-zinc-100 dark:hover:bg-hover-dark dark:focus-visible:bg-hover-dark';
+const ITEM = 'flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-ink no-underline outline-none hover:bg-hover hover:no-underline focus-visible:bg-hover dark:text-zinc-100 dark:hover:bg-hover-dark dark:focus-visible:bg-hover-dark';
 
 function Item({ href, icon: Icon, trailing, children }: { href: string; icon: LucideIcon | null; trailing?: ReactNode; children: ReactNode }) {
   return (
@@ -137,3 +142,26 @@ function Item({ href, icon: Icon, trailing, children }: { href: string; icon: Lu
 }
 
 function Sep() { return <div role="separator" className="mx-2.5 my-1.5 border-t border-line dark:border-line-dark" />; }
+
+const THEMES: { id: ThemePref; label: string; Icon: LucideIcon }[] = [
+  { id: 'light', label: 'Light', Icon: Sun },
+  { id: 'dark', label: 'Dark', Icon: Moon },
+  { id: 'system', label: 'System', Icon: Monitor },
+];
+
+/** Appearance: three-way segmented control (light / dark / follow the OS). */
+function ThemeSwitch({ value, onChange }: { value: ThemePref; onChange: (p: ThemePref) => void }) {
+  return (
+    <div className="flex items-center gap-3 px-2.5 py-1.5">
+      <span className="flex-1 text-zinc-600 dark:text-zinc-300">Theme</span>
+      <div role="radiogroup" aria-label="Theme" className="flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-950">
+        {THEMES.map(({ id, label, Icon }) => (
+          <button key={id} type="button" role="radio" aria-checked={value === id} aria-label={label} title={label} onClick={() => onChange(id)}
+            className={`grid size-7 place-items-center rounded-md transition-colors ${value === id ? 'bg-canvas text-ink shadow-card dark:bg-hover-dark dark:text-zinc-50' : 'text-zinc-500 hover:text-ink dark:text-zinc-400 dark:hover:text-zinc-50'}`}>
+            <Icon className="size-4" strokeWidth={1.75} aria-hidden />
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

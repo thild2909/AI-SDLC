@@ -1,0 +1,1 @@
+{"results": [{"rule_id": "AVD-AWS-0107", "long_id": "aws-ec2-no-public-ingress-sgr", "severity": "CRITICAL", "description": "Security group rule allows ingress from public internet.", "location": {"filename": "infra/insecure.tf", "start_line": 18}}]}

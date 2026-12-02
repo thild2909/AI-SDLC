@@ -1,0 +1,5 @@
+{
+  "id": "fx-ts-payments-monorepo",
+  "description": "Payments monorepo in TypeScript (Node >= 22.18 type stripping, zero dependencies): workspace packages contracts/money/crypto/db (node:sqlite), apps api (pure async request handler) and worker (outbox publisher, settlement ledger, reports), ADRs and a Mermaid C4 diagram, node:test suites and a dependency-rule script.",
+  "requires": ["node"]
+}

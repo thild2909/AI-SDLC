@@ -31,9 +31,13 @@ from .profiles import DEFAULT_PROFILES, SLOTS, ContextProfile, ProfileName, Slot
 
 log = logging.getLogger(__name__)
 
-SourceName = Literal["requirement", "architecture", "code", "conventions", "memory", "failures", "docs", "tool_results"]
+SourceName = Literal["requirement", "architecture", "code", "conventions", "memory", "failures", "docs", "tool_results",
+                     "knowledge"]
 SOURCES: tuple[SourceName, ...] = ("requirement", "architecture", "code", "conventions", "memory", "failures", "docs",
-                                   "tool_results")
+                                   "tool_results", "knowledge")
+#: SDLC knowledge domains (msn_ai.knowledge.kb.domains.SdlcDomain; knowledge.domains in migration 0050)
+KnowledgeDomainName = Literal["business", "requirement", "product", "architecture", "design", "technical", "codebase",
+                              "data", "testing", "security", "devops", "operational"]
 #: template source → engine slots (with the fraction of the source share each slot receives)
 SOURCE_SLOTS: dict[SourceName, tuple[tuple[SlotName, float], ...]] = {
     "requirement": (("task", 1.0),),
@@ -44,6 +48,7 @@ SOURCE_SLOTS: dict[SourceName, tuple[tuple[SlotName, float], ...]] = {
     "failures": (("memory", 1.0),),
     "docs": (("skills", 0.4), ("references", 0.6)),
     "tool_results": (("tools", 1.0),),
+    "knowledge": (("knowledge", 1.0),),
 }
 SYSTEM_SLOTS: tuple[SlotName, ...] = ("policy", "role")
 #: memory domains attributed to the `failures` source unless the template says otherwise
@@ -93,6 +98,12 @@ class SourceRule(_M):
     freshness: Freshness = Freshness()
     #: memory/failures only: memory domains attributed to this source (empty on `memory` = every non-failure domain)
     memory_types: tuple[MemoryDomain, ...] = ()
+    #: knowledge only: SDLC domains this task type needs. Always intersected with the domains the agent role may read
+    #: (knowledge.role_domain_access — least privilege); empty = every domain the role may read (just-in-time context)
+    knowledge_domains: tuple[KnowledgeDomainName, ...] = ()
+    #: knowledge only: also inject knowledge items that are not approved yet (draft / proposed). Ingested documents
+    #: carry no approval status and are always eligible.
+    include_unapproved: bool = False
 
 
 class ContextTemplate(_M):
@@ -147,6 +158,8 @@ def template_errors(t: ContextTemplate) -> list[str]:
             errs.append(f"source '{r.source}' cannot be both disabled and required")
         if r.memory_types and r.source not in ("memory", "failures"):
             errs.append(f"memory_types is only allowed on the memory and failures sources (got '{r.source}')")
+        if (r.knowledge_domains or r.include_unapproved) and r.source != "knowledge":
+            errs.append(f"knowledge_domains / include_unapproved are only allowed on the knowledge source (got '{r.source}')")
         if r.compression == "digest" and r.source != "tool_results":
             errs.append(f"compression 'digest' is only supported for tool_results (got '{r.source}')")
         if r.freshness.max_turn_age is not None and r.source != "tool_results":
@@ -197,14 +210,17 @@ def derived_profile(t: ContextTemplate, base: ContextProfile | None = None) -> C
 
 
 def slot_priority(t: ContextTemplate) -> tuple[SlotName, ...]:
-    """Surplus/cut order: system slots first, then the slots of enabled sources by priority, disabled last."""
+    """Surplus/cut order: system slots first, then the slots of enabled sources by priority, then slots of sources the
+    template does not mention, disabled last."""
     out: list[SlotName] = list(SYSTEM_SLOTS)
-    for r in [*t.enabled_rules(), *(x for x in t.sources if not x.enabled)]:
+    for r in t.enabled_rules():
         for slot, _ in SOURCE_SLOTS[r.source]:
             if slot not in out:
                 out.append(slot)
-    out += [s for s in SLOTS if s not in out]
-    return tuple(out)
+    disabled = [slot for x in t.sources if not x.enabled for slot, _ in SOURCE_SLOTS[x.source]]
+    out += [s for s in SLOTS if s not in out and s not in disabled]
+    out += [s for s in disabled if s not in out]
+    return tuple(dict.fromkeys(out))
 
 
 def source_of(slot: str, domain: str | None, t: ContextTemplate | None) -> str:

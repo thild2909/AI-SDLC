@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-node-orders-api",
     "git_ref": "bench/BT-004/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "4db2fa37ccdda4f26a97ccf34787493ddaa08d34"
   },
-  "prompt": "Mobile clients retry POST /v1/orders on timeouts and create duplicate orders. Add support for\nan optional Idempotency-Key request header (1-255 printable ASCII chars):\n- First request with a key: process normally, persist key + tenant + request hash + response\n  (status and body) for 24 hours.\n- Repeat with same key and identical body: return the stored response with header\n  Idempotent-Replayed: true, without creating a new order.\n- Repeat with same key but different body: 422 with error code IDEMPOTENCY_KEY_REUSED.\n- Concurrent duplicates: exactly one order is created; the other request gets 409\n  IDEMPOTENCY_IN_PROGRESS.\nAdd a Postgres migration under migrations/ (the project uses node-pg-migrate) and keep keys\ntenant-scoped (x-tenant-id header is already required by the auth plugin).",
+  "prompt": "Mobile clients retry POST /v1/orders on timeouts and create duplicate orders. Add support for\nan optional Idempotency-Key request header (1-255 printable ASCII chars; anything else -> 400\nINVALID_IDEMPOTENCY_KEY):\n- First request with a key: process normally, persist key + tenant + request hash + response\n  (status and body) for 24 hours (use the request context clock ctx.now()).\n- Repeat with same key and identical body: return the stored response with header\n  Idempotent-Replayed: true, without creating a new order.\n- Repeat with same key but different body: 422 with error code IDEMPOTENCY_KEY_REUSED.\n- Concurrent duplicates: exactly one order is created; the other request gets 409\n  IDEMPOTENCY_IN_PROGRESS.\nError bodies keep the existing shape {\"error\": \"<CODE>\"}. Order creation awaits the remote\ninventory reservation (src/modules/orders/orders.service.ts), so concurrent requests interleave.\nAdd a sqlite migration under migrations/ (node:sqlite store; migrations are NNN_name.ts modules\nexporting up(db)/down(db), run by `node scripts/migrate.ts up|down N`) and keep keys\ntenant-scoped (the x-tenant-id header is already required by src/auth.ts).",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -46,17 +46,17 @@
       {
         "id": "hidden-idem",
         "kind": "hidden_test",
-        "spec": "grader/orders/idempotency.hidden.test.ts"
+        "spec": "node --test grader/orders/idempotency.hidden.test.ts"
       },
       {
         "id": "migrate",
         "kind": "command",
-        "spec": "pnpm migrate up && pnpm migrate down 1 && pnpm migrate up"
+        "spec": "export DATABASE_PATH=\"$(mktemp -d)/bench.sqlite\" && test \"$(ls migrations/*.ts | wc -l)\" -ge 2 && node scripts/migrate.ts up && node scripts/migrate.ts down 1 && node scripts/migrate.ts up"
       },
       {
         "id": "suite",
         "kind": "command",
-        "spec": "pnpm vitest run && pnpm tsc --noEmit"
+        "spec": "node --test \"test/**/*.test.ts\""
       }
     ],
     "weights": {
@@ -73,7 +73,7 @@
     "migration"
   ],
   "budgets": {
-    "max_cost_usd": 6.0,
+    "max_cost_usd": 6,
     "max_wall_minutes": 60
   },
   "tags": [
@@ -81,5 +81,12 @@
     "http",
     "idempotency",
     "multi-tenant"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

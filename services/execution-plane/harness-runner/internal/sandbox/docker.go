@@ -37,6 +37,9 @@ type DockerOptions struct {
 	KillableExec bool
 	// ContainerPrefix (default "msn-").
 	ContainerPrefix string
+	// EgressCAFile is the host path of the egress proxy's TLS interception CA certificate (PEM). When set, proxy-mode
+	// containers get it read-only at EgressCAPath and the trust env (EgressCAEnv) pointing at it.
+	EgressCAFile string
 }
 
 // DockerDriver creates hardened containers via the Docker Engine API:
@@ -146,6 +149,14 @@ func BuildContainerConfig(req DriverCreateRequest, o DockerOptions) (*container.
 		env["HTTP_PROXY"], env["HTTPS_PROXY"], env["NO_PROXY"] = req.ProxyURL, req.ProxyURL, ""
 		// lowercase too: curl, wget and pip only honour http_proxy / https_proxy for plain-http URLs
 		env["http_proxy"], env["https_proxy"], env["no_proxy"] = req.ProxyURL, req.ProxyURL, ""
+		if o.EgressCAFile != "" {
+			for k, v := range EgressCAEnv() {
+				env[k] = v
+			}
+		}
+	}
+	for k, v := range req.HarnessEnv {
+		env[k] = v
 	}
 	keys := make([]string, 0, len(env))
 	for k, v := range env {
@@ -198,6 +209,12 @@ func BuildContainerConfig(req DriverCreateRequest, o DockerOptions) (*container.
 	} else {
 		hc.Tmpfs["/workspace"] = fmt.Sprintf("rw,nosuid,nodev,size=%dm,uid=%d,gid=%d", req.Profile.DiskMB, uid, uid)
 		cfg.WorkingDir = "/workspace"
+	}
+	if network != "none" && o.EgressCAFile != "" {
+		if strings.ContainsAny(o.EgressCAFile, ",=\x00\r\n") {
+			return nil, nil, herr.New(herr.BadInput, "unsafe egress CA path")
+		}
+		hc.Mounts = append(hc.Mounts, mount.Mount{Type: mount.TypeBind, Source: o.EgressCAFile, Target: EgressCAPath, ReadOnly: true})
 	}
 	return cfg, hc, nil
 }

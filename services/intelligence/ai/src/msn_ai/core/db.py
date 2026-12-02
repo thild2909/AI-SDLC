@@ -5,8 +5,10 @@ non-superuser role `aeip_app` (defined in db/postgres/migrations/0000) so Row Le
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from psycopg import Connection
 from psycopg.rows import dict_row
@@ -21,8 +23,22 @@ _pool: ConnectionPool | None = None
 def pool() -> ConnectionPool:
     global _pool
     if _pool is None:
-        _pool = ConnectionPool(get_settings().database_url, min_size=1, max_size=10, kwargs={"row_factory": dict_row}, open=True)
+        url = get_settings().database_url
+        _pool = ConnectionPool(url, min_size=1, max_size=10, kwargs={"row_factory": dict_row, **connect_kwargs(url)},
+                               timeout=float(os.environ.get("MSN_DB_POOL_TIMEOUT_S", "10")), open=True)
     return _pool
+
+
+def connect_kwargs(url: str) -> dict[str, Any]:
+    """Fail-fast connection options. Without them a connect to an unresponsive server (paused container, dead host
+    behind a port proxy that accepts TCP) blocks forever and every request / task waiting on the pool hangs.
+    Values already in the URL win."""
+    out: dict[str, Any] = {}
+    if "connect_timeout" not in url:
+        out["connect_timeout"] = int(os.environ.get("MSN_DB_CONNECT_TIMEOUT_S", "5"))
+    if "keepalives" not in url:  # detect a peer that died after the connection was established
+        out.update(keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3)
+    return out
 
 
 @contextmanager

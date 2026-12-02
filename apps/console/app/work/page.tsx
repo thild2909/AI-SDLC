@@ -33,7 +33,8 @@ export default async function WorkItems({ searchParams }: { searchParams: Promis
   const riskTier = firstOf(sp.riskTier, TIERS);
   const cursor = first(sp.cursor);
   const client = await api();
-  const scope = { ...(projectId ? { projectId } : {}), ...(riskTier ? { riskTier } : {}) };
+  // only stories run the delivery lifecycle: epics / features live in the backlog (/backlog)
+  const scope = { ...(projectId ? { projectId } : {}), ...(riskTier ? { riskTier } : {}), level: 'story' as const };
   const [list, sample, projects, session] = await Promise.all([
     settle(client.workItems.list.query({ ...scope, ...(status ? { status } : {}), ...(cursor ? { cursor } : {}), limit: PAGE })),
     // Stage counts: same project / risk scope, every status.
@@ -59,7 +60,10 @@ export default async function WorkItems({ searchParams }: { searchParams: Promis
             </p>
           ) : null}
         </div>
-        {canCreate ? <Link href={`/work/new${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} className="btn">New work item</Link> : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href={`/backlog${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} className="btn-secondary">Backlog</Link>
+          {canCreate ? <Link href={`/work/new${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} className="btn">New work item</Link> : null}
+        </div>
       </header>
 
       {counts ? <PipelineRail counts={counts} active={status} hrefFor={hrefFor} /> : null}

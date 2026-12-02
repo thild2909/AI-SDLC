@@ -1,0 +1,122 @@
+{
+  "$schema": "../schema/context-template.schema.json",
+  "template_id": "monitoring.default",
+  "version": 1,
+  "agent_role": "monitoring",
+  "task_type": "default",
+  "title": "Monitoring \u2014 default",
+  "description": "Incident triage: the incident and its signals first, then recent failures and environment memory, then the code and docs that explain them.",
+  "profile": "deep",
+  "token_budget": 48000,
+  "reserve_share": 0.2,
+  "system_share": 0.1,
+  "sources": [
+    {
+      "source": "requirement",
+      "enabled": true,
+      "required": true,
+      "priority": 100,
+      "budget_share": 0.12,
+      "compression": "none",
+      "ranking": "position"
+    },
+    {
+      "source": "architecture",
+      "enabled": true,
+      "required": false,
+      "priority": 90,
+      "budget_share": 0.14,
+      "ranking": "score",
+      "compression": "truncate"
+    },
+    {
+      "source": "memory",
+      "enabled": true,
+      "required": false,
+      "priority": 80,
+      "budget_share": 0.06,
+      "min_score": 0.25,
+      "ranking": "score",
+      "compression": "summarize",
+      "max_items": 16,
+      "freshness": {
+        "max_age_days": 365,
+        "exclude_statuses": [
+          "candidate",
+          "superseded"
+        ]
+      }
+    },
+    {
+      "source": "code",
+      "enabled": true,
+      "required": false,
+      "priority": 70,
+      "budget_share": 0.16,
+      "ranking": "score",
+      "compression": "truncate"
+    },
+    {
+      "source": "conventions",
+      "enabled": true,
+      "required": false,
+      "priority": 60,
+      "budget_share": 0.08,
+      "ranking": "position",
+      "compression": "truncate"
+    },
+    {
+      "source": "docs",
+      "enabled": true,
+      "required": false,
+      "priority": 50,
+      "budget_share": 0.08,
+      "ranking": "position",
+      "compression": "truncate"
+    },
+    {
+      "source": "failures",
+      "enabled": true,
+      "required": false,
+      "priority": 95,
+      "budget_share": 0.12,
+      "memory_types": [
+        "failure",
+        "negative"
+      ],
+      "min_score": 0.35,
+      "ranking": "recency",
+      "compression": "summarize",
+      "max_items": 5,
+      "freshness": {
+        "max_age_days": 180,
+        "exclude_statuses": [
+          "candidate"
+        ]
+      }
+    },
+    {
+      "source": "tool_results",
+      "enabled": true,
+      "required": false,
+      "priority": 30,
+      "budget_share": 0.04,
+      "ranking": "recency",
+      "compression": "digest",
+      "freshness": {
+        "max_turn_age": 8
+      }
+    },
+    {
+      "source": "knowledge",
+      "enabled": true,
+      "required": false,
+      "priority": 85,
+      "budget_share": 0.1,
+      "min_score": 0.2,
+      "ranking": "score",
+      "compression": "truncate",
+      "max_items": 12
+    }
+  ]
+}

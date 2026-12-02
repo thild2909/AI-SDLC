@@ -22,7 +22,8 @@ from pydantic import BaseModel
 
 from msn_ai.core.events import DomainEvent, EventSink, emit_safely
 
-from .loop_c import CandidateChange, LoopC, LoopCRefused
+from .heldout import UnconfiguredHeldoutEvaluator, heldout_evaluator_from_env
+from .loop_c import LoopC, LoopCRefused
 
 ADMIN_ROLES = ("owner", "admin")
 
@@ -66,14 +67,6 @@ def owners_from_env(raw: str | None = None) -> OwnerMap:
     if not isinstance(data, dict):
         raise TypeError("MSN_LOOP_C_OWNERS must be a JSON object {target: [principals]}")
     return OwnerMap({str(k): {str(p) for p in (v if isinstance(v, list) else [v])} for k, v in data.items()})
-
-
-class UnconfiguredHeldoutEvaluator:
-    """Production placeholder until a sealed HeldoutProvider is wired: evaluation is REFUSED, so nothing can reach the
-    approved/adopted states without a real held-out pass."""
-
-    def evaluate(self, candidate: CandidateChange) -> Any:
-        raise LoopCRefused("no sealed held-out evaluator is configured for this process")
 
 
 def _event_type(target: str, what: str) -> str:
@@ -127,7 +120,8 @@ class LoopCAdmin:
 
 
 def build_loop_c(settings: Any, *, store: Any = None, evaluator: Any = None, owners: Any = None) -> LoopC:
-    """Production LoopC: PgLoopCStore (MSN_LOOP_C_STORE=memory for process-local), owners from MSN_LOOP_C_OWNERS."""
+    """Production LoopC: PgLoopCStore (MSN_LOOP_C_STORE=memory for process-local), owners from MSN_LOOP_C_OWNERS,
+    held-out evaluator from MSN_LOOP_C_HELDOUT (`heldout_evaluator_from_env`: sealed | off, fail closed)."""
     if store is None:
         if os.environ.get("MSN_LOOP_C_STORE", "postgres").lower() == "memory":
             from .loop_c import InMemoryLoopCStore
@@ -135,7 +129,7 @@ def build_loop_c(settings: Any, *, store: Any = None, evaluator: Any = None, own
         else:
             from .store import PgLoopCStore
             store = PgLoopCStore()
-    return LoopC(store=store, evaluator=evaluator or UnconfiguredHeldoutEvaluator(),
+    return LoopC(store=store, evaluator=evaluator or heldout_evaluator_from_env(settings),
                  owners=owners if owners is not None else owners_from_env())
 
 

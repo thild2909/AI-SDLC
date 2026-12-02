@@ -8,8 +8,9 @@
  */
 import { z } from 'zod';
 
-export const AGENT_ROLES = ['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'orchestrator'] as const;
-export const SOURCES = ['requirement', 'architecture', 'code', 'conventions', 'memory', 'failures', 'docs', 'tool_results'] as const;
+export const AGENT_ROLES = ['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'orchestrator', 'designer', 'database', 'frontend', 'backend', 'monitoring', 'ai_engineer', 'integration', 'compliance', 'test_planner', 'estimator', 'supervisor'] as const;
+export const SOURCES = ['requirement', 'architecture', 'code', 'conventions', 'memory', 'failures', 'docs', 'tool_results', 'knowledge'] as const;
+export const KNOWLEDGE_DOMAINS = ['business', 'requirement', 'product', 'architecture', 'design', 'technical', 'codebase', 'data', 'testing', 'security', 'devops', 'operational'] as const;
 export const MEMORY_DOMAINS = ['project', 'repository', 'architecture', 'decision', 'environment', 'task', 'failure', 'verification', 'organization', 'shared', 'learning', 'preference', 'strategic', 'security', 'negative', 'glossary'] as const;
 export const LIFECYCLE = ['candidate', 'observed', 'validated', 'approved', 'superseded'] as const;
 export type SourceName = typeof SOURCES[number];
@@ -34,6 +35,8 @@ export const SourceRule = z.object({
   compression: z.enum(['none', 'truncate', 'summarize', 'digest']).default('truncate'),
   freshness: Freshness.default({}),
   memory_types: z.array(z.enum(MEMORY_DOMAINS)).default([]),
+  knowledge_domains: z.array(z.enum(KNOWLEDGE_DOMAINS)).default([]),
+  include_unapproved: z.boolean().default(false),
 }).strict();
 export type SourceRule = z.infer<typeof SourceRule>;
 
@@ -67,6 +70,7 @@ export function templateErrors(t: ContextTemplate): string[] {
       if (r.budget_share <= 0) errs.push(`enabled source '${r.source}' needs budget_share > 0`);
     } else if (r.required) errs.push(`source '${r.source}' cannot be both disabled and required`);
     if (r.memory_types.length && r.source !== 'memory' && r.source !== 'failures') errs.push(`memory_types is only allowed on the memory and failures sources (got '${r.source}')`);
+    if ((r.knowledge_domains.length || r.include_unapproved) && r.source !== 'knowledge') errs.push(`knowledge_domains / include_unapproved are only allowed on the knowledge source (got '${r.source}')`);
     if (r.compression === 'digest' && r.source !== 'tool_results') errs.push(`compression 'digest' is only supported for tool_results (got '${r.source}')`);
     if (r.freshness.max_turn_age != null && r.source !== 'tool_results') errs.push(`freshness.max_turn_age only applies to tool_results (got '${r.source}')`);
     if ((r.freshness.max_age_days != null || r.freshness.exclude_statuses.length) && r.source !== 'memory' && r.source !== 'failures') {

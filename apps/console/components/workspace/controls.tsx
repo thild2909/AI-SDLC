@@ -12,14 +12,14 @@ export function ModeToggle({ mode, onChange, compact = false, autonomousDisabled
     { v: 'autonomous', label: 'Autonomous', hint: 'AI acts within platform policy; checkpoints still need humans', Icon: Bot },
   ];
   return (
-    <div role="radiogroup" aria-label="Agent mode" className="inline-flex shrink-0 rounded-lg bg-zinc-100 p-0.5 dark:bg-sidebar-dark">
+    <div role="radiogroup" aria-label="Agent mode" className="inline-flex shrink-0 rounded-[10px] bg-zinc-100 p-0.5 dark:bg-zinc-950">
       {opts.map(({ v, label, hint, Icon }) => (
         <button
           key={v} type="button" role="radio" aria-checked={mode === v} title={v === 'autonomous' && autonomousDisabled ? 'Disabled by an administrator (Settings → Workspace assistant)' : hint} onClick={() => onChange(v)} disabled={v === 'autonomous' && autonomousDisabled}
           className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${mode === v
             ? (v === 'autonomous'
-              ? 'bg-amber-50 text-amber-900 shadow-[0_0_0_1px_rgb(217_119_6/0.35),0_1px_2px_rgb(19_28_43/0.06)] dark:bg-amber-950/60 dark:text-amber-200 dark:shadow-[0_0_0_1px_rgb(251_191_36/0.3)]'
-              : 'bg-canvas text-ink shadow-[0_0_0_1px_var(--color-line),0_1px_2px_rgb(19_28_43/0.06)] dark:bg-hover-dark dark:text-white dark:shadow-[0_0_0_1px_var(--color-line-dark)]')
+              ? 'bg-amber-50 text-amber-900 shadow-[0_0_0_1px_rgb(217_119_6/0.35),0_1px_2px_rgb(31_30_29/0.06)] dark:bg-amber-950/60 dark:text-amber-200 dark:shadow-[0_0_0_1px_rgb(251_191_36/0.3)]'
+              : 'bg-canvas text-ink shadow-[0_0_0_1px_var(--color-line),0_1px_2px_rgb(31_30_29/0.06)] dark:bg-hover-dark dark:text-white dark:shadow-[0_0_0_1px_var(--color-line-dark)]')
             : 'text-zinc-500 hover:text-ink dark:text-zinc-400 dark:hover:text-zinc-100'}`}
         >
           <Icon className={`size-3.5 ${mode === v ? (v === 'autonomous' ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400') : ''}`} aria-hidden />
@@ -83,9 +83,9 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, placeholder,
       onDragOver={onFiles ? (e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true); } } : undefined}
       onDragLeave={onFiles ? (e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); } : undefined}
       onDrop={onFiles ? (e) => { if (!hasFiles(e)) return; e.preventDefault(); setDragging(false); onFiles([...e.dataTransfer.files]); } : undefined}
-      className={`relative flex flex-col gap-2 rounded-[20px] border bg-canvas px-3 py-2.5 shadow-composer transition-[border-color,box-shadow] focus-within:border-brand-400 focus-within:shadow-[0_0_0_3px_rgb(53_112_236/0.12),var(--shadow-composer)] sm:px-4 sm:py-3 dark:bg-canvas-dark dark:focus-within:border-brand-500 ${dragging ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-zinc-300 dark:border-line-dark'} ${large ? 'sm:px-5 sm:py-4' : ''}`}
+      className={`relative flex flex-col gap-2 rounded-[24px] border bg-canvas px-3 py-2.5 shadow-composer transition-[border-color,box-shadow] focus-within:border-zinc-400 focus-within:shadow-[0_2px_4px_rgb(31_30_29/0.04),0_10px_32px_-10px_rgb(31_30_29/0.2)] sm:px-4 sm:py-3 dark:bg-canvas-dark dark:focus-within:border-zinc-600 ${dragging ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-line dark:border-line-dark'} ${large ? 'sm:px-5 sm:py-4' : ''}`}
     >
-      {dragging ? <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[20px] border-2 border-dashed border-brand-400 bg-brand-50/90 text-sm font-medium text-brand-800 dark:bg-brand-950/80 dark:text-brand-200">Drop files to attach</div> : null}
+      {dragging ? <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-brand-400 bg-brand-50/90 text-sm font-medium text-brand-800 dark:bg-brand-950/80 dark:text-brand-200">Drop files to attach</div> : null}
       {onFiles ? (
         <input
           ref={fileRef} type="file" multiple accept={ACCEPT_ATTR} className="hidden" tabIndex={-1} aria-hidden
@@ -100,7 +100,7 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, placeholder,
       <label className="sr-only" htmlFor="composer">Message</label>
       <textarea
         id="composer" ref={ref} rows={large ? 3 : 1} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} onPaste={onPaste} placeholder={placeholder}
-        className={`w-full resize-none rounded-none border-0 bg-transparent p-1 text-base shadow-none outline-none placeholder:text-zinc-400 focus:outline-none focus-visible:outline-none dark:bg-transparent`}
+        className={`w-full resize-none rounded-none border-0 bg-transparent p-1 text-[15.5px] leading-7 shadow-none outline-none placeholder:text-zinc-400 focus:outline-none focus-visible:outline-none dark:bg-transparent`}
       />
       {notice ? (
         <p role="alert" className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-100">
@@ -112,9 +112,9 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, placeholder,
         {plus && onFiles ? <PlusMenu {...plus} onPickFiles={pickFiles} /> : null}
         <div className="flex flex-1 flex-wrap items-center gap-2">{toolbar}</div>
         {busy && onStop ? (
-          <button type="button" onClick={onStop} className="btn size-9 shrink-0 rounded-xl p-0" aria-label="Stop generating"><Square className="size-3.5 fill-current" aria-hidden /></button>
+          <button type="button" onClick={onStop} className="btn size-8 shrink-0 !rounded-[10px] !p-0" aria-label="Stop generating"><Square className="size-3.5 fill-current" aria-hidden /></button>
         ) : (
-          <button type="submit" disabled={!canSend} className="btn size-9 shrink-0 rounded-xl bg-brand-600 p-0 hover:bg-brand-700 dark:bg-brand-500 dark:text-white dark:hover:bg-brand-400" aria-label="Send"><ArrowUp className="size-4" aria-hidden /></button>
+          <button type="submit" disabled={!canSend} className="btn-brand size-8 shrink-0 !rounded-[10px] !p-0 disabled:!opacity-30" aria-label="Send"><ArrowUp className="size-4" strokeWidth={2.25} aria-hidden /></button>
         )}
       </div>
     </form>

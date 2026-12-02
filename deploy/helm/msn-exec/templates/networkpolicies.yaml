@@ -1,0 +1,160 @@
+{{- /*
+  Default-deny (ingress + egress) for every pod in the release namespace, DNS for everyone, then one policy per
+  service built from <svc>.network:
+    egressServices: [<svcKey>, ...]   intra-release callees (all of the callee's ports). The callee's ingress
+                                      rule is derived from this list, so the call graph is declared once.
+    egressGroups:   [<group>, ...]    named destinations from networkPolicy.groups (CIDRs and/or namespace)
+    ingressGroups:  [{group, ports}]  callers outside the cluster (e.g. the other plane's CIDRs)
+    ingressFromNamespaces: [{namespaceLabels, podLabels?, ports}]
+    extraIngress / extraEgress:       raw NetworkPolicy rules
+  Metrics ports are open to networkPolicy.monitoringNamespace; ingress-enabled services to the ingress controller.
+  A group with no cidrs and no namespace renders no rule, i.e. stays blocked (fail closed).
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "msn.commonLabels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.dns.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $np.dns.podLabels | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled }}
+{{- $ctx := dict "root" $ "key" $key "svc" $svc }}
+{{- $net := $svc.network | default dict }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $svc.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "msn.labels" $ctx | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "msn.selectorLabels" $ctx | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    {{- /* in-release callers: every enabled service whose egressServices lists this key */}}
+    {{- range $okey := splitList " " (include "msn.serviceKeys" $) }}
+    {{- $o := index $.Values $okey }}
+    {{- if and $o $o.enabled (has $key (dig "network" "egressServices" list $o)) }}
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $o.name }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+      ports:
+        {{- range $pname, $port := $svc.ports }}
+        - protocol: TCP
+          port: {{ $port }}
+        {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- with $svc.metrics }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $np.monitoringNamespace }}
+      ports:
+        - protocol: TCP
+          port: {{ index $svc.ports .port }}
+    {{- end }}
+    {{- if dig "ingress" "enabled" false $svc }}
+    {{- $ic := $np.ingressController }}
+    {{- if or $ic.cidrs $ic.namespace }}
+    - from:
+        {{- include "msn.groupPeers" $ic | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ index $svc.ports $svc.ingress.servicePort }}
+    {{- end }}
+    {{- end }}
+    {{- range (dig "ingressGroups" list $net) }}
+    {{- $g := index $np.groups .group }}
+    {{- if and $g (or $g.cidrs $g.namespace) }}
+    - from:
+        {{- include "msn.groupPeers" $g | nindent 8 }}
+      ports:
+        {{- include "msn.ports" .ports | nindent 8 }}
+    {{- end }}
+    {{- end }}
+    {{- range (dig "ingressFromNamespaces" list $net) }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .namespaceLabels | nindent 14 }}
+          {{- with .podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      ports:
+        {{- include "msn.ports" .ports | nindent 8 }}
+    {{- end }}
+    {{- with $net.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  egress:
+    {{- range $t := (dig "egressServices" list $net) }}
+    {{- $o := index $.Values $t }}
+    {{- if and $o $o.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $o.name }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+      ports:
+        {{- range $pname, $port := $o.ports }}
+        - protocol: TCP
+          port: {{ $port }}
+        {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- range $gname := (dig "egressGroups" list $net) }}
+    {{- $g := index $np.groups $gname }}
+    {{- if and $g (or $g.cidrs $g.namespace) }}
+    # {{ $gname }}
+    - to:
+        {{- include "msn.groupPeers" $g | nindent 8 }}
+      ports:
+        {{- include "msn.ports" $g.ports | nindent 8 }}
+    {{- end }}
+    {{- end }}
+    {{- with $net.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

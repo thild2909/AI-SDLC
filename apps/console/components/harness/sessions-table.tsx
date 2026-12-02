@@ -12,7 +12,7 @@ import { formatDim, sessionStateText, spendShare, statesFor, type HarnessSession
 import { trpc } from '@/lib/trpc/react';
 import { LoopTrack } from './loop-track';
 
-const ROLES = ['developer', 'qa', 'architect', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'planner', 'release'] as const;
+const ROLES = ['developer', 'frontend', 'backend', 'qa', 'architect', 'designer', 'database', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'planner', 'release', 'monitoring', 'ai_engineer', 'integration', 'compliance', 'test_planner', 'estimator', 'supervisor'] as const;
 const ADAPTERS = ['claude-code', 'codex', 'mock'] as const;
 const FILTER_LABEL: Record<StateFilter, string> = { active: 'Running', waiting: 'Paused or escalated', ended: 'Ended', all: 'All' };
 const TONE_TEXT = { ok: 'text-emerald-700 dark:text-emerald-400', bad: 'text-red-700 dark:text-red-400', warn: 'text-amber-700 dark:text-amber-400', info: 'text-brand-700 dark:text-brand-400', muted: 'text-zinc-500 dark:text-zinc-400' } as const;

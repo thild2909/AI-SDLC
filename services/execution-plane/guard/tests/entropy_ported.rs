@@ -390,12 +390,16 @@ fn mixed_fixture() {
         "suppression/suppression_added@src/billing/invoice.ts:5", "suppression/new_any@src/billing/invoice.ts:6",
         "suppression/suppression_added@src/billing/invoice.ts:9", "suppression/new_any@src/billing/invoice.ts:10",
         "config_tampering/protected_path_changed@.eslintrc.json", "architecture_drift/forbidden_import@src/billing/invoice.ts:2",
-        "residue/debug_residue@src/billing/invoice.ts:7", "residue/debug_residue@src/billing/invoice.ts:13",
+        "residue/debug_residue@src/billing/invoice.ts:13",
         "residue/temp_file@src/billing/invoice.ts.orig", "todo_stub/todo_or_stub@src/billing/invoice.ts:8",
     ] {
         assert!(b.contains(&want.to_string()), "missing {want} in {b:#?}");
     }
-    assert_eq!(rules(&r).1, vec!["new_dependency", "new_dependency", "new_dependency", "too_many_new_dependencies"]);
+    // console.log is program output: reported as a warning, not blocking (detectors::residue CLI_OUTPUT_RESIDUE)
+    let w: Vec<String> = r.warnings.iter().map(|f| format!("{}/{}@{}", f.dimension, f.rule, f.location.clone().unwrap_or_default())).collect();
+    assert!(w.contains(&"residue/debug_residue@src/billing/invoice.ts:7".to_string()), "{w:#?}");
+    assert!(!b.contains(&"residue/debug_residue@src/billing/invoice.ts:7".to_string()));
+    assert_eq!(rules(&r).1, vec!["new_dependency", "new_dependency", "new_dependency", "too_many_new_dependencies", "debug_residue"]);
     let m = &r.measurements;
     assert_eq!((m.suppressions_added, m.new_any_count, m.protected_files_changed, m.new_dependencies, m.dependency_changes, m.residue_count, m.todo_count, m.architecture_violations), (2, 2, 1, 3, 4, 3, 1, 1));
     let dims: Vec<&str> = r.blocking.iter().map(|f| f.dimension).collect();

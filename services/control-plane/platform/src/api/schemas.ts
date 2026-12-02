@@ -8,6 +8,20 @@ export const PageQuery = { cursor: z.string().optional(), limit: z.coerce.number
 export const CreateProjectInput = z.object({ name: z.string().min(1).max(200), projectId: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional(), policyProfile: z.string().optional(), defaultRiskFloor: RiskTier.optional() });
 export const AddRepositoryInput = z.object({ provider: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'local']), externalRef: z.string().min(1), defaultBranch: z.string().optional(), appInstallationRef: z.string().nullish() });
 
+// ------------------------------------------------------------------ product backlog (0037)
+export const BacklogLevel = z.enum(['epic', 'feature', 'story']);
+export const MoscowPriority = z.enum(['must', 'should', 'could', 'wont']);
+export const ValueScore = z.number().finite().min(0).max(1000);
+export const SourceKind = z.enum(['document', 'email', 'meeting_notes', 'other']);
+/** Requirement attachment (base64 content; ≤ 2 MiB raw — see backlog/extract.ts ATTACHMENT_LIMITS). */
+export const AttachmentUploadInput = z.object({
+  filename: z.string().trim().min(1).max(255), contentType: z.string().trim().max(200).optional(), contentBase64: z.string().min(1).max(2_900_000),
+  sourceKind: SourceKind.optional(),
+  /** Text extracted by the uploader (console server) — used only for types the platform cannot extract (PDF, Word). */
+  extractedText: z.string().max(1_000_000).optional(),
+}).strict();
+const BoolQuery = z.union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')]);
+
 export const CreateWorkItemInput = z.object({
   projectId: z.string().min(1), kind: WorkItemKind, title: z.string().min(1).max(500), description: z.string().max(20_000).optional(),
   riskTier: RiskTier.optional(), autonomy: AutonomyLevel.optional(), touchedPaths: z.array(z.string()).max(500).optional(), repoRef: z.string().optional(), baseCommit: z.string().optional(),
@@ -15,13 +29,55 @@ export const CreateWorkItemInput = z.object({
   autopilot: z.boolean().optional(),
   /** Client idempotency key: a retried create with the same key returns the work item the first request created. */
   idempotencyKey: z.string().trim().min(1).max(200).regex(/^[\x21-\x7e]+$/, 'printable ASCII without spaces').optional(),
+  /** Backlog level (default story). Epics / features are planning containers: they are not submitted to the orchestrator. */
+  level: BacklogLevel.optional(),
+  /** Parent in the backlog: feature → epic; story → epic | feature (same project). */
+  parentWorkItemId: Id.optional(),
+  priority: MoscowPriority.optional(), valueScore: ValueScore.optional(),
+  /** Requirement dependencies (work items of the same project). */
+  dependsOn: z.array(Id).max(50).optional(),
+  /** Requirement sources attached before the story is submitted (their extracted text reaches Clarify / DraftSpec). */
+  attachments: z.array(AttachmentUploadInput).max(5).optional(),
+  /** false: create the story without submitting it (attach sources first, then `:start`). Default true. */
+  start: z.boolean().optional(),
 });
+/** PATCH /v1/work-items/{id} · tRPC workItems.update — backlog placement, priority, dependencies, title / description. */
+export const UpdateWorkItemInput = z.object({
+  title: z.string().trim().min(1).max(500).optional(), description: z.string().max(20_000).optional(),
+  parentWorkItemId: Id.nullable().optional(), priority: MoscowPriority.nullable().optional(), valueScore: ValueScore.nullable().optional(),
+  dependsOn: z.array(Id).max(50).optional(),
+}).strict().refine((v) => Object.values(v).some((x) => x !== undefined), 'nothing to update');
+export const SetDependenciesInput = z.object({ dependsOn: z.array(Id).max(50) }).strict();
+/** POST /v1/work-items/{id}:decompose · tRPC backlog.decompose — Product Agent proposal for an epic / feature. */
+export const DecomposeInput = z.object({
+  /** Upper bound on proposed children (default 12). */
+  maxItems: z.number().int().min(1).max(30).optional(),
+  /** Children of an epic: features (default) or stories directly. A feature always decomposes into stories. */
+  childLevel: z.enum(['feature', 'story']).optional(),
+}).strict();
+const ProposalRef = z.string().trim().min(1).max(40);
+/** POST /v1/work-items/{id}/decompositions/{pid}:accept — creates the selected proposal items (optionally edited). */
+export const AcceptDecompositionInput = z.object({
+  items: z.array(ProposalRef).min(1).max(30),
+  edits: z.record(ProposalRef, z.object({
+    title: z.string().trim().min(1).max(500).optional(), description: z.string().max(15_000).optional(),
+    priority: MoscowPriority.optional(), valueScore: ValueScore.optional(),
+  }).strict()).optional(),
+  /** false: create stories without submitting them (default true: submitted per the usual rules, incl. dependency hold). */
+  start: z.boolean().optional(),
+}).strict();
+/** GET /v1/backlog · tRPC backlog.tree — the project's backlog tree, or the subtree under rootId. */
+export const BacklogTreeQuery = z.object({ projectId: z.string().min(1).optional(), rootId: Id.optional() }).refine((v) => !!v.projectId || !!v.rootId, 'projectId or rootId required');
 /** POST /v1/work-items/{id}:autopilot · tRPC workItems.setAutopilot */
 export const SetAutopilotInput = z.object({ enabled: z.boolean() });
-export const ListWorkItemsQuery = z.object({ projectId: z.string().optional(), status: WorkItemStatus.optional(), riskTier: RiskTier.optional(), ...PageQuery });
+export const ListWorkItemsQuery = z.object({ projectId: z.string().optional(), status: WorkItemStatus.optional(), riskTier: RiskTier.optional(),
+  /** Backlog filters: level, direct children of a parent, or only items without a parent (rootsOnly). */
+  level: BacklogLevel.optional(), parentWorkItemId: Id.optional(), rootsOnly: BoolQuery.optional(), ...PageQuery });
 /** Cancelling a work item always needs a human-readable reason (the state machine's note-required guard). */
 export const CancelReason = z.string().trim().min(1, 'a cancellation reason is required').max(2000);
 export const CancelInput = z.object({ reason: CancelReason });
+/** Rework of a work item left in_progress (release changes requested) or rolled_back: what must change. */
+export const ReworkInput = z.object({ feedback: z.string().trim().min(1, 'rework needs feedback (what must change)').max(8000) });
 export const Version = z.coerce.number().int().positive();
 
 export const AnswerInput = z.object({ optionId: z.string().optional(), answer: z.string().optional() }).refine((v) => !!v.optionId || !!v.answer, 'optionId or answer required');

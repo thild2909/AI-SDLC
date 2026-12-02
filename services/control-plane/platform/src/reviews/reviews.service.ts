@@ -7,7 +7,7 @@
  * hash-chained event inside the same transaction.
  */
 import { ulid } from 'ulid';
-import { RiskTier, type Gate } from '../common/contracts.js';
+import { RiskTier, type EvidenceInputLike, type Gate } from '../common/contracts.js';
 import { PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { sha256, systemClock, type Clock } from '../common/util.js';
@@ -18,6 +18,10 @@ import type { EvidenceService } from '../evidence/evidence.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { CodeReviewAgentClient, PullRequestSource, ReviewFindingDto } from './clients.js';
+import { mergeSkipped, openResultPullRequest, pullRequestRefOf, type MergeResultDto, type MergeResultInput, type ResultPullRequestDto, type ResultPullRequestInput } from './result-pr.js';
+import { mergePr, readPrChecks, readPrReviews, type CiRead, type PrRef, type PrReviewRead } from './result-merge.js';
+import { ciEvidence, factsDigest, mergeEvidence, prReviewEvidence, type CiFacts, type PrReviewFacts } from '../evidence/pr-evidence.js';
+import { requiredPrApprovals } from '../evidence/qa-report.js';
 import { anchorExists, applySuggestedPatch, diffStats, parseUnifiedDiff, renderUnifiedDiff, type DiffFile } from './diff.js';
 import { assertMayDecide, evaluateApproval, principalKey, type ApprovalState, type ReviewDecisionKind, type ReviewerKind } from './rules.js';
 import type {
@@ -33,12 +37,22 @@ export interface ReviewServiceDeps {
   store: PgReviewStore; evidence: EvidenceService; workflows: WorkflowService; workItems: WorkItemService;
   agent: CodeReviewAgentClient; prs?: PullRequestSource; blobs?: BlobStore; events?: EventSink; clock?: Clock;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
+  /** Merge method of the result PR when the workflow names none (MSN_RESULT_MERGE_METHOD, default squash). */
+  mergeMethod?: string;
 }
+
+/** Outcome of a result PR refresh (reviews + CI recorded as work-item evidence). */
+export interface ResultPrRefresh {
+  applicable: boolean; reason?: string; pr?: PrRef; tier?: RiskTier; review?: PrReviewFacts; ci?: CiFacts; mergeCommitSha?: string; mergedAt?: string;
+  consoleApprovers?: string[]; evidenceIds?: { review: string | null; ci: string | null }; changeSetId?: string | null; projectId?: string;
+}
+const MERGE_METHODS: readonly string[] = ['squash', 'merge', 'rebase'];
 
 export const PROOF_LEVELS_ORDER = ['P0', 'P1', 'P2', 'P3', 'P4'] as const;
 type ProofLevelName = (typeof PROOF_LEVELS_ORDER)[number];
 const id = (p: string) => `${p}_${ulid().toLowerCase()}`;
-const SECURITY_METHODS: readonly SecurityMethod[] = ['secret_scan', 'sca', 'sast', 'docs_links', 'api_docs_sync'];
+// iac_scan (msn_ai.review.iac): only reported when the change touches Infrastructure-as-Code; required by G4 at T3+ (migration 0052)
+const SECURITY_METHODS: readonly SecurityMethod[] = ['secret_scan', 'sca', 'sast', 'iac_scan', 'docs_links', 'api_docs_sync', 'architecture_rules'];
 const SEVERITIES: readonly FindingSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
 const CATEGORIES: readonly FindingCategory[] = ['correctness', 'security', 'perf', 'style', 'test'];
 const OPEN_STATES: ChangeSetStatus[] = ['open', 'changes_requested', 'approved'];
@@ -229,6 +243,142 @@ export class ReviewService {
       author: `github:${login}`, authorKind: 'external', riskTier: tier, unifiedDiff, baseCommit: (meta.base_sha as string) ?? null, headCommit: (meta.head_sha as string) ?? null,
       url: (meta.url as string) ?? null, createdBy: actorRef(actor), limitations,
     });
+  }
+
+  /**
+   * SDLC stage 5: open (or reuse) the pull request of the work item's pushed result branch through the gateway and
+   * record it — URL on the result change set (`harness` / `wi:<id>`, the console's Result section) + event
+   * `work_item.pull_request_opened` (or `work_item.pull_request_skipped`). Never throws for gateway/policy outcomes.
+   */
+  async openResultPullRequest(tenantId: string, input: ResultPullRequestInput): Promise<ResultPullRequestDto> {
+    const wi = await this.d.workItems.get(tenantId, input.workItemId);
+    const pr = await openResultPullRequest(this.d.prs, { tenantId, projectId: wi.projectId }, input);
+    await this.tx(tenantId, async (ctx) => {
+      const cs = await this.d.store.findBySource(ctx, 'harness', `wi:${input.workItemId}`);
+      if (pr.opened && cs && cs.url !== pr.url) await this.d.store.updateChangeSet(ctx, cs.changeSetId, { url: pr.url, updatedAt: this.now() });
+      await this.events.emit({
+        eventType: pr.opened ? 'work_item.pull_request_opened' : 'work_item.pull_request_skipped', tenantId, projectId: wi.projectId, workItemId: input.workItemId,
+        actor: 'system:platform', correlationId: cs?.changeSetId ?? input.workItemId,
+        payload: { branch: input.branch, headCommit: input.headCommit ?? null, repo: pr.repo, ...(pr.opened ? { number: pr.number, url: pr.url, state: pr.state, created: pr.created } : { reason: pr.skippedReason }), changeSetId: cs?.changeSetId ?? null },
+      }, ctx);
+    });
+    return pr;
+  }
+
+  // ================================================================== result PR: reviews + CI (GQ) and the merge gate
+  private resultChangeSet(tenantId: string, workItemId: string) {
+    return this.tx(tenantId, (ctx) => this.d.store.findBySource(ctx, 'harness', `wi:${workItemId}`));
+  }
+
+  /** Records a work-item observation unless the latest one of the same method has the same facts (no version churn). */
+  private async recordObservation(ctx: TxContext, tenantId: string, workItemId: string, input: EvidenceInputLike, previous: EvidenceInputLike | undefined): Promise<string | null> {
+    if (previous && factsDigest(previous.links ?? []) === factsDigest(input.links ?? []) && previous.result === input.result) return null;
+    const ev = await this.d.evidence.record(tenantId, input, ctx);
+    // `supporting`, not proving: these observations must never turn the work item's G1/G6 results stale
+    await this.d.evidence.bind(tenantId, ev.evidenceId, { kind: TargetKind.WORK_ITEM, id: workItemId }, 'supporting', ctx);
+    return ev.evidenceId;
+  }
+
+  /**
+   * SDLC stage 5/7: reads the result PR's human reviews + CI through the gateway and records them as work-item evidence
+   * (`pr_review`, `ci_checks`, evidence/pr-evidence.ts) for GQ. Approvals = GitHub approvals on the PR head ∪ human
+   * approvals of the result change set's current revision (same person counted once). A merged PR marks the change set
+   * merged. No PR recorded ⇒ not applicable (nothing recorded). Gateway / GitHub errors are recorded as `not_run`.
+   */
+  async refreshResultPullRequest(tenantId: string, workItemId: string, opts: { pr?: PrRef; tier?: RiskTier } = {}): Promise<ResultPrRefresh> {
+    const wi = await this.d.workItems.get(tenantId, workItemId);
+    const tier = opts.tier ?? wi.riskTier;
+    const cs = await this.resultChangeSet(tenantId, workItemId);
+    const pr = opts.pr ?? pullRequestRefOf(cs?.url);
+    if (!pr) return { applicable: false, reason: 'no result pull request recorded on the work item' };
+    const scope = { tenantId, projectId: wi.projectId };
+    const down = 'tool gateway client not configured';
+    const [rv, ci] = this.d.prs
+      ? await Promise.all([readPrReviews(this.d.prs, scope, pr, workItemId), readPrChecks(this.d.prs, scope, pr, workItemId)])
+      : [{ state: '', headSha: '', approvals: [], staleApprovals: [], changesRequested: [], mergeCommitSha: '', mergedAt: '', error: down } as PrReviewRead, { headSha: '', status: 'none', checks: [], error: down } as CiRead];
+    // human approvals / change requests recorded on the result change set in the console count too
+    let extra: string[] = []; let extraChanges: string[] = [];
+    if (cs) {
+      const ap = evaluateApproval({ tier: cs.riskTier, author: cs.author, currentRevision: cs.currentRevision, decisions: await this.tx(tenantId, (ctx) => this.d.store.listDecisions(ctx, [cs.changeSetId])) });
+      const gh = new Set(rv.approvals.map(principalKey)); const ghc = new Set(rv.changesRequested.map(principalKey));
+      extra = ap.approvers.filter((a) => !gh.has(principalKey(a)));
+      extraChanges = ap.changesRequestedBy.filter((a) => !ghc.has(principalKey(a)));
+    }
+    const review: PrReviewFacts = {
+      ...pr, state: rv.state || (rv.error ? 'unknown' : 'open'), headSha: rv.headSha, approvals: [...rv.approvals, ...extra], staleApprovals: rv.staleApprovals,
+      changesRequested: [...rv.changesRequested, ...extraChanges], requiredApprovals: requiredPrApprovals(tier), ...(rv.error ? { error: rv.error } : {}),
+    };
+    const ciFacts: CiFacts = { ...pr, headSha: ci.headSha || rv.headSha, status: ci.status, checks: ci.checks, ...(ci.error ? { error: ci.error } : {}) };
+    const prev = await this.d.evidence.resultPullRequestStatus(tenantId, workItemId);
+    const base = { tenantId, projectId: wi.projectId, workItemId, fetchedAt: this.now() };
+    const ids = await this.tx(tenantId, async (ctx) => {
+      const r = await this.recordObservation(ctx, tenantId, workItemId, prReviewEvidence(base, review), prev?.review ? prReviewEvidence(base, prev.review) : undefined);
+      const c = await this.recordObservation(ctx, tenantId, workItemId, ciEvidence(base, ciFacts), prev?.ci ? ciEvidence(base, prev.ci) : undefined);
+      if (cs && rv.state === 'merged' && cs.status !== 'merged' && cs.status !== 'closed') await this.d.store.updateChangeSet(ctx, cs.changeSetId, { status: 'merged', updatedAt: this.now() });
+      return { review: r ?? prev?.review?.evidenceId ?? null, ci: c ?? prev?.ci?.evidenceId ?? null };
+    });
+    return { applicable: true, pr, tier, review, ci: ciFacts, mergeCommitSha: rv.mergeCommitSha, mergedAt: rv.mergedAt, consoleApprovers: extra, evidenceIds: ids, changeSetId: cs?.changeSetId ?? null, projectId: wi.projectId };
+  }
+
+  /**
+   * The lifecycle's merge gate (WorkService.MergeResultPullRequest, wil-merge-result): refresh reviews + CI, refuse
+   * unless the tier's human approvals are on the head (T2+: minReviewers), nobody requests changes, CI is neither failing
+   * nor pending and the PR head is still the integrated result the release approval covered; then merge through the
+   * gateway (`pr.merge_result`, squash by default — MSN_RESULT_MERGE_METHOD) — idempotent when already merged. Merged ⇒
+   * `result_merge` evidence, change set → merged, event `work_item.result_merged`; refused / failed ⇒
+   * `work_item.result_merge_failed` (the lifecycle escalates). No PR / no gateway ⇒ skipped.
+   */
+  async mergeResultPullRequest(tenantId: string, input: MergeResultInput): Promise<MergeResultDto> {
+    const cs = await this.resultChangeSet(tenantId, input.workItemId);
+    const fromCs = pullRequestRefOf(cs?.url);
+    const pr: PrRef | undefined = input.repo && input.number
+      ? { repo: input.repo, number: input.number, url: fromCs && fromCs.repo === input.repo && fromCs.number === input.number ? fromCs.url : `https://github.com/${input.repo}/pull/${input.number}` }
+      : fromCs;
+    if (!pr) return mergeSkipped('no result pull request recorded on the work item');
+    if (!this.d.prs) return mergeSkipped('tool gateway client not configured', pr);
+    const method = MERGE_METHODS.includes(input.mergeMethod ?? '') ? input.mergeMethod! : this.d.mergeMethod ?? 'squash';
+    const st = await this.refreshResultPullRequest(tenantId, input.workItemId, { pr, ...(input.tier ? { tier: input.tier } : {}) });
+    const rv = st.review!; const ci = st.ci!;
+    const out = (o: Partial<MergeResultDto>): MergeResultDto => ({ merged: false, alreadyMerged: false, sha: '', mergedAt: '', mergeMethod: method, skipped: false, reason: '', conflict: false, number: pr.number, url: pr.url, repo: pr.repo, ...o });
+    const refuse = async (reason: string, conflict: boolean) => {
+      await this.tx(tenantId, (ctx) => this.events.emit({
+        eventType: 'work_item.result_merge_failed', tenantId, projectId: st.projectId!, workItemId: input.workItemId, actor: 'system:platform', correlationId: st.changeSetId ?? input.workItemId,
+        payload: { number: pr.number, url: pr.url, repo: pr.repo, reason, conflict, headSha: rv.headSha, changeSetId: st.changeSetId ?? null },
+      }, ctx));
+      return out({ reason, conflict });
+    };
+    const done = async (m: { alreadyMerged: boolean; sha: string; mergedAt: string; method: string }) => {
+      const base = { tenantId, projectId: st.projectId!, workItemId: input.workItemId, fetchedAt: this.now() };
+      await this.tx(tenantId, async (ctx) => {
+        const prev = await this.d.evidence.resultPullRequestStatus(tenantId, input.workItemId);
+        const evidenceId = await this.recordObservation(ctx, tenantId, input.workItemId,
+          mergeEvidence(base, { ...pr, sha: m.sha, at: m.mergedAt, method: m.method, alreadyMerged: m.alreadyMerged }),
+          prev?.merge ? mergeEvidence(base, prev.merge) : undefined);
+        if (st.changeSetId && cs && cs.status !== 'merged' && cs.status !== 'closed') await this.d.store.updateChangeSet(ctx, st.changeSetId, { status: 'merged', updatedAt: this.now() });
+        await this.events.emit({
+          eventType: 'work_item.result_merged', tenantId, projectId: st.projectId!, workItemId: input.workItemId, actor: 'system:platform', correlationId: st.changeSetId ?? input.workItemId,
+          payload: { number: pr.number, url: pr.url, repo: pr.repo, sha: m.sha, mergedAt: m.mergedAt, mergeMethod: m.method, alreadyMerged: m.alreadyMerged, evidenceId, changeSetId: st.changeSetId ?? null },
+          idempotencyKey: `work_item.result_merged:${input.workItemId}:${pr.repo}#${pr.number}`,
+        }, ctx);
+      });
+      return out({ merged: true, alreadyMerged: m.alreadyMerged, sha: m.sha, mergedAt: m.mergedAt, mergeMethod: m.method });
+    };
+    if (rv.state === 'merged') return done({ alreadyMerged: true, sha: st.mergeCommitSha ?? '', mergedAt: st.mergedAt ?? '', method });
+    if (rv.error) return refuse(`pull request review status unavailable: ${rv.error}`, false);
+    if (rv.state !== 'open') return refuse(`pull request #${pr.number} is ${rv.state}`, true);
+    if (input.headCommit && rv.headSha && input.headCommit !== rv.headSha) {
+      return refuse(`head of #${pr.number} is ${rv.headSha.slice(0, 12)}, not the approved result ${input.headCommit.slice(0, 12)}`, true);
+    }
+    if (rv.changesRequested.length) return refuse(`changes requested by ${rv.changesRequested.join(', ')}`, true);
+    if (rv.approvals.length < rv.requiredApprovals) return refuse(`${rv.approvals.length}/${rv.requiredApprovals} human approval(s) on head ${rv.headSha.slice(0, 12)} (${st.tier})`, true);
+    if (ci.error) return refuse(`CI status unavailable: ${ci.error}`, false);
+    if (ci.status === 'failed' || ci.status === 'pending') {
+      return refuse(`CI ${ci.status} on ${ci.headSha.slice(0, 12)} (${ci.checks.filter((c) => c.state === ci.status).map((c) => c.name).slice(0, 5).join(', ')})`, true);
+    }
+    const m = await mergePr(this.d.prs, { tenantId, projectId: st.projectId! }, pr, input.workItemId,
+      { ...(rv.headSha ? { sha: rv.headSha } : {}), method, minApprovals: Math.max(0, rv.requiredApprovals - (st.consoleApprovers?.length ?? 0)) });
+    if (!m.ok) return refuse(`pull request merge failed (${m.reason})`, m.code === 'CONFLICT');
+    return done(m);
   }
 
   // ================================================================== read models
@@ -640,7 +790,7 @@ export class ReviewService {
       const checks = await this.d.store.listChecks(ctx, changeSetId);
       const findings = (await this.d.store.listFindings(ctx, changeSetId)).filter((f) => f.source === 'security' && f.revision === cs.currentRevision);
       const current = latestPerMethod(checks.filter((c) => c.revision === cs.currentRevision));
-      const required = { G4: ['sast', 'sca', 'secret_scan'], GD: ['docs_links', 'api_docs_sync'] };
+      const required = { G4: ['sast', 'sca', 'secret_scan', ...(RiskTier.options.indexOf(cs.riskTier) >= RiskTier.options.indexOf('T3') ? ['iac_scan'] : [])], GD: ['docs_links', 'api_docs_sync'] };
       const missing = [...required.G4, ...required.GD].filter((m) => !current.some((c) => c.method === m));
       return { changeSetId, revision: cs.currentRevision, taskId: cs.taskId, checks: current, history: checks.slice(0, 50), findings, required, missing };
     });

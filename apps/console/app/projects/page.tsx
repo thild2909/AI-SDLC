@@ -47,7 +47,10 @@ export default async function Projects({ searchParams }: { searchParams: Promise
             </p>
           ) : null}
         </div>
-        {canCreate && !creating ? <Link href="/projects?new=1" className="btn">New project</Link> : null}
+        <div className="flex flex-wrap gap-2">
+          {list.ok && projects.length ? <Link href="/request" className="btn-secondary">Build a whole product</Link> : null}
+          {canCreate && !creating ? <Link href="/projects?new=1" className="btn">New project</Link> : null}
+        </div>
       </header>
 
       {creating ? (

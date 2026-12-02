@@ -20,6 +20,7 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/contract"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/herr"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/hooks"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/perf"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/router"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/state"
@@ -44,9 +45,17 @@ type Config struct {
 	// AllowedIsolation for attestations (default microvm + container; "none" only with the explicit dev flag).
 	AllowedIsolation []sandbox.Isolation
 	Signer           sandbox.Signer
-	ContextTokens    int32
-	Workdir          string
-	AllowedTools     []string
+	// ContextTokens fixes the context-package budget; 0 ⇒ derived per model from its context window (ContextBudget:
+	// (window − ContextReserveTokens) × ContextShare, window = min(model window, adapter MaxContextTokens)).
+	ContextTokens        int32
+	ContextReserveTokens int
+	ContextShare         float64
+	// Ensemble: optional multi-model verification of high-risk claims (see ensemble.go).
+	Ensemble EnsembleConfig
+	// Delegation: platform-level agent self-delegation limits (see delegation.go).
+	Delegation   DelegationConfig
+	Workdir      string
+	AllowedTools []string
 	// PermissionMode passed to the adapter session ("plan" ⇒ the vendor CLI's own read-only mode).
 	PermissionMode string
 	// RoleOutputSchemas maps role → output_schema id (agents/roles/*.json; LoadRoleOutputSchemas). Completion claims of
@@ -99,6 +108,11 @@ type Deps struct {
 	Router    *router.Router
 	Guard     Completion
 	Svc       *clients.Set
+	// SecondExecutor builds an executor of another adapter for an ensemble second opinion (runs in the same attested
+	// sandbox, read-only). Optional: nil ⇒ only another model of the primary adapter.
+	SecondExecutor func(adapter string) (adapters.Executor, error)
+	// PerfExec runs declared perf checks (k6) in the task's sandbox (the Sandbox Manager). Optional: nil ⇒ not run.
+	PerfExec perf.Execer
 	// SandboxLive re-verifies the live sandbox (destroyed / TTL) via the Sandbox Manager. Optional.
 	SandboxLive func() error
 	Now         func() time.Time
@@ -235,8 +249,12 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 	s.Budget = NewBudget(BudgetLimits{Tokens: b.GetTokens(), USD: b.GetUsd(), ToolCalls: int64(b.GetToolCalls()), WallClockSec: int64(b.GetWallClockSec())}, now, c.Cfg.BudgetAskPct)
 	s.Br = &Breakers{Cfg: c.Cfg.Breakers}
 	tier, _ := contract.TierOf(ct.RiskTier)
+	if err := d.Router.Refresh(ctx, ct.Scope.TenantId); err != nil {
+		// price / health / adopted weights unavailable: last-known values (or the static tables) are used
+		d.Log.Warn("model router refresh failed (routing on last-known data)", "err", err, "task", ct.TaskId)
+	}
 	routing, err := d.Router.Route(router.Request{AdapterID: c.Cfg.AdapterID, Role: contract.RoleName(ct.Role), RiskTier: string(tier), BudgetTokens: b.GetTokens(),
-		AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: req.PriorFailures, Hint: c.Cfg.ModelHint})
+		AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: req.PriorFailures, Hint: c.Cfg.ModelHint, TenantID: ct.Scope.TenantId})
 	if err != nil {
 		return Result{}, err
 	}
@@ -286,31 +304,18 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 	c.recordEvidence(ctx, s, "sandbox_attestation", map[string]any{"attestation_digest": s.Attestation.Digest, "image_digest": s.Attestation.ImageDigest,
 		"profile_hash": s.Attestation.ProfileHash, "policy_bundle_hash": s.Attestation.PolicyBundleHash, "driver": s.Attestation.Driver, "isolation": string(s.Attestation.Isolation)})
 
-	// task.start memory hook: retrieve per Memory Requirement Profile (docs/06 §5.3)
-	var memories []*aiv1.RetrievedMemory
-	if m := d.Svc.Memory; m != nil {
-		rr, err := m.Retrieve(ctx, &aiv1.RetrieveRequest{Scope: ct.Scope, TaskId: ct.TaskId, ProfileId: ct.MemoryProfile, Query: ct.Goal, TokenBudget: 4000})
-		if err != nil {
-			d.Log.Warn("memory retrieve failed (continuing without memory)", "err", err, "task", ct.TaskId)
-			_, _ = j.Append(ctx, state.KMemoryRetrieved, map[string]any{"at": "task.start", "error": err.Error()})
-		} else {
-			memories = rr.Items
-			ids := []string{}
-			for _, it := range rr.Items {
-				ids = append(ids, it.GetMemory().GetMemoryId())
-			}
-			if _, err := j.Append(ctx, state.KMemoryRetrieved, map[string]any{"at": "task.start", "memory_ids": ids, "profile": ct.MemoryProfile, "retrieval_id": rr.RetrievalId}); err != nil {
-				return Result{}, err
-			}
-		}
-	}
 	caps := d.Executor.Capabilities()
 	if d.Svc.Context == nil {
 		return refuse("context engine not configured", herr.Internal, "")
 	}
-	pkg, err := d.Svc.Context.Assemble(ctx, &aiv1.AssembleRequest{Contract: ct, Profile: ct.ContextProfile, TokenBudget: c.contextTokens(), InstructionDelivery: caps.InstructionDelivery})
+	// task.start memory hook (docs/06 §5.3): memories are retrieved by the Context Engine per the Memory Requirement
+	// Profile into its budgeted, trust-framed memory slot — one path, no second harness-rendered memory block
+	pkg, err := d.Svc.Context.Assemble(ctx, c.assembleFor(s))
 	if err != nil {
 		return refuse("context assembly failed: "+err.Error(), herr.UpstreamTransient, "")
+	}
+	if err := c.journalMemory(ctx, j, "task.start", pkg, ct.MemoryProfile); err != nil {
+		return Result{}, err
 	}
 	s.St.ContextDigest, s.St.ContextRef = pkg.Digest, pkg.PackageId
 	s.Run.ContextDigest = pkg.Digest
@@ -319,7 +324,7 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 			return refuse(string(ev)+" blocked: "+strings.Join(hr.Reasons, "; "), herr.PolicyDeny, "")
 		}
 	}
-	system, brief := c.renderContext(ct, pkg, memories)
+	system, brief := c.renderContext(ct, pkg)
 	spec := adapters.SessionSpec{SessionID: sessionID, TenantID: ct.Scope.TenantId, ProjectID: ct.Scope.ProjectId, TaskID: ct.TaskId, AgentRunID: agentRunID,
 		Role: contract.RoleName(ct.Role), Model: routing.Model, SandboxID: s.Attestation.SandboxID, AttestationDigest: s.Attestation.Digest,
 		ContextPackageRef: pkg.PackageId, SystemPrompt: system, PolicyProfile: c.Cfg.PolicyProfile, Workdir: c.Cfg.Workdir, AllowedTools: c.Cfg.AllowedTools, PermissionMode: c.Cfg.PermissionMode}
@@ -348,13 +353,6 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 	return c.loop(ctx, s)
 }
 
-func (c *Controller) contextTokens() int32 {
-	if c.Cfg.ContextTokens > 0 {
-		return c.Cfg.ContextTokens
-	}
-	return 60000
-}
-
 func acIDs(ct *commonv1.TaskContract) []string {
 	var out []string
 	for _, a := range ct.Acceptance {
@@ -374,9 +372,12 @@ func (c *Controller) nativeTools() bool {
 }
 
 // renderContext renders the system prompt (context system + completion protocol + output schema) and the brief.
-func (c *Controller) renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextPackage, mem []*aiv1.RetrievedMemory) (string, string) {
+func (c *Controller) renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextPackage) (string, string) {
 	native := c.nativeTools()
 	system := strings.TrimSpace(pkg.System+"\n\n"+CompletionProtocol) + c.outputSchemaPrompt(ct)
+	if c.Cfg.Delegation.Enabled && native && delegationAllowed(ct.AllowedCapabilities) {
+		system += "\n\n" + adapters.DelegateMarkerHelp
+	}
 	var b strings.Builder
 	if pkg.Prefix != "" {
 		b.WriteString(pkg.Prefix + "\n\n")
@@ -401,14 +402,6 @@ func (c *Controller) renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextP
 	}
 	for _, sl := range pkg.Slots {
 		fmt.Fprintf(&b, "\n<msn:context name=%q framing=%q>\n%s\n</msn:context>\n", sl.Name, sl.Framing, sl.Content)
-	}
-	for _, m := range mem {
-		mu := m.GetMemory()
-		text := m.Rendered
-		if text == "" {
-			text = mu.GetText()
-		}
-		fmt.Fprintf(&b, "\n<msn:memory id=%q trust=%q kind=\"reference-data\">\n%s\n</msn:memory>\n", mu.GetMemoryId(), strings.ToLower(strings.TrimPrefix(mu.GetTrust().String(), "TRUST_LEVEL_")), text)
 	}
 	return system, b.String()
 }
@@ -668,6 +661,24 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 		if execErr == nil {
 			st.TransientRetries = 0
 		}
+		// delegated sub-tasks: a claim (or a turn that only delegated) waits for the open children; results the agent
+		// has not seen block the claim and are fed back first (the parent never completes before its children)
+		delegMsg := ""
+		if len(st.Delegations) > 0 {
+			blocked, interrupted, err := c.settleDelegations(ctx, s, claim != nil, turn.Events)
+			if err != nil {
+				return Result{}, err
+			}
+			delegMsg, st.NextInput.Message = st.NextInput.Message, ""
+			if blocked && claim != nil {
+				_, _ = s.J.Append(ctx, state.KCompletionReject, map[string]any{"blockers": []map[string]any{{"kind": "delegations_open", "detail": "delegated sub-task results not yet reviewed"}}})
+				claim = nil
+			}
+			if interrupted {
+				st.NextInput = adapters.TurnInput{ToolResults: turn.Results, Message: delegMsg}
+				continue
+			}
+		}
 		nativeInbox := s.Ctl.takeNativeInbox()
 		if nativeInbox != "" && st.PendingInbox == "" {
 			st.PendingInbox = nativeInbox
@@ -717,6 +728,9 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 				st.NextInput.Message = "Your <msn:completion> marker was found but could not be parsed (" + badClaim.Message + "). " +
 					"Re-send it as valid JSON with no code fences, exactly in this form:\n" + c.completionExample(s.Contract)
 			}
+		}
+		if delegMsg != "" {
+			st.NextInput.Message = strings.TrimSpace(st.NextInput.Message + "\n\n" + delegMsg)
 		}
 		if n := c.Cfg.CheckpointEveryTurns; n > 0 && st.Turn%n == 0 {
 			if _, err := c.checkpoint(ctx, s, state.CPPeriodic); err != nil {
@@ -804,7 +818,28 @@ func (c *Controller) processTurn(ctx context.Context, s *Session) (*Result, erro
 					s.nativeBreach = fmt.Sprintf("native tool call %s executed although policy denied it (hook coverage gap)", e.CallID)
 				}
 				c.hook(ctx, s, hooks.ToolAfter, map[string]any{"call_id": e.CallID, "status": e.Status})
+				s.St.noteRecentTool(e.CallID, e.Capability, e.Status != "ok", e.Output, turn.TurnIndex)
 			}
+		case adapters.EvDelegationRequest:
+			// native CLI <msn:delegate> marker ⇒ the same governed agent.delegate call as a harness-mediated agent's
+			if e.Args == nil {
+				turn.Results = append(turn.Results, adapters.ToolResult{CallID: e.CallID, Status: "error", ErrorCode: string(herr.BadInput), Message: e.Message})
+				break
+			}
+			call := adapters.Event{Type: adapters.EvToolCallRequest, CallID: e.CallID, Capability: DelegateCapability, Args: e.Args}
+			res, pause, err := c.handleToolCall(ctx, s, call)
+			if err != nil {
+				return nil, err
+			}
+			if pause != "" {
+				cp, err := c.checkpoint(ctx, s, state.CPPause)
+				if err != nil {
+					return nil, err
+				}
+				r, err := c.finish(ctx, s, Paused, fmt.Sprintf("delegation %s awaiting approval", e.CallID), finishOpts{checkpoint: cp, inbox: pause})
+				return &r, err
+			}
+			turn.Results = append(turn.Results, res)
 		case adapters.EvFileWrite:
 			c.afterWrite(ctx, s, e.Path)
 		case adapters.EvCompactionStarted:
@@ -886,7 +921,7 @@ func capAllowed(allowed []string, capability string) bool {
 // validateInput checks a harness-mediated tool call against the tool's input schema before decide(): invalid args
 // ⇒ a BAD_INPUT deny decision (structured feedback, never executed, never sent to policy); "" verdict ⇒ proceed.
 func (c *Controller) validateInput(capability string, args map[string]any) decision {
-	desc, ok := c.D.Tools.Describe(capability, args)
+	desc, ok := c.describe(capability, args)
 	if !ok || desc.Input == nil {
 		return decision{}
 	}
@@ -899,12 +934,12 @@ func (c *Controller) validateInput(capability string, args map[string]any) decis
 // decide runs the permission pipeline for a tool call (shared by harness-mediated calls and native hooks).
 func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capability string, args map[string]any) decision {
 	ct := s.Contract
-	desc, ok := c.D.Tools.Describe(capability, args)
+	desc, ok := c.describe(capability, args)
 	if !ok {
 		return decision{Verdict: "deny", Reason: "unknown capability " + capability, Feedback: "Capability " + capability + " is not registered for this task.", Code: herr.PolicyDeny, SE: "SE4", Args: args}
 	}
 	dd := decision{Desc: desc, Args: args, SE: desc.SideEffectClass, ApprovalK: approvalKey}
-	if !capAllowed(ct.AllowedCapabilities, capability) {
+	if allowed := capAllowed(ct.AllowedCapabilities, capability) || (capability == DelegateCapability && delegationAllowed(ct.AllowedCapabilities)); !allowed {
 		dd.Verdict, dd.Reason, dd.Code = "deny", "capability "+capability+" is not in the task's allowed capabilities", herr.PolicyDeny
 		dd.Feedback = dd.Reason
 		return dd
@@ -922,6 +957,12 @@ func (c *Controller) decide(ctx context.Context, s *Session, approvalKey, capabi
 		}
 		if hr := c.hook(ctx, s, hooks.FileBeforeWrite, FileWritePayload{Contract: ct, Path: target, Protected: c.ensureProtected(ctx, s)}); hr.Blocked {
 			dd.Verdict, dd.Reason, dd.Code, dd.Feedback = "deny", strings.Join(hr.Reasons, "; "), herr.PolicyDeny, strings.Join(hr.Feedback, "\n")
+			return dd
+		}
+		if dl := lentTo(s.St.Delegations, target); dl != nil {
+			// the path is owned by an open sub-task until it finishes (no concurrent writers on one path)
+			dd.Verdict, dd.Reason, dd.Code = "deny", "path "+target+" is delegated to open sub-task "+dl.DelegationID+" ("+dl.Role+")", herr.Conflict
+			dd.Feedback = dd.Reason + ": wait for its result before changing it."
 			return dd
 		}
 		resource = "file:" + target
@@ -1142,7 +1183,13 @@ func (c *Controller) runToolCall(ctx context.Context, s *Session, e adapters.Eve
 		return adapters.ToolResult{}, "", err
 	}
 	start := d.Now()
-	tr, err := d.Tools.Invoke(ctx, treq)
+	var tr ToolResult
+	var err error
+	if e.Capability == DelegateCapability {
+		tr = c.delegate(ctx, s, e.CallID, dd.Args) // harness tool: forwarded to the orchestrator (never to a backend)
+	} else {
+		tr, err = d.Tools.Invoke(ctx, treq)
+	}
 	if err != nil {
 		if herr.CodeOf(err) == herr.StaleFencingToken {
 			return adapters.ToolResult{}, "", err
@@ -1194,6 +1241,7 @@ func (c *Controller) deny(ctx context.Context, s *Session, e adapters.Event, dd 
 	if dd.Output != nil {
 		r.Output = dd.Output
 	}
+	s.St.noteTool(e.Capability, "denied", string(code), "")
 	if _, err := s.J.Append(ctx, state.KToolDenied, map[string]any{"call_id": e.CallID, "capability": e.Capability, "tool_id": dd.Desc.ToolID, "side_effect_class": dd.SE,
 		"reason": dd.Reason, "code": string(code), "policy_decision_id": dd.DecisionID, "result": r}); err != nil {
 		return r, err
@@ -1230,6 +1278,14 @@ func (c *Controller) record(ctx context.Context, s *Session, callID, capability 
 		if len(tr.Items) > 0 { // a failed check's output (exit code / stderr) is what the repair needs
 			res.Output = map[string]any{"trust": tr.Trust, "items": tr.Items, "wrapped": tr.Wrapped}
 		}
+	}
+	if !replayed { // tool experience for the Memory Engine (aggregates only; replays were counted before the crash)
+		touched := ""
+		if IsWriteCapability(capability) {
+			touched = WriteTarget(dd.Args)
+		}
+		s.St.noteTool(capability, res.Status, res.ErrorCode, touched)
+		s.St.noteRecentTool(callID, capability, res.Status != "ok", toolResultOutput(res), s.currentTurn())
 	}
 	if sideEffect {
 		status := state.SECommitted
@@ -1573,12 +1629,47 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 			return c.handleFailure(ctx, s, fp, prevFP, failure{gates: failures})
 		}
 	}
+	if c.Cfg.Ensemble.applies(ct) {
+		// high-risk verification: accepted only when an independent second model agrees (else escalated)
+		if r, err := c.runEnsemble(ctx, s, claim, df); err != nil || r != nil {
+			return r, err
+		}
+	}
 	files := []string{}
 	for _, f := range df.Files {
 		files = append(files, f.Path)
 	}
-	compID := c.recordEvidence(ctx, s, "harness_completion", map[string]any{"summary": claim.Summary, "changed_files": files, "base_commit": df.BaseCommit,
-		"workspace_fingerprint": fp, "attestation_digest": s.Attestation.Digest, "model": st.Routing.Model, "turns": st.Turn, "attempts": st.Attempt, "agent_evidence_refs": claim.EvidenceRefs, "warnings": dc.Warnings})
+	compData := map[string]any{"summary": claim.Summary, "changed_files": files, "base_commit": df.BaseCommit,
+		"workspace_fingerprint": fp, "attestation_digest": s.Attestation.Digest, "model": st.Routing.Model, "turns": st.Turn, "attempts": st.Attempt, "agent_evidence_refs": claim.EvidenceRefs, "warnings": dc.Warnings}
+	designJSON := ""
+	if schemaID, art := c.designArtifact(ct, claim); art != nil {
+		// the design itself (interface contract / UI spec) is evidence of the task and goes to the dependent builders
+		compData["output_schema"], compData["design_artifact"] = schemaID, art
+		if schemaID == "data-model@1" {
+			// migration safety: the design review package flags migrations that are not backward compatible
+			bm := BreakingMigrations(art)
+			compData["breaking_migrations"], compData["migration_safety_flag"] = bm, len(bm) > 0
+		}
+		if b, err := json.Marshal(art); err == nil && len(b) <= maxDesignArtifactBytes {
+			designJSON = string(b)
+		}
+	} else if c.Cfg.RoleOutputSchemas[contract.RoleName(ct.Role)] == "completion-claim@1" {
+		// builders: result summary (team supervisors review it) + the API actually built (post-implementation spec
+		// sync: dependent frontend / QA / test-planner / docs tasks get it) + its drift against the approved contract
+		payload := ClaimPayload(claim)
+		out, rs := resultOutput(payload, claim.Summary)
+		designJSON = out
+		compData["result_summary"] = rs
+		if spec := claimAPISpec(payload); spec != nil {
+			compData["api_spec"], compData["output_schema"] = spec, "api-spec@1"
+			drift := []map[string]any{}
+			for _, f := range APISpecDrift(ct, payload) {
+				drift = append(drift, f.Map())
+			}
+			compData["api_drift"] = drift
+		}
+	}
+	compID := c.recordEvidence(ctx, s, "harness_completion", compData)
 	// Code & Reviews: the workspace diff itself (the platform stores it as a CAS artifact → change set + review evidence)
 	unified, truncated := capWorkspaceDiff(df.Unified, maxWorkspaceDiffBytes)
 	diffID := c.recordEvidence(ctx, s, "workspace_diff", map[string]any{"base_commit": df.BaseCommit, "unified_diff": unified, "changed_files": files, "truncated": truncated})
@@ -1591,7 +1682,7 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		}
 	}
 	st.EvidenceRefs = uniq(refs)
-	r, err := c.finish(ctx, s, ReadyForVerification, "completion guard, entropy audit and task gates passed; awaiting independent verification", finishOpts{headCommit: df.BaseCommit, diffRef: compID})
+	r, err := c.finish(ctx, s, ReadyForVerification, "completion guard, entropy audit and task gates passed; awaiting independent verification", finishOpts{headCommit: df.BaseCommit, diffRef: compID, output: designJSON})
 	return &r, err
 }
 
@@ -1691,21 +1782,6 @@ func (c *Controller) handleFailure(ctx context.Context, s *Session, fp, prevFP s
 		return nil, err
 	}
 	c.emit(ctx, s, "failure.attributed", map[string]any{"class": a.Class, "confidence": a.Confidence, "attribution_id": a.ID})
-	var failureMem []*aiv1.RetrievedMemory
-	if f.err != nil && d.Svc.Memory != nil {
-		sig := f.err.Code + ":" + f.err.Message
-		if len(sig) > 500 {
-			sig = sig[:500]
-		}
-		if rr, err := d.Svc.Memory.Retrieve(ctx, &aiv1.RetrieveRequest{Scope: ct.Scope, TaskId: ct.TaskId, ProfileId: ct.MemoryProfile, Query: sig, TokenBudget: 1500, Components: []string{"failure"}}); err == nil {
-			failureMem = rr.Items
-			ids := []string{}
-			for _, it := range rr.Items {
-				ids = append(ids, it.GetMemory().GetMemoryId())
-			}
-			_, _ = s.J.Append(ctx, state.KMemoryRetrieved, map[string]any{"at": "error", "memory_ids": ids})
-		}
-	}
 	dec := PlanRecovery(PlanInput{Attribution: a, Attempt: st.Attempt, RepairLoops: int(ct.GetBudget().GetRepairLoops()), Fingerprint: fp, History: st.History, MinConfidence: c.Cfg.MinAttributionConfidence})
 	st.History = append(st.History, HistoryItem{Attribution: a, Fingerprint: fp})
 	if _, err := s.J.Append(ctx, state.KRecoveryPlanned, dec); err != nil {
@@ -1715,10 +1791,10 @@ func (c *Controller) handleFailure(ctx context.Context, s *Session, fp, prevFP s
 		r, err := c.escalate(ctx, s, dec.EscalationKind, dec.Reason, a.ID, "")
 		return &r, err
 	}
-	return c.applyRecovery(ctx, s, a, dec, f, failureMem)
+	return c.applyRecovery(ctx, s, a, dec, f)
 }
 
-func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attribution, dec RecoveryDecision, f failure, failureMem []*aiv1.RetrievedMemory) (*Result, error) {
+func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attribution, dec RecoveryDecision, f failure) (*Result, error) {
 	d := c.D
 	ct, st := s.Contract, s.St
 	preface, injected := "", ""
@@ -1765,8 +1841,9 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 		for _, x := range st.Attributions {
 			prior = append(prior, x.Class)
 		}
+		_ = d.Router.Refresh(ctx, ct.Scope.TenantId)
 		rd, err := d.Router.Route(router.Request{AdapterID: c.Cfg.AdapterID, Role: contract.RoleName(ct.Role), RiskTier: string(tier), BudgetTokens: ct.GetBudget().GetTokens(),
-			AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: prior, ForceEscalate: true})
+			AcceptanceN: len(ct.Acceptance), OwnershipN: len(ct.OwnershipPaths), PriorFailures: prior, ForceEscalate: true, TenantID: ct.Scope.TenantId})
 		if err != nil || rd.Model == st.Routing.Model {
 			return escalate("MODEL failure but no stronger model available (" + st.Routing.Model + ")")
 		}
@@ -1781,40 +1858,42 @@ func (c *Controller) applyRecovery(ctx context.Context, s *Session, a Attributio
 		if err != nil {
 			return escalate("executor restart failed: " + err.Error())
 		}
+		prevModel := st.Routing.Model
 		s.H, st.Routing = h, rd
 		s.Run.Model, s.Run.ModelTier, s.Run.RoutingReasons = rd.Model, string(rd.Tier), rd.Reasons
 		if err := d.State.Store.UpsertRun(ctx, *s.Run); err != nil {
 			return nil, err
 		}
+		// explainable routing: the switch decision (reasons, quality bar, price, weights version) is journaled
+		if _, err := s.J.Append(ctx, state.KRecoveryApplied, map[string]any{"kind": "model_routed", "from_model": prevModel, "routing": rd}); err != nil {
+			return nil, err
+		}
 		preface = "Session restarted on model " + rd.Model + " after a MODEL failure."
 		if c.nativeTools() {
 			// a fresh vendor CLI session has no transcript: it needs the task brief again (the workspace is kept)
-			if pkg, err := d.Svc.Context.Assemble(ctx, &aiv1.AssembleRequest{Contract: ct, Profile: ct.ContextProfile, TokenBudget: c.contextTokens(), InstructionDelivery: d.Executor.Capabilities().InstructionDelivery}); err == nil {
-				_, brief := c.renderContext(ct, pkg, nil)
+			// the new model's budget + the tool results so far (the engine digests the cold ones)
+			if pkg, err := d.Svc.Context.Assemble(ctx, c.assembleFor(s)); err == nil {
+				_, brief := c.renderContext(ct, pkg)
 				preface += " Your earlier work is in the workspace; review it before continuing.\n" + brief
 			}
 		}
 	case RebuildContext:
-		pkg, err := d.Svc.Context.Assemble(ctx, &aiv1.AssembleRequest{Contract: ct, Profile: ct.ContextProfile, TokenBudget: c.contextTokens(), InstructionDelivery: d.Executor.Capabilities().InstructionDelivery})
+		pkg, err := d.Svc.Context.Assemble(ctx, c.assembleFor(s))
 		if err != nil {
 			return escalate("context rebuild failed: " + err.Error())
 		}
 		st.ContextDigest, st.ContextRef = pkg.Digest, pkg.PackageId
-		_, brief := c.renderContext(ct, pkg, nil)
+		_ = c.journalMemory(ctx, s.J, "context_rebuild", pkg, ct.MemoryProfile)
+		_, brief := c.renderContext(ct, pkg)
 		preface = "Context was rebuilt.\n" + brief
 	case FallbackBackend:
 		preface = "A tool backend failed transiently; the Tool Gateway will select a fallback backend. Retry the failed action."
 	}
-	if len(failureMem) > 0 {
-		lines := []string{}
-		if injected != "" {
-			lines = append(lines, injected)
+	if dec.Kind != RebuildContext {
+		// memory + similar past failures + tool digest through the Context Engine (one budgeted, trust-framed path)
+		if fc := c.failureContext(ctx, s, f); fc != "" {
+			injected = strings.TrimSpace(injected + "\n" + fc)
 		}
-		lines = append(lines, "Similar past failures (reference data):")
-		for _, m := range failureMem {
-			lines = append(lines, "- ["+m.GetMemory().GetMemoryId()+"] "+m.GetMemory().GetText())
-		}
-		injected = strings.Join(lines, "\n")
 	}
 	var failing []map[string]any
 	failing = append(failing, f.gates...)
@@ -1921,6 +2000,7 @@ type finishOpts struct {
 	code       herr.Code
 	headCommit string
 	diffRef    string
+	output     string
 }
 
 func (c *Controller) escalate(ctx context.Context, s *Session, kind, reason, attributionID string, code herr.Code) (Result, error) {
@@ -1966,7 +2046,9 @@ func (c *Controller) finish(ctx context.Context, s *Session, outcome Outcome, re
 			}
 			cr, err := m.CaptureTaskEnd(ctx, &aiv1.CaptureRequest{Scope: ct.Scope, TaskId: ct.TaskId, Outcome: string(outcome), EvidenceIds: st.EvidenceRefs,
 				Episode: toStruct(map[string]any{"summary": reason, "agent_run_id": st.AgentRunID, "role": contract.RoleName(ct.Role), "attributions": attrs,
-					"turns": st.Turn, "attempts": st.Attempt, "contract_hash": ct.ContractHash, "multi_tenant": false})})
+					"turns": st.Turn, "attempts": st.Attempt, "contract_hash": ct.ContractHash, "multi_tenant": false,
+					// tool experience + success signature inputs (msn_ai.memory.extractors tool-experience@1 / success-pattern@1)
+					"tool_calls": st.toolCallsEpisode(), "touched_paths": st.TouchedPaths})})
 			if err != nil {
 				d.Log.Warn("memory capture failed", "err", err)
 			} else if _, err := s.J.Append(ctx, state.KMemoryCaptured, map[string]any{"candidate_ids": cr.CandidateIds}); err != nil {
@@ -1978,8 +2060,11 @@ func (c *Controller) finish(ctx context.Context, s *Session, outcome Outcome, re
 		}
 		c.hook(ctx, s, hooks.SessionEnd, map[string]any{"outcome": string(outcome)})
 	}
+	if outcome == Cancelled || outcome == Failed || outcome == Refused {
+		c.cancelDelegations(ctx, s, "parent task "+string(outcome)+": "+reason)
+	}
 	r := c.result(s, outcome, reason)
-	r.CheckpointID, r.InboxItemID, r.ErrorCode, r.HeadCommit, r.DiffRef = o.checkpoint, o.inbox, o.code, o.headCommit, o.diffRef
+	r.CheckpointID, r.InboxItemID, r.ErrorCode, r.HeadCommit, r.DiffRef, r.Output = o.checkpoint, o.inbox, o.code, o.headCommit, o.diffRef, o.output
 	if _, err := s.J.Append(ctx, state.KResult, map[string]any{"outcome": string(outcome), "reason": reason, "evidence_ids": r.EvidenceIDs, "inbox_item_id": r.InboxItemID,
 		"error_code": string(r.ErrorCode), "checkpoint_id": r.CheckpointID}); err != nil {
 		return Result{}, err

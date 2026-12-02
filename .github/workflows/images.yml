@@ -1,0 +1,141 @@
+# Build every service image from deploy/docker/<service>.Dockerfile (build context = repo root) WITHOUT pushing, to
+# prove the Dockerfiles build and to report each image digest. Runs on PRs that touch image inputs, and is reusable
+# (workflow_call) from other workflows, e.g. as a pre-merge gate. Publishing lives in release.yml.
+name: Images
+
+on:
+  pull_request:
+    paths:
+      - 'deploy/docker/**'
+      - 'services/execution-plane/harness-runner/sandbox-images/**'
+      - '.dockerignore'
+      - 'api/proto/**'
+      - 'libs/**'
+      - 'services/**'
+      - 'apps/**'
+      - 'agents/**'
+      - 'data/**'
+      - 'go.work'
+      - 'go.work.sum'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'pyproject.toml'
+      - 'uv.lock'
+      - '.github/workflows/images.yml'
+  workflow_call:
+    inputs:
+      services:
+        description: 'JSON array of services to build (default: all 9)'
+        type: string
+        required: false
+        default: ''
+    outputs:
+      digests:
+        description: 'JSON object {service: image digest} of the (unpushed) builds'
+        value: ${{ jobs.summary.outputs.digests }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.event.pull_request.number || github.ref }}-${{ github.workflow_ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(inputs.services || '["platform","tool-gateway","console","orchestrator","harness-runner","guard","ai","model-gateway","browser-qa"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Service images build from the repo root; the browser-qa sandbox image builds from its own directory.
+      - name: Resolve build inputs
+        id: inputs
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          case "$SERVICE" in
+            browser-qa)
+              echo "context=services/execution-plane/harness-runner/sandbox-images/browser-qa" >> "$GITHUB_OUTPUT"
+              echo "file=services/execution-plane/harness-runner/sandbox-images/browser-qa/Dockerfile" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "context=." >> "$GITHUB_OUTPUT"
+              echo "file=deploy/docker/$SERVICE.Dockerfile" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: Build (no push)
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ steps.inputs.outputs.context }}
+          file: ${{ steps.inputs.outputs.file }}
+          push: false
+          tags: msn-${{ matrix.service }}:ci-${{ github.sha }}
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+            REVISION=${{ github.sha }}
+            SOURCE_URL=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=img-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=img-${{ matrix.service }}
+      - name: Record digest
+        env:
+          SERVICE: ${{ matrix.service }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p digests
+          printf '%s' "$DIGEST" > "digests/$SERVICE"
+          echo "### msn-$SERVICE" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest: \`$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.service }}
+          path: digests/
+          retention-days: 1
+          if-no-files-found: error
+
+  summary:
+    name: Digests
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      digests: ${{ steps.collect.outputs.digests }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          merge-multiple: true
+          path: digests
+      - name: Collect
+        id: collect
+        run: |
+          json='{}'
+          if [ -d digests ]; then
+            for f in digests/*; do
+              [ -f "$f" ] || continue
+              json="$(jq -c --arg k "$(basename "$f")" --arg v "$(cat "$f")" '. + {($k): $v}' <<<"$json")"
+            done
+          fi
+          echo "digests=$json" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Image digests (not pushed)"
+            echo
+            echo "| service | digest |"
+            echo "|---|---|"
+            jq -r 'to_entries[] | "| msn-\(.key) | `\(.value)` |"' <<<"$json"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fail if any build failed
+        if: needs.build.result != 'success'
+        run: exit 1

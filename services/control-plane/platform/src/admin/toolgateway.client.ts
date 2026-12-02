@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { errorCodeFromProto } from '../grpc/codec.js';
 import { LOADER_OPTIONS, serviceCtor, unary } from '../grpc/proto.js';
+import { bearerClientOptions } from '../grpc/bearer.js';
 
 export interface ConnectionTestResult { ok: boolean; detail: string; latencyMs: number; checkedAt: string; probe: string; itemCount: number; code: string | null }
 
@@ -16,12 +17,12 @@ export interface IntegrationGatewayClient {
 
 export class GrpcIntegrationGatewayClient implements IntegrationGatewayClient {
   private readonly client: grpc.Client;
-  constructor(protoDir: string, addr: string, private readonly deadlineMs = 20_000, credentials = grpc.credentials.createInsecure()) {
+  constructor(protoDir: string, addr: string, private readonly deadlineMs = 20_000, credentials = grpc.credentials.createInsecure(), bearerToken?: string) {
     const files = ['msn/common/v1/common.proto', 'msn/tools/v1/integrations.proto'];
     for (const f of files) if (!existsSync(resolve(protoDir, f))) throw new Error(`proto file ${f} not found under ${protoDir}`);
     const def = protoLoader.loadSync(files, { ...LOADER_OPTIONS, includeDirs: [protoDir] });
     const Ctor = serviceCtor(grpc.loadPackageDefinition(def), 'msn.tools.v1.IntegrationAdmin');
-    this.client = new Ctor(addr, credentials);
+    this.client = new Ctor(addr, credentials, bearerClientOptions(bearerToken));
   }
   async testConnection(tenantId: string, integrationId: string, principal: string): Promise<ConnectionTestResult> {
     const r = await unary<object, { ok: boolean; detail: string; latencyMs: number; checkedAt: string; probe: string; itemCount: number; code: string }>(

@@ -7,7 +7,7 @@ concurrency (expected_version). Agents never reach the database directly: Agent 
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -24,6 +24,7 @@ from .governance.admission import (
     assert_single_tenant_run,
     instruction_flags,
     is_agent_actor,
+    is_human_principal,
     is_system_principal,
     resolve_trust,
 )
@@ -59,7 +60,7 @@ from .ports import (
     MemoryEventType,
     RunTenancyResolver,
 )
-from .profiles import DEFAULT_REGISTRY, ProfileRegistry
+from .profiles import DEFAULT_REGISTRY, ProfileRegistry, RequirementProfile
 from .retrieval import CLASSIFICATION_RANK, DEFAULT_ROLE_CLEARANCE, RetrievalDeps, RetrievalEngine
 from .store.memory_store import index_text
 from .store.types import (
@@ -159,6 +160,28 @@ def render_text(content: Any, cue: str | None = None, action: str | None = None)
     return "\n".join(x for x in (f"When: {cue}" if cue else "", f"Do: {action}" if action else "", body) if x)
 
 
+#: Flag of learning memories proposed by the LLM lesson proposer (msn_ai.learning.proposer): created as shadow
+#: candidates and promotable to validated/approved only by a human principal.
+LLM_PROPOSED_FLAG = "llm_proposed"
+
+
+def check_learning_content(domain: MemoryDomain, content: Any) -> bool:
+    """Learning content carrying `learning_kind` must be a valid LearningRecord (msn_ai.learning.record).
+    Returns True when the content is marked `llm_proposed`."""
+    if domain != MemoryDomain.LEARNING or not isinstance(content, dict) or "learning_kind" not in content:
+        return False
+    from pydantic import ValidationError
+
+    from msn_ai.learning.record import validate_learning_content
+
+    try:
+        rec = validate_learning_content(content)
+    except ValidationError as e:
+        detail = "; ".join(f"{'.'.join(map(str, x['loc'])) or 'content'}: {x['msg']}" for x in e.errors()[:5])
+        raise MemoryError("INVALID_INPUT", f"Invalid learning record: {detail}") from None
+    return rec.llm_proposed
+
+
 def normalize_evidence(refs: Sequence[str | EvidenceRefInput]) -> list[EvidenceRefInput]:
     out: dict[str, EvidenceRefInput] = {}
     for r in refs:
@@ -180,11 +203,14 @@ class MemoryManager:
         role_clearance: dict[AgentRole, Classification] | None = None, verify_on_retrieve: bool = True,
         wrong_feedback_threshold: int = 2, envelope_secret: str = "", scanner: Scanner = DEFAULT_SCANNER,
         consolidation: Any = None,
+        profile_overlay: Callable[[str, str], RequirementProfile | None] | None = None,
     ) -> None:
         from .consolidation import ConsolidationEngine, ConsolidationOptions
 
         self.store = store
         self.profiles = profiles or DEFAULT_REGISTRY
+        #: (tenant, profile name) → the Loop C-ADOPTED RequirementProfile of that name (learning.adopted), or None
+        self.profile_overlay = profile_overlay
         self.embedder: Embedder = embedder or HashingEmbedder(256)
         self.clock: Clock = clock or SystemClock()
         self.ids: IdGenerator = ids or UlidIds()
@@ -202,7 +228,7 @@ class MemoryManager:
         self.engine = RetrievalEngine(RetrievalDeps(
             store=store, profiles=self.profiles, embedder=self.embedder, clock=self.clock, ids=self.ids, actions=self,
             verifier=verifier, graph=graph, verify_on_retrieve=verify_on_retrieve, role_clearance=self.role_clearance,
-            envelope_secret=envelope_secret))
+            envelope_secret=envelope_secret, profile_overlay=profile_overlay))
         opts = consolidation if isinstance(consolidation, ConsolidationOptions) else ConsolidationOptions()
         self.consolidator = ConsolidationEngine(self, opts)
 
@@ -256,8 +282,9 @@ class MemoryManager:
                 raise MemoryError("DOMAIN_NOT_WRITABLE",
                                   f"Role '{actor.role.value}' may not write '{i.domain.value}' memory")
         assert_evidence(i.form, i.domain, len(evidence), self.admission)
+        llm_proposed = check_learning_content(i.domain, i.content)
 
-        classification = (i.sensitivity.classification if i.sensitivity and i.sensitivity.classification
+        classification =(i.sensitivity.classification if i.sensitivity and i.sensitivity.classification
                           else Classification.INTERNAL)
         raw_text = i.text if i.text is not None else render_text(i.content, i.cue, i.action)
         admitted = admit_content(raw_text, i.content, classification,
@@ -269,6 +296,11 @@ class MemoryManager:
             raise MemoryError("FORBIDDEN", f"Unknown rule extractor '{i.extractor}'")
         trust = resolve_trust(actor, i.source_trust, rule_extracted, bool(instr))
         flags = [*admitted.flags, *(["instruction_like", *(f"instruction:{x}" for x in instr)] if instr else [])]
+        if llm_proposed:  # LLM lesson proposals: shadow candidate, at most internal trust, never rule-extracted
+            if rule_extracted:
+                raise MemoryError("FORBIDDEN", "LLM-proposed learning cannot be written as a rule extraction")
+            flags.append(LLM_PROPOSED_FLAG)
+            trust = Trust.UNTRUSTED if trust == Trust.UNTRUSTED else Trust.INTERNAL
         content_hash = hash_object({"content": admitted.content, "cue": i.cue, "action": i.action,
                                     "kind": i.kind.value if i.kind else None})
 
@@ -300,7 +332,8 @@ class MemoryManager:
                                   method=method),
             trust_level=trust, confidence=i.confidence,
             lifecycle_status=LifecycleStatus.OBSERVED if rule_extracted else LifecycleStatus.CANDIDATE,
-            injection_mode=i.injection_mode or InjectionMode.SHADOW, classification=classification,
+            injection_mode=InjectionMode.SHADOW if llm_proposed else i.injection_mode or InjectionMode.SHADOW,
+            classification=classification,
             access_roles=list(i.access_roles or []), valid_from=valid_from, valid_until=valid_until,
             retention_policy=retention_name, created_at=now, updated_at=now, support_count=len(evidence),
             sensitivity=admitted.sensitivity, flags=flags, content_hash=content_hash,
@@ -370,6 +403,8 @@ class MemoryManager:
         content_changed = any(k in UPDATABLE_CONTENT for k in keys) or "classification" in p
         if content_changed:
             content = p.get("content", cur.content)
+            if "content" in p:
+                check_learning_content(cur.domain, content)
             cue = p.get("cue", cur.cue)
             action = p.get("action", cur.action)
             text = p.get("text") or (render_text(content, cue, action) if any(k in p for k in ("content", "cue", "action"))
@@ -382,7 +417,8 @@ class MemoryManager:
             nxt["content"] = admitted.content
             nxt["sensitivity"] = admitted.sensitivity
             nxt["flags"] = [*admitted.flags, *(["instruction_like", *(f"instruction:{x}" for x in instr)]
-                                               if instr else [])]
+                                               if instr else []),
+                            *([LLM_PROPOSED_FLAG] if LLM_PROPOSED_FLAG in cur.flags else [])]
             if instr:
                 nxt["trust_level"] = Trust.UNTRUSTED
             kind = p.get("kind", cur.kind)
@@ -458,6 +494,9 @@ class MemoryManager:
             if "instruction_like" in cur.flags:
                 raise MemoryError("INSTRUCTION_LIKE_PROMOTION", f"Memory {memory_id} contains instruction-like text "
                                                                 "and can never be promoted (poisoning defence)")
+            if LLM_PROPOSED_FLAG in cur.flags and not is_human_principal(actor):
+                raise MemoryError("APPROVAL_REQUIRES_HUMAN", f"Memory {memory_id} was proposed by an LLM; only a "
+                                                             "human may validate or approve it")
             if not active:
                 raise MemoryError("EVIDENCE_REQUIRED", f"Promotion to {target.value} requires at least one active "
                                                        "evidence row")
@@ -634,11 +673,35 @@ class MemoryManager:
         elif row.lifecycle_status in INJECTABLE_STATUSES:
             if row.authoritative_source is not None and self.verifier is not None:
                 self._revalidate_rows(sys, [row])
-            elif row.injection_mode == InjectionMode.INJECT and "disputed" not in row.flags:
-                self._commit(sys, row, {"injection_mode": InjectionMode.SHADOW, "flags": [*row.flags, "disputed"]},
-                             ChangeInfo(by=sys.principal, reason=f"disputed by {len(wrong)} 'wrong' feedback signals",
-                                        kind="update"), [self.audit_op(sys, "update", [memory_id], "disputed → shadow")])
-                self._invalidate(actor.tenant_id, [memory_id], "disputed")
+            else:
+                self.dispute(sys, memory_id, f"disputed by {len(wrong)} 'wrong' feedback signals")
+
+    def dispute(self, actor: MemoryActor, memory_id: str, reason: str) -> bool:
+        """Mark an injected validated/approved memory `disputed` and switch it to shadow (it stays retrievable for
+        A/B measurement but is no longer injected). Used by 'wrong' feedback and by the learning-effectiveness check.
+        Returns True when the memory changed."""
+        row = self.store.get_current(actor.tenant_id, memory_id)
+        if row is None or row.forgotten_at or row.lifecycle_status not in INJECTABLE_STATUSES:
+            return False
+        if row.injection_mode != InjectionMode.INJECT or "disputed" in row.flags:
+            return False
+        self._commit(actor, row, {"injection_mode": InjectionMode.SHADOW, "flags": [*row.flags, "disputed"]},
+                     ChangeInfo(by=actor.principal, reason=reason, kind="update"),
+                     [self.audit_op(actor, "update", [memory_id], "disputed → shadow", {"reason": reason})])
+        self._invalidate(actor.tenant_id, [memory_id], "disputed")
+        return True
+
+    # ================================================================== scope promotion (learning)
+    def promote_scope(self, actor: MemoryActor, memory_id: str, to_scope: MemoryScope | str = MemoryScope.TENANT,
+                      reason: str = "", evidence_refs: Sequence[str | EvidenceRefInput] = (), *,
+                      redacted_text: str | None = None, redacted_content: Any = None) -> MemoryUnit:
+        """Project → organization (tenant) promotion of a validated/approved memory by a human: a NEW tenant-scope
+        memory (validated, same evidence, `derived_from` the source) after a project-identifier leakage check.
+        See msn_ai.learning.promote."""
+        from msn_ai.learning.promote import promote_scope
+
+        return promote_scope(self, actor, memory_id, to_scope, reason, evidence_refs, redacted_text=redacted_text,
+                             redacted_content=redacted_content)
 
     def record_outcome(self, actor: MemoryActor, retrieval_id: str, outcome: TaskOutcome) -> None:
         """Task outcome for a retrieval (memory utility A/B: inject vs shadow)."""
@@ -700,6 +763,25 @@ class MemoryManager:
         )
 
     # ================================================================== revalidation & maintenance
+    def resolve_profile(self, tenant_id: str, role: AgentRole, profile_id: str | None = None,
+                        task_type: str = "default") -> RequirementProfile:
+        """Requirement profile for a retrieval. An exact `name@version` is honoured as pinned (including an adopted
+        version); a bare name / the role default resolves to the Loop C-ADOPTED version of that profile when one is
+        active and newer than the built-in one (`profile_overlay`), else to the registry's latest active version."""
+        if profile_id and "@" in profile_id:
+            return self.engine.profile_for(tenant_id, profile_id)
+        base = self.profiles.get(profile_id) if profile_id else self.profiles.for_role(role, task_type)
+        if self.profile_overlay is None:
+            return base
+        try:
+            adopted = self.profile_overlay(tenant_id, base.name)
+        except Exception as exc:  # noqa: BLE001 - overlay unavailable → built-in profile
+            log.warning("memory profile overlay unavailable (%s/%s): %s", tenant_id, base.name, exc)
+            return base
+        if adopted is not None and adopted.role == base.role and adopted.version > base.version:
+            return adopted
+        return base
+
     def on_authoritative_source_changed(self, actor: MemoryActor, kind: str, ref: str) -> RevalidationReport:
         """Revalidation hook: the authoritative source changed (e.g. a commit touched package.json)."""
         rows = self.store.query(actor.tenant_id, UnitFilter(source_ref=(kind, ref), statuses=list(ACTIVE_STATUSES)))
@@ -970,5 +1052,14 @@ class MemoryManager:
         return self.to_unit(row, self.store.list_evidence(row.tenant_id, row.memory_id))
 
 
-__all__ = ["INDEPENDENT_EVIDENCE_KINDS", "MemoryManager", "RevalidationReport", "SweepReport", "WithdrawResult",
-           "normalize_evidence", "render_text"]
+__all__ = [
+    "INDEPENDENT_EVIDENCE_KINDS",
+    "LLM_PROPOSED_FLAG",
+    "MemoryManager",
+    "RevalidationReport",
+    "SweepReport",
+    "WithdrawResult",
+    "check_learning_content",
+    "normalize_evidence",
+    "render_text",
+]

@@ -104,8 +104,8 @@ def slot(p: ContextPackage, name: str) -> Any:
 def test_slotted_package_static_prefix_first_reproducible_digest() -> None:
     a = engine().assemble(base_input())
     b = engine().assemble(base_input())
-    assert [s.slot for s in a.slots] == ["policy", "role", "project", "skills", "rules", "references", "code", "graph",
-                                         "memory", "tools", "task"]
+    assert [s.slot for s in a.slots] == ["policy", "role", "project", "skills", "rules", "references", "knowledge",
+                                         "code", "graph", "memory", "tools", "task"]
     assert [s.slot for s in a.slots if s.static] == ["policy", "role", "project", "skills"]
     assert a.nonce != b.nonce
     assert a.digest == b.digest and a.static_prefix_digest == b.static_prefix_digest  # nonce excluded

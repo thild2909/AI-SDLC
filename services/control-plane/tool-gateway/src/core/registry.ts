@@ -34,6 +34,7 @@ export interface ToolDefinition {
   toolset?: string;
   owner?: string;
   ownership?: OwnershipRule;
+  callers?: 'system';
 }
 
 const isInputSchema = (v: unknown): v is InputSchema =>
@@ -65,6 +66,7 @@ export function defineTool(def: ToolDefinition): ToolSpec {
   };
   if (def.summaryForHuman) spec.summaryForHuman = def.summaryForHuman;
   if (def.ownership) spec.ownership = def.ownership;
+  if (def.callers) spec.callers = def.callers;
   validateToolSpec(spec);
   Object.defineProperty(spec, DEFINED, { value: true, enumerable: false });
   return spec;
@@ -124,10 +126,11 @@ export class ToolRegistry {
   }
   /** Tools visible to an agent: core + enabled toolsets, core first (CA5 progressive disclosure). */
   listVisible(enabled: ReadonlySet<string>): ToolSpec[] {
-    return this.all().filter((t) => t.toolset === CORE_TOOLSET || enabled.has(t.toolset));
+    return this.all().filter((t) => t.callers !== 'system' && (t.toolset === CORE_TOOLSET || enabled.has(t.toolset)));
   }
   hiddenToolsets(enabled: ReadonlySet<string>): string[] {
-    return this.toolsetNames().filter((n) => n !== CORE_TOOLSET && !enabled.has(n));
+    const agentSets = new Set(this.all().filter((t) => t.callers !== 'system').map((t) => t.toolset));
+    return this.toolsetNames().filter((n) => n !== CORE_TOOLSET && !enabled.has(n) && agentSets.has(n));
   }
   byCapability(capability: string): ToolSpec[] { return this.all().filter((t) => t.capability === capability); }
 }

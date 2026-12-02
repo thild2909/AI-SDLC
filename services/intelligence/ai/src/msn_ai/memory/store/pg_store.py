@@ -68,6 +68,22 @@ UNIT_COLS = """memory_id, version, tenant_id, project_id, scope, form, domain, s
   (tsv IS NOT NULL OR embedding IS NOT NULL) AS indexed_now"""
 
 
+_SDLC_DOMAINS = frozenset({"business", "requirement", "product", "architecture", "design", "technical", "codebase",
+                           "data", "testing", "security", "devops", "operational"})
+
+
+def _sdlc_domain(row: Any) -> str | None:
+    """SDLC knowledge domain of a memory row (memory.memory_units.sdlc_domain, migration 0050)."""
+    content = row.content if isinstance(row.content, dict) else {}
+    explicit = content.get("sdlc_domain")
+    if isinstance(explicit, str) and explicit in _SDLC_DOMAINS:
+        return explicit
+    from msn_ai.knowledge.kb.domains import domain_for_memory  # lazy: keeps the memory store import-light
+
+    derived = domain_for_memory(str(_s(row.domain)))
+    return derived.value if derived else None
+
+
 def _s(v: Any) -> Any:
     """Plain str for enums (psycopg would otherwise dump Enum members by name)."""
     if isinstance(v, Enum):
@@ -254,6 +270,8 @@ class PgMemoryStore:
             "idempotency_key": row.idempotency_key, "forgotten_at": _dt(row.forgotten_at),
             "last_used_at": _dt(row.last_used_at), "meta": Jsonb(meta), "created_at": _dt(row.created_at),
             "updated_at": _dt(row.updated_at),
+            # SDLC knowledge domain (migration 0050): explicit content.sdlc_domain, else derived from the memory domain
+            "sdlc_domain": _sdlc_domain(row),
         }
         names = list(cols)
         values = [add(v) + ("::text[]" if k in ("sensitivity", "access_roles") else "") for k, v in cols.items()]

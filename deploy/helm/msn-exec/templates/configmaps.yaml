@@ -1,0 +1,17 @@
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled }}
+{{- $ctx := dict "root" $ "key" $key "svc" $svc }}
+---
+# Non-secret configuration for {{ $svc.name }} (env via envFrom). Secrets: <svc>.secret.existingSecret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $svc.name }}-config
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "msn.labels" $ctx | nindent 4 }}
+data:
+  {{- include "msn.configData" $ctx | nindent 2 }}
+{{- end }}
+{{- end }}

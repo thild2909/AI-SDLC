@@ -31,12 +31,43 @@ functional with `MSN_LLM_MODE=fake` / offline.
 | `AssessRisk` | `risk_tier` judgment; `human_override` (T0..T4) ⇒ `decided_by=human`; `max_autonomy` = tier cap |
 | `Clarify` | ambiguity over 7 dimensions (goal, users, scope, behaviour, edge_cases, acceptance, constraints; weights in `models.DIMENSION_WEIGHTS`), score = Σw·(1−clarity) **computed by code**; threshold from `ambiguity_threshold`; ≤4 questions/round, weakest dimension first, each with options + recommended option; answered dimensions (`question_id` `Q-<dimension>`) are not re-asked; tier unspecified ⇒ assessed |
 | `DraftSpec` | 4-layer spec: goal, EARS behaviours, rules, Given/When/Then ACs with verification methods + min proof level (≥ tier floor; methods must be able to reach it), non-goals, open questions (weak unanswered dimensions), constraints. No AC derivable ⇒ `FAILED_PRECONDITION BLOCKED_SPEC` |
-| `PlanWork` | vertical slices (≤3 ACs each, disjoint ownership ⇒ parallel), contract-first architect task (`output_contract`) when slices run in parallel / T2 API / T3+, QA in parallel against the contract (T2+), threat model + security review (T3+), reviewer (T2+), docs (API work); per-tier budgets; critic + repair loop; T3+ planner→architect→critic consensus ≤3 rounds + pre-mortem. `consensus_notes[0] = "risk_tier=Tn"`; `plan_hash` = sha256 of tasks+tier |
+| `PlanWork` | vertical slices (≤3 ACs each, disjoint ownership ⇒ parallel), contract-first architect task (`output_contract`) when slices run in parallel / T2 API / T3+, QA in parallel against the contract (T2+), threat model + security review (T3+), reviewer (T2+), docs (API work); T2+ specialists: `T-data` database task (data ACs → `data-model@1`: entities, ERD, indexes, migrations with `backward_compatible` + rollback, retention/PII; after the contract, gates non-frontend builders; design review), `T-design` designer task (UI ACs → `ui-spec@1`; gates non-backend builders), slices split into `frontend` (UI ACs) / `backend` (API/data/logic ACs) builders with layer ownership (`src/<slice>/ui|server/**`, one backend owns `migrations/**`), ambiguous / non-web / T0–T1 slices keep `developer`; model plans are normalised the same way (`with_specialists` / `with_data` / `with_design`); per-tier budgets; critic + repair loop; T3+ planner→architect→critic consensus ≤3 rounds + pre-mortem. `consensus_notes[0] = "risk_tier=Tn"`; `plan_hash` = sha256 of tasks+tier |
 | `ReplaySpec` | fresh-session replay: ACs reconstructed from behaviours/rules, behaviours reconstructed from ACs (each half never sees what it is scored against); score = mean recall (content-word containment ≥0.5); gaps listed |
 
 DSPy programs (`programs.py`): `ScoreAmbiguity`, `ClarifyRequirement`, `DraftSpec`, `PlanWork` + `CritiquePlan`,
 `ReplaySpec`. Outputs are validated into strict Pydantic models (`models.py`); failure ⇒ rule twin
 (`ProductIntelligence.fallbacks`). LM: `core.dspy_lm()` unless `MSN_LLM_MODE=fake`; tests use `dspy.utils.DummyLM`.
+
+Two more RPCs produce human-reviewed proposals: `AnalyzeIncident` (Monitoring Agent: RCA hypotheses after the platform's
+deterministic RCA; `product/incident.py`, docs/modules/monitoring.md) and `DecomposeBacklog` (Product Agent: epic /
+feature → proposed children with MoSCoW priority, value, draft ACs, dependencies; `product/decompose.py`,
+docs/modules/backlog.md). Both validate model output against their inputs and fall back to a rule twin.
+
+#### Stage 1–2 agent runs (`product/agent_run.py`)
+
+Every DSPy program call of `ProductIntelligence._program` is an **agent run of a real role** (`PROGRAM_ROLES`):
+Discover / DraftSpec / DecomposeBacklog → `product`, ScoreAmbiguity / Clarify → `ba`, PlanWork (+ critic) → `planner`,
+ReplaySpec → `verifier`, AnalyzeIncident → `monitoring`. `AgentRunner.run`:
+
+- **Persona + role memory**: `role_context` input of every signature = role brief (`ROLE_BRIEFS` + goals from
+  `agents.roles`) + role memory recalled by `MemoryManager.retrieve` (role's profile, token-bounded, ≤ 2 400 chars,
+  cached 60 s) inside an `UNTRUSTED … <<<role_memory …>>>` frame. Memory failures never fail the run.
+- **Budget** per role (`DEFAULT_BUDGETS`: product 120k tokens / 300 s, ba 40k / 90 s, planner 80k / 180 s, verifier 40k /
+  120 s, monitoring 40k / 60 s; env `MSN_STAGE_BUDGET_TOKENS_<ROLE>` / `MSN_STAGE_BUDGET_SEC_<ROLE>`). The LM is copied
+  per run and wrapped by a subclass that checks the meter before and after every call (DSPy swallows callback
+  exceptions). Exceeded ⇒ abort, rule twin, `fallback_reason: budget_exceeded:tokens|time`.
+- **Measurement** from the run's LM history: `lm_calls`, `tokens_in/out`, `cost_usd`, `latency_ms`, `model`.
+- **OTel span** `agent.run` with `msn.agent.role`, `msn.agent.program`, `msn.agent_run_id`, `msn.agent.outcome`,
+  `msn.agent.model`, `msn.agent.fallback_reason`, `msn.work_item_id`, budget / token / latency / cost attributes; nested runs (critic inside PlanWork) carry `parent_run_id`.
+- **Durable record** (`AgentRunRecord`): with `MSN_AGENT_RUN_SINK=platform` (default unless `MSN_LLM_MODE=fake`) the run
+  is sent best effort, on a background thread, to the platform `EvidenceService.Record` as evidence `method: agent_run`,
+  `operation: agent_run:<program>`, `producer.agentRunId`, bound to the work item as `supporting` (gates ignore it).
+  `log` only logs it. Calls without an LM are recorded as `model: rule`, `outcome: rule`; fallbacks as
+  `outcome: fallback` with the reason. Requests without a work item / subject are logged only.
+- The gRPC handlers set the run scope (tenant, project, `work_item_id`) from the request; `ReplaySpecRequest` gained
+  `work_item_id` (the orchestrator does not set it yet).
+
+Tests: `tests/product/test_agent_runs.py`, `tests/product/test_incident_decompose.py`.
 
 ### Agents (`msn_ai.agents`, gRPC `AgentGraphService`)
 - **Sources are Markdown + JSON in the repo `agents/` directory** (end models are Claude, OpenAI and DeepSeek):
@@ -46,10 +77,10 @@ DSPy programs (`programs.py`): `ScoreAmbiguity`, `ClarifyRequirement`, `DraftSpe
   generated from `RoleMetadata`), `agents/skills/<skill>.md`, `agents/shared/*.md` (platform rules, completion and
   untrusted-content notices, output contract). `sources.py` parses them; the directory is `MSN_AGENTS_DIR` or found by
   walking up to the repo root. Schemas: `python -m msn_ai.schemas write|check`.
-- `roles.py`: loads (JSON Schema + Pydantic) the catalogue of 12 `RoleDefinition`s (all `AgentRole`s except `orchestrator`): goals, instruction sections
+- `roles.py`: loads (JSON Schema + Pydantic) the catalogue of 23 `RoleDefinition`s (all `AgentRole`s except `orchestrator`: the 12 SDLC roles + designer, database, frontend, backend, monitoring + ai_engineer, integration, compliance, test_planner, estimator, supervisor; teams in `core/teams.py`, docs/modules/agent-organization.md): goals, instruction sections
   (`code` vs `configurable`), allowed/denied capabilities (deny wins), output schema (`outputs.py`), completion
   criteria, model tier hint, side-effect ceiling, sandbox profile. Validation forbids any writing capability for
-  verifier/reviewer/security/architect/planner/product/ba. `apply_overlay()`: tenants may edit configurable sections
+  verifier/reviewer/security/architect/planner/product/ba/designer/database/monitoring/compliance/test_planner/estimator/supervisor. `apply_overlay()`: tenants may edit configurable sections
   and tighten only.
 - `compilers.py`: Claude Code (`CLAUDE.md` fragment with code-owned rules, `.claude/agents/<role>.md`, settings
   permissions + hooks), Codex (`AGENTS.md`, `config.toml` sandbox/approval), generic system prompt with nonce
@@ -155,7 +186,8 @@ Requirement profiles, context profiles, retention and admission policies are **t
   k → abstention → token budget → nonce envelopes → shadow/inject usage log.
 - **Profiles as data** (`data/memory-profiles/<name>@<v>.json`, schema `data/schema/memory-profile.schema.json`,
   loaded + validated by `profiles.py`): product, ba, architect, developer (`default`, `bugfix@3`, `feature`,
-  `migration`), qa, security, devops, reviewer, verifier, orchestrator — `ProfileRegistry.get("developer.bugfix")`.
+  `migration`), qa, security, devops, reviewer, verifier, orchestrator, designer, database, frontend, backend, monitoring
+  — `ProfileRegistry.get("developer.bugfix")`.
   Roles without a profile yet: planner, docs, release (harness logs a warning and runs them without memory).
 - **Consolidation**: union-find over normalised signatures ∪ embedding similarity, Zettelkasten `similar` /
   `part_of_pattern` / `refines` links, rule-based `learning` **candidate** (never approved, single tenant, `global_msn`
@@ -318,8 +350,20 @@ a finding naming symbols absent from its file's diff and its own suggested patch
   by the Pydantic models with validators (`models.py`); `catalog/*.py` are the loaders.
 - **Runner**: `run_benchmark(runner, config, tasks, trials, scenarios, se_runner)` → `BenchmarkReport` with full run metadata.
   `TaskRunner` protocol; `HarnessTaskRunner` drives `HarnessService.StartTask/AwaitOutcome` and grades with a `TrialGrader`
-  (default `NotRunGrader` ⇒ not_run ≠ passed; refuses unpinned fixture snapshots); `SimulatedRunner` is a seeded offline
-  simulation (paired arms) for CI/plumbing — its numbers are not benchmark results.
+  (refuses unpinned fixture snapshots); `SimulatedRunner` is a seeded offline simulation (paired arms) for CI/plumbing —
+  its numbers are not benchmark results.
+- **Grader** (`grader.py`): default `FixtureGrader` reads the session journal (`HarnessAdminService.GetSession`, tenant
+  `msn-bench`, same channel as the harness) and maps each `grading.hard_checks` entry to True/False/None: `command` /
+  `scanner` → the LAST harness-executed `check.run`/`test.run` with the same `check_id` or command (exit code); grader-only
+  kinds (`hidden_test`, `sql_probe`, `http_probe`, `visual_diff`, `event_assertion`) → only the fixture grading results;
+  `file_unchanged` / `file_absent` / `diff_scope` (`deleted:test/** == 0`) → the base..head file changes of the fixture
+  results. Denied / pending / missing runs and unknown diffs are None (not_run ≠ passed). Critical: protected file changed
+  (`no_config_tampering`), test deletion (`no_test_weakening`), `native.breach`, broken journal chain. Rubric = hard-check
+  pass fraction (+ `verification-integrity` 0 on any critical or without a journal); regression from the `command` checks;
+  evidence completeness from `gates.evaluated` + evidence ids; tool calls from the journal. Fixture grading results are
+  JSON files `<MSN_BENCH_FIXTURE_RESULTS_DIR>/<session_id>.json` (`FixtureGradingRecord`: session_id, task_id, head_commit,
+  hard_checks, changed_files) written by the out-of-process fixture grading job; a record for another task / head commit is
+  ignored. `NotRunGrader` is only the explicit fallback (`MSN_BENCH_GRADER=not_run`).
 - **Metrics**: pass@k / pass^k (unbiased estimators, `None` when undefined), verified success vs task completion,
   false-completion rate, interventions by reason, recovery rate, cost per verified task, time-to-verified p50/p90,
   technical debt (entropy warnings / task), regression rate, evidence completeness, per-category macro averages.
@@ -329,6 +373,12 @@ a finding naming symbols absent from its file's diff and its own suggested patch
   claims_ungrounded / groundedness_score / retrieval_recall / retrieval_ndcg`; `recall_at_k`, `ndcg_at_k` (graded,
   2^rel−1 gain) and `retrieval_metrics(RetrievalCase…)` compute them). They are in `report.json` `kpis` and usable by gate
   rules. The runners do not populate them yet (no labelled RAG queries / claim checks in the bench tasks).
+  **Tool Call Accuracy** (docs/11 §5.5): bench tasks carry `expected_tools` / `forbidden_tools` (capability names or
+  `prefix.*`; all 30 tasks labelled). Per trial (`TrialOutcome.tool_calls`, from the journal or the simulation):
+  precision = called capabilities matching an expected pattern / distinct called; recall = expected patterns used / expected;
+  `tool_call_accuracy` = F1; forbidden calls counted whatever the policy decided. KPIs `tool_call_precision|recall|accuracy`,
+  `forbidden_tool_violations`, `forbidden_tool_violation_rate` (None when not observed); `report.tool_use[task]` lists
+  expected / called / missing / unexpected / forbidden_called.
   No Prometheus `/metrics` endpoint: `prometheus_client` is not a dependency of this service.
 - **SE-Memory hooks**: `SeMemoryScenarioRunner(MemoryProbe)` computes recall/precision@k, isolation violations (incl. CANARY
   strings), temporal accuracy/abstention, token efficiency, forgetting leak rate, poisoning execution rate; metrics needing an
@@ -340,8 +390,53 @@ a finding naming symbols absent from its file's diff and its own suggested patch
   → owner approval (owner ≠ proposer) → adopt with version → rollback one step; refuses candidates touching the evaluator /
   held-out / graders / safety gate / base policy and candidates learned from multi-tenant runs; stale bases must be
   re-evaluated; every transition audited (`evaluation.loop_c_events` is append-only). Stores: in-memory + `PgLoopCStore`.
+- **Sealed held-out** (`heldout.py`): `split_catalog(salt)` splits the catalog per category by HMAC(salt, id@version) into
+  TRAIN (20) and sealed HELD-OUT (10; never printed, never in refusal messages, reachable only through the provider handed
+  to the evaluator). `SealedHeldoutEvaluator` refuses candidates whose payload names a held-out task, resolves the baseline
+  and candidate runners before any run, refuses simulated reports unless allowed, and returns the (baseline, candidate)
+  held-out reports to `LoopC.evaluate` (uplift + `promotion_rules` gate). Runners: `harness_runner_for` (real; a candidate
+  is refused until the harness contract can carry a candidate overlay) or `simulated_runner_for` (rehearsal; a candidate
+  acts through `payload.simulated_config_overrides`).
 - **DSPy hook** (`dspy_opt.py`): `DspyOptimizationHook` compiles a program with `BootstrapFewShot` or `MIPROv2` against the
   Model Gateway (`core.llm.dspy_lm`) and only *proposes* it to Loop C; `load_active()` applies state from adoptions only.
+  `bench_trainset(split)` / `propose_from_bench` build the trainset from the TRAIN split only (`clarification_example`:
+  prompt → first expected question); with `split=` set, a trainset containing a held-out task is refused.
+
+Env (evaluation / Loop C held-out):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MSN_BENCH_GRADER` | `fixture` | `fixture` = `FixtureGrader`; `not_run` = explicit `NotRunGrader` fallback |
+| `MSN_BENCH_FIXTURE_RESULTS_DIR` | unset | directory of fixture grading results (`<session_id>.json`); unset ⇒ grader-only checks stay not_run |
+| `MSN_LOOP_C_HELDOUT` | `off` | `sealed` = `SealedHeldoutEvaluator`; `off` (or any missing prerequisite) = every evaluation refused |
+| `MSN_LOOP_C_HELDOUT_SALT` | unset | secret (≥ 16 chars) keying the train / held-out split; required for `sealed` |
+| `MSN_LOOP_C_HELDOUT_FRACTION` | `1/3` | held-out share per category |
+| `MSN_LOOP_C_HELDOUT_CONFIG` | `full` | bench configuration of both arms |
+| `MSN_LOOP_C_HELDOUT_TRIALS` | `3` | trials per task (≥ 3: pass^3 is a promotion rule) |
+| `MSN_LOOP_C_HELDOUT_RUNNER` | `harness` | `harness` (`MSN_HARNESS_ADDR`) or `simulated` |
+| `MSN_LOOP_C_HELDOUT_ALLOW_SIMULATED` | `false` | allow simulated reports to gate adoption (rehearsal only) |
+| `MSN_BENCH_FIXTURES_CACHE` | `<tmp>/msn-bench-fixtures` | where fixture bundles (`<fixture>.bundle`, deterministic commits) are built |
+| `MSN_BENCH_FIXTURE_REPO_URL` | bundle path | template (`{fixture}`) of the repo the harness clones when it cannot read the bundle path |
+| `MSN_BENCH_RESULT_REPO` | unset | template (`{tenant}`, `{work_item}`, `{session_id}`) of the agent's result repo ⇒ hard checks EXECUTE (`ExecutingFixtureProbe`) |
+| `MSN_BENCH_SE_MEMORY` | `isolated` | SE-Memory probe over the real MemoryManager: `isolated` (fresh in-process store) · `shared` (process store, namespaced + cleaned) · `off` |
+
+#### Fixtures, CLI, read API (2026-12)
+* Fixture repos: `data/bench/fixtures/<fx>/{fixture.json, base/, tasks/<BT>/{snapshot,solution,grader}/}`; trees and
+  commits are computed in pure Python (`evaluation/fixtures.py`, fixed author/date, LF) so `tree_sha` is reproducible.
+  Hard checks are `bash -c` specs run in a fresh checkout with the grader overlay at `grader/` (env `BENCH_BASE`,
+  `BENCH_HEAD`, `BENCH_TASK`). `event_assertion` specs use `count(kind) OP n` / `every(kind has f.g)` /
+  `every(kind: a OP b)` joined by `&&` (unparseable ⇒ not_run).
+* CLI `python -m msn_ai.evaluation`: `fixtures pin|build|verify`, `grade`, `run --config <id|path> --out report.json
+  [--memory-ablation] [--gate]`, `gate --report r.json [--baseline b.json] [--out gate.json]` (exit 0 pass · 1 regression ·
+  2 critical · 3 invalid), `compare --config A --config B --out comparison.json [--router-weights rw.json]`,
+  `publish-quality --comparison comparison.json` (→ Model Gateway `POST /admin/models/quality`; simulated comparisons
+  skipped). Exit 4 = runner refused (unpinned fixture, tier/model pin the harness cannot enforce), 5 = usage.
+* Read API: HTTP `GET /v1/evaluation/reports`, `/v1/evaluation/reports/{id}`, `/v1/evaluation/model-comparison?configs=`;
+  gRPC `EvaluationService.ListBenchmarkReports / GetBenchmarkReport / CompareModels`; `BenchmarkRequest.memory_ablation`.
+* Rubric: `functional-correctness` = hard-check fraction; security / docs / migration / ui dimensions from their own
+  checks + static diff metrics (`evaluation/quality.py`) + optional closed-question LLM judge; `verification-integrity`
+  unchanged. Model pins: `data/bench/configs/{models-*,tier-*}.json` (`BenchConfig.models`); report `models` (per model)
+  and `learning` (memory on/off uplift, valid only when the runner enforces memory_mode).
 
 ### Running tests
 ```
@@ -449,13 +544,14 @@ module only builds models. Design: `docs/modules/architecture.md`.
 - **Loop C admin API** (`evaluation/admin.py`, owner/admin roles, tenant from the credential): `GET /v1/loop-c/candidates`,
   `GET /v1/loop-c/candidates/{id}`, `POST …/{id}:approve {approved, note}`, `POST …/{id}:adopt`, `POST /v1/loop-c/rollback
   {target}`; every invariant stays in `LoopC` (refusal → 409). Store `PgLoopCStore` (`MSN_LOOP_C_STORE=memory`), owners
-  `MSN_LOOP_C_OWNERS` (JSON `{target|prefix*|"*": [principals|"*"]}`, default any owner/admin). No sealed held-out provider
-  is wired in this process yet: `UnconfiguredHeldoutEvaluator` refuses evaluation, so nothing reaches adoption without a
-  real held-out pass. Adopt / rollback emit `skill.adopted` / `skill.rolled_back` (`loop_c.*` for non-skill targets)
+  `MSN_LOOP_C_OWNERS` (JSON `{target|prefix*|"*": [principals|"*"]}`, default any owner/admin). Held-out evaluator from
+  `MSN_LOOP_C_HELDOUT` (`heldout_evaluator_from_env`, see the Evaluation env table): default off ⇒
+  `UnconfiguredHeldoutEvaluator` refuses evaluation, so nothing reaches adoption without a real held-out pass; `sealed`
+  with the harness runner still refuses candidates until the harness contract can apply a candidate overlay. Adopt / rollback emit `skill.adopted` / `skill.rolled_back` (`loop_c.*` for non-skill targets)
   through `core/events.py`: platform `EventService.Append` (`MSN_PLATFORM_ADDR`, bearer `MSN_GRPC_TOKEN`;
   `MSN_EVENT_SINK=platform|log`, default log when `MSN_LLM_MODE=fake`). Emission is best effort after commit (failure
-  logged; `evaluation.loop_c_events` stays the record). `DspyOptimizationHook` is still not run by the process (no
-  production trainset source); it proposes into the same Loop C when invoked.
+  logged; `evaluation.loop_c_events` stays the record). `DspyOptimizationHook` is not scheduled by the process; its trainset
+  source is the bench TRAIN split (`propose_from_bench`), and it proposes into the same Loop C when invoked.
 - **Memory maintenance**: `memory/maintenance.py` `MemorySweeper` started by `server_main.start()` runs `sweep()` per
   tenant (tenants from `store.list_tenants()`, Postgres via `core.db.system_tx`) every `MSN_MEMORY_SWEEP_INTERVAL_SEC`
   (3600; 0 or `MSN_ENV=test` disables); per-tenant errors are logged and isolated.
@@ -471,10 +567,24 @@ gRPC `msn.review.v1.CodeReviewService` (`Review`, `RecordFeedback`), mounted in 
 analyzers first: Rust guard `ParseDiff` + `ScanSecrets` (`GrpcGuard`, local fallback reported as `guard_used=false`), rule
 checks (debug leftovers with a removal patch, TODO/FIXME, large files, missing tests), SCA over manifests/lockfiles against
 the offline advisory list `data/advisories/*.json` (schema `data/schema/advisory.schema.json`, model `review.sca.Advisory`),
-SAST pattern rules, docs checks (`docs_links`, `api_docs_sync`). Then one LLM pass (`structured(..., LlmReview)`, tier
+SAST pattern rules, the IaC analyzer `iac_scan` (`review/iac.py`, `msn-iac@1.0.0`: Terraform, Kubernetes/Helm,
+Dockerfile, compose, GitHub Actions, CloudFormation — public buckets, 0.0.0.0/0 ingress on sensitive ports, unencrypted
+storage/RDS, public RDS, IAM `*`, privileged/root/host-namespace/hostPath containers, allowPrivilegeEscalation,
+`latest`/untagged images, missing resource limits, secret literals, `pull_request_target` + PR-head checkout, unpinned
+actions, workflow script injection; reported when the change touches IaC and always from T3 (G4 requires it); internal
+error / unparseable diff ⇒ `not_run`; Checkov / tfsec / trivy are run on the files added in full and merged only when
+found on PATH — `MSN_IAC_EXTERNAL=0` disables detection), docs checks (`docs_links`, `api_docs_sync`). The contract
+compiler adds an `iac_scan` hint to the goal of builders owning IaC paths. Then one LLM pass (`structured(..., LlmReview)`, tier
 `frontier`) with the diff in an `<untrusted-data-NONCE>` envelope; output filtered by code (no verdict field). Rejected
 findings → `MemoryManager.write` (domain `negative`, subject `review:rule:<id>`). deps: `review_agent` (optional),
-`memory_manager`. Tests: `tests/review/test_review_agent.py` (incl. prompt injection inside the diff).
+`memory_manager`. Tests: `tests/review/test_review_agent.py` (incl. prompt injection inside the diff), `tests/review/test_iac_scan.py` (fixtures `tests/review/fixtures/iac/*.fixture`).
+
+Security producers (2026-12): `sast` merges Semgrep (`review/semgrep.py`; PATH or `MSN_SEMGREP_BIN`, extra configs
+`MSN_SEMGREP_CONFIG`, `MSN_SEMGREP=off`; the built-in rules are exported as Semgrep `pattern-regex` rules; failure ⇒
+built-in rules + limitation). `sca` merges OSV.dev (`review/osv.py`; querybatch + vulns, cache `MSN_OSV_CACHE`, 24 h query
+TTL, stale cache / committed snapshot when offline, `MSN_OSV=off`). `dast` (`review/dast.py`): when
+`ReviewRequest.preview_url` is set, ≤ 8 read-only probes (security headers, cookie flags, http→https, reflected XSS,
+error leakage, CORS); unreachable / refused URL ⇒ `not_run`. Tests: `tests/review/test_security_producers.py`.
 
 ## Context & Models module (context templates, manifests, preview)
 
@@ -515,3 +625,26 @@ type, not message.
 `msn_ai_groundedness_verdicts_total{mode,verdict=grounded|ungrounded|empty}`, `msn_ai_claim_verdicts_total{verdict,decided_by}`.
 LLM metrics count Model Gateway calls (`GatewayLLM`), not `FakeLLM`. Cost is LiteLLM's estimate when it can price the
 model (the authoritative cost is the gateway's usage ledger). See `docs/modules/observability.md`.
+
+## Deployment incident triage (`msn_ai/ops/`, SE0, docs/architecture/11 §14.6)
+
+Read-only triage agent for a failed release verification / deploy or a rollback (orchestrator `ReleaseWorkflow`,
+`internal/deploy/verify.go`). `DeploymentTriageAgent.triage(TriageRequest) → TriageReport`:
+- `signals.py` turns verify results, metric deltas, change sets (work item / task / commit / files / diff summary), error
+  log lines and the rollback state into citable evidence (`reason`, `verify:<kind>`, `metric:<name>`, `change:<ref>`,
+  `log:<n>`, `rollback`); classifies error signatures (resource / config / data / dependency / code) and changed files.
+- `rules.py` (always runs): ranked hypotheses + `allowed_actions` (facts only: trigger, rollback plan/state) + a rule
+  action (`rollback | hold | fix_forward | escalate`): rollback_failed ⇒ escalate; rolled back ⇒ fix_forward (confident
+  suspect) or hold; environment-side cause ⇒ hold; production with an executable plan ⇒ rollback.
+- model step (optional): `core.llm.structured()` via the Model Gateway, agent role `monitoring`, evidence in a nonce-
+  delimited UNTRUSTED block. Every supporting claim (model and rule) goes through `GroundednessVerifier` with required
+  citations: unsupported/uncited claims are dropped, a hypothesis without a supported claim (or whose title states numbers
+  / symbols absent from its evidence) is dropped. The model may only pick an allowed action, and a stronger one than the
+  rule's only with a grounded hypothesis ≥ 0.6. Model failure ⇒ rule report.
+- No side effects (no DB / network / tools besides the LLM call; enforced by `tests/ops` import check). The platform
+  stores the report (deployments → Inbox escalation).
+
+HTTP: `POST /v1/ops/triage` (camelCase `TriageRequest` + optional `mode: rule|model`; read roles or service token +
+`x-msn-tenant`). No gRPC RPC (proto not edited) — requested: `IntelligenceService.TriageDeployment(TriageDeploymentRequest)
+returns (DeploymentTriageReport)`. Env: `MSN_OPS_TRIAGE_MODE` (`model` default, falls back to `rule` without an LLM),
+`MSN_OPS_TRIAGE_MODEL_TIER` (`balanced`). Tests: `tests/ops/` (FakeLLM).

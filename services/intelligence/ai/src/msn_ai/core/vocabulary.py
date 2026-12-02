@@ -36,7 +36,10 @@ class DecidedBy(StrEnum):
 class AgentRole(StrEnum):
     PRODUCT = "product"; BA = "ba"; ARCHITECT = "architect"; PLANNER = "planner"; DEVELOPER = "developer"  # noqa: E702
     QA = "qa"; SECURITY = "security"; DEVOPS = "devops"; REVIEWER = "reviewer"; VERIFIER = "verifier"  # noqa: E702
-    DOCS = "docs"; RELEASE = "release"; ORCHESTRATOR = "orchestrator"  # noqa: E702
+    DOCS = "docs"; RELEASE = "release"; ORCHESTRATOR = "orchestrator"; DESIGNER = "designer"  # noqa: E702
+    DATABASE = "database"; FRONTEND = "frontend"; BACKEND = "backend"; MONITORING = "monitoring"  # noqa: E702
+    AI_ENGINEER = "ai_engineer"; INTEGRATION = "integration"; COMPLIANCE = "compliance"  # noqa: E702
+    TEST_PLANNER = "test_planner"; ESTIMATOR = "estimator"; SUPERVISOR = "supervisor"  # noqa: E702
 
 
 # ---- proto <-> domain mapping -------------------------------------------------------------
@@ -70,12 +73,22 @@ def at_least(value: StrEnum, minimum: StrEnum) -> bool:
 
 
 # ---------------------------------------------------------------- tolerant parsing of model output
-_ROLE_SYNONYMS = {"engineer": "developer", "dev": "developer", "backend": "developer", "frontend": "developer",
-                  "fullstack": "developer", "programmer": "developer", "coder": "developer", "implementer": "developer",
+_ROLE_SYNONYMS = {"backend": "backend", "frontend": "frontend", "front_end": "frontend", "back_end": "backend",
+                  "ui_developer": "frontend", "ui_engineer": "frontend", "api_developer": "backend", "api_engineer": "backend",
+                  "data_modeler": "database", "data_modeller": "database", "dba": "database", "data_architect": "database",
+                  "observability": "monitoring", "incident": "monitoring", "on_call": "monitoring", "oncall": "monitoring",
+                  "ml_engineer": "ai_engineer", "llm_engineer": "ai_engineer", "prompt_engineer": "ai_engineer",
+                  "ai_developer": "ai_engineer", "ml": "ai_engineer", "llm": "ai_engineer",
+                  "integrations": "integration", "integrator": "integration",
+                  "privacy": "compliance", "gdpr": "compliance", "dpo": "compliance", "auditor": "compliance",
+                  "test_plan": "test_planner", "test_designer": "test_planner", "test_analyst": "test_planner",
+                  "estimation": "estimator", "estimate": "estimator",
+                  "team_lead": "supervisor", "team_supervisor": "supervisor",
+                  "engineer": "developer", "dev": "developer", "fullstack": "developer", "programmer": "developer", "coder": "developer", "implementer": "developer",
                   "tester": "qa", "test": "qa", "quality": "qa", "ops": "devops", "infra": "devops", "sre": "devops",
                   "writer": "docs", "documentation": "docs", "review": "reviewer", "verify": "verifier",
                   "business_analyst": "ba", "analyst": "ba", "product_manager": "product", "pm": "product",
-                  "designer": "architect", "architecture": "architect", "planning": "planner", "secops": "security"}
+                  "designer": "designer", "ux": "designer", "ui_designer": "designer", "ux_designer": "designer", "architecture": "architect", "planning": "planner", "secops": "security"}
 
 
 def coerce_role(value: object, default: "AgentRole | None" = None) -> "AgentRole":

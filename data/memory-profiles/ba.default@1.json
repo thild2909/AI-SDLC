@@ -23,6 +23,14 @@
     {
       "domain": "glossary",
       "k": 4
+    },
+    {
+      "domain": "learning",
+      "k": 3,
+      "status_in": [
+        "validated",
+        "approved"
+      ]
     }
   ],
   "token_budget_share": 0.2,

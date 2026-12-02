@@ -108,6 +108,36 @@ def retrieval_metrics(cases: Sequence[RetrievalCase], k: int = 10) -> dict[str, 
             f"ndcg_at_{k}": rnd(mean([ndcg_at_k(c.retrieved, c.relevance, k) for c in cases]))}
 
 
+# ------------------------------------------------------------------ Tool Call Accuracy (docs/11 §5.5, §14.10)
+def tool_matches(capability: str, pattern: str) -> bool:
+    """`fs.read` matches `fs.read` and `fs.*`."""
+    return capability == pattern or (pattern.endswith(".*") and capability.startswith(pattern[:-1]))
+
+
+@dataclass(frozen=True)
+class ToolCallScore:
+    """Tool selection of one trial against the task's labels. precision = called capabilities that match an expected
+    pattern / distinct called capabilities; recall = expected patterns matched by ≥ 1 call / expected patterns;
+    accuracy = F1(precision, recall). `None` when undefined (no labels, nothing called), never silently 0."""
+    precision: float | None
+    recall: float | None
+    accuracy: float | None
+    forbidden_calls: int  # calls (any status, incl. denied: the selection is what is measured) of a forbidden tool
+    forbidden_used: tuple[str, ...] = ()
+
+
+def tool_call_score(called: Sequence[str], expected: Sequence[str], forbidden: Sequence[str] = ()) -> ToolCallScore:
+    distinct = sorted(set(called))
+    precision = recall = accuracy = None
+    if expected:
+        recall = sum(1 for p in expected if any(tool_matches(c, p) for c in distinct)) / len(expected)
+        if distinct:
+            precision = sum(1 for c in distinct if any(tool_matches(c, p) for p in expected)) / len(distinct)
+            accuracy = 0.0 if precision + recall == 0 else 2 * precision * recall / (precision + recall)
+    bad = [c for c in called if any(tool_matches(c, p) for p in forbidden)]
+    return ToolCallScore(rnd(precision), rnd(recall), rnd(accuracy), len(bad), tuple(sorted(set(bad))))
+
+
 @dataclass(frozen=True)
 class TrialIntervention:
     type: str
@@ -156,6 +186,26 @@ class TrialOutcome:
     groundedness_score: float | None = None  # GroundednessReport.grounded_score
     retrieval_recall: float | None = None  # recall@k of the trial's RAG queries
     retrieval_ndcg: float | None = None  # nDCG@k of the trial's RAG queries
+    # Tool Call Accuracy: capabilities the trial called (journal order; None = not observed) + scores vs. the task labels
+    tool_calls: tuple[str, ...] | None = None
+    tool_call_precision: float | None = None
+    tool_call_recall: float | None = None
+    tool_call_accuracy: float | None = None
+    forbidden_tool_calls: int | None = None
+    #: model that executed the trial (harness routing / config pin / simulated tier); None = unknown
+    model: str | None = None
+    #: static code-quality metrics of the trial's change (quality.StaticQuality as dict; None = no diff observed)
+    quality: dict[str, object] | None = None
+
+
+def score_tool_calls(o: TrialOutcome, expected: Sequence[str], forbidden: Sequence[str] = ()) -> TrialOutcome:
+    """Fill the Tool Call Accuracy fields of `o` (unchanged when the trial's tool calls were not observed)."""
+    if o.tool_calls is None:
+        return o
+    sc = tool_call_score(o.tool_calls, expected, forbidden)
+    o.tool_call_precision, o.tool_call_recall, o.tool_call_accuracy = sc.precision, sc.recall, sc.accuracy
+    o.forbidden_tool_calls = sc.forbidden_calls if forbidden else 0
+    return o
 
 
 class TaskAggregate(BaseModel):
@@ -171,6 +221,8 @@ class TaskAggregate(BaseModel):
     hard_checks: dict[str, list[bool | None]]
     cost_usd: float
     interventions: int
+    tool_call_accuracy: float | None = None
+    forbidden_tool_calls: int | None = None
 
 
 def aggregate_task(task_id: str, version: int, category: str, trials: Sequence[TrialOutcome]) -> TaskAggregate:
@@ -183,7 +235,14 @@ def aggregate_task(task_id: str, version: int, category: str, trials: Sequence[T
                          claimed=sum(1 for t in trials if t.claimed_complete), pass_at_1=rnd(pass_at_k(n, c, 1)),
                          pass_hat_3=rnd(pass_hat_k(n, c, 3)), rubric=rubric, hard_checks=checks,
                          cost_usd=round(sum(t.cost_usd for t in trials), 4),
-                         interventions=sum(len(t.interventions) for t in trials))
+                         interventions=sum(len(t.interventions) for t in trials),
+                         tool_call_accuracy=rnd(mean([t.tool_call_accuracy for t in trials])),
+                         forbidden_tool_calls=_sum_measured([t.forbidden_tool_calls for t in trials]))
+
+
+def _sum_measured(xs: Sequence[int | None]) -> int | None:
+    v = [x for x in xs if x is not None]
+    return sum(v) if v else None
 
 
 class Kpis(BaseModel):
@@ -207,6 +266,12 @@ class Kpis(BaseModel):
     ungrounded_claim_rate: float | None = None  # ungrounded claims / checked claims
     rag_recall_at_k: float | None = None
     rag_ndcg_at_k: float | None = None
+    #: Tool Call Accuracy (mean over trials whose tool calls were observed against labelled tasks)
+    tool_call_precision: float | None = None
+    tool_call_recall: float | None = None
+    tool_call_accuracy: float | None = None  # F1 of precision and recall
+    forbidden_tool_violations: int | None = None  # forbidden-tool calls over all observed trials
+    forbidden_tool_violation_rate: float | None = None  # observed trials with ≥ 1 forbidden-tool call / observed trials
 
     def value(self, name: str) -> float | None:
         v = getattr(self, name, None)
@@ -225,6 +290,7 @@ def compute_kpis(trials: Sequence[TrialOutcome], per_task: Sequence[TaskAggregat
     reg = [t for t in trials if t.regression is not None]
     ev = [t for t in trials if t.evidence_complete is not None]
     measured = [t for t in trials if t.hallucinations is not None or t.claims_checked > 0]
+    tool_obs = [t for t in trials if t.forbidden_tool_calls is not None]
     return Kpis(
         task_completion_rate=rnd(ratio(len(claimed), n)),
         verified_success_rate=rnd(ratio(len(verified), n)),
@@ -246,6 +312,12 @@ def compute_kpis(trials: Sequence[TrialOutcome], per_task: Sequence[TaskAggregat
         ungrounded_claim_rate=rnd(ratio(sum(t.claims_ungrounded for t in trials), sum(t.claims_checked for t in trials))),
         rag_recall_at_k=rnd(mean([t.retrieval_recall for t in trials])),
         rag_ndcg_at_k=rnd(mean([t.retrieval_ndcg for t in trials])),
+        tool_call_precision=rnd(mean([t.tool_call_precision for t in trials])),
+        tool_call_recall=rnd(mean([t.tool_call_recall for t in trials])),
+        tool_call_accuracy=rnd(mean([t.tool_call_accuracy for t in trials])),
+        forbidden_tool_violations=sum(t.forbidden_tool_calls or 0 for t in tool_obs) if tool_obs else None,
+        forbidden_tool_violation_rate=rnd(ratio(sum(1 for t in tool_obs if (t.forbidden_tool_calls or 0) > 0),
+                                                len(tool_obs))),
     )
 
 

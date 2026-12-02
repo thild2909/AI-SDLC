@@ -25,6 +25,9 @@ message ReviewRequest {
   bool skip_llm = 7;                   // deterministic analyzers only
   repeated string acceptance_criteria = 8;   // "AC-1: statement" (context for the LLM pass; data)
   string title = 9;
+  // Preview / staging deployment of this change (http/https). When set, the DAST probe suite runs against it and the
+  // report carries a `dast` check (method `dast`, gate G4 watched method); empty = no dast check (never a pass).
+  string preview_url = 10;
 }
 
 message ReviewFinding {
@@ -40,7 +43,7 @@ message ReviewFinding {
 }
 
 message SecurityCheck {
-  string method = 1;                   // secret_scan | sca | sast | docs_links | api_docs_sync
+  string method = 1;                   // secret_scan | sca | sast | iac_scan | dast | docs_links | api_docs_sync | architecture_rules
   string result = 2;                   // passed | failed | not_run
   int32 examined = 3;
   int32 total = 4;

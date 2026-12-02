@@ -1,0 +1,5 @@
+{
+  "id": "fx-next-storefront",
+  "description": "Storefront in the Next.js app-router layout without Next/React (Node >= 22.18 type stripping, zero dependencies): app/**/route.ts handlers and app/**/page.ts server components returning HTML strings, a tiny file-system router, node:sqlite data layer, app/globals.css, a build script that renders every page, node:test suites.",
+  "requires": ["node"]
+}

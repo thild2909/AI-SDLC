@@ -64,6 +64,21 @@ class IntelligenceServiceStub:
                 request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ReplaySpecRequest.SerializeToString,
                 response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ReplayResult.FromString,
                 _registered_method=True)
+        self.Discover = channel.unary_unary(
+                '/msn.ai.v1.IntelligenceService/Discover',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.DiscoverRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.DiscoveryBrief.FromString,
+                _registered_method=True)
+        self.AnalyzeIncident = channel.unary_unary(
+                '/msn.ai.v1.IntelligenceService/AnalyzeIncident',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.AnalyzeIncidentRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.IncidentAnalysis.FromString,
+                _registered_method=True)
+        self.DecomposeBacklog = channel.unary_unary(
+                '/msn.ai.v1.IntelligenceService/DecomposeBacklog',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.DecomposeBacklogRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.BacklogDecomposition.FromString,
+                _registered_method=True)
 
 
 class IntelligenceServiceServicer:
@@ -105,6 +120,27 @@ class IntelligenceServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Discover(self, request, context):
+        """product discovery brief (G0 sign-off input)
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def AnalyzeIncident(self, request, context):
+        """Monitoring Agent RCA proposal (never acts)
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def DecomposeBacklog(self, request, context):
+        """Product Agent: epic/feature → child proposals
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_IntelligenceServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -132,6 +168,21 @@ def add_IntelligenceServiceServicer_to_server(servicer, server):
                     servicer.ReplaySpec,
                     request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ReplaySpecRequest.FromString,
                     response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ReplayResult.SerializeToString,
+            ),
+            'Discover': grpc.unary_unary_rpc_method_handler(
+                    servicer.Discover,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.DiscoverRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.DiscoveryBrief.SerializeToString,
+            ),
+            'AnalyzeIncident': grpc.unary_unary_rpc_method_handler(
+                    servicer.AnalyzeIncident,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.AnalyzeIncidentRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.IncidentAnalysis.SerializeToString,
+            ),
+            'DecomposeBacklog': grpc.unary_unary_rpc_method_handler(
+                    servicer.DecomposeBacklog,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.DecomposeBacklogRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.BacklogDecomposition.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -272,6 +323,87 @@ class IntelligenceService:
             '/msn.ai.v1.IntelligenceService/ReplaySpec',
             msn_dot_ai_dot_v1_dot_ai__pb2.ReplaySpecRequest.SerializeToString,
             msn_dot_ai_dot_v1_dot_ai__pb2.ReplayResult.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Discover(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.IntelligenceService/Discover',
+            msn_dot_ai_dot_v1_dot_ai__pb2.DiscoverRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.DiscoveryBrief.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def AnalyzeIncident(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.IntelligenceService/AnalyzeIncident',
+            msn_dot_ai_dot_v1_dot_ai__pb2.AnalyzeIncidentRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.IncidentAnalysis.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def DecomposeBacklog(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.IntelligenceService/DecomposeBacklog',
+            msn_dot_ai_dot_v1_dot_ai__pb2.DecomposeBacklogRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.BacklogDecomposition.FromString,
             options,
             channel_credentials,
             insecure,
@@ -496,6 +628,26 @@ class MemoryServiceStub:
                 request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ConsolidateRequest.SerializeToString,
                 response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ConsolidateResponse.FromString,
                 _registered_method=True)
+        self.CheckpointWorking = channel.unary_unary(
+                '/msn.ai.v1.MemoryService/CheckpointWorking',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpointRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpoint.FromString,
+                _registered_method=True)
+        self.RestoreWorking = channel.unary_unary(
+                '/msn.ai.v1.MemoryService/RestoreWorking',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingRestoreRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpoint.FromString,
+                _registered_method=True)
+        self.EndWorking = channel.unary_unary(
+                '/msn.ai.v1.MemoryService/EndWorking',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingRestoreRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ForgetResponse.FromString,
+                _registered_method=True)
+        self.SourceChanged = channel.unary_unary(
+                '/msn.ai.v1.MemoryService/SourceChanged',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.SourceChangedRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.SourceChangedResponse.FromString,
+                _registered_method=True)
 
 
 class MemoryServiceServicer:
@@ -550,6 +702,35 @@ class MemoryServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def CheckpointWorking(self, request, context):
+        """Per-run working memory (docs/07 §5 store 1): the harness checkpoints its scratch state before a compaction /
+        context reset and restores it afterwards (Redis hot path, Postgres durable fallback); EndWorking at task end.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def RestoreWorking(self, request, context):
+        """found=false when none
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def EndWorking(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SourceChanged(self, request, context):
+        """An authoritative source changed (spec approved, ADR superseded, config changed): revalidate the memories that cite
+        it (memory never overrides newer authoritative sources). kind ∈ file|config|adr|spec|iac|code_index|url.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_MemoryServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -592,6 +773,26 @@ def add_MemoryServiceServicer_to_server(servicer, server):
                     servicer.Consolidate,
                     request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ConsolidateRequest.FromString,
                     response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ConsolidateResponse.SerializeToString,
+            ),
+            'CheckpointWorking': grpc.unary_unary_rpc_method_handler(
+                    servicer.CheckpointWorking,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpointRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpoint.SerializeToString,
+            ),
+            'RestoreWorking': grpc.unary_unary_rpc_method_handler(
+                    servicer.RestoreWorking,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingRestoreRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpoint.SerializeToString,
+            ),
+            'EndWorking': grpc.unary_unary_rpc_method_handler(
+                    servicer.EndWorking,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.WorkingRestoreRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ForgetResponse.SerializeToString,
+            ),
+            'SourceChanged': grpc.unary_unary_rpc_method_handler(
+                    servicer.SourceChanged,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.SourceChangedRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.SourceChangedResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -811,6 +1012,114 @@ class MemoryService:
             '/msn.ai.v1.MemoryService/Consolidate',
             msn_dot_ai_dot_v1_dot_ai__pb2.ConsolidateRequest.SerializeToString,
             msn_dot_ai_dot_v1_dot_ai__pb2.ConsolidateResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CheckpointWorking(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.MemoryService/CheckpointWorking',
+            msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpointRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpoint.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def RestoreWorking(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.MemoryService/RestoreWorking',
+            msn_dot_ai_dot_v1_dot_ai__pb2.WorkingRestoreRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.WorkingCheckpoint.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def EndWorking(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.MemoryService/EndWorking',
+            msn_dot_ai_dot_v1_dot_ai__pb2.WorkingRestoreRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.ForgetResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SourceChanged(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.MemoryService/SourceChanged',
+            msn_dot_ai_dot_v1_dot_ai__pb2.SourceChangedRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.SourceChangedResponse.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1279,6 +1588,21 @@ class EvaluationServiceStub:
                 request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkRequest.SerializeToString,
                 response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkReport.FromString,
                 _registered_method=True)
+        self.ListBenchmarkReports = channel.unary_unary(
+                '/msn.ai.v1.EvaluationService/ListBenchmarkReports',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ListBenchmarkReportsRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ListBenchmarkReportsResponse.FromString,
+                _registered_method=True)
+        self.GetBenchmarkReport = channel.unary_unary(
+                '/msn.ai.v1.EvaluationService/GetBenchmarkReport',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.GetBenchmarkReportRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkReportDocument.FromString,
+                _registered_method=True)
+        self.CompareModels = channel.unary_unary(
+                '/msn.ai.v1.EvaluationService/CompareModels',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.CompareModelsRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ModelComparisonDocument.FromString,
+                _registered_method=True)
 
 
 class EvaluationServiceServicer:
@@ -1291,6 +1615,27 @@ class EvaluationServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def ListBenchmarkReports(self, request, context):
+        """Read API over stored reports (evaluation.benchmark_reports, tenant 'platform'): console / CI.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def GetBenchmarkReport(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def CompareModels(self, request, context):
+        """Per-model success / cost / latency side by side (latest stored report of each config, or run=true to run them);
+        router_weights = Loop C router_weights candidate payload (empty for simulated comparisons).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_EvaluationServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -1298,6 +1643,21 @@ def add_EvaluationServiceServicer_to_server(servicer, server):
                     servicer.RunBenchmark,
                     request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkRequest.FromString,
                     response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkReport.SerializeToString,
+            ),
+            'ListBenchmarkReports': grpc.unary_unary_rpc_method_handler(
+                    servicer.ListBenchmarkReports,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ListBenchmarkReportsRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ListBenchmarkReportsResponse.SerializeToString,
+            ),
+            'GetBenchmarkReport': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetBenchmarkReport,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.GetBenchmarkReportRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkReportDocument.SerializeToString,
+            ),
+            'CompareModels': grpc.unary_unary_rpc_method_handler(
+                    servicer.CompareModels,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.CompareModelsRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ModelComparisonDocument.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -1328,6 +1688,174 @@ class EvaluationService:
             '/msn.ai.v1.EvaluationService/RunBenchmark',
             msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkRequest.SerializeToString,
             msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkReport.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ListBenchmarkReports(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.EvaluationService/ListBenchmarkReports',
+            msn_dot_ai_dot_v1_dot_ai__pb2.ListBenchmarkReportsRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.ListBenchmarkReportsResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def GetBenchmarkReport(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.EvaluationService/GetBenchmarkReport',
+            msn_dot_ai_dot_v1_dot_ai__pb2.GetBenchmarkReportRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.BenchmarkReportDocument.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def CompareModels(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.EvaluationService/CompareModels',
+            msn_dot_ai_dot_v1_dot_ai__pb2.CompareModelsRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.ModelComparisonDocument.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+
+class AdoptionServiceStub:
+    """---- Loop C adoptions (docs/03 §15.3): read-only view of the ACTIVE adopted payload of a target ----
+    Targets: "router_weights:<name>" (model router), "prompt:<role>", "skill:<id>", "memory_profile:<name>",
+    "harness_config:<name>", DSPy program targets ("product.clarify"). found=false ⇒ use the built-in baseline.
+    Only adopted payloads (shadow → sealed held-out pass → owner approval → adopt) are ever returned; rollback is visible
+    on the next read (cache ≤ 30 s).
+    """
+
+    def __init__(self, channel):
+        """Constructor.
+
+        Args:
+            channel: A grpc.Channel.
+        """
+        self.GetActive = channel.unary_unary(
+                '/msn.ai.v1.AdoptionService/GetActive',
+                request_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ActiveAdoptionRequest.SerializeToString,
+                response_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ActiveAdoption.FromString,
+                _registered_method=True)
+
+
+class AdoptionServiceServicer:
+    """---- Loop C adoptions (docs/03 §15.3): read-only view of the ACTIVE adopted payload of a target ----
+    Targets: "router_weights:<name>" (model router), "prompt:<role>", "skill:<id>", "memory_profile:<name>",
+    "harness_config:<name>", DSPy program targets ("product.clarify"). found=false ⇒ use the built-in baseline.
+    Only adopted payloads (shadow → sealed held-out pass → owner approval → adopt) are ever returned; rollback is visible
+    on the next read (cache ≤ 30 s).
+    """
+
+    def GetActive(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+
+def add_AdoptionServiceServicer_to_server(servicer, server):
+    rpc_method_handlers = {
+            'GetActive': grpc.unary_unary_rpc_method_handler(
+                    servicer.GetActive,
+                    request_deserializer=msn_dot_ai_dot_v1_dot_ai__pb2.ActiveAdoptionRequest.FromString,
+                    response_serializer=msn_dot_ai_dot_v1_dot_ai__pb2.ActiveAdoption.SerializeToString,
+            ),
+    }
+    generic_handler = grpc.method_handlers_generic_handler(
+            'msn.ai.v1.AdoptionService', rpc_method_handlers)
+    server.add_generic_rpc_handlers((generic_handler,))
+    server.add_registered_method_handlers('msn.ai.v1.AdoptionService', rpc_method_handlers)
+
+
+ # This class is part of an EXPERIMENTAL API.
+class AdoptionService:
+    """---- Loop C adoptions (docs/03 §15.3): read-only view of the ACTIVE adopted payload of a target ----
+    Targets: "router_weights:<name>" (model router), "prompt:<role>", "skill:<id>", "memory_profile:<name>",
+    "harness_config:<name>", DSPy program targets ("product.clarify"). found=false ⇒ use the built-in baseline.
+    Only adopted payloads (shadow → sealed held-out pass → owner approval → adopt) are ever returned; rollback is visible
+    on the next read (cache ≤ 30 s).
+    """
+
+    @staticmethod
+    def GetActive(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.ai.v1.AdoptionService/GetActive',
+            msn_dot_ai_dot_v1_dot_ai__pb2.ActiveAdoptionRequest.SerializeToString,
+            msn_dot_ai_dot_v1_dot_ai__pb2.ActiveAdoption.FromString,
             options,
             channel_credentials,
             insecure,

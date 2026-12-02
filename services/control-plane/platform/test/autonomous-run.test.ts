@@ -86,6 +86,21 @@ describe('policy: no needless asks in a sandboxed autonomous run', () => {
     }
     expect((await e.evaluate('TOOL_CALL', toolCtx('architect', 'deploy.run'))).decision.labels).toContain('intent:drift');
   });
+  it('CI tools follow agents/roles/*.json: devops/release dispatch + status, qa/verifier status only (least privilege)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { HARNESS_ROLE_CAPABILITIES } = await import('../src/policy/builtins.js');
+    const role = (r: string) => JSON.parse(readFileSync(new URL(`../../../../agents/roles/${r}.json`, import.meta.url), 'utf8')) as { allowed_capabilities: string[] };
+    const grants: Record<string, string[]> = { devops: ['ci.dispatch', 'ci.run_status'], release: ['ci.dispatch', 'ci.run_status'], qa: ['ci.run_status'], verifier: ['ci.run_status'] };
+    for (const [r, caps] of Object.entries(grants)) {
+      const ci = role(r).allowed_capabilities.filter((c) => c.startsWith('ci.')).sort();
+      expect(ci, r).toEqual([...caps].sort());
+      expect(HARNESS_ROLE_CAPABILITIES[r]!.filter((c) => c.startsWith('ci.')).sort(), `mirror ${r}`).toEqual([...caps].sort());
+    }
+    for (const r of ['developer', 'architect', 'reviewer', 'monitoring']) expect(role(r).allowed_capabilities.some((c) => c.startsWith('ci.')), r).toBe(false);
+    // the harness mirror does not widen qa/verifier to dispatch
+    expect(HARNESS_ROLE_CAPABILITIES.qa).not.toContain('ci.dispatch');
+    expect(HARNESS_ROLE_CAPABILITIES.verifier).not.toContain('ci.dispatch');
+  });
   it('a capability the sealed task contract allows is not re-checked against the role list; outside the contract still asks', async () => {
     const e = engine();
     const inContract = await e.evaluate('TOOL_CALL', toolCtx('reviewer', 'custom.tool', { task: { allowedCapabilities: ['custom.*'] } }));

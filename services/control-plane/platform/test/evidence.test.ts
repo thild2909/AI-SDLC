@@ -117,8 +117,8 @@ describe('content addressing, lineage, staleness, coverage, bundle', () => {
   it('task vs work-item gate sets follow the orchestrator contract', () => {
     expect(taskGates('T0')).toEqual(['G2']);
     expect(taskGates('T2')).toEqual(['G1', 'G2', 'G3', 'G4', 'GD']);
-    expect(workItemGates('T1')).toEqual(['G1', 'G6']);
-    expect(workItemGates('T3')).toEqual(['G0', 'G1', 'G5', 'G6']);
+    expect(workItemGates('T1')).toEqual(['G1', 'GQ', 'G6']);
+    expect(workItemGates('T3')).toEqual(['G0', 'G1', 'G5', 'G6', 'GQ']);
   });
 });
 

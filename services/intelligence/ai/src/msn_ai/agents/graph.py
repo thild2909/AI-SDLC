@@ -21,11 +21,21 @@ Per planned task four nodes (":" is reserved by LangGraph):  gate__<id> → wait
               needs_input (question = harness reason); FAILED/REFUSED/CANCELLED ⇒ failed (no retry without
               failure attribution — that is the orchestrator's decision). Never runs code itself.
 Verifier tasks in the plan (role verifier) run on a different adapter/vendor than builders for T2+.
+
+Team supervisors (role supervisor, task `T-sup-<team>`, output team-review@1; docs/modules/agent-organization.md):
+- exec__<sup> parses the team review; members marked needs_fix are exposed to the orchestrator on the node
+  (`team_review`, GraphNodeResult.outcome = "team-review@1 <json>" while awaiting verification).
+- the orchestrator answers with verdicts[sup] = {verdict: needs_fix, reopen: {member: guidance}} (wil-team-supervisor):
+  the supervisor goes to `awaiting_members`, each reopened member back to lease_requested with the guidance (its repair
+  loop: new lease, new session, verification as usual). A reopened member that reaches a terminal status routes to
+  wait__<sup> (not to its done node: its dependants already passed it); once every reopened member completed the
+  supervisor re-runs (lease_requested) over the repaired results; a failed/cancelled member fails/cancels it.
 """
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from typing import Annotated, Any, Literal, Protocol, TypedDict
 
@@ -33,6 +43,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import interrupt
 from msn.harness.v1 import harness_pb2 as hpb
 
+from msn_ai.core.teams import supervised_team
 from msn_ai.core.vocabulary import AgentRole, RiskTier
 from msn_ai.decision import DecisionPlane, JudgmentRecord, ModelTierInput, NeedsHumanInput, default_plane
 from msn_ai.decision.points import SizeEstimate
@@ -46,6 +57,10 @@ from .roles import ROLES
 PENDING, LEASE_REQUESTED, RUNNING = "pending", "lease_requested", "running"
 AWAITING_VERIFICATION, NEEDS_INPUT, COMPLETED, FAILED = "awaiting_verification", "needs_input", "completed", "failed"
 CANCELLED = "cancelled"
+#: a supervisor waiting for the member tasks its team review reopened (not an interrupt: members interrupt instead)
+AWAITING_MEMBERS = "awaiting_members"
+#: GraphNodeResult.outcome prefix of a supervisor node awaiting verification with members that need a fix
+TEAM_REVIEW_OUTCOME = "team-review@1 "
 INTERRUPT_STATUSES = frozenset({LEASE_REQUESTED, AWAITING_VERIFICATION, NEEDS_INPUT})
 TERMINAL = frozenset({COMPLETED, FAILED, CANCELLED})
 VERDICTS = frozenset({"passed", "needs_fix", "rejected"})
@@ -175,7 +190,7 @@ def judge_model_tier(plane: DecisionPlane, task: PlannedTask, tier: RiskTier, at
     recorded on the node (`model_tier`, `model_tier_decided_by`) and in policy.judgments; the harness keeps using the
     role's `model_tier_hint`. Best effort: a judgment failure never blocks the run."""
     try:
-        rec = plane.decide("model_tier", ModelTierInput(role=task.role, risk_tier=tier,
+        rec: JudgmentRecord[Any] = plane.decide("model_tier", ModelTierInput(role=task.role, risk_tier=tier,
                                                         estimated_size=estimated_size(task),
                                                         prior_failures=max(0, attempt - 1)),
                            tenant_id, subject_kind="task", subject_id=subject_id)
@@ -239,6 +254,13 @@ def make_wait_node(task: PlannedTask, deps: GraphDeps | None = None) -> NodeFn:
     def wait(state: FeatureState) -> dict[str, Any]:
         rec = _node(state, tid)
         status = rec["status"]
+        if status == AWAITING_MEMBERS:
+            nxt = members_settled(state, tid, rec)
+            if nxt is None:
+                return {"nodes": {tid: {**rec, "fanout": False}}} if rec.get("fanout") else {}
+            # every reopened member completed ⇒ lease_requested (the router loops back here and the node interrupts
+            # with that status, so the snapshot shows it); a failed / cancelled member ⇒ terminal
+            return {"nodes": {tid: nxt}}
         if status not in INTERRUPT_STATUSES:
             return {}
         payload = {"task_id": tid, "kind": status, "question": rec.get("question", ""),
@@ -255,9 +277,49 @@ def make_wait_node(task: PlannedTask, deps: GraphDeps | None = None) -> NodeFn:
                 deps.on_verdict(state, task, rec, verdict)
             except Exception:  # noqa: BLE001, S110 - recording never changes the graph's decision
                 pass
+        if (isinstance(verdict, dict) and verdict.get("verdict") == "needs_fix" and isinstance(verdict.get("reopen"), dict)
+                and verdict["reopen"] and inp.get("command") != "cancel"):
+            return reopen_members(state, task, rec, verdict)
         return apply_input(tid, rec, inp)
 
     return wait
+
+
+def reopen_members(state: FeatureState, task: PlannedTask, rec: dict[str, Any], verdict: dict[str, Any]) -> dict[str, Any]:
+    """Team review needs_fix (orchestrator verdict with `reopen`): the supervisor waits for its members; each reopened
+    member (only the supervisor's own members) is sent back to lease_requested with the supervisor's guidance."""
+    nodes = state.get("nodes", {})
+    reopen = {str(m): str(g or "") for m, g in verdict["reopen"].items() if m in task.depends_on}
+    if not reopen:
+        return apply_input(task.id, rec, {"verdicts": {task.id: {k: v for k, v in verdict.items() if k != "reopen"}}})
+    out: dict[str, Any] = {task.id: {**rec, "status": AWAITING_MEMBERS, "fencing_token": 0, "verdict": "needs_fix",
+                                     "reopened": sorted(reopen), "fanout": True,
+                                     "guidance": str(verdict.get("guidance") or ""),
+                                     "reason": f"team review: {', '.join(sorted(reopen))} need a fix"}}
+    for m, g in sorted(reopen.items()):
+        mrec = dict(nodes.get(m) or {"task_id": m, "attempt": 0})
+        out[m] = {**mrec, "status": LEASE_REQUESTED, "fencing_token": 0, "verdict": "needs_fix",
+                  "guidance": f"Team review by {task.id}: {g}" if g else f"Team review by {task.id}: fix requested",
+                  "reopened_by": task.id, "reason": "team review needs_fix"}
+    return {"nodes": out}
+
+
+def members_settled(state: FeatureState, tid: str, rec: dict[str, Any]) -> dict[str, Any] | None:
+    """Supervisor in awaiting_members: None while a reopened member is still being repaired, else its next record —
+    lease_requested (all completed: re-review), failed / cancelled (a member failed / was cancelled)."""
+    nodes = state.get("nodes", {})
+    sts = {m: str((nodes.get(m) or {}).get("status", PENDING)) for m in rec.get("reopened") or []}
+    if any(s == CANCELLED for s in sts.values()):
+        return {**rec, "status": CANCELLED, "fanout": False, "reason": "a reopened member task was cancelled"}
+    bad = sorted(m for m, s in sts.items() if s == FAILED)
+    if bad:
+        return {**rec, "status": FAILED, "fanout": False, "reason": f"reopened member task(s) failed: {', '.join(bad)}"}
+    if all(s == COMPLETED for s in sts.values()):
+        repaired = ", ".join(sorted(sts))
+        return {**rec, "status": LEASE_REQUESTED, "fanout": False, "fencing_token": 0,
+                "guidance": f"Re-review the team after the repairs of {repaired} (previous review: {rec.get('guidance', '')})",
+                "reason": f"members repaired: {repaired}"}
+    return None
 
 
 def addresses(task_id: str, status: str, inp: dict[str, Any]) -> bool:
@@ -359,6 +421,58 @@ def upstream_base(state: FeatureState, task: PlannedTask) -> str:
     return ",".join(heads) if heads else str(state.get("base_commit", ""))
 
 
+def _output(nodes: dict[str, Any], tid: str) -> dict[str, Any]:
+    raw = (nodes.get(tid) or {}).get("output_json") or ""
+    try:
+        doc = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def api_spec_of(nodes: dict[str, Any], tid: str) -> dict[str, Any] | None:
+    """The api-spec@1 a builder published (harness output_json `api_spec`), else None."""
+    spec = _output(nodes, tid).get("api_spec")
+    return spec if isinstance(spec, dict) and spec.get("paths") else None
+
+
+def upstream_artifacts(state: FeatureState, task: PlannedTask, by_id: dict[str, PlannedTask]) -> dict[str, str]:
+    """Design artifacts (design-note@1 contract / ui-spec@1 UI spec / data-model@1 data model / test-plan@1, harness
+    TaskOutcome.output_json) of every upstream design task — direct or transitive (a QA task behind a developer still
+    gets the contract) — plus the ACTUAL api-spec@1 of every upstream backend / integration builder (post-implementation
+    spec sync). When an actual API spec exists it is preferred: the architect's design-time contract is left out. The
+    plan's layer gates decide who sees what: a frontend builder depends on the UI spec (and, through it, the
+    contract), a backend builder on the contract and the data model.
+
+    Team supervisors additionally get each member's result (its result summary and api spec, never the conversation);
+    a member reopened by its supervisor gets its sibling members' api specs (the frontend repairs against the API the
+    backend actually built)."""
+    nodes = state.get("nodes", {})
+    seen: set[str] = set()
+    stack = list(task.depends_on)
+    reopened_by = str(_node(state, task.id).get("reopened_by") or "")
+    if reopened_by in by_id:
+        stack.extend(d for d in by_id[reopened_by].depends_on if d != task.id)
+    while stack:
+        d = stack.pop()
+        if d in seen or d not in by_id:
+            continue
+        seen.add(d)
+        stack.extend(by_id[d].depends_on)
+    specs = {d: json.dumps(s, sort_keys=True) for d in sorted(seen) if (s := api_spec_of(nodes, d)) is not None}
+    out = {d: str(nodes.get(d, {}).get("output_json") or "") for d in sorted(seen)
+           if by_id[d].output_contract and nodes.get(d, {}).get("output_json")
+           and not (specs and by_id[d].role is AgentRole.ARCHITECT)}
+    out.update(specs)
+    if task.role is AgentRole.SUPERVISOR:
+        for d in task.depends_on:
+            doc = _output(nodes, d)
+            if d in out or not doc:
+                continue
+            out[d] = json.dumps(doc, sort_keys=True)
+    return out
+
+
 def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn:
     tid = task.id
     role = ROLES.get(task.role)
@@ -372,6 +486,7 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
         token = int(rec["fencing_token"])
         attempt = int(rec.get("attempt", 1))
         upstream = {d: by_id[d].output_contract for d in task.depends_on if by_id[d].output_contract}
+        artifacts = upstream_artifacts(state, task, by_id)
         base = upstream_base(state, task)
         mt = judge_model_tier(deps.plane, task, tier, attempt, state["tenant_id"],
                               subject_id=f"{state['work_item_id']}:{tid}:{attempt}")
@@ -379,7 +494,7 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
             tenant_id=state["tenant_id"], project_id=state.get("project_id", ""), work_item_id=state["work_item_id"],
             task=task, tier=tier, spec_id=state.get("spec_id", ""), spec_version=int(state.get("spec_version", 0)),
             acceptance=[AcceptanceCriterion.model_validate(a) for a in state.get("acceptance", [])],
-            repo_ref=state.get("repo_ref", ""), base_commit=base, upstream_contracts=upstream,
+            repo_ref=state.get("repo_ref", ""), base_commit=base, upstream_contracts=upstream, upstream_artifacts=artifacts,
             principal=state.get("principal", ""), guidance=str(rec.get("guidance", "")),
             platform_task_id=str(rec.get("platform_task_id") or tid))
         if deps.on_running:
@@ -405,7 +520,8 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
             status=status, outcome=hpb.Outcome.Name(outcome.outcome), reason=reason,
             evidence_ids=list(outcome.evidence_ids), session_id=session.session_id,
             checkpoint_id=outcome.checkpoint_id, inbox_item_id=outcome.inbox_item_id, head_commit=outcome.head_commit,
-            diff_ref=outcome.diff_ref, resume_session=outcome.outcome == hpb.OUTCOME_PAUSED, guidance="", **mt)
+            diff_ref=outcome.diff_ref, resume_session=outcome.outcome == hpb.OUTCOME_PAUSED, guidance="",
+            output_json=outcome.output_json, team_review=team_review_of(task, outcome.output_json), **mt)
         if outcome.outcome == hpb.OUTCOME_PAUSED and not outcome.inbox_item_id:
             # paused without a human wait (runner lost / drained): no question for a human — re-request a lease;
             # the orchestrator retires the old token and the session resumes from its checkpoint under the new one
@@ -420,6 +536,37 @@ def make_exec_node(task: PlannedTask, plan: WorkPlan, deps: GraphDeps) -> NodeFn
     return execute
 
 
+def team_review_of(task: PlannedTask, output_json: str) -> dict[str, Any]:
+    """Supervisor output (team-review@1) → {"team", "needs_fix": {member: guidance}, "findings": [...]}, restricted to the
+    supervisor's own members; {} for other roles, a passing review or an unparsable output."""
+    if task.role is not AgentRole.SUPERVISOR or not output_json:
+        return {}
+    try:
+        doc = json.loads(output_json)
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(doc, dict):
+        return {}
+    fixes: dict[str, str] = {}
+    for m in doc.get("members") or []:
+        if isinstance(m, dict) and m.get("verdict") == "needs_fix" and m.get("task_id") in task.depends_on:
+            fixes[str(m["task_id"])] = str(m.get("guidance") or "; ".join(str(f) for f in m.get("findings") or [])
+                                          or "supervisor requested changes")
+    if not fixes:
+        return {}
+    findings = [str(f.get("summary")) for f in doc.get("integration_findings") or [] if isinstance(f, dict) and f.get("summary")]
+    team = supervised_team(task.id)
+    return {"team": team.value if team else str(doc.get("team") or ""), "needs_fix": fixes, "findings": findings[:20]}
+
+
+def team_review_outcome(rec: dict[str, Any]) -> str:
+    """GraphNodeResult.outcome of a supervisor awaiting verification whose review reopens members (else "")."""
+    tr = rec.get("team_review")
+    if rec.get("status") != AWAITING_VERIFICATION or not isinstance(tr, dict) or not tr.get("needs_fix"):
+        return ""
+    return TEAM_REVIEW_OUTCOME + json.dumps(tr, sort_keys=True, separators=(",", ":"))
+
+
 # ------------------------------------------------------------------ routing + build
 def _after_gate(tid: str) -> Callable[[FeatureState], str]:
     def route(state: FeatureState) -> str:
@@ -428,13 +575,17 @@ def _after_gate(tid: str) -> Callable[[FeatureState], str]:
     return route
 
 
-def _after_wait(tid: str) -> Callable[[FeatureState], str]:
-    def route(state: FeatureState) -> str:
-        st = _node(state, tid)["status"]
+def _after_wait(tid: str) -> Callable[[FeatureState], str | list[str]]:
+    def route(state: FeatureState) -> str | list[str]:
+        rec = _node(state, tid)
+        st = rec["status"]
         if st == RUNNING:
             return "exec"
+        if st == AWAITING_MEMBERS:
+            # fan out to the reopened members once; later visits (a member finished, others still repairing) end here
+            return [f"member:{m}" for m in rec.get("reopened") or []] if rec.get("fanout") else "end"
         if st in TERMINAL:
-            return "done"
+            return "sup" if rec.get("reopened_by") else "done"
         return "wait"
 
     return route
@@ -442,22 +593,33 @@ def _after_wait(tid: str) -> Callable[[FeatureState], str]:
 
 def _after_exec(tid: str) -> Callable[[FeatureState], str]:
     def route(state: FeatureState) -> str:
-        return "wait" if _node(state, tid)["status"] in INTERRUPT_STATUSES else "done"
+        rec = _node(state, tid)
+        if rec["status"] in INTERRUPT_STATUSES:
+            return "wait"
+        return "sup" if rec.get("reopened_by") else "done"
 
     return route
 
 
 def build_feature_graph(plan: WorkPlan, deps: GraphDeps) -> StateGraph[FeatureState]:
     g: StateGraph[FeatureState] = StateGraph(FeatureState)
-    for t in plan.tasks:
+    # member → its supervisor (team review repair loop): a reopened member returns to wait__<supervisor>
+    sup_of = {d: t.id for t in plan.tasks if t.role is AgentRole.SUPERVISOR for d in t.depends_on}
+    by_id = {t.id: t for t in plan.tasks}
+    for t in (by_id[i] for i in plan.topological_order()):  # a join edge needs its source nodes added first
         gate_n, wait_n, exec_n, done_n = f"gate__{t.id}", f"wait__{t.id}", f"exec__{t.id}", f"done__{t.id}"
         g.add_node(gate_n, make_gate_node(t, deps))
         g.add_node(wait_n, make_wait_node(t, deps))
         g.add_node(exec_n, make_exec_node(t, plan, deps))
         g.add_node(done_n, lambda state: {})
+        back: dict[Hashable, str] = {"sup": f"wait__{sup_of[t.id]}" if t.id in sup_of else done_n}
+        members: dict[Hashable, str] = {}
+        if t.role is AgentRole.SUPERVISOR:
+            members = {f"member:{d}": f"wait__{d}" for d in t.depends_on}
+            members["end"] = END
         g.add_conditional_edges(gate_n, _after_gate(t.id), {"wait": wait_n, "done": done_n})
-        g.add_conditional_edges(wait_n, _after_wait(t.id), {"exec": exec_n, "done": done_n, "wait": wait_n})
-        g.add_conditional_edges(exec_n, _after_exec(t.id), {"wait": wait_n, "done": done_n})
+        g.add_conditional_edges(wait_n, _after_wait(t.id), {"exec": exec_n, "done": done_n, "wait": wait_n, **back, **members})
+        g.add_conditional_edges(exec_n, _after_exec(t.id), {"wait": wait_n, "done": done_n, **back})
         if not t.depends_on:
             g.add_edge(START, gate_n)
         elif len(t.depends_on) == 1:

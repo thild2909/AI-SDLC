@@ -265,3 +265,47 @@ responses are metered at end of stream, so their usage attributes land on the HT
 
 Privacy rule (tested in `tests/test_mgw_tracing.py`): no message, completion or embedding input text in attributes;
 error messages are not recorded. See `docs/modules/observability.md`.
+
+## Prompt / completion log (opt-in, `promptlog.py`, migration 0060)
+
+Off by default. Prompts and completions are **not** stored unless a tenant opts in:
+`PUT /admin/prompt-log/settings {enabled, sample_rate?, max_chars?, retention_days?, actor}` (stored in
+`llm.prompt_log_settings`; wins over `TenantPolicy.prompt_log` in the gateway config, which is the default).
+
+- **Never for ZDR tenants:** enabling returns 409 `zdr_required`, and a config default is reported `active: false,
+  blocked_reason: "zdr_required"`. The check uses the effective policy (a routing override can only add ZDR).
+- **What is stored** (chat + messages only, never embeddings): request `messages` (+ Anthropic `system`) after LLM_REQUEST
+  redaction **and** a second unconditional secret + PII pass (so `redact_pii=false` tenants still get PII-free logs),
+  and the completion (non-streamed text or the joined stream), also secret + PII redacted. Thinking / image / document /
+  audio / file blocks are replaced by `{"type": …, "omitted": true}`; signatures and `cache_control` are dropped.
+- **Size:** each of prompt and completion is truncated to `min(max_chars, max_context_tokens × 4)` characters, newest
+  messages first (roles / ids / types are never cut); `truncated`, `prompt_chars`, `completion_chars` record it.
+- **Sampling:** `sample_rate` (0–1), deterministic per request id.
+- **Encryption at rest:** the payload is a sealed envelope (same AES-256-GCM DEK + KEK scheme as provider credentials,
+  `MSN_MODEL_GATEWAY_KEK`; AAD `msn-admin|<tenant>|prompt-log:<log_id>`). Without a KEK outside local/dev/test the prompt
+  log is unavailable (503) — never plaintext.
+- **Links:** `request_id` = `llm.usage.request_id` of the same call; `trace_id` / `span_id` from the active span (or the
+  inbound `traceparent`); `task_id`, `run_id`, `project_id`, `agent_role` from the attribution headers.
+- **Retention:** `expires_at = created_at + retention_days`; a background loop (`MSN_MODEL_GATEWAY_PROMPT_LOG_PURGE_INTERVAL_S`,
+  default 3600, 0 = off) deletes expired rows of all tenants (RLS policies `purge_expired(_select)`, only with
+  `app.prompt_log_purge=on` and no tenant context).
+- **Logged calls:** every call that reached the route plan (ok, upstream error, unavailable, stream error). Calls
+  refused before routing (auth, unknown tenant, rate limit, budget, over max context) are not logged. A log write error
+  never fails the call (`msn_mgw_prompt_log_errors_total`; stored rows `msn_mgw_prompt_logs_total{tenant}`).
+
+Admin API (service token + `x-msn-tenant-id`):
+
+| Method / path | Response |
+|---|---|
+| `GET /admin/prompt-log/settings` | `{tenant_id, enabled, active, sample_rate, max_chars, retention_days, source: admin\|config\|default, blocked_reason, updated_by, updated_at, zdr_required, max_context_tokens, char_cap}` |
+| `PUT /admin/prompt-log/settings` | same; 400 no `actor`, 422 invalid (`error.errors[]`), 409 ZDR. Emits `model.prompt_log_settings_changed`. |
+| `GET /admin/prompt-logs?task_id=&run_id=&trace_id=&request_id=&project_id=&since_hours=&before=&limit=` | `{items: [{log_id, tenant_id, request_id, endpoint, requested_model, status, created_at, expires_at, trace_id, span_id, project_id, task_id, run_id, agent_role, deployment, prompt_chars, completion_chars, truncated, redactions, stream}], next_before}` — metadata only, newest first, `limit` ≤ 200; next page: `before=<next_before>` |
+| `GET /admin/prompt-logs/{log_id}` | item fields + `request: {messages, system?}`, `completion: string \| null`, `usage: <llm.usage row> \| null`; 404 unknown/expired/other tenant. Emits `model.prompt_log_viewed` (viewer from `x-msn-actor`). |
+
+## Model comparison & quality scores (`modelstats.py`, migration 0060 `llm.model_quality`)
+
+| Method / path | Notes |
+|---|---|
+| `GET /admin/models/comparison?since_hours=168&group_by=deployment\|logical_model&suite=` | tenant required. `{tenant_id, since, group_by, calls_considered, task_outcomes_available, models: [{model, provider, logical_model, calls, ok, errors, success_rate, error_rate, p50_ms, p95_ms, cost_usd, cost_per_call, tokens_in, tokens_out, tasks, tasks_succeeded, tasks_failed, task_success_rate, cost_per_successful_task, error_classes, quality, price}]}`. Rows refused before routing are excluded; latency percentiles over successful calls; task outcome from `work.tasks.status` (`completed` = succeeded; `failed`/`cancelled`/`escalated` = failed); `cost_per_successful_task` = cost of this model's calls on completed tasks ÷ completed tasks. Ledger window ≤ 50 000 calls. |
+| `POST /admin/models/quality` | `{suite, source?="benchmark", run_id?, measured_at?, scores: [{model, score: 0..1, samples?, pass_rate?, metrics?: {name: number}}]}` → 201 `{stored, scope: global\|tenant, suite, measured_at, unknown_models}`. No `x-msn-tenant-id` ⇒ global score. `model` = deployment ref or logical id. |
+| `GET /admin/models/scores?since_hours=168&suite=` | tenant optional. `{tenant_id, generated_at, models: [{model, logical_model, provider, zdr, posture, tiers, configured, price: {input_per_1m, output_per_1m, cached_input_per_1m, cache_write_per_1m} \| null, quality: {model, suite, score, source, measured_at, run_id, samples, pass_rate, metrics, scope} \| null, observed: {calls, success_rate, p50_ms, p95_ms, cost_per_call} \| null}]}` — chat deployments only; quality = latest per (model, suite), deployment ref before logical id, tenant score before global. |

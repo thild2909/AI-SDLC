@@ -16,7 +16,7 @@ describe('context templates', () => {
   it('every repository default validates and covers every agent role', () => {
     expect(defaults.size).toBeGreaterThanOrEqual(13);
     const roles = new Set([...defaults.values()].map((t) => t.agent_role));
-    expect(roles.size).toBe(13);
+    expect(roles.size).toBe(24); // 13 + designer (SDLC stage 4) + database / frontend / backend / monitoring + ai_engineer / integration / compliance / test_planner / estimator / supervisor
     for (const t of defaults.values()) expect(templateErrors(t)).toEqual([]);
   });
 
@@ -49,7 +49,7 @@ describe('context templates', () => {
     const d = diffTemplates(r.template, b);
     expect(d).toEqual(expect.arrayContaining([
       { path: 'title', from: 'Developer — feature', to: 'New title' },
-      { path: 'sources.code.budget_share', from: 0.28, to: 0.2 },
+      { path: 'sources.code.budget_share', from: 0.24, to: 0.2 },
       { path: 'sources.code.ranking', from: 'score', to: 'recency' },
     ]));
     expect(diffTemplates(r.template, r.template)).toEqual([]);

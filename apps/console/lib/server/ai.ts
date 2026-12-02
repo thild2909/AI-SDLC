@@ -74,7 +74,7 @@ export const memoryApi = {
 // ============================================================================ skills & agent roles
 // AI service `/v1/skills*`, `/v1/agents/roles*` (services/intelligence/ai msn_ai.agents.skills). RBAC is enforced by the
 // AI service from the caller's token: reads member+, author/bind lead|admin, activate/deprecate admin|approver.
-export const AGENT_ROLES = ['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release'] as const;
+export const AGENT_ROLES = ['product', 'ba', 'architect', 'planner', 'developer', 'qa', 'security', 'devops', 'reviewer', 'verifier', 'docs', 'release', 'designer', 'database', 'frontend', 'backend', 'monitoring', 'ai_engineer', 'integration', 'compliance', 'test_planner', 'estimator', 'supervisor'] as const;
 export type AgentRoleId = (typeof AGENT_ROLES)[number];
 export type SkillStatus = 'draft' | 'active' | 'deprecated';
 

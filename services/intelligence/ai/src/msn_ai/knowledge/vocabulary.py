@@ -48,6 +48,9 @@ class NodeKind(StrEnum):
     INCIDENT = "incident"
     FAILURE = "failure"
     RECOVERY = "recovery"
+    # end-to-end traceability projection (platform domain events, migration 0043)
+    PROJECT = "project"
+    DESIGN = "design"
 
 
 ENGINEERING_KINDS: Final[frozenset[NodeKind]] = frozenset({
@@ -92,6 +95,11 @@ ENGINEERING_RELS: Final[frozenset[EdgeRel]] = frozenset({
     EdgeRel.DEPLOYED_TO, EdgeRel.DEFINES_TERM,
 })
 
+#: Structural relations that also link EVIDENCE nodes (both ends in the same graph): the backlog hierarchy
+#: (project CONTAINS epic CONTAINS feature CONTAINS story), requirement dependencies (story DEPENDS_ON story) and
+#: incident AFFECTS release. Anchors remain the only cross-graph link.
+DUAL_GRAPH_RELS: Final[frozenset[EdgeRel]] = frozenset({EdgeRel.CONTAINS, EdgeRel.DEPENDS_ON, EdgeRel.AFFECTS})
+
 
 class EdgeSource(StrEnum):
     """Edge provenance (docs/08 §8 `edges.source`)."""
@@ -132,17 +140,23 @@ def graph_of_rel(rel: EdgeRel) -> KgGraph:
     return KgGraph.ENGINEERING if rel in ENGINEERING_RELS else KgGraph.EVIDENCE
 
 
+def rel_allowed_in(rel: EdgeRel, graph: KgGraph) -> bool:
+    """Whether `rel` may link two nodes of `graph` (DUAL_GRAPH_RELS link either graph, never across)."""
+    return graph is graph_of_rel(rel) or rel in DUAL_GRAPH_RELS
+
+
 _K = NodeKind
 #: Domain/range constraints per relation; missing side = any kind of the relation's graph.
 REL_CONSTRAINTS: Final[dict[EdgeRel, tuple[frozenset[NodeKind] | None, frozenset[NodeKind] | None]]] = {
-    EdgeRel.CONTAINS: (frozenset({_K.REPOSITORY, _K.MODULE, _K.COMPONENT, _K.SERVICE, _K.DATASTORE}),
-                       frozenset({_K.MODULE, _K.COMPONENT, _K.SERVICE, _K.TABLE, _K.API_ENDPOINT})),
+    EdgeRel.CONTAINS: (frozenset({_K.REPOSITORY, _K.MODULE, _K.COMPONENT, _K.SERVICE, _K.DATASTORE, _K.PROJECT,
+                                  _K.WORK_ITEM}),
+                       frozenset({_K.MODULE, _K.COMPONENT, _K.SERVICE, _K.TABLE, _K.API_ENDPOINT, _K.WORK_ITEM})),
     EdgeRel.EXPOSES: (frozenset({_K.SERVICE, _K.COMPONENT, _K.MODULE}), frozenset({_K.API_ENDPOINT})),
     EdgeRel.READS: (None, frozenset({_K.DATASTORE, _K.TABLE})),
     EdgeRel.WRITES: (None, frozenset({_K.DATASTORE, _K.TABLE})),
     EdgeRel.USES_TECH: (None, frozenset({_K.TECHNOLOGY})),
     EdgeRel.DECIDED_BY: (None, frozenset({_K.ADR})),
-    EdgeRel.AFFECTS: (frozenset({_K.ADR, _K.REQUIREMENT}), None),
+    EdgeRel.AFFECTS: (frozenset({_K.ADR, _K.REQUIREMENT, _K.INCIDENT}), None),
     EdgeRel.SATISFIES: (None, frozenset({_K.REQUIREMENT})),
     EdgeRel.OWNED_BY: (None, frozenset({_K.TEAM})),
     EdgeRel.DEPLOYED_TO: (None, frozenset({_K.ENVIRONMENT})),

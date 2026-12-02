@@ -1,0 +1,51 @@
+{
+  "$schema": "../../schema/bench-config.schema.json",
+  "id": "models-claude-code",
+  "description": "Full system with every builder role on the Claude Code adapter (model router picks the tier).",
+  "attestation_required": true,
+  "task_contract": true,
+  "policy_pep": true,
+  "completion_guard": true,
+  "breakers": [
+    "stall_fingerprint",
+    "streak",
+    "empty_turn",
+    "loop_cap"
+  ],
+  "guards": [
+    "protected_paths",
+    "config_protection",
+    "completion_claim",
+    "autonomy_git"
+  ],
+  "failure_attribution": "v2",
+  "repair_loop": "structured",
+  "independent_verifier": true,
+  "gates": [
+    "G1",
+    "G2",
+    "G3",
+    "G4"
+  ],
+  "memory_mode": "inject",
+  "checkpoints": true,
+  "context_engine": true,
+  "clarification": true,
+  "kg": true,
+  "decision_plane": "active_where_promoted",
+  "model_router": "v2_shadowed_by_v1",
+  "models": {
+    "developer": {
+      "adapter": "claude-code"
+    },
+    "frontend": {
+      "adapter": "claude-code"
+    },
+    "backend": {
+      "adapter": "claude-code"
+    },
+    "qa": {
+      "adapter": "claude-code"
+    }
+  }
+}

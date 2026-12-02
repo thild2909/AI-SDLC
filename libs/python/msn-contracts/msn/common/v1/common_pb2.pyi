@@ -79,6 +79,17 @@ class AgentRole(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     AGENT_ROLE_DOCS: _ClassVar[AgentRole]
     AGENT_ROLE_RELEASE: _ClassVar[AgentRole]
     AGENT_ROLE_ORCHESTRATOR: _ClassVar[AgentRole]
+    AGENT_ROLE_DESIGNER: _ClassVar[AgentRole]
+    AGENT_ROLE_DATABASE: _ClassVar[AgentRole]
+    AGENT_ROLE_FRONTEND: _ClassVar[AgentRole]
+    AGENT_ROLE_BACKEND: _ClassVar[AgentRole]
+    AGENT_ROLE_MONITORING: _ClassVar[AgentRole]
+    AGENT_ROLE_AI_ENGINEER: _ClassVar[AgentRole]
+    AGENT_ROLE_INTEGRATION: _ClassVar[AgentRole]
+    AGENT_ROLE_COMPLIANCE: _ClassVar[AgentRole]
+    AGENT_ROLE_TEST_PLANNER: _ClassVar[AgentRole]
+    AGENT_ROLE_ESTIMATOR: _ClassVar[AgentRole]
+    AGENT_ROLE_SUPERVISOR: _ClassVar[AgentRole]
 
 class ErrorCode(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
     __slots__ = ()
@@ -150,6 +161,17 @@ AGENT_ROLE_VERIFIER: AgentRole
 AGENT_ROLE_DOCS: AgentRole
 AGENT_ROLE_RELEASE: AgentRole
 AGENT_ROLE_ORCHESTRATOR: AgentRole
+AGENT_ROLE_DESIGNER: AgentRole
+AGENT_ROLE_DATABASE: AgentRole
+AGENT_ROLE_FRONTEND: AgentRole
+AGENT_ROLE_BACKEND: AgentRole
+AGENT_ROLE_MONITORING: AgentRole
+AGENT_ROLE_AI_ENGINEER: AgentRole
+AGENT_ROLE_INTEGRATION: AgentRole
+AGENT_ROLE_COMPLIANCE: AgentRole
+AGENT_ROLE_TEST_PLANNER: AgentRole
+AGENT_ROLE_ESTIMATOR: AgentRole
+AGENT_ROLE_SUPERVISOR: AgentRole
 ERROR_CODE_UNSPECIFIED: ErrorCode
 ERROR_CODE_TIMEOUT: ErrorCode
 ERROR_CODE_UPSTREAM_TRANSIENT: ErrorCode

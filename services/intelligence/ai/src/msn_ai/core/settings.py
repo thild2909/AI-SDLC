@@ -62,8 +62,23 @@ class Settings(BaseSettings):
     # Safety (core/safety.py): Context Engine quarantine threshold for tool/RAG/graph/memory content (≤0 disables)
     injection_threshold: float = 0.5
 
+    # Context compression (context/summarize.py): optional LLM summary of over-budget DATA items before truncation
+    context_llm_summarize: bool = False
+    context_summary_model_tier: str = "fast"  # cheap tier at the Model Gateway
+    context_summary_max_calls: int = 3        # per assembly (cost cap); beyond it: truncation
+    context_summary_min_tokens: int = 256     # smaller items are truncated without a model call
+
     # Memory maintenance (server_main.MemorySweeper): per-tenant MemoryManager.sweep() every N seconds (0 = disabled)
     memory_sweep_interval_sec: float = 3600.0
+    # ... and, in the same sweep, learning effectiveness → dispute (shadow) learnings with negative uplift
+    learning_flag_ineffective: bool = True
+    learning_flag_min_injections: int = 5
+    learning_flag_max_uplift: float = 0.0
+
+    # Loop C proposal path (learning → Loop C): also run the DSPy optimisation hook (train split only) → candidate
+    loop_c_dspy_optimize: bool = False
+    # Loop C adoption overlays (prompt / skill / memory profile / router weights) cache TTL
+    loop_c_overlay_ttl_sec: float = 30.0
 
     # Repo-level sources loaded at runtime. Empty = discover by walking up to the repo root (see core.repo).
     agents_dir: str = Field(default="", description="agents/ (role + skill Markdown, role JSON metadata)")

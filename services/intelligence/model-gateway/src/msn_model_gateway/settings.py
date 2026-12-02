@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://msn:msn_dev_password@localhost:15432/msn"
     #: seconds an active routing override is cached per tenant (replicas converge within this window)
     model_gateway_override_ttl_s: float = 30.0
+    #: seconds between prompt-log retention purges (expired rows of all tenants); 0 disables the loop
+    model_gateway_prompt_log_purge_interval_s: float = Field(default=3600.0, ge=0)
 
     @field_validator("guard_addr", "nats_url", "redis_url", "model_gateway_events_url", mode="before")
     @classmethod

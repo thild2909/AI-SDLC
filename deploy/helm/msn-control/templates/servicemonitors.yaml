@@ -1,0 +1,34 @@
+{{- /* Rendered only when the Prometheus Operator CRD is present (or serviceMonitor.force=true, e.g. for
+       `helm template` / Argo CD without cluster API discovery). */ -}}
+{{- $sm := .Values.serviceMonitor }}
+{{- if and $sm.enabled (or $sm.force (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor")) }}
+{{- range $key := splitList " " (include "msn.serviceKeys" $) }}
+{{- $svc := index $.Values $key }}
+{{- if and $svc $svc.enabled $svc.metrics }}
+{{- $ctx := dict "root" $ "key" $key "svc" $svc }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $svc.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "msn.labels" $ctx | nindent 4 }}
+    {{- with $sm.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "msn.selectorLabels" $ctx | nindent 6 }}
+  namespaceSelector:
+    matchNames:
+      - {{ $.Release.Namespace }}
+  endpoints:
+    - port: {{ $svc.metrics.port }}
+      path: {{ $svc.metrics.path | default "/metrics" }}
+      interval: {{ $sm.interval }}
+      scrapeTimeout: {{ $sm.scrapeTimeout }}
+{{- end }}
+{{- end }}
+{{- end }}

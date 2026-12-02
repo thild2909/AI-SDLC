@@ -210,7 +210,12 @@ function ApprovalBody({ item, canApprove, principal }: { item: Extract<InboxItem
       <dl className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-[8.5rem_minmax(0,1fr)]">
         <dt className="muted">Requested by</dt><dd>{a.requestedBy}, <Time iso={a.requestedAt} /></dd>
         <dt className="muted">Expires</dt><dd><Time iso={a.expiresAt} /></dd>
-        <dt className="muted">Affects</dt><dd>{p.affectedComponents.length ? p.affectedComponents.join(', ') : <span className="muted">not stated</span>}{p.blastRadius ? `; blast radius ${p.blastRadius}` : ''}</dd>
+        <dt className="muted">Affects</dt><dd>{p.affectedComponents.length ? p.affectedComponents.join(', ') : <span className="muted">not stated</span>}{p.blastRadius ? `; blast radius ${p.blastRadius}` : ''}
+          {p.impactBasis ? <span className="muted text-xs"> ({p.impactBasis === 'graph' ? 'from the knowledge graph' : 'risk-tier estimate, the knowledge graph has no data for this change'})</span> : null}
+          {p.affectedServices?.length ? <div className="text-xs">Services: <span className="font-mono">{p.affectedServices.join(', ')}</span></div> : null}
+          {p.affectedWorkItems?.length ? <div className="text-xs">Work items: {p.affectedWorkItems.map((w, n) => <span key={w}>{n ? ', ' : ''}<Link href={`/work/${encodeURIComponent(w)}`} className="font-mono">{w}</Link></span>)}</div> : null}
+          {p.affectedTests?.length ? <div className="text-xs">Tests: <span className="font-mono">{p.affectedTests.join(', ')}</span></div> : null}
+        </dd>
         <dt className="muted">If it goes wrong</dt><dd>{p.rollbackPlan ?? warn('No rollback plan was provided.')}</dd>
         <dt className="muted">Evidence</dt>
         <dd className="flex flex-wrap gap-x-3 gap-y-1">{p.evidenceIds.length ? p.evidenceIds.map((id) => <Link key={id} href={`/evidence/record/${encodeURIComponent(id)}`} className="font-mono text-xs">{id}</Link>) : warn('No evidence attached.')}</dd>

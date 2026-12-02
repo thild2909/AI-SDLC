@@ -136,14 +136,14 @@ type BudgetLimits struct {
 
 // BudgetState is checkpointed.
 type BudgetState struct {
-	Limits     BudgetLimits `json:"limits"`
-	Usage      BudgetUsage  `json:"usage"`
-	Asked      []string     `json:"asked"`
+	Limits BudgetLimits `json:"limits"`
+	Usage  BudgetUsage  `json:"usage"`
+	Asked  []string     `json:"asked"`
 	// Raised: dimensions an extension was requested for since their last extension (an exhausted dimension of a
 	// native CLI is asked once before it escalates).
-	Raised     []string     `json:"raised,omitempty"`
-	PriorWall  int64        `json:"prior_wall"`
-	SegStarted time.Time    `json:"seg_started"`
+	Raised     []string  `json:"raised,omitempty"`
+	PriorWall  int64     `json:"prior_wall"`
+	SegStarted time.Time `json:"seg_started"`
 }
 
 // BudgetStatus kinds.

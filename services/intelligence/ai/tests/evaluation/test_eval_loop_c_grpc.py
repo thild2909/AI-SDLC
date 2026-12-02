@@ -163,6 +163,21 @@ class TestLoopC:
             lc.adopt("t2", c.candidate_id, "bot")
 
 
+
+class PinnedFixtures:
+    """Stands in for FixtureResolver: the test's fake pin is the fixture (no git / bundles needed)."""
+
+    def check(self, task: BenchmarkTask) -> list[str]:
+        return []
+
+    def resolve(self, task: BenchmarkTask):  # type: ignore[no-untyped-def]
+        from pathlib import Path
+
+        from msn_ai.evaluation.fixtures import ResolvedSnapshot
+        rs = task.repo_snapshot
+        return ResolvedSnapshot(task.id, rs.fixture, f"bundle://{rs.fixture}", rs.git_ref, rs.tree_sha, rs.tree_sha,
+                                Path(f"{rs.fixture}.bundle"))
+
 def test_dspy_optimisation_is_gated_by_loop_c() -> None:
     import dspy
     from dspy.utils.dummies import DummyLM
@@ -301,13 +316,13 @@ def test_harness_runner_over_grpc() -> None:
     try:
         pinned = TASKS[0].model_copy(update={"repo_snapshot": RepoSnapshot(
             fixture="fx-node-orders-api", git_ref="bench/BT-001/v1", tree_sha="a" * 40)})
-        rep = run_benchmark(HarnessTaskRunner.connect(f"127.0.0.1:{port}", PassGrader()), FULL, [pinned], 3)
+        rep = run_benchmark(HarnessTaskRunner.connect(f"127.0.0.1:{port}", PassGrader(), fixtures=PinnedFixtures()), FULL, [pinned], 3)
         assert rep.per_task[0].verified == 2 and rep.kpis.interventions_by_reason == {"repair_limit": 1}
         c = fake.started[0].contract
         assert c.scope.tenant_id == "msn-bench" and c.base_commit == "a" * 40
         assert all(not a.statement.startswith("Given 101") for a in c.acceptance)  # hidden ACs stay with the grader
         assert len({r.idempotency_key for r in fake.started}) == 3
-        not_graded = run_benchmark(HarnessTaskRunner.connect(f"127.0.0.1:{port}"), FULL, [pinned], 1)
+        not_graded = run_benchmark(HarnessTaskRunner.connect(f"127.0.0.1:{port}", fixtures=PinnedFixtures()), FULL, [pinned], 1)
         assert not_graded.kpis.verified_success_rate == 0.0 and not_graded.kpis.task_completion_rate == 1.0
         assert not_graded.per_task[0].hard_checks["suite"] == [None]  # not_run ≠ passed
     finally:

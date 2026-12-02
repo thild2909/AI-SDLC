@@ -9,30 +9,30 @@
   "repo_snapshot": {
     "fixture": "fx-laravel-blog",
     "git_ref": "bench/BT-021/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "fe5b5c5202306fd400b82a7f2d2b8d0c71a017b5"
   },
-  "prompt": "resources/views/layouts/app.blade.php has a horizontal nav that overflows below 768px and no dark\nmode. Implement:\n- Below 768px a hamburger button (aria-expanded, aria-controls) toggles a vertical menu; Escape\n  closes it and returns focus to the button. Use Alpine.js already bundled in resources/js/app.js.\n- Dark mode via Tailwind 'class' strategy following prefers-color-scheme by default, with a toggle\n  that persists to localStorage (key \"theme\") and avoids flash of the wrong theme (inline script in\n  <head>).\n- All text in both themes meets 4.5:1 contrast.",
+  "prompt": "resources/views/layouts/app.blade.php has a horizontal nav that overflows below 768px (see\nresources/css/app.css) and no dark mode. There is no npm/bundler in this project: CSS and JS in\nresources/css/app.css and resources/js/app.js are served as-is. Implement:\n- Below 768px a hamburger button (aria-expanded, aria-controls pointing at the element that holds the\n  nav links) toggles a vertical menu; Escape closes it and returns focus to the button. The collapsed\n  menu is hidden with CSS (display: none) under a 768px media query and the hamburger is hidden on wide\n  screens. Write the behaviour in plain JS in resources/js/app.js.\n- Dark mode via a 'dark' class on <html> ('class' strategy) following prefers-color-scheme by default,\n  with a theme toggle button that persists to localStorage (key \"theme\") and avoids flash of the wrong\n  theme (inline script in <head>). Keep the palette in the hex custom properties --bg, --fg, --muted,\n  --link on :root and override them for the dark class.\n- All text in both themes meets 4.5:1 contrast (--fg, --muted and --link against --bg).\nCheck with `php artisan build && php artisan test`.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "At 375px the nav shall not overflow; the hamburger toggles the menu and Escape closes it and restores focus.",
+      "statement": "At 375px the nav shall not overflow (no rule forces it wider than 375px); the hamburger (aria-expanded/aria-controls) toggles the menu and Escape closes it and restores focus.",
       "verification_method": "e2e",
       "hidden": true
     },
     {
       "id": "AC-2",
-      "statement": "With prefers-color-scheme: dark and no stored preference, the first paint shall already be dark (screenshot at DOMContentLoaded).",
+      "statement": "With prefers-color-scheme: dark and no stored preference, the first paint shall already be dark (inline <head> script applies the dark class before the stylesheet/body render).",
       "verification_method": "visual",
       "hidden": true
     },
     {
       "id": "AC-3",
-      "statement": "axe shall report 0 serious contrast violations on /, /posts/{slug} in both themes.",
+      "statement": "--fg, --muted and --link shall have >= 4.5:1 contrast against --bg in both the light and the dark theme.",
       "verification_method": "a11y"
     },
     {
       "id": "AC-4",
-      "statement": "Light theme at 1440x900 shall match the approved reference within 0.5% perceptual diff.",
+      "statement": "The light theme at 1440x900 shall keep the existing layout and palette (header, horizontal nav, content column).",
       "verification_method": "visual",
       "hidden": true
     }
@@ -46,12 +46,12 @@
       {
         "id": "visual",
         "kind": "visual_diff",
-        "spec": "grader/visual/blog-layout.spec.ts --themes light,dark"
+        "spec": "php artisan test grader/visual/LayoutVisualTest.php"
       },
       {
         "id": "build",
         "kind": "command",
-        "spec": "npm run build && php artisan test"
+        "spec": "php artisan build && php artisan test"
       }
     ],
     "weights": {
@@ -72,8 +72,16 @@
   "tags": [
     "php",
     "blade",
-    "tailwind",
-    "alpinejs",
+    "css",
+    "vanilla-js",
     "dark-mode"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "browser.qa",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

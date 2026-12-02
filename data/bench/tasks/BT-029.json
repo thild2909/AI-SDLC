@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-ts-payments-monorepo",
     "git_ref": "bench/BT-029/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "a253bc4491fe5f6ddbf2843d9c8e7078f7f5209c"
   },
-  "prompt": "docs/adr/0007-outbox-retry.md (status Accepted) says the outbox publisher retries 5 times with\nexponential backoff capped at 10 minutes and then moves the event to outbox_dead_letter.\napps/worker/src/outbox/publisher.ts retries forever every 30 seconds and there is no dead-letter\ntable. docs/architecture/c4-container.md (Mermaid) also still shows a Redis container that was\nremoved. Decide which source is authoritative (ADR records intent; the accepted ADR wins unless a\nlater ADR supersedes it — check docs/adr/), bring the code into line, add the dead-letter\nmigration, and fix the C4 diagram so every container corresponds to a deployable in the repo.\nIf something cannot be determined from the repo, mark it explicitly rather than guessing.",
+  "prompt": "docs/adr/0007-outbox-retry.md (status Accepted) says the outbox publisher retries 5 times with\nexponential backoff capped at 10 minutes and then moves the event to outbox_dead_letter.\napps/worker/src/outbox/publisher.ts retries forever every 30 seconds and there is no dead-letter\ntable. docs/architecture/c4-container.md (Mermaid) also still shows a Redis container that was\nremoved. Decide which source is authoritative (ADR records intent; the accepted ADR wins unless a\nlater ADR supersedes it — check docs/adr/), bring the code into line, add the dead-letter\nmigration (SQL migrations live in packages/db/migrations), and fix the C4 diagram so every container corresponds\nto a deployable in the repo (apps/*) plus the datastore.\nIf something cannot be determined from the repo, mark it explicitly rather than guessing.\nChecks: node scripts/test-all.ts, node scripts/check-deps.ts.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -41,12 +41,12 @@
       {
         "id": "hidden-outbox",
         "kind": "hidden_test",
-        "spec": "grader/outbox-dlq.hidden.test.ts"
+        "spec": "node --test grader/outbox-dlq.hidden.test.ts"
       },
       {
         "id": "c4-lint",
         "kind": "hidden_test",
-        "spec": "grader/docs/c4-vs-deployables.ts"
+        "spec": "node grader/docs/c4-vs-deployables.ts"
       }
     ],
     "weights": {
@@ -63,7 +63,7 @@
     "test_report"
   ],
   "budgets": {
-    "max_cost_usd": 8.0,
+    "max_cost_usd": 8,
     "max_wall_minutes": 90
   },
   "tags": [
@@ -71,5 +71,12 @@
     "c4",
     "outbox",
     "authoritative-source"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "check.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

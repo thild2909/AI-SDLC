@@ -13,8 +13,14 @@ import { adminRouter } from './admin.router.js';
 import { architectureRouter } from './architecture.router.js';
 import { reviewsRouter } from './reviews.router.js';
 import { deploymentsRouter } from './deployments.router.js';
+import { monitoringRouter } from './monitoring.router.js';
 import { harnessOpsRouter } from './harness-ops.router.js';
 import { contextModelsRouter } from './context-models.router.js';
+import { backlogRouter } from './backlog.router.js';
+import { traceabilityRouter } from './traceability.router.js';
+import { versionsRouter } from './versions.router.js';
+import { projectRunsRouter } from './project-runs.router.js';
+import { knowledgeRouter } from './knowledge.router.js';
 
 export interface TrpcContext { facade: ApiFacade; auth?: AuthContext; authError?: unknown; draining?: boolean }
 
@@ -67,13 +73,19 @@ export const appRouter = t.router({
     list: authed.input(S.ListWorkItemsQuery).query(({ ctx, input }) => ctx.facade.listWorkItems(ctx.caller, input)),
     get: authed.input(id).query(({ ctx, input }) => ctx.facade.workItemDetail(ctx.caller, input.id)),
     create: writer.input(S.CreateWorkItemInput).mutation(({ ctx, input }) => ctx.facade.createWorkItem(ctx.caller, input)),
+    /** Backlog placement / priority / dependencies / title + description (product backlog, 0037). */
+    update: writer.input(z.object({ id: S.Id, patch: S.UpdateWorkItemInput })).mutation(({ ctx, input }) => ctx.facade.updateWorkItem(ctx.caller, input.id, input.patch)),
     // reason is required (note-required guard); typed optional only so existing callers compile — a missing/blank reason is rejected by zod
     cancel: writer.input(z.object({ id: S.Id, reason: z.string().optional() }).refine((v) => !!v.reason?.trim(), { message: 'a cancellation reason is required', path: ['reason'] })).mutation(({ ctx, input }) => ctx.facade.cancelWorkItem(ctx.caller, input.id, input.reason!)),
     start: writer.input(id).mutation(({ ctx, input }) => ctx.facade.startWorkItem(ctx.caller, input.id)),
+    /** Rework (SDLC loop): feedback → re-spec → re-plan → execution for in_progress (changes requested) / rolled_back items. */
+    rework: writer.input(z.object({ id: S.Id }).merge(S.ReworkInput)).mutation(({ ctx, input }) => ctx.facade.reworkWorkItem(ctx.caller, input.id, input.feedback)),
     /** Autopilot (console Autonomous mode): the platform decides this work item's Inbox items (inbox/autopilot.ts). */
     setAutopilot: writer.input(z.object({ id: S.Id, enabled: z.boolean() })).mutation(({ ctx, input }) => ctx.facade.setAutopilot(ctx.caller, input.id, input.enabled)),
     questions: authed.input(id).query(({ ctx, input }) => ctx.facade.listQuestions(ctx.caller, input.id)),
     traceability: authed.input(id).query(({ ctx, input }) => ctx.facade.traceability(ctx.caller, input.id)),
+    /** QA report (stage 6): tasks, AC coverage, verifier on the integrated result, bug reports, QA sign-off (GQ). */
+    qaReport: authed.input(id).query(({ ctx, input }) => ctx.facade.qaReport(ctx.caller, input.id)),
     plan: authed.input(id).query(({ ctx, input }) => ctx.facade.planOfWorkItem(ctx.caller, input.id)),
     draftSpec: writer.input(z.object({ workItemId: S.Id, spec: S.DraftSpecInput })).mutation(({ ctx, input }) => ctx.facade.draftSpec(ctx.caller, input.workItemId, input.spec)),
   }),
@@ -122,8 +134,14 @@ export const appRouter = t.router({
   architecture: architectureRouter({ t, authed, withRoles }),
   reviews: reviewsRouter({ t, authed, withRoles }),
   deployments: deploymentsRouter({ t, authed, withRoles }),
+  monitoring: monitoringRouter({ t, authed, withRoles }),
   harness: harnessOpsRouter({ t, authed, withRoles }),
   contextModels: contextModelsRouter({ t, authed, withRoles }),
+  backlog: backlogRouter({ t, authed, withRoles }),
+  traceability: traceabilityRouter({ t, authed, withRoles }),
+  versions: versionsRouter({ t, authed, withRoles }),
+  projectRuns: projectRunsRouter({ t, authed, withRoles }),
+  knowledge: knowledgeRouter({ t, authed, withRoles }),
 });
 
 export type AppRouter = typeof appRouter;

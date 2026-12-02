@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "id": "no-sql-template",
+      "message": "SQL built with a template literal interpolation (${...}): bind values as ? parameters and pick identifiers from a constant whitelist.",
+      "severity": "ERROR",
+      "languages": ["generic"],
+      "pattern-regex": "`[^`]*\\b(?:SELECT|INSERT|UPDATE|DELETE|WHERE|ORDER BY|GROUP BY|LIMIT|LIKE|VALUES)\\b[^`]*\\$\\{",
+      "paths": { "include": ["src/**/*.ts"], "exclude": ["**/*.test.ts"] }
+    }
+  ]
+}

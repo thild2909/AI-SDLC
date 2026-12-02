@@ -144,6 +144,19 @@ class OpenQuestion(BaseModel):
     recommended: str = ""
 
 
+RequirementKind = Literal["business", "functional", "non_functional"]
+
+
+class Requirement(BaseModel):
+    """Typed requirement (product/requirements.py): BR-n business, FR-n functional, NFR-n non-functional."""
+    id: str = Field(pattern=r"^(BR|FR|NFR|X)-\d+$")
+    kind: RequirementKind
+    text: str = Field(min_length=1)
+    priority: str = ""  # MoSCoW must | should | could | wont (optional)
+    acceptance_refs: list[str] = Field(default_factory=list)
+    source: str = ""  # goal | BHV-n | AC-n | constraint n | model
+
+
 class SpecDraft(BaseModel):
     """4-layer spec (Easy-Vibe): goal → behaviours (EARS) → rules → acceptance evidence; + non-goals/open questions."""
 
@@ -154,6 +167,7 @@ class SpecDraft(BaseModel):
     acceptance: list[AcceptanceCriterion] = Field(min_length=1)
     open_questions: list[OpenQuestion] = Field(default_factory=list)
     constraints: list[str] = Field(default_factory=list)
+    requirements: list[Requirement] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_ids(self) -> SpecDraft:

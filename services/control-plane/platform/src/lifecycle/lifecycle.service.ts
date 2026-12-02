@@ -23,7 +23,7 @@ import type { PolicyService } from '../policy/policy.service.js';
 import { evaluateGateSummary, gateSummaryHash } from '../work/gate-summary.js';
 import type { ProjectService } from '../work/projects.service.js';
 import type { SpecService } from '../work/specs.service.js';
-import type { WorkItemService } from '../work/work-items.service.js';
+import type { BacklogFields, WorkItemService } from '../work/work-items.service.js';
 import type { WorkflowService } from '../work/workflows.service.js';
 import type { TaskTransitionContext, WorkItemTransitionContext } from '../work/state-machines.js';
 import { annotateActiveSpan, withSpan } from '../common/telemetry.js';
@@ -35,19 +35,34 @@ const ESCALATION_SIGNALS = ['approval_decided', 'spec_approved', 'plan_approved'
 const MAX_SIGNAL_ATTEMPTS = 30;
 interface PendingSignal { tenantId: string; workItemId: string; name: SignalName; payload: Record<string, unknown>; actor: string; attempts: number }
 
-export interface Orchestration { workItemId: string; workflowId?: string; runId?: string; status: 'submitted' | 'pending_submit'; lastError?: string; submittedAt?: string }
+export interface Orchestration { workItemId: string; workflowId?: string; runId?: string; status: 'submitted' | 'pending_submit' | 'held_dependencies'; lastError?: string; submittedAt?: string;
+  /** Rework runs started for the work item (0 = only the first run). */
+  reworkRound?: number }
 
 export class OrchestrationStore {
   constructor(private readonly db: Db) {}
   async get(tenantId: string, workItemId: string): Promise<Orchestration | null> {
     const r = (await this.db.withTenant(tenantId, (tx) => tx.query<Record<string, unknown>>('SELECT * FROM work.orchestrations WHERE work_item_id = $1', [workItemId]))).rows[0];
-    return r ? { workItemId, status: r.status as Orchestration['status'], ...(r.workflow_id ? { workflowId: String(r.workflow_id) } : {}), ...(r.run_id ? { runId: String(r.run_id) } : {}), ...(r.last_error ? { lastError: String(r.last_error) } : {}), ...(r.submitted_at ? { submittedAt: iso(r.submitted_at) } : {}) } : null;
+    return r ? { workItemId, status: r.status as Orchestration['status'], ...(r.workflow_id ? { workflowId: String(r.workflow_id) } : {}), ...(r.run_id ? { runId: String(r.run_id) } : {}), ...(r.last_error ? { lastError: String(r.last_error) } : {}), ...(r.submitted_at ? { submittedAt: iso(r.submitted_at) } : {}), ...(Number(r.rework_round) > 0 ? { reworkRound: Number(r.rework_round) } : {}) } : null;
   }
   async put(tenantId: string, o: Orchestration): Promise<void> {
     await this.db.withTenant(tenantId, (tx) => tx.query(
-      `INSERT INTO work.orchestrations (tenant_id, work_item_id, workflow_id, run_id, status, last_error, submitted_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7, now())
-       ON CONFLICT (work_item_id) DO UPDATE SET workflow_id = EXCLUDED.workflow_id, run_id = EXCLUDED.run_id, status = EXCLUDED.status, last_error = EXCLUDED.last_error, submitted_at = EXCLUDED.submitted_at, updated_at = now()`,
-      [tenantId, o.workItemId, o.workflowId ?? null, o.runId ?? null, o.status, o.lastError ?? null, o.submittedAt ?? null]));
+      `INSERT INTO work.orchestrations (tenant_id, work_item_id, workflow_id, run_id, status, last_error, submitted_at, rework_round, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
+       ON CONFLICT (work_item_id) DO UPDATE SET workflow_id = EXCLUDED.workflow_id, run_id = EXCLUDED.run_id, status = EXCLUDED.status, last_error = EXCLUDED.last_error, submitted_at = EXCLUDED.submitted_at, rework_round = EXCLUDED.rework_round, updated_at = now()`,
+      [tenantId, o.workItemId, o.workflowId ?? null, o.runId ?? null, o.status, o.lastError ?? null, o.submittedAt ?? null, o.reworkRound ?? 0]));
+  }
+  /** Tenants with work items whose submit to the orchestrator failed (owner role: cross-tenant discovery only). */
+  async pendingSubmitTenants(): Promise<string[]> {
+    return this.db.system(async (tx) => (await tx.query<{ tenant_id: string }>(`SELECT DISTINCT tenant_id FROM work.orchestrations WHERE status = 'pending_submit'`)).rows.map((r) => r.tenant_id));
+  }
+  /** `pending_submit` stories of open work items, oldest first, not retried within `minAgeSec` (the failed submit bumps updated_at ⇒ natural backoff). */
+  async listPendingSubmit(tenantId: string, minAgeSec: number, limit: number): Promise<string[]> {
+    const r = await this.db.withTenant(tenantId, (tx) => tx.query<{ work_item_id: string }>(
+      `SELECT o.work_item_id FROM work.orchestrations o JOIN work.work_items w ON w.work_item_id = o.work_item_id AND w.tenant_id = o.tenant_id
+        WHERE o.status = 'pending_submit' AND o.updated_at <= now() - make_interval(secs => $1)
+          AND w.status NOT IN ('done', 'rolled_back', 'rejected', 'cancelled')
+        ORDER BY o.updated_at LIMIT $2`, [minAgeSec, limit]));
+    return r.rows.map((x) => x.work_item_id);
   }
 }
 
@@ -55,7 +70,17 @@ export interface IntakeInput { projectId: string; kind: WorkItemKind; title: str
   /** Pre-allocated id (idempotent create: the id claimed under the client's idempotency key). */
   workItemId?: string;
   /** Autopilot from intake (console Autonomous mode): Inbox items are decided by inbox/autopilot.ts on behalf of the creator. */
-  autopilot?: boolean }
+  autopilot?: boolean;
+  /** Product backlog placement (0037). Epics / features are planning containers: never submitted to the orchestrator. */
+  backlog?: BacklogFields;
+  /** Create without submitting (the caller attaches requirement sources first, then calls submit). */
+  deferSubmit?: boolean }
+
+/** Actor of the automatic re-submit of a story whose earlier submit failed (orchestrator / Temporal unavailable). */
+const RESUBMIT_PRINCIPAL: Principal = { id: 'orchestrator-resubmit', kind: 'service', roles: ['service'] };
+
+/** Actor of the automatic start of a story whose dependencies are now done. */
+const DEPENDENCY_PRINCIPAL: Principal = { id: 'backlog-dependencies', kind: 'service', roles: ['service'] };
 
 export type ApprovalListener = (tenantId: string, approval: ApprovalRow, inboxItemId: string, actor: string, comment: string) => Promise<boolean>;
 
@@ -68,7 +93,56 @@ export class LifecycleService {
     workItems: WorkItemService; specs: SpecService; workflows: WorkflowService; projects: ProjectService; evidence: EvidenceService;
     inbox: InboxService; interventions: InterventionLogger; policy: PolicyService; orchestrator: OrchestratorClient; orchestrations: OrchestrationStore; events: EventSink;
     logger?: { warn(msg: string, data?: Record<string, unknown>): void };
+    /** Delimited extracted text of the work item's requirement attachments, appended to the orchestrator description (backlog). */
+    sourceDocuments?: (tenantId: string, workItemId: string) => Promise<string>;
+    /** Requirement dependencies (backlog): a story waits for the stories it depends on to be done. */
+    dependencies?: (tenantId: string, workItemId: string) => Promise<{ dependsOn: string[]; dependents: string[] }>;
   }) {}
+
+  /** Stories this one depends on that are not done yet (empty without the backlog module). */
+  async openDependencies(tenantId: string, workItemId: string): Promise<string[]> {
+    if (!this.d.dependencies) return [];
+    const { dependsOn } = await this.d.dependencies(tenantId, workItemId);
+    const open: string[] = [];
+    for (const id of dependsOn) {
+      const dep = await this.d.workItems.get(tenantId, id).catch(() => null);
+      if (!dep || dep.status !== 'done') open.push(id);
+    }
+    return open;
+  }
+
+  /**
+   * A story done ⇒ its dependents that were held only by open dependencies (never submitted) start now. Best effort:
+   * a failure leaves the dependent held (`:start` submits it).
+   */
+  private async startUnblockedDependents(tenantId: string, workItemId: string): Promise<void> {
+    if (!this.d.dependencies) return;
+    try {
+      const { dependents } = await this.d.dependencies(tenantId, workItemId);
+      for (const id of dependents) {
+        const wi = await this.d.workItems.get(tenantId, id).catch(() => null);
+        if (!wi || (wi.level ?? 'story') !== 'story' || wi.status !== 'intake') continue;
+        if ((await this.d.orchestrations.get(tenantId, id))?.status !== 'held_dependencies') continue; // only stories held by dependencies, never a deliberate hold
+        if ((await this.openDependencies(tenantId, id)).length) continue;
+        await this.submit(tenantId, id, DEPENDENCY_PRINCIPAL);
+        await this.d.events.emit({ eventType: 'work_item.dependencies_satisfied', tenantId, projectId: wi.projectId, workItemId: id, actor: principalRef(DEPENDENCY_PRINCIPAL), payload: { unblockedBy: workItemId } }).catch(() => undefined);
+      }
+    } catch (e) {
+      this.d.logger?.warn('starting unblocked dependents failed', { tenantId, workItemId, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  /**
+   * Work item description + its requirement source documents + the goal / PRD of its parent feature / epic (all
+   * bounded, delimited as untrusted; BacklogService.sourceDocuments) for the orchestrator.
+   */
+  private async orchestratorDescription(tenantId: string, workItemId: string, description: string): Promise<string> {
+    if (!this.d.sourceDocuments) return description;
+    try { return description + (await this.d.sourceDocuments(tenantId, workItemId)); } catch (e) {
+      this.d.logger?.warn('requirement source documents unavailable (description sent without them)', { tenantId, workItemId, error: e instanceof Error ? e.message : String(e) });
+      return description;
+    }
+  }
 
   // ------------------------------------------------------------------ intake & orchestration
   async intake(tenantId: string, by: Principal, input: IntakeInput) {
@@ -78,9 +152,20 @@ export class LifecycleService {
       projectId: project.projectId, kind: input.kind, title: input.title, riskFloor: project.defaultRiskFloor, createdBy: principalRef(by), ...(input.workItemId ? { workItemId: input.workItemId } : {}),
       ...(input.description ? { description: input.description } : {}), ...(input.touchedPaths ? { touchedPaths: input.touchedPaths } : {}),
       ...(input.autonomy ? { requestedAutonomy: input.autonomy } : {}), ...(input.autopilot ? { autopilot: true } : {}), ...(input.riskTier && lead ? { riskTier: input.riskTier, riskOverrideBy: principalRef(by) } : {}),
+      ...(input.backlog ? { backlog: input.backlog } : {}),
     }, { kind: by.kind === 'human' ? 'human' : 'system', id: by.id });
-    const orchestration = await this.submit(tenantId, wi.workItemId, by, input);
-    return { workItem: wi, orchestration };
+    // only stories run the delivery lifecycle: epics / features are planning containers (never submitted)
+    if ((wi.level ?? 'story') !== 'story' || input.deferSubmit) return { workItem: wi, orchestration: null };
+    return { workItem: wi, orchestration: await this.submitOrHold(tenantId, wi.workItemId, by, input) };
+  }
+
+  /** Intake submission: a story waits for the stories it depends on (held, started when the last one is done). */
+  async submitOrHold(tenantId: string, workItemId: string, by: Principal, extra: { repoRef?: string; baseCommit?: string; touchedPaths?: string[] } = {}): Promise<Orchestration> {
+    const open = await this.openDependencies(tenantId, workItemId).catch(() => [] as string[]);
+    if (!open.length) return this.submit(tenantId, workItemId, by, extra);
+    const held: Orchestration = { workItemId, status: 'held_dependencies', lastError: `waiting for: ${open.join(', ')}` };
+    await this.d.orchestrations.put(tenantId, held);
+    return held;
   }
 
   /** Submits (or re-submits) a work item to the Go orchestrator. Failure is recorded, never fatal for intake. */
@@ -88,9 +173,16 @@ export class LifecycleService {
     const existing = await this.d.orchestrations.get(tenantId, workItemId);
     if (existing?.status === 'submitted') return existing;
     const wi = await this.d.workItems.get(tenantId, workItemId);
+    if ((wi.level ?? 'story') !== 'story') throw new PlatformError('BAD_INPUT', `work item ${workItemId} is a ${wi.level}: only stories run the delivery lifecycle`, 'PLANNING_CONTAINER');
+    const open = await this.openDependencies(tenantId, workItemId);
+    if (open.length) {
+      await this.d.orchestrations.put(tenantId, { workItemId, status: 'held_dependencies', lastError: `waiting for: ${open.join(', ')}` });
+      throw new PlatformError('BAD_INPUT', `work item ${workItemId} depends on work items that are not done: ${open.join(', ')}`, 'DEPENDENCIES_OPEN');
+    }
+    const description = await this.orchestratorDescription(tenantId, workItemId, wi.description);
     try {
       const ref = await this.d.orchestrator.submitWorkItem({
-        scope: { tenantId, projectId: wi.projectId, principal: principalRef(by) }, workItemId, title: wi.title, description: wi.description,
+        scope: { tenantId, projectId: wi.projectId, principal: principalRef(by) }, workItemId, title: wi.title, description,
         ...(extra.repoRef ? { repoRef: extra.repoRef } : {}), ...(extra.baseCommit ? { baseCommit: extra.baseCommit } : {}), ...(extra.touchedPaths ? { touchedPaths: extra.touchedPaths } : {}),
       });
       const o: Orchestration = { workItemId, workflowId: ref.workflowId, runId: ref.runId, status: 'submitted', submittedAt: new Date().toISOString() };
@@ -102,6 +194,31 @@ export class LifecycleService {
       this.d.logger?.warn('orchestrator submit failed (kept pending_submit)', { tenantId, workItemId, error: o.lastError });
       return o;
     }
+  }
+
+  /**
+   * Rework (SDLC loop: feedback → planning → development): a work item whose lifecycle run ended with the item
+   * `in_progress` (release changes requested) or `rolled_back` (a deployment containing it was rolled back) gets a new
+   * run under the same workflow id. The run re-specifies with the feedback, re-plans (new plan round superseding the
+   * started plan) and executes again. The orchestrator refuses while the previous run is still running (BUSY).
+   */
+  async rework(tenantId: string, workItemId: string, by: Principal, feedback: string): Promise<Orchestration> {
+    const text = feedback.trim();
+    if (!text) throw new PlatformError('BAD_INPUT', 'rework needs feedback (what must change)', 'FEEDBACK_REQUIRED');
+    const wi = await this.d.workItems.get(tenantId, workItemId);
+    if (wi.status !== 'in_progress' && wi.status !== 'rolled_back') throw new PlatformError('BAD_INPUT', `work item is ${wi.status}: rework applies to in_progress (changes requested) or rolled_back work items`, 'INVALID_STATE');
+    const existing = await this.d.orchestrations.get(tenantId, workItemId);
+    if (!existing?.workflowId) throw new PlatformError('BAD_INPUT', 'work item was never submitted to the orchestrator: use start', 'NOT_SUBMITTED');
+    const round = (existing.reworkRound ?? 0) + 1;
+    const ref = await this.d.orchestrator.submitWorkItem({
+      scope: { tenantId, projectId: wi.projectId, principal: principalRef(by) }, workItemId, title: wi.title, description: await this.orchestratorDescription(tenantId, workItemId, wi.description ?? ''),
+      rework: { round, fromStatus: wi.status, feedback: text, requestedBy: principalRef(by) },
+    });
+    const o: Orchestration = { workItemId, workflowId: ref.workflowId, runId: ref.runId, status: 'submitted', submittedAt: new Date().toISOString(), reworkRound: round };
+    await this.d.orchestrations.put(tenantId, o);
+    await this.d.events.emit({ eventType: 'work_item.rework_requested', tenantId, projectId: wi.projectId, workItemId, actor: principalRef(by),
+      payload: { round, fromStatus: wi.status, feedback: text, runId: ref.runId }, idempotencyKey: `work_item.rework_requested:${workItemId}:${round}` });
+    return o;
   }
 
   /**
@@ -146,6 +263,33 @@ export class LifecycleService {
     }
     return delivered;
   }
+  /**
+   * Re-submits stories stuck in `pending_submit` (the orchestrator or Temporal was down when they were started). Without
+   * this they stayed unsubmitted forever once the outage ended. Runs from the inbox sweep; per tenant and per item
+   * failures are isolated, and an item is retried at most every `minAgeSec` seconds.
+   */
+  async resubmitPending(o: { minAgeSec?: number; perTenant?: number } = {}): Promise<{ submitted: number; failed: number }> {
+    let submitted = 0; let failed = 0;
+    for (const tenantId of await this.d.orchestrations.pendingSubmitTenants()) {
+      let ids: string[];
+      try { ids = await this.d.orchestrations.listPendingSubmit(tenantId, o.minAgeSec ?? 30, o.perTenant ?? 20); } catch (e) {
+        this.d.logger?.warn('pending_submit listing failed', { tenantId, error: e instanceof Error ? e.message : String(e) });
+        continue;
+      }
+      for (const workItemId of ids) {
+        try {
+          const r = await this.submit(tenantId, workItemId, RESUBMIT_PRINCIPAL);
+          if (r.status === 'submitted') submitted++; else failed++;
+        } catch (e) { // dependencies reopened / no longer a story: submit already recorded why
+          failed++;
+          this.d.logger?.warn('re-submit refused', { tenantId, workItemId, error: e instanceof Error ? e.message : String(e) });
+        }
+        if (failed && !submitted) break; // orchestrator still down: don't hammer it with the rest of this tenant's items
+      }
+    }
+    return { submitted, failed };
+  }
+
   /** Pending re-deliveries (diagnostics / tests). */
   get pendingSignalCount() { return this.failedSignals.length; }
 
@@ -254,7 +398,7 @@ export class LifecycleService {
   // ------------------------------------------------------------------ work-item transitions (WorkService.TransitionWorkItem)
   async transitionWorkItem(tenantId: string, workItemId: string, to: WorkItemStatus, input: { actorKind: ActorKind; actorId?: string; reason?: string; note?: string }) {
     const tctx: WorkItemTransitionContext = { actor: { kind: input.actorKind, id: input.actorId ?? input.actorKind }, ...(input.reason ? { reason: input.reason } : {}), ...(input.note ? { note: input.note } : {}) };
-    if (to === 'specified' || to === 'done') {
+    if (to === 'specified' || to === 'done' || to === 'awaiting_approval' || (to === 'clarifying' && input.reason === 'g0_passed')) {
       const { summary, evidenceIds } = await this.d.evidence.workItemGateSummary(tenantId, workItemId);
       tctx.gateSummary = summary;
       if (to === 'done') tctx.evidenceIds = evidenceIds;
@@ -285,7 +429,9 @@ export class LifecycleService {
       if (approved) tctx.approvalId = approved;
       else if (input.actorKind === 'orchestrator' && !(await this.releaseNeedsHuman(tenantId, workItemId, wi.riskTier))) tctx.approvalId = 'rule:release-auto-approve';
     }
-    return this.d.workItems.transition(tenantId, workItemId, to, tctx);
+    const moved = await this.d.workItems.transition(tenantId, workItemId, to, tctx);
+    if (to === 'done') await this.startUnblockedDependents(tenantId, workItemId);
+    return moved;
   }
 
   /** Mirrors the orchestrator's domain.ReleaseNeedsHumanApproval: tier ≥ T2 or any task SE3/SE4. */
@@ -317,7 +463,9 @@ export class LifecycleService {
       if (!evaluateGateSummary({ ...summary, requiredGates: ['G1'] }, ['G1']).passed) throw new PlatformError('BLOCKED_SPEC', 'plans require a passing work-item G1 (EvaluateGates[G1]) first', 'SPEC_NOT_APPROVED');
     }
     const temporalWorkflowId = typeof raw.temporal_workflow_id === 'string' ? raw.temporal_workflow_id : undefined;
-    const r = await this.d.workflows.upsertPlan(tenantId, descriptor, { kind: 'orchestrator', id: actorId }, { ...(temporalWorkflowId ? { temporalWorkflowId } : {}), externalSpec: external });
+    // plan_round > 0: a re-plan / rework round seals a new plan id that supersedes the started one
+    const supersede = num(raw.plan_round) > 0;
+    const r = await this.d.workflows.upsertPlan(tenantId, descriptor, { kind: 'orchestrator', id: actorId }, { ...(temporalWorkflowId ? { temporalWorkflowId } : {}), externalSpec: external, supersede });
     return { plan_id: r.workflow.workflowId, profile_hash: r.workflow.profileHash, changed: r.changed, status: r.workflow.status, task_ids: Object.fromEntries(r.tasks.map((t) => [t.nodeId, t.taskId])) };
   }
 
@@ -413,7 +561,7 @@ const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => ty
 /** Go orchestrator plan → sealed-descriptor input. Unknown roles map to `developer` (the original is kept in the title). */
 export function orchestratorPlanToDescriptor(tenantId: string, workItemId: string, raw: Record<string, unknown>, tasks: Array<Record<string, unknown>>): WorkflowDescriptor {
   return {
-    workflowId: `wf_${workItemId}`, tenantId, workItemId, specId: String(raw.spec_id ?? `ext:${workItemId}`), specVersion: Math.max(1, Math.trunc(num(raw.spec_version, 1))),
+    workflowId: num(raw.plan_round) > 0 ? `wf_${workItemId}_r${Math.trunc(num(raw.plan_round))}` : `wf_${workItemId}`, tenantId, workItemId, specId: String(raw.spec_id ?? `ext:${workItemId}`), specVersion: Math.max(1, Math.trunc(num(raw.spec_version, 1))),
     nodes: tasks.map((t) => {
       const roleRaw = String(t.role ?? '').toLowerCase();
       const role = AgentRole.safeParse(roleRaw).success ? (roleRaw as AgentRole) : 'developer';

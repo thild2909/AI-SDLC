@@ -1,0 +1,8 @@
+apiVersion: v2
+name: msn-control
+description: MSN AI SDLC control plane (platform, tool-gateway, orchestrator, console, ai, model-gateway, guard)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+keywords: [msn, control-plane]

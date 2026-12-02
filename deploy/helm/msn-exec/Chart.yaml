@@ -1,0 +1,8 @@
+apiVersion: v2
+name: msn-exec
+description: MSN AI SDLC execution plane (harness-runner, guard, kata RuntimeClass, sandbox namespace, optional Envoy egress proxy)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+keywords: [msn, execution-plane, kata]

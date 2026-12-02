@@ -7,6 +7,7 @@
  *    rollback records, and the releasing → done fallback for work items whose lifecycle workflow is gone.
  * Every state change emits a hash-chained event in the same transaction (outbox pattern).
  */
+import { buildReleaseNotes, resultArtifacts, type ReleaseNoteItem } from './release-notes.js';
 import { RiskTier, type Gate, type GateResult } from '../common/contracts.js';
 import { PlatformError, toPlatformError } from '../common/errors.js';
 import type { Principal, TxContext } from '../common/tx.js';
@@ -24,18 +25,26 @@ import type { WorkflowService } from '../work/workflows.service.js';
 import { assertSupportedSchema, validateJson } from './json-schema.js';
 import { releaseWorkflowId, type ReleaseOrchestratorClient } from './orchestrator.client.js';
 import {
-  IN_FLIGHT, RELEASABLE_WORK_ITEM_STATUSES, SUBMITTABLE, canTransitionRelease, deploySideEffect, evidenceMethod, freezeStatus, isProduction, maxTier, readiness,
-  releaseGates, requiredApprovals, riskSummary, rollbackPlan, sanitizeLogLine, type ItemFacts,
+  DEFAULT_COST_POLICY, IN_FLIGHT, RELEASABLE_WORK_ITEM_STATUSES, SUBMITTABLE, canTransitionRelease, costGuardrail, deploySideEffect, evidenceMethod, freezeStatus, isProduction, maxTier, readiness,
+  releaseGates, requiredApprovalsWithCost, riskSummary, rollbackPlan, sanitizeLogLine, type ItemFacts,
 } from './rules.js';
 import { DeployStore, deployId } from './store.js';
+import type { DeploymentTriage, TriageChange, TriageTrigger } from './triage.js';
+import type { ImpactPort } from '../impact/impact.service.js';
+import { packageImpact, reportDigest, type BlastRadius, type ImpactReport } from '../impact/model.js';
 import type {
-  CreateEnvironmentInput, CreateReleaseInput, DeploymentRecord, EnvironmentRecord, LogLine, ProductionEvidenceKind, ReleaseRecord, ReleaseStatus, RollbackPlan, UpdateEnvironmentInput, UpdateReleaseInput,
+  CostGuardrail, CostPolicyRecord, CreateEnvironmentInput, CreateReleaseInput, DeploymentRecord, EnvironmentRecord, LogLine, ProductionEvidenceKind, ReleaseRecord, ReleaseStatus, RollbackPlan,
+  SetCostPolicyInput, UpdateEnvironmentInput, UpdateReleaseInput,
 } from './types.js';
 
 export interface DeploymentDeps {
   db: Db; events: EventSink; projects: ProjectService; workItems: WorkItemService; workflows: WorkflowService; evidence: EvidenceService; inbox: InboxService;
   lifecycle: LifecycleService; orchestrator: ReleaseOrchestratorClient; contexts?: EvidenceContextResolver; clock?: Clock;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
+  /** SE0 triage of failed runs / rollbacks (triage.ts): proposal stored as an Inbox escalation; `await` in tests. */
+  triage?: { agent: DeploymentTriage; changes?: (tenantId: string, workItemIds: string[]) => Promise<TriageChange[]>; mode?: 'await' | 'background' };
+  /** Change impact from the Knowledge Graph (src/impact) for the approval package; absent / no graph data ⇒ risk-tier heuristic. */
+  impact?: ImpactPort;
 }
 
 const ACTIVE_DEPLOYMENT: ReadonlySet<string> = new Set(['pending', 'awaiting_approval', 'running', 'verifying']);
@@ -48,12 +57,18 @@ export interface RunPlan {
   maxTier: string; driver: string; targetConfig: Record<string, unknown>; artifacts: { name: string; digest: string }[];
   workItems: Array<{ workItemId: string; title: string; tier: string; status: string; gatesPassed: boolean; reasons: string[] }>;
   rollbackPlan: RollbackPlan; requiredApprovals: number; ready: boolean; blockers: string[]; frozenUntil: string | null; releaseStatus: string; deploymentStatus: string;
+  cost: CostGuardrail | null;
 }
+
+export type ReleasedListener = (tenantId: string, e: { releaseId: string; deploymentId: string; environmentId: string; actor: string }) => Promise<unknown>;
 
 export class DeploymentService {
   private readonly store = new DeployStore();
   private readonly clock: Clock;
+  private readonly releasedListeners: ReleasedListener[] = [];
   constructor(private readonly d: DeploymentDeps) { this.clock = d.clock ?? systemClock; }
+  /** Called after a run moved its release to `released` (after commit; e.g. the release baseline of src/versions). */
+  addReleasedListener(fn: ReleasedListener): void { this.releasedListeners.push(fn); }
   private now() { return this.clock.now().toISOString(); }
   private tx<T>(tenantId: string, fn: (tx: SqlExecutor, ctx: TxContext) => Promise<T>): Promise<T> { return this.d.db.withTenant(tenantId, (tx) => fn(tx, { tenantId, tx })); }
   private emit(ctx: TxContext, eventType: string, actor: string, payload: Record<string, unknown>, extra: { projectId?: string; idempotencyKey?: string } = {}) {
@@ -89,11 +104,11 @@ export class DeploymentService {
       const env: EnvironmentRecord = {
         environmentId: deployId('env'), tenantId, projectId: input.projectId, name: input.name, kind: input.kind,
         position: input.position ?? (envs.length ? Math.max(...envs.map((e) => e.position)) + 1 : 0), description: input.description, protection: input.protection,
-        driver: input.driver, targetConfig: input.targetConfig, currentReleaseId: null, currentDeploymentId: null, healthStatus: 'unknown', healthDetail: {}, healthCheckedAt: null,
+        driver: input.driver, targetConfig: input.targetConfig, cost: input.cost ?? {}, currentReleaseId: null, currentDeploymentId: null, healthStatus: 'unknown', healthDetail: {}, healthCheckedAt: null,
         revision: 1, createdBy: actor, createdAt: at, updatedAt: at, archivedAt: null,
       };
       await this.store.insertEnv(tx, env);
-      await this.emit(ctx, 'environment.created', actor, { environmentId: env.environmentId, name: env.name, kind: env.kind, position: env.position, driver: env.driver, protection: env.protection }, { projectId: env.projectId });
+      await this.emit(ctx, 'environment.created', actor, { environmentId: env.environmentId, name: env.name, kind: env.kind, position: env.position, driver: env.driver, protection: env.protection, cost: env.cost }, { projectId: env.projectId });
       return env;
     });
   }
@@ -105,7 +120,8 @@ export class DeploymentService {
       if (env.revision !== input.expectedRevision) throw new PlatformError('BUSY', `environment ${env.name} changed (revision ${env.revision} ≠ ${input.expectedRevision})`, 'CONFLICT');
       const next: EnvironmentRecord = {
         ...env, ...(input.kind ? { kind: input.kind } : {}), ...(input.position !== undefined ? { position: input.position } : {}), ...(input.description !== undefined ? { description: input.description } : {}),
-        ...(input.protection ? { protection: input.protection } : {}), ...(input.driver ? { driver: input.driver } : {}), ...(input.targetConfig ? { targetConfig: input.targetConfig } : {}), updatedAt: this.now(),
+        ...(input.protection ? { protection: input.protection } : {}), ...(input.driver ? { driver: input.driver } : {}), ...(input.targetConfig ? { targetConfig: input.targetConfig } : {}),
+        ...(input.cost ? { cost: input.cost } : {}), updatedAt: this.now(),
       };
       if (input.driver || input.targetConfig) {
         if ((await this.store.listDeployments(tx, { environmentId: env.environmentId })).some((d) => ACTIVE_DEPLOYMENT.has(d.status))) throw new PlatformError('BUSY', `environment ${env.name} has a deployment in flight`, 'ENVIRONMENT_BUSY');
@@ -131,6 +147,32 @@ export class DeploymentService {
       await this.emit(ctx, 'environment.archived', actor, { environmentId: id, name: env.name }, { projectId: env.projectId });
       return { ...next, revision: env.revision + 1 };
     });
+  }
+
+  // ================================================================== cost guardrails
+  /** The project's cost policy (the default — auto-approve threshold 0, USD — when none was set). */
+  async getCostPolicy(tenantId: string, projectId: string): Promise<CostPolicyRecord> {
+    return this.tx(tenantId, async (tx) => (await this.store.getCostPolicy(tx, projectId)) ?? { projectId, ...DEFAULT_COST_POLICY });
+  }
+  async setCostPolicy(tenantId: string, actor: string, input: SetCostPolicyInput): Promise<CostPolicyRecord> {
+    await this.d.projects.require(tenantId, input.projectId);
+    return this.tx(tenantId, async (tx, ctx) => {
+      const before = await this.store.getCostPolicy(tx, input.projectId);
+      const ok = await this.store.putCostPolicy(tx, tenantId, { projectId: input.projectId, autoApproveMonthlyDelta: input.autoApproveMonthlyDelta, currency: input.currency, updatedBy: actor, at: this.now(), ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}) });
+      if (!ok) throw new PlatformError('BUSY', `cost policy of ${input.projectId} changed (revision ${before?.revision ?? 0} ≠ ${input.expectedRevision})`, 'CONFLICT');
+      const after = (await this.store.getCostPolicy(tx, input.projectId))!;
+      await this.emit(ctx, 'deploy.cost_policy_updated', actor, { projectId: input.projectId, autoApproveMonthlyDelta: after.autoApproveMonthlyDelta, currency: after.currency, revision: after.revision,
+        previous: before ? { autoApproveMonthlyDelta: before.autoApproveMonthlyDelta, currency: before.currency } : null }, { projectId: input.projectId });
+      return after;
+    });
+  }
+  /** Cost guardrail of a run on `env`: baseline = the cost recorded by the environment's current deployment. */
+  private async evaluateCost(tx: SqlExecutor, env: EnvironmentRecord): Promise<CostGuardrail> {
+    let current = env.currentDeploymentId ? await this.store.getDeployment(tx, env.currentDeploymentId) : null;
+    // after a rollback the current run is the rollback run: the baseline is the cost of the restored deployment
+    if (current && !current.cost && current.kind === 'rollback' && current.rollbackPlan?.previousDeploymentId) current = await this.store.getDeployment(tx, current.rollbackPlan.previousDeploymentId);
+    const policy = (await this.store.getCostPolicy(tx, env.projectId)) ?? { projectId: env.projectId, ...DEFAULT_COST_POLICY };
+    return costGuardrail({ env, previous: current?.cost?.snapshot ?? null, policy });
   }
 
   /** What runs where: environments in promotion order with the current release, health, freeze and the run in flight. */
@@ -205,10 +247,11 @@ export class DeploymentService {
   async createRelease(tenantId: string, actor: string, input: CreateReleaseInput) {
     await this.d.projects.require(tenantId, input.projectId);
     const items = await this.loadItems(tenantId, input.projectId, input.workItemIds);
+    const { notes, artifacts } = await this.generatedNotes(tenantId, input, items);
     const rel = await this.tx(tenantId, async (tx, ctx) => {
       const at = this.now();
       const r: ReleaseRecord = {
-        releaseId: deployId('rel'), tenantId, projectId: input.projectId, version: input.version, title: input.title, notes: input.notes, status: 'draft', artifacts: input.artifacts,
+        releaseId: deployId('rel'), tenantId, projectId: input.projectId, version: input.version, title: input.title, notes, status: 'draft', artifacts,
         maxTier: maxTier(items.map((i) => i.riskTier)), targetEnvironmentId: null, currentDeploymentId: null, statusReason: null, revision: 1, createdBy: actor, createdAt: at, updatedAt: at, releasedAt: null,
       };
       try { await this.store.insertRelease(tx, r, items.map((i) => ({ ...i, releaseId: r.releaseId }))); } catch (e) {
@@ -219,6 +262,27 @@ export class DeploymentService {
       return r;
     });
     return this.getRelease(tenantId, rel.releaseId);
+  }
+
+  /** Generated release notes (when none were given) + the items' result artifacts (release-notes.ts). Best effort. */
+  private async generatedNotes(tenantId: string, input: CreateReleaseInput, items: Array<{ workItemId: string; title: string; riskTier: string }>): Promise<{ notes: string; artifacts: CreateReleaseInput['artifacts'] }> {
+    try {
+      const noteItems: ReleaseNoteItem[] = [];
+      for (const i of items) {
+        const result = await this.d.evidence.workItemResult(tenantId, i.workItemId).catch(() => null);
+        const trace = input.notes.trim() ? null : await this.d.evidence.traceability(tenantId, i.workItemId).catch(() => null);
+        const wi = await this.d.workItems.get(tenantId, i.workItemId).catch(() => null);
+        noteItems.push({ workItemId: i.workItemId, title: i.title, kind: wi?.kind, tier: i.riskTier, result,
+          acceptance: (trace?.rows ?? []).map((r) => ({ acId: r.acId.includes(':') ? r.acId.slice(r.acId.indexOf(':') + 1) : r.acId, tests: r.tests })) });
+      }
+      return {
+        notes: input.notes.trim() ? input.notes : buildReleaseNotes({ version: input.version, title: input.title, items: noteItems }),
+        artifacts: resultArtifacts(input.artifacts, noteItems),
+      };
+    } catch (e) {
+      this.d.logger?.warn('release notes generation failed', { error: String(e) });
+      return { notes: input.notes, artifacts: input.artifacts };
+    }
   }
 
   async updateRelease(tenantId: string, actor: string, input: UpdateReleaseInput) {
@@ -283,6 +347,7 @@ export class DeploymentService {
         decision: a?.decision ?? 'pending', action: a?.action ?? null, requestedBy: a?.requestedBy ?? null, requestedAt: a?.requestedAt ?? null, expiresAt: a?.expiresAt ?? null,
         decisions: decisions.map((x) => ({ approver: x.approver, decision: x.decision, rationale: x.rationale, decidedAt: x.decidedAt })),
         riskSummary: (a?.package.details as Record<string, unknown> | undefined)?.riskSummary ?? null,
+        cost: d.cost,
       });
     }
     const evidence = await this.releaseEvidence(tenantId, id);
@@ -329,11 +394,12 @@ export class DeploymentService {
       const env = (await this.store.getEnv(tx, input.environmentId))!;
       const prev = env.currentReleaseId ? await this.store.getRelease(tx, env.currentReleaseId) : null;
       const plan = rollbackPlan(env, prev ? { releaseId: prev.releaseId, version: prev.version, artifacts: prev.artifacts, ...(env.currentDeploymentId ? { deploymentId: env.currentDeploymentId } : {}) } : null);
+      const cost = await this.evaluateCost(tx, env);
       const at = this.now();
       const d: DeploymentRecord = {
         deploymentId: deployId('dep'), tenantId, releaseId: r.releaseId, environmentId: env.environmentId, kind: 'deploy', status: 'pending', driver: env.driver, version: r.version,
-        previousReleaseId: prev?.releaseId ?? null, rollbackPlan: plan, approvalId: null, inboxItemId: null, requiredApprovals: requiredApprovals(env, r.maxTier), workflowId: null, runId: null,
-        requestedBy: actor, error: null, verification: {}, createdAt: at, startedAt: null, finishedAt: null, updatedAt: at,
+        previousReleaseId: prev?.releaseId ?? null, rollbackPlan: plan, approvalId: null, inboxItemId: null, requiredApprovals: requiredApprovalsWithCost(env, r.maxTier, cost), workflowId: null, runId: null,
+        requestedBy: actor, error: null, verification: {}, cost, createdAt: at, startedAt: null, finishedAt: null, updatedAt: at,
       };
       try { await this.store.insertDeployment(tx, d); } catch (e) {
         if ((e as { code?: string }).code === '23505') throw new PlatformError('BUSY', `environment ${env.name} already has a deployment in flight`, 'ENVIRONMENT_BUSY');
@@ -341,7 +407,7 @@ export class DeploymentService {
       }
       if (!(await this.store.setReleaseStatus(tx, r.releaseId, r.status, { to: 'pending_approval', reason: null, at, targetEnvironmentId: env.environmentId, currentDeploymentId: d.deploymentId }))) throw new PlatformError('BUSY', 'release changed concurrently', 'CONFLICT');
       await this.store.setItemsState(tx, r.releaseId, 'included', at);
-      await this.emit(ctx, 'release.submitted', actor, { releaseId: r.releaseId, version: r.version, deploymentId: d.deploymentId, environmentId: env.environmentId, environment: env.name, from: r.status, requiredApprovals: d.requiredApprovals, rollbackStrategy: plan.strategy }, { projectId: r.projectId });
+      await this.emit(ctx, 'release.submitted', actor, { releaseId: r.releaseId, version: r.version, deploymentId: d.deploymentId, environmentId: env.environmentId, environment: env.name, from: r.status, requiredApprovals: d.requiredApprovals, rollbackStrategy: plan.strategy, costApprovalRequired: cost.requiresApproval, ...(cost.reasons.length ? { costReasons: cost.reasons } : {}) }, { projectId: r.projectId });
       return d;
     });
     try {
@@ -472,18 +538,21 @@ export class DeploymentService {
     const check = readiness({ env, envs, items: facts, releaseTier: r.maxTier, releasedOn, now: this.clock.now() });
     const blockers = [...check.blockers];
     if (r.currentDeploymentId !== d.deploymentId) blockers.push(`deployment ${deploymentId} is no longer the current run of release ${r.version}`);
-    let plan = d.rollbackPlan ?? rollbackPlan(env, null); let required = d.requiredApprovals;
+    let plan = d.rollbackPlan ?? rollbackPlan(env, null); let required = d.requiredApprovals; let cost = d.cost;
     if (d.status === 'pending' || (d.status === 'awaiting_approval' && !d.approvalId)) {
       const prev = env.currentReleaseId ? await this.tx(tenantId, (tx) => this.store.getRelease(tx, env.currentReleaseId!)) : null;
       plan = rollbackPlan(env, prev ? { releaseId: prev.releaseId, version: prev.version, artifacts: prev.artifacts, ...(env.currentDeploymentId ? { deploymentId: env.currentDeploymentId } : {}) } : null);
-      required = requiredApprovals(env, r.maxTier);
-      await this.tx(tenantId, (tx) => this.store.patchDeployment(tx, deploymentId, { rollbackPlan: plan, previousReleaseId: plan.toReleaseId ?? null, requiredApprovals: required, driver: env.driver }, this.now()));
+      cost = await this.tx(tenantId, (tx) => this.evaluateCost(tx, env));
+      required = requiredApprovalsWithCost(env, r.maxTier, cost);
+      const c = cost;
+      await this.tx(tenantId, (tx) => this.store.patchDeployment(tx, deploymentId, { rollbackPlan: plan, previousReleaseId: plan.toReleaseId ?? null, requiredApprovals: required, driver: env.driver, cost: c }, this.now()));
     }
     return {
       releaseId: r.releaseId, version: r.version, projectId: r.projectId, deploymentId, environmentId: env.environmentId, environmentName: env.name, environmentKind: env.kind, production: isProduction(env),
       maxTier: r.maxTier, driver: env.driver, targetConfig: env.targetConfig, artifacts: r.artifacts,
       workItems: check.items.map((i) => ({ workItemId: i.workItemId, title: i.title, tier: i.tier, status: i.status, gatesPassed: i.gatesPassed, reasons: i.reasons })),
       rollbackPlan: plan, requiredApprovals: required, ready: blockers.length === 0, blockers, frozenUntil: check.frozenUntil?.toISOString() ?? null, releaseStatus: r.status, deploymentStatus: d.status,
+      cost,
     };
   }
 
@@ -531,13 +600,24 @@ export class DeploymentService {
     if (out.changed && (p.to === 'cancelled' || p.to === 'rejected') && out.d.inboxItemId) {
       await this.d.inbox.cancel(tenantId, out.d.inboxItemId, actor, p.reason ?? p.to).catch(() => undefined);
     }
+    if (out.changed && p.to === 'released') {
+      for (const fn of this.releasedListeners) await fn(tenantId, { releaseId: out.r.releaseId, deploymentId: out.d.deploymentId, environmentId: out.env.environmentId, actor }).catch((e) => this.d.logger?.warn('released listener failed', { error: String(e) }));
+    }
     if (out.changed && p.to === 'verifying') await this.recordRollbackReadiness(tenantId, out.r, out.d, out.env).catch((e) => this.d.logger?.warn('rollback readiness evidence failed', { error: String(e) }));
+    // a started run that failed without an executable rollback plan is triaged now; with a plan, after the rollback (finishRollback)
+    if (out.changed && p.to === 'failed' && (out.d.status === 'running' || out.d.status === 'verifying') && (out.d.rollbackPlan ?? rollbackPlan(out.env, null)).strategy === 'none') {
+      await this.triageAfter(tenantId, out.d.status === 'verifying' ? 'verify_failed' : 'deploy_failed', out.r.releaseId, out.d.deploymentId, p.reason ?? 'release failed');
+    }
     return { releaseId: out.r.releaseId, status: p.to, changed: out.changed };
   }
 
   /** Inbox approval with the risk summary (idempotent per run). 0 required approvals ⇒ approved by rule. */
   async requestApproval(tenantId: string, releaseId: string, deploymentId: string) {
     const facts = await this.tx(tenantId, async (tx) => ({ ...(await this.loadRun(tx, releaseId, deploymentId)), items: await this.store.items(tx, releaseId) }));
+    // graph impact of the release's work items (outside the transaction: remote call); failures ⇒ heuristic
+    const graph = this.d.impact && !facts.d.inboxItemId && facts.items.length
+      ? await this.d.impact.analyze(tenantId, { projectId: facts.r.projectId, workItemIds: facts.items.map((i) => i.workItemId) }).catch((e: unknown) => { this.d.logger?.warn('release impact analysis failed', { tenantId, releaseId, error: String(e) }); return null; })
+      : null;
     return this.tx(tenantId, async (tx, ctx) => {
       const { r, d, env } = await this.loadRun(tx, releaseId, deploymentId, true);
       if (d.inboxItemId && d.approvalId) {
@@ -545,22 +625,23 @@ export class DeploymentService {
         return { inboxItemId: d.inboxItemId, approvalId: d.approvalId, requiredApprovals: d.requiredApprovals, autoApproved: false, packageHash: a?.packageHash ?? '' };
       }
       const plan = d.rollbackPlan ?? rollbackPlan(env, null);
-      const summary = riskSummary({ version: r.version, env, items: facts.items.map((i) => ({ workItemId: i.workItemId, title: i.title, tier: i.riskTier })), maxTier: r.maxTier, required: d.requiredApprovals, plan, artifacts: r.artifacts, now: this.clock.now() });
+      const summary = riskSummary({ version: r.version, env, items: facts.items.map((i) => ({ workItemId: i.workItemId, title: i.title, tier: i.riskTier })), maxTier: r.maxTier, required: d.requiredApprovals, plan, artifacts: r.artifacts, now: this.clock.now(), cost: d.cost });
+      const costGate = d.cost?.requiresApproval ? d.cost : null;
       if (d.requiredApprovals === 0) {
         await this.emit(ctx, 'release.auto_approved', 'rule:release-approvals', { releaseId, deploymentId, environment: env.name, reason: `${r.maxTier} to ${env.kind} needs no human approval`, riskSummary: summary }, { projectId: r.projectId, idempotencyKey: `release.auto_approved:${deploymentId}` });
         return { inboxItemId: '', approvalId: '', requiredApprovals: 0, autoApproved: true, packageHash: '' };
       }
       const { item, approval } = await this.d.inbox.requestApproval(tenantId, {
-        requestedBy: d.requestedBy, projectId: r.projectId, title: `Deploy ${r.version} to ${env.name}${d.requiredApprovals > 1 ? ' (2 approvers)' : ''}`, slaMinutes: isProduction(env) ? 120 : 240, expiresInMinutes: 48 * 60,
+        requestedBy: d.requestedBy, projectId: r.projectId, title: `Deploy ${r.version} to ${env.name}${d.requiredApprovals > 1 ? ' (2 approvers)' : ''}${costGate ? ' — cost approval' : ''}`, slaMinutes: isProduction(env) ? 120 : 240, expiresInMinutes: 48 * 60,
         package: {
           action: `deploy:${releaseId}:${env.name}`, sideEffectClass: deploySideEffect(env),
-          impact: { summary: `Deploy "${r.title}" (${r.version}) to ${env.name}: ${facts.items.length} work item(s), max tier ${r.maxTier}`, affectedComponents: facts.items.map((i) => i.workItemId), blastRadius: summary.blastRadius },
+          impact: { summary: `Deploy "${r.title}" (${r.version}) to ${env.name}: ${facts.items.length} work item(s), max tier ${r.maxTier}${costGate ? `. ${costGate.summary}` : ''}`, ...deployImpact(graph, summary.blastRadius, isProduction(env), facts.items.map((i) => i.workItemId)) },
           evidenceIds: [], risk: { tier: r.maxTier, notes: summary.notes.join('; ') || undefined }, rollbackPlan: plan.steps.join(' → '), twoPersonRule: d.requiredApprovals >= 2,
-          details: { releaseId, deploymentId, environmentId: env.environmentId, riskSummary: summary },
+          details: { releaseId, deploymentId, environmentId: env.environmentId, riskSummary: summary, impactAnalysis: reportDigest(graph), ...(d.cost ? { costGuardrail: d.cost } : {}) },
         },
       }, ctx);
       await this.store.patchDeployment(tx, deploymentId, { approvalId: approval.approvalId, inboxItemId: item.itemId, status: 'awaiting_approval' }, this.now());
-      await this.emit(ctx, 'release.approval_requested', 'system:orchestrator', { releaseId, deploymentId, environment: env.name, approvalId: approval.approvalId, inboxItemId: item.itemId, requiredApprovals: d.requiredApprovals, sideEffectClass: deploySideEffect(env) }, { projectId: r.projectId, idempotencyKey: `release.approval_requested:${deploymentId}` });
+      await this.emit(ctx, 'release.approval_requested', 'system:orchestrator', { releaseId, deploymentId, environment: env.name, approvalId: approval.approvalId, inboxItemId: item.itemId, requiredApprovals: d.requiredApprovals, sideEffectClass: deploySideEffect(env), ...(costGate ? { costReasons: costGate.reasons } : {}) }, { projectId: r.projectId, idempotencyKey: `release.approval_requested:${deploymentId}` });
       return { inboxItemId: item.itemId, approvalId: approval.approvalId, requiredApprovals: d.requiredApprovals, autoApproved: false, packageHash: approval.packageHash };
     });
   }
@@ -679,7 +760,7 @@ export class DeploymentService {
       const rbDep: DeploymentRecord = {
         deploymentId: deployId('dep'), tenantId, releaseId: r.releaseId, environmentId: env.environmentId, kind: 'rollback', status: plan.strategy === 'none' ? 'failed' : 'running', driver: env.driver,
         version: plan.toVersion ?? (plan.strategy === 'undeploy' ? 'undeploy' : 'none'), previousReleaseId: r.releaseId, rollbackPlan: plan, approvalId: null, inboxItemId: null, requiredApprovals: 0,
-        workflowId: null, runId: null, requestedBy: p.requestedBy || 'system:orchestrator', error: null, verification: {}, createdAt: at, startedAt: at, finishedAt: null, updatedAt: at,
+        workflowId: null, runId: null, requestedBy: p.requestedBy || 'system:orchestrator', error: null, verification: {}, cost: null, createdAt: at, startedAt: at, finishedAt: null, updatedAt: at,
       };
       await this.store.insertDeployment(tx, rbDep);
       const rollbackId = deployId('rb');
@@ -694,7 +775,8 @@ export class DeploymentService {
   }
 
   async finishRollback(tenantId: string, p: { rollbackId: string; succeeded: boolean; error?: string }) {
-    return this.tx(tenantId, async (tx, ctx) => {
+    let finished: { releaseId: string; deploymentId: string; reason: string; plan: RollbackPlan } | null = null;
+    const res = await this.tx(tenantId, async (tx, ctx) => {
       const rb = await this.store.getRollback(tx, p.rollbackId);
       if (!rb) throw new PlatformError('NOT_FOUND', `rollback ${p.rollbackId} not found`);
       if (rb.status !== 'running') return { status: rb.status, changed: false };
@@ -723,8 +805,30 @@ export class DeploymentService {
       }
       await this.systemLog(tx, tenantId, d.deploymentId, `rollback ${p.succeeded ? 'succeeded' : `FAILED: ${error}`}${rb.plan.toVersion ? ` (restored ${rb.plan.toVersion})` : ''}`);
       await this.emit(ctx, p.succeeded ? 'rollback.completed' : 'rollback.failed', 'system:orchestrator', { rollbackId: rb.rollbackId, releaseId: r.releaseId, deploymentId: d.deploymentId, environmentId: rb.environmentId, trigger: rb.trigger, restoredReleaseId: rb.plan.toReleaseId ?? null, error }, { projectId: r.projectId, idempotencyKey: `rollback.finished:${rb.rollbackId}` });
+      finished = { releaseId: r.releaseId, deploymentId: d.deploymentId, reason: p.succeeded ? `rolled back (${rb.trigger}): ${rb.reason}` : `rollback failed: ${error} (after: ${rb.reason})`, plan: rb.plan };
       return { status: p.succeeded ? 'succeeded' : 'failed', changed: true };
     });
+    const f = finished as { releaseId: string; deploymentId: string; reason: string; plan: RollbackPlan } | null;
+    if (f) await this.triageAfter(tenantId, p.succeeded ? 'rollback_completed' : 'rollback_failed', f.releaseId, f.deploymentId, f.reason, { status: p.succeeded ? 'succeeded' : 'failed', plan: f.plan });
+    return res;
+  }
+
+  /** Requests the SE0 triage report (best effort; background unless `triage.mode = 'await'`). Never throws. */
+  private async triageAfter(tenantId: string, trigger: TriageTrigger, releaseId: string, deploymentId: string, reason: string, rollback?: { status: string; plan: RollbackPlan | null }) {
+    const t = this.d.triage;
+    if (!t?.agent.enabled) return;
+    const run = (async () => {
+      const facts = await this.tx(tenantId, async (tx) => ({ ...(await this.loadRun(tx, releaseId, deploymentId)), items: await this.store.items(tx, releaseId), logs: await this.store.logs(tx, deploymentId, -1, 1000) }));
+      const changes = t.changes && facts.items.length ? await t.changes(tenantId, facts.items.map((i) => i.workItemId)).catch(() => []) : [];
+      const out = await t.agent.run(tenantId, { trigger, reason, release: facts.r, deployment: facts.d, env: facts.env, items: facts.items, changes, logs: facts.logs, ...(rollback ? { rollback } : {}) });
+      if (!out) return;
+      await this.tx(tenantId, async (tx, ctx) => {
+        await this.systemLog(tx, tenantId, deploymentId, `triage (${out.report.decidedBy}): ${out.report.recommendedAction} — ${out.report.summary} (inbox ${out.inboxItemId})`);
+        await this.emit(ctx, 'deployment.triage_reported', 'system:deployments', { deploymentId, releaseId, trigger, reportId: out.report.reportId, recommendedAction: out.report.recommendedAction, decidedBy: out.report.decidedBy,
+          suspectedChangeRef: out.report.suspectedChangeRef || null, suspectedWorkItemId: out.report.suspectedWorkItemId || null, inboxItemId: out.inboxItemId }, { projectId: facts.r.projectId, idempotencyKey: `deployment.triage_reported:${deploymentId}:${trigger}` });
+      });
+    })().catch((e) => this.d.logger?.warn('deployment triage failed', { tenantId, deploymentId, trigger, error: String(e) }));
+    if (t.mode === 'await') await run;
   }
 
   /** Fallback when no lifecycle workflow consumes `release_verified`: evaluates G5/G6 and moves releasing → done when they pass. */
@@ -753,4 +857,17 @@ export class DeploymentService {
 
   /** In-flight releases of the tenant (used to reject edits). */
   static inFlight(status: ReleaseStatus) { return IN_FLIGHT.has(status); }
+}
+
+/**
+ * Deploy approval impact: graph dependents when the Knowledge Graph knows the release's work items (production never
+ * below `medium`), else the risk-tier heuristic; `basis` says which. Work items stay listed as affected.
+ */
+export function deployImpact(graph: ImpactReport | null, heuristic: BlastRadius, production: boolean, workItemIds: string[]) {
+  const p = packageImpact(graph, heuristic, production ? 'medium' : 'low');
+  if (p.basis !== 'graph') return { affectedComponents: workItemIds, blastRadius: p.blastRadius, basis: p.basis };
+  return {
+    affectedComponents: p.graphComponents?.length ? p.graphComponents : workItemIds, blastRadius: p.blastRadius, basis: p.basis,
+    affectedServices: p.affectedServices ?? [], affectedWorkItems: [...new Set([...workItemIds, ...(p.affectedWorkItems ?? [])])].slice(0, 50), affectedTests: p.affectedTests ?? [],
+  };
 }

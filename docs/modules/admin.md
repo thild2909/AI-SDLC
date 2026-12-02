@@ -140,7 +140,14 @@ Password sign-in can only be turned off while SSO is enabled, so a tenant always
   the user's other sessions. Reset links are not bearer credentials.
 - **Policy check** (NIST SP 800-63B style): length, not a single repeated character, not containing the e-mail name,
   not in a small common-password list.
-- **Sign-in** (`POST /v1/auth/password/login {tenant, email, password}`): one generic 401 for unknown e-mail, wrong
+- **E-mail-first sign-in** (console `/login` asks only for e-mail + password, no organization id): with `tenant`
+  omitted the platform looks the e-mail up in `admin.login_directory` (migration 0031: `(email, tenant_id)` only, no
+  RLS, not granted to `aeip_app`, read via the owner connection, kept in sync by a SECURITY DEFINER trigger on
+  `admin.users`) and checks each candidate tenant under its own RLS scope. One tenant accepts the password → session
+  there; several → 409 `ORG_CHOICE_REQUIRED` with `errors.organizations` (`{tenantId, name}` of the matching tenants
+  only), the console shows a picker and the user signs in again with `tenant`. A wrong password counts as a failure in
+  every candidate tenant. SSO stays available on `/login` under "Sign in with SSO" (organization id required).
+- **Sign-in** (`POST /v1/auth/password/login {tenant?, email, password}`): one generic 401 for unknown e-mail, wrong
   password, no password, inactive or locked user, with the same scrypt work on every path (no enumeration, no timing
   oracle). `lockoutThreshold` consecutive failures lock the account for `lockoutSec` (audited `password_locked`); a reset
   link unlocks it. Rate limits: per (tenant, e-mail) 10/min and per tenant 300/min in the platform

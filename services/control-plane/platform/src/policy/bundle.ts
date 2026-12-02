@@ -12,7 +12,7 @@ import {
   DEFAULT_PROTECTED_PATHS, type GitOperation,
 } from './builtins.js';
 import {
-  AskInfraApplyPolicy, AskPermissionChangePolicy, BulkMessagingPolicy, DEFAULT_TOOL_RESULT_SCREENING, DenyDbDropPolicy, DenyPackagePublishPolicy, EgressAfterSecretPolicy,
+  AskInfraApplyPolicy, AskPermissionChangePolicy, AutoRemediationPolicy, BulkMessagingPolicy, DEFAULT_TOOL_RESULT_SCREENING, DenyDbDropPolicy, DenyPackagePublishPolicy, EgressAfterSecretPolicy,
   MemoryWriteUntrustedPolicy, ToolResultInjectionPolicy,
 } from './platform-rules.js';
 import type { Policy } from './types.js';
@@ -80,6 +80,7 @@ export function buildBundle(guard: GuardClient, settings: PolicySettings = defau
     new DenyDbDropPolicy(),
     new EgressAfterSecretPolicy(),
     new MemoryWriteUntrustedPolicy(),
+    new AutoRemediationPolicy(),
     new AskPermissionChangePolicy(settings.protectedPathsExtra, settings.humanInTheLoop.permissionChanges),
     new BulkMessagingPolicy(settings.humanInTheLoop.bulkMessaging),
     new ToolResultInjectionPolicy({

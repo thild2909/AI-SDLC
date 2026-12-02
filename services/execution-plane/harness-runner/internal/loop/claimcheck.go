@@ -102,6 +102,66 @@ var OutputSchemas = map[string]*OutputSchema{
 	"test-report@1": {ID: "test-report@1", Fields: []OutField{
 		{Name: "tests", Kind: OKStatusMap, Required: true, Enum: checkStatus}, req("ac_links", OKStringsMap), opt("flaky", OKStrings),
 	}},
+	"ui-spec@1": {ID: "ui-spec@1", Fields: []OutField{
+		{Name: "user_flows", Kind: OKStrings, Required: true, MinItems: 1}, opt("information_architecture", OKStrings),
+		{Name: "screens", Kind: OKObjects, Required: true, MinItems: 1, Fields: []OutField{req("id", OKString), req("name", OKString), req("purpose", OKString),
+			opt("elements", OKStrings), opt("states", OKStrings), opt("acceptance_refs", OKStrings)}},
+		opt("design_system", OKStrings), opt("accessibility", OKStrings), opt("open_questions", OKStrings),
+	}},
+	"data-model@1": {ID: "data-model@1", Fields: []OutField{
+		{Name: "entities", Kind: OKObjects, Required: true, MinItems: 1, Fields: []OutField{req("name", OKString), opt("purpose", OKString),
+			{Name: "fields", Kind: OKObjects, Required: true, MinItems: 1, Fields: []OutField{req("name", OKString), req("type", OKString),
+				opt("nullable", OKBool), opt("primary_key", OKBool), opt("default", OKString), opt("references", OKString), opt("pii", OKBool)}},
+			opt("tenant_scoped", OKBool), opt("acceptance_refs", OKStrings)}},
+		{Name: "relations", Kind: OKObjects, Fields: []OutField{req("from_entity", OKString), req("to_entity", OKString),
+			{Name: "cardinality", Kind: OKEnum, Enum: []string{"1:1", "1:n", "n:m"}}, opt("on_delete", OKString)}},
+		{Name: "indexes", Kind: OKObjects, Fields: []OutField{req("entity", OKString), {Name: "fields", Kind: OKStrings, Required: true, MinItems: 1},
+			opt("unique", OKBool), opt("reason", OKString)}},
+		{Name: "migrations", Kind: OKObjects, Fields: []OutField{req("id", OKString), req("description", OKString), req("backward_compatible", OKBool),
+			opt("rollback", OKStrings), opt("data_backfill", OKString)}},
+		opt("retention", OKStrings), opt("open_questions", OKStrings),
+	}},
+	"incident-analysis@1": {ID: "incident-analysis@1", Fields: []OutField{
+		req("summary", OKString), {Name: "severity", Kind: OKEnum, Required: true, Enum: severity},
+		opt("timeline", OKStrings), opt("impact", OKStrings),
+		{Name: "hypotheses", Kind: OKObjects, Fields: []OutField{req("cause", OKString),
+			{Name: "confidence", Kind: OKEnum, Required: true, Enum: []string{"low", "medium", "high"}}, opt("evidence", OKStrings), opt("suspected_change", OKString)}},
+		opt("recommendations", OKStrings), opt("unknowns", OKStrings),
+	}},
+	"test-plan@1": {ID: "test-plan@1", Fields: []OutField{
+		{Name: "scenarios", Kind: OKObjects, Required: true, MinItems: 1, Fields: []OutField{req("id", OKString), req("ac_id", OKString),
+			{Name: "kind", Kind: OKEnum, Required: true, Enum: []string{"positive", "negative", "edge", "e2e", "performance", "security", "accessibility"}},
+			req("title", OKString), opt("steps", OKStrings), req("expected", OKString), opt("test_data", OKStrings),
+			{Name: "level", Kind: OKEnum, Enum: []string{"unit", "integration", "api", "e2e", "performance", "manual"}}}},
+		opt("test_data", OKStrings), opt("environments", OKStrings), opt("out_of_scope", OKStrings), opt("open_questions", OKStrings),
+	}},
+	"compliance-review@1": {ID: "compliance-review@1", Fields: []OutField{
+		{Name: "verdict", Kind: OKEnum, Required: true, Enum: []string{"compliant", "needs_changes", "blocked"}},
+		opt("data_inventory", OKStrings), opt("regulations", OKStrings),
+		{Name: "findings", Kind: OKObjects, Fields: []OutField{
+			{Name: "area", Kind: OKEnum, Required: true, Enum: []string{"privacy", "pii", "gdpr", "consent", "retention", "access_control", "audit", "other"}},
+			req("requirement", OKString), opt("file", OKString), opt("line", OKInt), {Name: "severity", Kind: OKEnum, Required: true, Enum: severity},
+			req("remediation", OKString), opt("evidence_ids", OKStrings)}},
+		opt("checks_cited", OKStrings),
+	}},
+	"estimate@1": {ID: "estimate@1", Fields: []OutField{
+		{Name: "stories", Kind: OKObjects, Required: true, MinItems: 1, Fields: []OutField{req("story_id", OKString), opt("title", OKString),
+			{Name: "size", Kind: OKEnum, Required: true, Enum: []string{"XS", "S", "M", "L", "XL"}},
+			req("effort_hours_min", OKInt), req("effort_hours_max", OKInt),
+			{Name: "confidence", Kind: OKEnum, Required: true, Enum: []string{"low", "medium", "high"}},
+			opt("assumptions", OKStrings), opt("risks", OKStrings)}},
+		opt("method", OKString), opt("open_questions", OKStrings),
+	}},
+	"team-review@1": {ID: "team-review@1", Fields: []OutField{
+		req("team", OKString),
+		{Name: "members", Kind: OKObjects, Required: true, MinItems: 1, Fields: []OutField{req("task_id", OKString),
+			{Name: "verdict", Kind: OKEnum, Required: true, Enum: []string{"pass", "needs_fix"}}, opt("guidance", OKString), opt("findings", OKStrings)}},
+		{Name: "integration_findings", Kind: OKObjects, Fields: []OutField{{Name: "severity", Kind: OKEnum, Required: true, Enum: severity},
+			req("summary", OKString), opt("tasks", OKStrings)}},
+		opt("summary", OKString),
+	}},
+	// api-spec@1: `paths` is a map (path → method → operation) — validated by ValidateAPISpec (apispec.go)
+	"api-spec@1":        {ID: "api-spec@1", Fields: []OutField{opt("openapi", OKString), opt("title", OKString)}},
 	"change-plan@1":     {ID: "change-plan@1", Fields: []OutField{req("plan_output_ref", OKString), req("pinned", OKBool), req("rollback", OKString)}},
 	"docs-change@1":     {ID: "docs-change@1", Fields: []OutField{req("files", OKStrings), req("sources", OKStrings)}},
 	"release-package@1": {ID: "release-package@1", Fields: []OutField{req("changelog", OKString), req("evidence_bundle_ref", OKString), req("rollback_plan", OKString), req("approvals", OKStrings)}},
@@ -450,6 +510,21 @@ func (c *Controller) checkClaim(ctx context.Context, s *Session, claim adapters.
 				out = append(out, Blocker{Kind: "claim_schema", Detail: fmt.Sprintf("completion claim does not match %s: %s %s", id, v.Field, v.Problem), Location: v.Field})
 			}
 		}
+		if id == "api-spec@1" {
+			for _, v := range ValidateAPISpec(payload) {
+				out = append(out, Blocker{Kind: "claim_schema", Detail: fmt.Sprintf("completion claim does not match %s: %s %s", id, v.Field, v.Problem), Location: v.Field})
+			}
+		}
+		if id == "completion-claim@1" {
+			out = append(out, apiSpecBlockers(s.Contract, payload)...)
+		}
+		if id == "data-model@1" {
+			for _, m := range BreakingMigrations(payload) {
+				if len(m.Rollback) == 0 {
+					out = append(out, Blocker{Kind: "migration_safety", Detail: fmt.Sprintf("migration %s is not backward compatible but lists no rollback steps", m.ID), Location: "migrations." + m.ID})
+				}
+			}
+		}
 	}
 	cited := CitedEvidenceRefs(payload)
 	if len(cited) == 0 {
@@ -512,6 +587,78 @@ func (c *Controller) outputSchemaPrompt(ct *commonv1.TaskContract) string {
 			req = append(req, f.Name+" ("+f.Kind+")")
 		}
 	}
+	extra := ""
+	if id == "completion-claim@1" && RequiresAPISpec(ct) {
+		extra = apiSpecPrompt
+	}
 	return "\n\nThe JSON inside <msn:completion> must also satisfy output schema " + id + " (required: " + strings.Join(req, ", ") +
-		"). Cite only evidence ids that tool results or checks of this task returned; unknown ids reject the claim."
+		"). Cite only evidence ids that tool results or checks of this task returned; unknown ids reject the claim." + extra
+}
+
+// DesignSchemas: output schemas whose accepted claim payload is a design artifact handed to dependent builders
+// (architect interface contract, designer UI spec, database data model).
+// (architect interface contract, designer UI spec, database data model) or a review artifact the graph routes on
+// (test planner test plan → QA, supervisor team review → orchestrator repair loop, compliance review).
+var DesignSchemas = map[string]bool{"design-note@1": true, "ui-spec@1": true, "data-model@1": true,
+	"test-plan@1": true, "team-review@1": true, "compliance-review@1": true}
+
+// BreakingMigration is a data-model@1 migration marked `backward_compatible: false`.
+type BreakingMigration struct {
+	ID       string   `json:"id"`
+	Rollback []string `json:"rollback"`
+}
+
+// BreakingMigrations lists the migrations of a data-model@1 payload that are NOT backward compatible (migration
+// safety): the claim is rejected when one has no rollback steps, and the accepted ones are recorded in the task's
+// harness_completion evidence so the design review package flags them.
+func BreakingMigrations(payload map[string]any) []BreakingMigration {
+	ms, _ := payload["migrations"].([]any)
+	var out []BreakingMigration
+	for i, x := range ms {
+		m, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		if bc, ok := m["backward_compatible"].(bool); !ok || bc {
+			continue
+		}
+		id, _ := m["id"].(string)
+		if id == "" {
+			id = fmt.Sprintf("#%d", i)
+		}
+		bm := BreakingMigration{ID: id, Rollback: []string{}}
+		if steps, ok := m["rollback"].([]any); ok {
+			for _, s := range steps {
+				if str, ok := s.(string); ok && strings.TrimSpace(str) != "" {
+					bm.Rollback = append(bm.Rollback, str)
+				}
+			}
+		}
+		out = append(out, bm)
+	}
+	return out
+}
+
+const maxDesignArtifactBytes = 64 << 10
+
+// designArtifact: the claim payload of a design role (architect design-note@1 / designer ui-spec@1) without the
+// harness bookkeeping fields; nil for other roles.
+func (c *Controller) designArtifact(ct *commonv1.TaskContract, claim adapters.Event) (string, map[string]any) {
+	id := c.Cfg.RoleOutputSchemas[contract.RoleName(ct.Role)]
+	if !DesignSchemas[id] {
+		return "", nil
+	}
+	payload := ClaimPayload(claim)
+	art := map[string]any{}
+	if sc := OutputSchemas[id]; sc != nil {
+		for _, f := range sc.Fields {
+			if v, ok := payload[f.Name]; ok {
+				art[f.Name] = v
+			}
+		}
+	}
+	if len(art) == 0 {
+		return "", nil
+	}
+	return id, art
 }

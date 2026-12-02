@@ -385,6 +385,17 @@ const (
 	AgentRole_AGENT_ROLE_DOCS         AgentRole = 11
 	AgentRole_AGENT_ROLE_RELEASE      AgentRole = 12
 	AgentRole_AGENT_ROLE_ORCHESTRATOR AgentRole = 13
+	AgentRole_AGENT_ROLE_DESIGNER     AgentRole = 14 // UI/UX: user flow, information architecture, wireframes, UI spec (SDLC stage 4)
+	AgentRole_AGENT_ROLE_DATABASE     AgentRole = 15 // data model: entities, relations/ERD, indexes, migration plan + rollback (read-only, SE0)
+	AgentRole_AGENT_ROLE_FRONTEND     AgentRole = 16 // builder: UI layer against the designer's ui-spec@1 (write, SE1)
+	AgentRole_AGENT_ROLE_BACKEND      AgentRole = 17 // builder: API / data / domain logic against the interface contract + data model (write, SE1)
+	AgentRole_AGENT_ROLE_MONITORING   AgentRole = 18 // incident triage / root-cause analysis from logs and metrics (read-only, SE0)
+	AgentRole_AGENT_ROLE_AI_ENGINEER  AgentRole = 19 // builder: LLM / RAG / agent / AI-workflow work (write, SE1)
+	AgentRole_AGENT_ROLE_INTEGRATION  AgentRole = 20 // builder: third-party integrations — webhooks, OAuth providers, payment gateways, external APIs (write, SE1)
+	AgentRole_AGENT_ROLE_COMPLIANCE   AgentRole = 21 // privacy / PII / GDPR / access-control / audit review: compliance-review@1 (read-only, SE0)
+	AgentRole_AGENT_ROLE_TEST_PLANNER AgentRole = 22 // test plan per acceptance criterion before QA automation: test-plan@1 (read-only, SE0)
+	AgentRole_AGENT_ROLE_ESTIMATOR    AgentRole = 23 // effort estimation per story: estimate@1 (read-only, SE0; project orchestrator)
+	AgentRole_AGENT_ROLE_SUPERVISOR   AgentRole = 24 // team supervisor (parameterised by team): team-review@1 over its members' results (read-only, SE0)
 )
 
 // Enum value maps for AgentRole.
@@ -404,6 +415,17 @@ var (
 		11: "AGENT_ROLE_DOCS",
 		12: "AGENT_ROLE_RELEASE",
 		13: "AGENT_ROLE_ORCHESTRATOR",
+		14: "AGENT_ROLE_DESIGNER",
+		15: "AGENT_ROLE_DATABASE",
+		16: "AGENT_ROLE_FRONTEND",
+		17: "AGENT_ROLE_BACKEND",
+		18: "AGENT_ROLE_MONITORING",
+		19: "AGENT_ROLE_AI_ENGINEER",
+		20: "AGENT_ROLE_INTEGRATION",
+		21: "AGENT_ROLE_COMPLIANCE",
+		22: "AGENT_ROLE_TEST_PLANNER",
+		23: "AGENT_ROLE_ESTIMATOR",
+		24: "AGENT_ROLE_SUPERVISOR",
 	}
 	AgentRole_value = map[string]int32{
 		"AGENT_ROLE_UNSPECIFIED":  0,
@@ -420,6 +442,17 @@ var (
 		"AGENT_ROLE_DOCS":         11,
 		"AGENT_ROLE_RELEASE":      12,
 		"AGENT_ROLE_ORCHESTRATOR": 13,
+		"AGENT_ROLE_DESIGNER":     14,
+		"AGENT_ROLE_DATABASE":     15,
+		"AGENT_ROLE_FRONTEND":     16,
+		"AGENT_ROLE_BACKEND":      17,
+		"AGENT_ROLE_MONITORING":   18,
+		"AGENT_ROLE_AI_ENGINEER":  19,
+		"AGENT_ROLE_INTEGRATION":  20,
+		"AGENT_ROLE_COMPLIANCE":   21,
+		"AGENT_ROLE_TEST_PLANNER": 22,
+		"AGENT_ROLE_ESTIMATOR":    23,
+		"AGENT_ROLE_SUPERVISOR":   24,
 	}
 )
 
@@ -1392,7 +1425,7 @@ const file_msn_common_v1_common_proto_rawDesc = "" +
 	"\x0fDECIDED_BY_RULE\x10\x01\x12\x14\n" +
 	"\x10DECIDED_BY_MODEL\x10\x02\x12\x14\n" +
 	"\x10DECIDED_BY_HUMAN\x10\x03\x12\x15\n" +
-	"\x11DECIDED_BY_SYSTEM\x10\x04*\xdd\x02\n" +
+	"\x11DECIDED_BY_SYSTEM\x10\x04*\x80\x05\n" +
 	"\tAgentRole\x12\x1a\n" +
 	"\x16AGENT_ROLE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12AGENT_ROLE_PRODUCT\x10\x01\x12\x11\n" +
@@ -1408,7 +1441,18 @@ const file_msn_common_v1_common_proto_rawDesc = "" +
 	"\x12\x13\n" +
 	"\x0fAGENT_ROLE_DOCS\x10\v\x12\x16\n" +
 	"\x12AGENT_ROLE_RELEASE\x10\f\x12\x1b\n" +
-	"\x17AGENT_ROLE_ORCHESTRATOR\x10\r*\xde\x04\n" +
+	"\x17AGENT_ROLE_ORCHESTRATOR\x10\r\x12\x17\n" +
+	"\x13AGENT_ROLE_DESIGNER\x10\x0e\x12\x17\n" +
+	"\x13AGENT_ROLE_DATABASE\x10\x0f\x12\x17\n" +
+	"\x13AGENT_ROLE_FRONTEND\x10\x10\x12\x16\n" +
+	"\x12AGENT_ROLE_BACKEND\x10\x11\x12\x19\n" +
+	"\x15AGENT_ROLE_MONITORING\x10\x12\x12\x1a\n" +
+	"\x16AGENT_ROLE_AI_ENGINEER\x10\x13\x12\x1a\n" +
+	"\x16AGENT_ROLE_INTEGRATION\x10\x14\x12\x19\n" +
+	"\x15AGENT_ROLE_COMPLIANCE\x10\x15\x12\x1b\n" +
+	"\x17AGENT_ROLE_TEST_PLANNER\x10\x16\x12\x18\n" +
+	"\x14AGENT_ROLE_ESTIMATOR\x10\x17\x12\x19\n" +
+	"\x15AGENT_ROLE_SUPERVISOR\x10\x18*\xde\x04\n" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ERROR_CODE_TIMEOUT\x10\x01\x12!\n" +

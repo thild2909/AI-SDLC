@@ -139,19 +139,42 @@ class HybridRetriever(BaseRetriever):
         return [NodeWithScore(node=TextNode(id_=cid, text=ti.chunks[cid].text), score=s) for cid, s in best]
 
 
+def _node(tenant_id: str, c: Chunk, embedding: list[float] | None = None) -> TextNode:
+    return TextNode(id_=c.chunk_id, text=c.text, embedding=embedding, metadata={
+        "tenant_id": tenant_id, "repo_id": c.repo_id, "kind": c.kind, "path": c.path})
+
+
 class CodeSearchIndex:
-    def __init__(self, embedder: Embedder) -> None:
+    """Per-tenant hybrid index. With a `store` (msn_ai.knowledge.kb.code_store.CodeChunkStore: upsert_chunks /
+    delete_chunks / load_tenant) every change is written through BEFORE the in-process index changes, embeddings are
+    persisted, and a tenant's index is hydrated from the store on first access. Without a store: in-process only."""
+
+    def __init__(self, embedder: Embedder, store: Any = None) -> None:
         self._embed = LlamaIndexEmbedding(embedder)
         self._tenants: dict[str, _TenantIndex] = {}
         self._lock = threading.RLock()
+        self._store = store
 
     def _ti(self, tenant_id: str) -> _TenantIndex:
         if not tenant_id:
             raise ValueError("tenant_id is required")
         with self._lock:
             if tenant_id not in self._tenants:
-                self._tenants[tenant_id] = _TenantIndex(self._embed)
+                ti = _TenantIndex(self._embed)
+                if self._store is not None:
+                    self._hydrate(tenant_id, ti)
+                self._tenants[tenant_id] = ti
             return self._tenants[tenant_id]
+
+    def _hydrate(self, tenant_id: str, ti: _TenantIndex) -> None:
+        rows = self._store.load_tenant(tenant_id)
+        if not rows:
+            return
+        ti.vector.insert_nodes([_node(tenant_id, c, list(e) if e else None) for c, e in rows])
+        for c, _ in rows:
+            ti.chunks[c.chunk_id] = c
+            ti.bm25.add(c.chunk_id, c.text)
+            ti.refs.setdefault(c.ref_doc_id, set()).add(c.chunk_id)
 
     def upsert(self, tenant_id: str, chunks: Sequence[Chunk], repo_id: str | None = None) -> tuple[int, int]:
         """Incremental: (added, removed). With `repo_id`, chunks of that repo absent from `chunks` are removed."""
@@ -160,15 +183,24 @@ class CodeSearchIndex:
             new_ids = {c.chunk_id for c in chunks}
             stale = [cid for cid, c in ti.chunks.items() if (repo_id is None or c.repo_id == repo_id)
                      and cid not in new_ids and (repo_id is not None or c.ref_doc_id in {x.ref_doc_id for x in chunks})]
+            add = [c for c in chunks if c.chunk_id not in ti.chunks]
+            nodes = [_node(tenant_id, c) for c in add]
+            if self._store is not None:  # write-through first: a store failure leaves the in-process index unchanged
+                from llama_index.core.schema import MetadataMode
+
+                embs = self._embed.get_text_embedding_batch(
+                    [n.get_content(metadata_mode=MetadataMode.EMBED) for n in nodes]) if nodes else []
+                for n, e in zip(nodes, embs, strict=True):
+                    n.embedding = e
+                self._store.delete_chunks(tenant_id, stale)
+                self._store.upsert_chunks(tenant_id, add, embs)
             for cid in stale:
                 c = ti.chunks.pop(cid)
                 ti.bm25.remove(cid)
                 ti.refs.get(c.ref_doc_id, set()).discard(cid)
                 ti.vector.delete_nodes([cid])
-            add = [c for c in chunks if c.chunk_id not in ti.chunks]
             if add:
-                ti.vector.insert_nodes([TextNode(id_=c.chunk_id, text=c.text, metadata={
-                    "tenant_id": tenant_id, "repo_id": c.repo_id, "kind": c.kind, "path": c.path}) for c in add])
+                ti.vector.insert_nodes(nodes)
                 for c in add:
                     ti.chunks[c.chunk_id] = c
                     ti.bm25.add(c.chunk_id, c.text)

@@ -146,6 +146,7 @@ func ParseCodexEventLine(line string, st *CodexStreamState) []Event {
 			if text != "" {
 				out = append(out, Event{Type: EvText, Delta: text})
 			}
+			out = append(out, ParseDelegateMarkers(text, id)...)
 			if mk, found, why := ParseCompletionMarker(text); found {
 				if why != "" {
 					st.InvalidMarkers++

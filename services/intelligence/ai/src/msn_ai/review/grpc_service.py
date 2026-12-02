@@ -48,7 +48,8 @@ class CodeReviewServicer(review_pb2_grpc.CodeReviewServiceServicer):  # type: ig
         inp = ReviewInput(tenant_id=request.scope.tenant_id, project_id=request.scope.project_id, principal=request.scope.principal,
                           change_set_id=request.change_set_id, revision=max(1, request.revision), unified_diff=request.unified_diff,
                           task_id=request.task_id, risk_tier=request.risk_tier or "T1", skip_llm=request.skip_llm,
-                          acceptance_criteria=tuple(request.acceptance_criteria), title=request.title)
+                          acceptance_criteria=tuple(request.acceptance_criteria), title=request.title,
+                          preview_url=getattr(request, "preview_url", ""))
         return report_to_pb(self.agent.review(inp))
 
     def RecordFeedback(self, request: Any, context: Any) -> Any:
@@ -70,7 +71,13 @@ class CodeReviewServicer(review_pb2_grpc.CodeReviewServiceServicer):  # type: ig
 def default_agent(deps: Any) -> CodeReviewAgent:
     from msn_ai.core.llm import default_llm
     settings = getattr(deps, "settings", None)
-    return CodeReviewAgent(default_llm(settings), GrpcGuard(settings.guard_addr if settings else None))
+    from .iac import ExternalScanners
+    # Checkov / tfsec / trivy are used for iac_scan only when present on PATH (MSN_IAC_EXTERNAL=0 disables)
+    from .osv import OsvSource
+    from .semgrep import SemgrepScanner
+    # Semgrep (PATH / MSN_SEMGREP_BIN) merged into sast; OSV.dev (cached, offline fallback; MSN_OSV=off) into sca
+    return CodeReviewAgent(default_llm(settings), GrpcGuard(settings.guard_addr if settings else None), iac_external=ExternalScanners.detect(),
+                           semgrep=SemgrepScanner.detect(), osv=OsvSource.from_env())
 
 
 def register(server: Any, deps: Any) -> Iterable[str]:

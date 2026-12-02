@@ -110,6 +110,8 @@ function canonicalJson(v: unknown): string {
   return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(',')}}`;
 }
 
+/** `system:<service>` — a platform service (orchestrator/platform), never an agent (`agent:<role>:<run>`). */
+export const isSystemPrincipal = (p: string | undefined) => !!p && /^system:[a-z0-9_.-]+$/.test(p);
 const isIdempotent = (tool: ToolSpec) => tool.sideEffectClass === 'SE0' || tool.effects.includes('idempotent');
 /** SE2+ writes that are not idempotent are only safe with replay/claim/fencing, i.e. with an idempotency key. */
 const needsIdempotencyKey = (tool: ToolSpec) => !isIdempotent(tool) && ['SE2', 'SE3', 'SE4'].includes(tool.sideEffectClass);
@@ -306,6 +308,10 @@ export class ToolGateway {
       if (tool) { this.router.enable(ctx.tenantId, ctx.taskId, [tool.toolset]); if (!opts.toolId) base.autoEnabled = [tool.toolset]; }
     }
     if (!tool) return this.fail(base, 'NOT_FOUND', `no tool provides capability '${capability}'`);
+    // system-only tools (e.g. the work item result PR): platform services only, never an agent
+    if (tool.callers === 'system' && !isSystemPrincipal(ctx.principal)) {
+      return this.fail(base, 'PERMISSION_DENIED', `capability '${capability}' is reserved for platform services (system principal)`);
+    }
     base.tool = tool;
     base.toolId = tool.toolId;
     const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : undefined;

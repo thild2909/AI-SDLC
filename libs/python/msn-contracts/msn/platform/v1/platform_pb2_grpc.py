@@ -438,6 +438,16 @@ class WorkServiceStub:
                 request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ValidateFencingRequest.SerializeToString,
                 response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ValidateFencingResponse.FromString,
                 _registered_method=True)
+        self.OpenResultPullRequest = channel.unary_unary(
+                '/msn.platform.v1.WorkService/OpenResultPullRequest',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPullRequestRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPullRequest.FromString,
+                _registered_method=True)
+        self.MergeResultPullRequest = channel.unary_unary(
+                '/msn.platform.v1.WorkService/MergeResultPullRequest',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.FromString,
+                _registered_method=True)
 
 
 class WorkServiceServicer:
@@ -482,6 +492,27 @@ class WorkServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def OpenResultPullRequest(self, request, context):
+        """SDLC stage 5: open (or find) THE pull request of a work item's pushed result branch through the Tool Gateway
+        (system capability pr.publish_result; GitHub credentials stay in the gateway) and record it on the work item.
+        Best effort: not configured / approval required / not a GitHub remote ⇒ opened=false + skipped_reason (no error).
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def MergeResultPullRequest(self, request, context):
+        """SDLC stage 5/7 merge gate (workflow version wil-merge-result): merge THE result pull request after the release
+        approval, through the Tool Gateway (system capability pr.merge_result, squash by default). The platform refreshes the
+        PR reviews + CI first and refuses (merged=false, skipped=false, reason) unless the tier's human approvals are on the
+        head, nobody requests changes and CI is neither failing nor pending. Idempotent (already merged ⇒ merged=true,
+        already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
+        `work_item.result_merged`.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_WorkServiceServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -514,6 +545,16 @@ def add_WorkServiceServicer_to_server(servicer, server):
                     servicer.ValidateFencing,
                     request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ValidateFencingRequest.FromString,
                     response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ValidateFencingResponse.SerializeToString,
+            ),
+            'OpenResultPullRequest': grpc.unary_unary_rpc_method_handler(
+                    servicer.OpenResultPullRequest,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPullRequestRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPullRequest.SerializeToString,
+            ),
+            'MergeResultPullRequest': grpc.unary_unary_rpc_method_handler(
+                    servicer.MergeResultPullRequest,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -679,6 +720,60 @@ class WorkService:
             '/msn.platform.v1.WorkService/ValidateFencing',
             msn_dot_platform_dot_v1_dot_platform__pb2.ValidateFencingRequest.SerializeToString,
             msn_dot_platform_dot_v1_dot_platform__pb2.ValidateFencingResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def OpenResultPullRequest(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.WorkService/OpenResultPullRequest',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ResultPullRequestRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.ResultPullRequest.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def MergeResultPullRequest(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.WorkService/MergeResultPullRequest',
+            msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.FromString,
             options,
             channel_credentials,
             insecure,

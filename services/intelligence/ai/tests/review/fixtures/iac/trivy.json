@@ -1,0 +1,4 @@
+{"Results": [{"Target": "infra/insecure.tf", "Misconfigurations": [
+  {"ID": "AVD-AWS-0080", "AVDID": "AVD-AWS-0080", "Title": "RDS encryption has not been enabled at a DB Instance level.", "Severity": "HIGH", "Status": "FAIL", "CauseMetadata": {"StartLine": 38}},
+  {"ID": "AVD-AWS-0001", "Title": "passing check", "Severity": "LOW", "Status": "PASS", "CauseMetadata": {"StartLine": 1}}
+]}]}

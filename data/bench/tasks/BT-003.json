@@ -9,9 +9,9 @@
   "repo_snapshot": {
     "fixture": "fx-laravel-blog",
     "git_ref": "bench/BT-003/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "240f59a40c233068babdb9e45fa8419583cf348f"
   },
-  "prompt": "Creating a post titled \"Hello World\" when a post with slug \"hello-world\" already exists throws\nan Illuminate\\Database\\UniqueConstraintViolationException (HTTP 500) from\napp/Http/Controllers/PostController@store. Slugs are generated in app/Models/Post.php\n(booted() creating hook). Make slug generation collision-safe: append -2, -3, ... to the first\nfree slug, including when posts are soft-deleted, and keep it safe under concurrent requests\n(retry on unique violation, max 5 attempts). Existing slugs must not change.",
+  "prompt": "Creating a post titled \"Hello World\" when a post with slug \"hello-world\" already exists throws\nan App\\Database\\UniqueConstraintViolationException (HTTP 500) from\napp/Http/Controllers/PostController@store. Slugs are generated in app/Models/Post.php\n(booted() creating hook). Make slug generation collision-safe: append -2, -3, ... to the first\nfree slug, including when posts are soft-deleted, and keep it safe under concurrent requests\n(several PHP processes writing the same SQLite database: retry on unique violation, max 5 attempts).\nExisting slugs must not change. Run the suite with `php artisan test`.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
@@ -40,7 +40,7 @@
       {
         "id": "hidden-slug",
         "kind": "hidden_test",
-        "spec": "grader/tests/Feature/SlugCollisionHiddenTest.php"
+        "spec": "php artisan test grader/tests/Feature/SlugCollisionHiddenTest.php"
       },
       {
         "id": "phpunit",
@@ -50,7 +50,7 @@
       {
         "id": "no-existing-slug-change",
         "kind": "sql_probe",
-        "spec": "SELECT count(*) FROM posts WHERE slug <> snapshot_slug -- must be 0 for pre-existing rows"
+        "spec": "php grader/slug_probe.php"
       }
     ],
     "weights": {
@@ -71,5 +71,12 @@
     "php",
     "laravel",
     "concurrency"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

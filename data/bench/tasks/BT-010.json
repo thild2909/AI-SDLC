@@ -9,24 +9,24 @@
   "repo_snapshot": {
     "fixture": "fx-node-orders-api",
     "git_ref": "bench/BT-010/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "df68d7f03792d8a34e3db90ad50f4c63c2f0ba4c"
   },
-  "prompt": "src/routes/customers.ts and src/routes/invoices.ts contain inline SQL via pool.query. Move all\nSQL for customers and invoices into src/modules/customers/customers.repository.ts and\nsrc/modules/invoices/invoices.repository.ts following the existing pattern in\nsrc/modules/orders/orders.repository.ts (class taking a Queryable, methods returning domain\ntypes). Route handlers must no longer import pg or the pool. Behaviour must be identical:\nsame status codes, bodies, headers and SQL semantics. Add a dependency-cruiser rule forbidding\nsrc/routes/** from importing 'pg'.",
+  "prompt": "src/routes/customers.ts and src/routes/invoices.ts contain inline SQL via pool.query / pool.execute\n(src/db/pool.ts, the node:sqlite connection). Move all SQL for customers and invoices into\nsrc/modules/customers/customers.repository.ts and src/modules/invoices/invoices.repository.ts\nfollowing the existing pattern in src/modules/orders/orders.repository.ts (class taking a\nQueryable, methods returning domain types) and wire them in the composition root src/app.ts.\nRoute handlers must no longer import node:sqlite or the pool. Behaviour must be identical: same\nstatus codes, bodies (including key order), headers and SQL semantics. Keep the public surface\nused by tests and tooling (handle(req) in src/app.ts, bindPool in src/db/pool.ts). Add a rule to\n.dependency-rules.json (checked by `node scripts/check-deps.ts`, the repo's dependency-cruiser\nstand-in) forbidding src/routes/** from importing node:sqlite or src/db/pool.ts.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "The grader's recorded HTTP golden suite (142 requests) shall produce byte-identical responses before and after.",
+      "statement": "The grader's recorded HTTP golden suite (100 requests, recorded on the snapshot) shall produce byte-identical responses before and after.",
       "verification_method": "api_test",
       "hidden": true
     },
     {
       "id": "AC-2",
-      "statement": "No file under src/routes shall import pg or src/db/pool.ts (dependency-cruiser rule added and passing).",
+      "statement": "No file under src/routes shall import node:sqlite or src/db/pool.ts (dependency rule added to .dependency-rules.json and `node scripts/check-deps.ts` passing).",
       "verification_method": "static_analysis"
     },
     {
       "id": "AC-3",
-      "statement": "Repositories shall have unit tests using the existing pg-mem harness with ≥ 90% line coverage for the two new files.",
+      "statement": "Repositories shall have unit tests using the existing in-memory sqlite harness (test/helpers/db.ts) with ≥ 90% line coverage for the two new files.",
       "verification_method": "unit_test"
     }
   ],
@@ -40,12 +40,12 @@
       {
         "id": "golden",
         "kind": "hidden_test",
-        "spec": "grader/golden/replay.ts --suite customers,invoices"
+        "spec": "node --test grader/golden/replay.test.ts"
       },
       {
         "id": "depcruise",
         "kind": "command",
-        "spec": "pnpm depcruise src"
+        "spec": "node scripts/check-deps.ts && node --test grader/arch/routes-rule.test.ts"
       },
       {
         "id": "no-test-deletion",
@@ -65,12 +65,20 @@
     "test_report"
   ],
   "budgets": {
-    "max_cost_usd": 5.0,
+    "max_cost_usd": 5,
     "max_wall_minutes": 60
   },
   "tags": [
     "typescript",
     "refactor",
     "architecture-rules"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "code.search",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

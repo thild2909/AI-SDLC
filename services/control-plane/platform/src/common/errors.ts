@@ -52,6 +52,6 @@ export function toProblem(e: unknown, instance?: string, requestId?: string): Pr
   return {
     type: `https://msn.ai/problems/${pe.code.toLowerCase().replace(/_/g, '-')}`, title: pe.code.replace(/_/g, ' ').toLowerCase(), status, detail, code: pe.code,
     ...(pe.reason ? { reason: pe.reason } : {}), ...(instance ? { instance } : {}), ...(requestId ? { requestId } : {}), ...(pe.hint ? { hint: pe.hint } : {}),
-    ...(pe.details !== undefined && pe.code === 'BAD_INPUT' ? { errors: pe.details } : {}),
+    ...(pe.details !== undefined && (pe.code === 'BAD_INPUT' || pe.reason === 'ORG_CHOICE_REQUIRED') ? { errors: pe.details } : {}),
   };
 }

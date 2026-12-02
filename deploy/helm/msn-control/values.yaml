@@ -1,0 +1,358 @@
+# msn-control — control-plane cluster (docs/architecture/04-infrastructure.md §2).
+# Image values shape is a contract with the release workflow (.github/workflows/): per service a top-level key
+# with image.{repository,tag,digest}; the workflow bumps <svcKey>.image.tag / <svcKey>.image.digest here.
+# Images are built from deploy/docker/<svc>.Dockerfile and published as <registry>/msn-<svc>.
+# Environment overrides: values-dev.yaml, values-staging.yaml, values-prod.yaml.
+# Strings in <angle-brackets> are placeholders (see deploy/README.md "Placeholders").
+
+global:
+  env: dev                       # MSN_ENV: dev | staging | prod
+  plane: control
+  runAsUser: 65532               # numeric non-root uid/gid for every container (distroless "nonroot")
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []           # ECR pulls use the node role; not needed on EKS
+  podLabels: {}
+  podAnnotations: {}
+  nodeSelector:
+    msn.ai/node-group: control   # deploy/terraform/modules/eks node group label
+  tolerations: []
+  topologySpread: true
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 5
+  # Non-secret env shared by every service (rendered into each <svc>-config ConfigMap; values go through tpl).
+  config:
+    HOME: /tmp
+    XDG_CACHE_HOME: /tmp/.cache
+  otel:
+    enabled: false
+    endpoint: http://otel-collector.observability:4317
+  rollout:
+    # Default canary steps for services with rollout.enabled (Argo Rollouts must be installed).
+    steps:
+      - setWeight: 20
+      - pause: { duration: 5m }
+      - setWeight: 50
+      - pause: { duration: 5m }
+
+serviceMonitor:
+  enabled: true
+  force: false                   # render even when the monitoring.coreos.com/v1 API is not discoverable
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}                     # e.g. { release: kube-prometheus-stack }
+
+# Grafana dashboards ConfigMap (files/grafana/*.json) for the Grafana dashboard sidecar (kube-prometheus-stack).
+grafanaDashboards:
+  enabled: false
+  namespace: ""                  # default: release namespace (set to the Grafana namespace if the sidecar is not cluster-wide)
+  folder: MSN
+  labels: { grafana_dashboard: "1" }
+
+externalSecrets:
+  enabled: false                 # true: render ExternalSecret objects (External Secrets Operator required)
+  apiVersion: external-secrets.io/v1beta1
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  keyPrefix: msn/dev             # Secrets Manager names: <keyPrefix>/<svc remoteKey> (deploy/terraform/modules/secrets)
+
+networkPolicy:
+  enabled: true
+  dns:
+    namespace: kube-system
+    podLabels: { k8s-app: kube-dns }
+  monitoringNamespace: monitoring
+  # Sources allowed to reach services with ingress.enabled (ALB in IP mode sends from the VPC subnets).
+  ingressController:
+    namespace: ""                # e.g. ingress-nginx
+    podLabels: {}
+    cidrs: []                    # e.g. the control VPC public/private subnet CIDRs for the AWS Load Balancer Controller
+  # Named destinations/sources. Empty cidrs + empty namespace => no rule => blocked (fail closed).
+  groups:
+    postgres: { cidrs: [], ports: [5432] }          # Aurora data subnets
+    redis: { cidrs: [], ports: [6379] }             # ElastiCache data subnets
+    nats: { cidrs: [], namespace: "", podLabels: {}, ports: [4222] }        # NATS JetStream (in-cluster chart or CIDRs)
+    temporal: { cidrs: [], namespace: "", podLabels: {}, ports: [7233] }    # Temporal frontend (self-hosted or Cloud PrivateLink)
+    s3: { cidrs: [], ports: [443] }                 # S3 gateway-endpoint prefix-list CIDRs for the region
+    awsApis: { cidrs: [], ports: [443] }            # interface VPC endpoints (STS for IRSA, KMS, Secrets Manager, Bedrock)
+    oidc: { cidrs: [], ports: [443] }               # IdP issuer / JWKS
+    egressProxy: { cidrs: [], ports: [3128] }       # Envoy egress proxy (model providers, SaaS APIs)
+    harnessEndpoint: { cidrs: [], ports: [50061] }  # exec plane HarnessService endpoint (PrivateLink / internal NLB ENIs)
+    harnessBrowserQa: { cidrs: [], ports: [9464] }  # exec plane harness-runner browser-QA (tool-gateway only)
+    execPlaneClients: { cidrs: [] }                 # SOURCE CIDRs of the exec plane (ports set per service)
+    publicHttps:                                    # direct public HTTPS (tool-gateway SCM/Jira) — prefer egressProxy
+      cidrs: []                                     # set ["0.0.0.0/0"] to allow
+      except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+      ports: [443]
+
+# ----------------------------------------------------------------------------------------------------------
+# Services. Service DNS names inside the namespace = <svc>.name (used in the *_ADDR config below).
+# ----------------------------------------------------------------------------------------------------------
+
+platform:
+  enabled: true
+  name: platform
+  image: { repository: "<registry>/msn-platform", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { http: 8080, grpc: 50071 }
+  probes: { type: http, port: 8080, liveness: /healthz, readiness: /readyz }
+  metrics: { port: http, path: /metrics }
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }   # IRSA: evidence S3 + KMS
+  config:
+    MSN_PLATFORM_HTTP_PORT: "8080"
+    MSN_PLATFORM_GRPC_PORT: "50071"
+    MSN_NATS_ENABLED: "true"
+    MSN_NATS_URL: "nats://<nats-host>:4222"
+    MSN_GUARD_ADDR: "guard:50091"
+    MSN_ORCHESTRATOR_ADDR: "orchestrator:50101"
+    MSN_INTELLIGENCE_AI_ADDR: "ai:50051"
+    MSN_TOOL_GATEWAY_ADDR: "tool-gateway:50081"
+    MSN_MODEL_GATEWAY_URL: "http://model-gateway:4000"
+    MSN_HARNESS_ADDR: "<harness-runner-endpoint>:50061"
+    MSN_BLOB_DRIVER: s3
+    MSN_S3_ENDPOINT: "https://s3.<aws-region>.amazonaws.com"
+    MSN_S3_REGION: "<aws-region>"
+    MSN_S3_BUCKET: "<evidence-bucket-name>"
+    MSN_S3_OBJECT_LOCK: "true"
+    MSN_OIDC_ISSUER: "<oidc-issuer-url>"
+    MSN_OIDC_AUDIENCE: "<oidc-audience>"
+    MSN_OIDC_JWKS_URI: "<oidc-jwks-uri>"
+  secret:
+    existingSecret: msn-platform
+    optional: false
+    remoteKey: platform
+    # Keys: MSN_DATABASE_URL, MSN_SERVICE_TOKEN, MSN_GRPC_TOKEN, MSN_ADMIN_KEK, MSN_ADMIN_KEK_ID,
+    #       MSN_MODEL_GATEWAY_TOKEN, MSN_S3_ACCESS_KEY, MSN_S3_SECRET_KEY (see deploy/README.md)
+  network:
+    egressServices: [guard, orchestrator, ai, toolGateway, modelGateway]
+    egressGroups: [postgres, nats, s3, awsApis, oidc, harnessEndpoint]
+    ingressGroups:
+      - { group: execPlaneClients, ports: [50071] }   # harness-runner -> Work/Evidence/Event services
+  ingress:
+    enabled: false
+    className: ""
+    host: ""
+    servicePort: http
+    annotations: {}
+    tls: []
+  rollout: { enabled: false }
+
+toolGateway:
+  enabled: true
+  name: tool-gateway
+  image: { repository: "<registry>/msn-tool-gateway", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { grpc: 50081, http: 8081 }
+  probes: { type: http, port: 8081, liveness: /healthz, readiness: /readyz }
+  metrics: { port: http, path: /metrics }
+  resources:
+    requests: { cpu: 200m, memory: 384Mi }
+    limits: { memory: 768Mi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  config:
+    MSN_TOOL_GATEWAY_PORT: "50081"
+    MSN_TOOL_GATEWAY_HTTP_PORT: "8081"
+    MSN_TOOL_STORE: postgres
+    MSN_REDIS_ENABLED: "true"
+    MSN_POLICY_ADDR: "platform:50071"
+    MSN_GUARD_ADDR: "guard:50091"
+    MSN_GH_CLI_ENABLED: "false"
+    MSN_LOG_LEVEL: info
+    # Browser QA runner on the harness metrics port (must be a valid URL, so set it per env):
+    # MSN_HARNESS_SANDBOX_URL: "http://<harness-runner-browser-qa-endpoint>:9464"
+  secret:
+    existingSecret: msn-tool-gateway
+    optional: false
+    remoteKey: tool-gateway
+    # Keys: MSN_DATABASE_URL, MSN_REDIS_URL (rediss://:<token>@host:6379/0), MSN_GRPC_TOKEN, MSN_TOOL_GATEWAY_GRPC_TOKEN,
+    #       MSN_ADMIN_KEK, MSN_GITHUB_APP_ID, MSN_GITHUB_APP_PRIVATE_KEY, MSN_GITHUB_INSTALLATION_ID, MSN_JIRA_* (optional)
+  network:
+    egressServices: [platform, guard]
+    egressGroups: [postgres, redis, publicHttps, egressProxy, harnessBrowserQa]
+    ingressGroups:
+      - { group: execPlaneClients, ports: [50081] }   # harness-runner -> ToolGateway
+  rollout: { enabled: false }
+
+orchestrator:
+  enabled: true
+  name: orchestrator
+  image: { repository: "<registry>/msn-orchestrator", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { grpc: 50101, metrics: 9464 }
+  probes: { type: http, port: 9464, liveness: /healthz, readiness: /readyz }
+  metrics: { port: metrics, path: /metrics }
+  resources:
+    requests: { cpu: 200m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 8, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  terminationGracePeriodSeconds: 60   # let in-flight Temporal activities finish
+  config:
+    MSN_ORCHESTRATOR_PORT: "50101"
+    MSN_ORCHESTRATOR_METRICS_PORT: "9464"
+    MSN_TEMPORAL_ADDRESS: "<temporal-frontend>:7233"
+    MSN_TEMPORAL_NAMESPACE: "msn-dev"
+    MSN_ORCHESTRATOR_TASK_QUEUE: msn-orchestration
+    MSN_AI_ADDR: "ai:50051"
+    MSN_PLATFORM_ADDR: "platform:50071"
+    MSN_HARNESS_ADDR: "<harness-runner-endpoint>:50061"
+  secret:
+    existingSecret: msn-orchestrator
+    optional: false
+    remoteKey: orchestrator
+    # Keys: MSN_GRPC_TOKEN
+  network:
+    egressServices: [ai, platform]
+    egressGroups: [temporal, harnessEndpoint]
+  rollout: { enabled: false }
+
+console:
+  enabled: true
+  name: console
+  image: { repository: "<registry>/msn-console", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { http: 3000 }
+  probes: { type: http, port: 3000, liveness: /api/healthz, readiness: /api/readyz }
+  metrics: null
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 4, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  # Next.js writes its ISR/image cache under .next/cache; match the WORKDIR of deploy/docker/console.Dockerfile.
+  writablePaths: ["/app/apps/console/.next/cache"]
+  config:
+    PORT: "3000"
+    HOSTNAME: "0.0.0.0"
+    NEXT_TELEMETRY_DISABLED: "1"
+    MSN_PLATFORM_URL: "http://platform:8080"
+    MSN_AI_URL: "http://ai:8090"
+    MSN_MODEL_GATEWAY_URL: "http://model-gateway:4000"
+    MSN_CONSOLE_AUTH_MODE: oidc
+    MSN_CONSOLE_URL: "https://<console-host>"
+    MSN_OIDC_ISSUER: "<oidc-issuer-url>"
+  secret:
+    existingSecret: msn-console
+    optional: true
+    remoteKey: console
+    # Keys (optional): MSN_MODEL_GATEWAY_TOKEN, OIDC client secret if your IdP flow needs one
+  network:
+    egressServices: [platform, ai, modelGateway]
+    egressGroups: [oidc]
+  ingress:
+    enabled: false
+    className: alb
+    host: "<console-host>"
+    servicePort: http
+    annotations: {}
+    tls: []
+  rollout: { enabled: false }
+
+ai:
+  enabled: true
+  name: ai
+  image: { repository: "<registry>/msn-ai", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { grpc: 50051, http: 8090 }
+  probes: { type: http, port: 8090, liveness: /healthz, readiness: /readyz }
+  metrics: { port: http, path: /metrics }
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 3Gi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 8, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  tmpSizeLimit: 1Gi
+  config:
+    MSN_GRPC_PORT: "50051"
+    MSN_HTTP_PORT: "8090"
+    MSN_LLM_MODE: gateway
+    MSN_NATS_URL: "nats://<nats-host>:4222"
+    MSN_MODEL_GATEWAY_URL: "http://model-gateway:4000"
+    MSN_HARNESS_ADDR: "<harness-runner-endpoint>:50061"
+    MSN_PLATFORM_ADDR: "platform:50071"
+    MSN_PLATFORM_URL: "http://platform:8080"
+    MSN_TOOL_GATEWAY_ADDR: "tool-gateway:50081"
+    MSN_GUARD_ADDR: "guard:50091"
+    MSN_LOG_LEVEL: info
+  secret:
+    existingSecret: msn-ai
+    optional: false
+    remoteKey: ai
+    # Keys: MSN_DATABASE_URL, MSN_REDIS_URL, MSN_MODEL_GATEWAY_TOKEN, MSN_GRPC_TOKEN, MSN_SERVICE_TOKEN
+  network:
+    egressServices: [modelGateway, platform, toolGateway, guard]
+    egressGroups: [postgres, redis, nats, s3, harnessEndpoint]
+    ingressGroups:
+      - { group: execPlaneClients, ports: [50051] }   # harness-runner -> context / attribution
+  rollout: { enabled: false }
+
+modelGateway:
+  enabled: true
+  name: model-gateway
+  image: { repository: "<registry>/msn-model-gateway", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { http: 4000 }
+  probes: { type: http, port: 4000, liveness: /healthz, readiness: /readyz }
+  metrics: { port: http, path: /metrics }
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 8, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }   # IRSA: optional Bedrock invoke
+  config:
+    MSN_MODEL_GATEWAY_HOST: "0.0.0.0"
+    MSN_MODEL_GATEWAY_PORT: "4000"
+    MSN_MODEL_GATEWAY_REDIS_ENABLED: "true"
+    MSN_MODEL_GATEWAY_EVENTS_NATS: "true"
+    MSN_NATS_URL: "nats://<nats-host>:4222"
+    MSN_GUARD_ADDR: "guard:50091"
+    # Provider calls leave through the egress proxy (docs/04 §2.1).
+    HTTPS_PROXY: "http://<egress-proxy-host>:3128"
+    NO_PROXY: "localhost,127.0.0.1,.svc,.cluster.local,guard,amazonaws.com"
+  secret:
+    existingSecret: msn-model-gateway
+    optional: false
+    remoteKey: model-gateway
+    # Keys: MSN_MODEL_GATEWAY_SERVICE_TOKENS, MSN_MODEL_GATEWAY_TOKEN_KEYS, MSN_MODEL_GATEWAY_KEK, MSN_REDIS_URL,
+    #       MSN_DATABASE_URL, provider keys (ANTHROPIC_API_KEY, OPENAI_API_KEY, ...)
+  network:
+    egressServices: [guard]
+    egressGroups: [postgres, redis, nats, egressProxy, awsApis]
+    ingressGroups:
+      - { group: execPlaneClients, ports: [4000] }    # sandbox model relay / harness-runner
+  rollout: { enabled: false }
+
+guard:
+  enabled: true
+  name: guard
+  image: { repository: "<registry>/msn-guard", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { grpc: 50091 }
+  probes: { type: grpc, port: 50091 }   # grpc.health.v1 only
+  metrics: null
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  config:
+    MSN_GUARD_HOST: "0.0.0.0"
+    MSN_GUARD_PORT: "50091"
+  secret: {}
+  network:
+    egressServices: []
+    egressGroups: []
+  rollout: { enabled: false }

@@ -22,6 +22,14 @@
       "k": 5
     },
     {
+      "domain": "learning",
+      "k": 3,
+      "status_in": [
+        "validated",
+        "approved"
+      ]
+    },
+    {
       "domain": "decision",
       "k": 3,
       "status_in": [

@@ -44,6 +44,9 @@ class ManifestItem(_M):
     #: first PREVIEW_CHARS chars of the (possibly transformed) body, secrets/PII replaced by [REDACTED:<type>]
     preview: str
     redactions: int = 0
+    #: which knowledge base / SDLC domain fed this item (docs/modules/knowledge.md)
+    kb: str | None = None
+    sdlc_domain: str | None = None
 
 
 class DroppedItem(_M):
@@ -116,7 +119,7 @@ def build_manifest(pkg: ContextPackage, *, manifest_id: str, tenant_id: str, pro
                 source=it.source or "other", slot=s.slot, ref=it.source_ref, item_id=it.item_id or it.source_ref,
                 version=it.version, score=it.score, tokens=it.tokens, transform=it.transform, required=it.required,
                 trust=it.trust.value, framing=it.framing, content_hash=it.content_hash, why=it.why or "", preview=preview,
-                redactions=n))
+                redactions=n, kb=it.kb, sdlc_domain=it.sdlc_domain))
     dropped = [DroppedItem(**d.model_dump()) for d in pkg.dropped]
     per_source: dict[str, SourceSummary] = {}
     budgets = pkg.source_budgets

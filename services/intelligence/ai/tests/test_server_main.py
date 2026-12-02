@@ -52,6 +52,7 @@ class _FakeHarness:
 def deps(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv("MSN_AUTH_DEV_TOKENS", "tok=acme:ann:admin|approver,tokb=globex:gus:viewer")
     monkeypatch.setenv("MSN_EMBEDDING_MODE", "hashing")
+    monkeypatch.setenv("MSN_SKILL_STORE", "memory")  # unit test: /v1/skills must not depend on a live Postgres
     s = Settings(llm_mode="fake")
     return build_deps(s, kg_store=InMemoryKgStore(), memory_store=InMemoryMemoryStore(), harness=_FakeHarness(),
                       checkpointer=InMemorySaver())

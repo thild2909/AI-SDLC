@@ -72,13 +72,15 @@ def test_parallel_fan_out_join_contract_first_and_cross_vendor_verifier(env: Env
     done = orch.drive(view)
     assert done.status == "completed", done
     first_fanout = next(i for i in orch.inputs if len(i.get("leases", {})) > 1)
-    assert set(first_fanout["leases"]) == {"T-01-dev", "T-01-qa", "T-02-dev", "T-02-qa"}  # requested together
+    assert set(first_fanout["leases"]) == {"T-01-be", "T-02-be"}  # requested together
+    # QA automation waits for the test plan, which waits for the development supervisor's review of the builders
+    assert set(next(i for i in orch.inputs if "T-01-qa" in i.get("leases", {}))["leases"]) == {"T-01-qa", "T-02-qa"}
     assert env.harness.max_inflight >= 2  # executed concurrently
     order = [s.idempotency_key.rsplit(":", 2)[1] for s in env.harness.starts]
     assert order[0] == "T-contract" and order[-1] == "T-verify"
-    assert order.index("T-review") > max(order.index(t) for t in ("T-01-dev", "T-01-qa", "T-02-dev", "T-02-qa"))
+    assert order.index("T-review") > max(order.index(t) for t in ("T-01-be", "T-01-qa", "T-02-be", "T-02-qa"))
     assert env.harness.started("T-verify")[0].adapter_hint == "codex"  # different vendor than builders (T2+)
-    assert "contract://WI-1/interface" in env.harness.started("T-01-dev")[0].contract.goal
+    assert "contract://WI-1/interface" in env.harness.started("T-01-be")[0].contract.goal
     for t, toks in orch.granted.items():  # StartTask always carried exactly the granted token
         assert [s.fencing_token for s in env.harness.started(t)] == toks
 
@@ -190,14 +192,14 @@ def test_cancel_command(env: Env) -> None:
 
 
 def test_crash_and_resume_from_checkpoint_without_rerunning_completed_nodes(env: Env) -> None:
-    env.harness.crash_once.add("T-02-dev")
+    env.harness.crash_once.add("T-02-be")
     plan, acs = plan_for(T2_REQUEST, RiskTier.T2)
     first = env.runner()
     orch = Orchestrator(first, TENANT)
     view = orch.drive(first.start(_req(plan, acs)))
     assert view.status == "failed" and "UNAVAILABLE" in view.interrupt_reason
     st = _st(view)
-    assert st["T-contract"] == "completed" and st["T-02-dev"] == "running"  # last checkpointed state
+    assert st["T-contract"] == "completed" and st["T-02-be"] == "running"  # last checkpointed state
     # new process: fresh runner, same checkpointer; the orchestrator re-sends RunFeatureGraph
     second = env.runner()
     again = second.start(_req(plan, acs))
@@ -205,8 +207,8 @@ def test_crash_and_resume_from_checkpoint_without_rerunning_completed_nodes(env:
     done = orch.drive(again)
     assert done.status == "completed", done
     assert len(env.harness.started("T-contract")) == 1  # completed node not re-run
-    assert len(env.harness.distinct_attempts("T-02-dev")) == 1  # same idempotency key ⇒ same harness session
-    for t in ("T-01-dev", "T-01-qa", "T-02-qa"):
+    assert len(env.harness.distinct_attempts("T-02-be")) == 1  # same idempotency key ⇒ same harness session
+    for t in ("T-01-be", "T-01-qa", "T-02-qa"):
         assert len(env.harness.distinct_attempts(t)) == 1
 
 

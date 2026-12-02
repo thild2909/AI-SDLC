@@ -71,9 +71,30 @@ describe('auth: OIDC JWT via JWKS + dev tokens + RBAC', () => {
       expect(() => testConfig({ MSN_ENV: env })).toThrow(/MSN_GRPC_TOKEN/);
       expect(() => testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'msn_dev_grpc_token_123' })).toThrow(/MSN_GRPC_TOKEN/);
       expect(() => testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'short' })).toThrow(/MSN_GRPC_TOKEN/);
-      expect(testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' }).MSN_GRPC_TOKEN).toBe('b7Qz1xR9kLmN4pVw2sYt8uHc');
+      expect(testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc', MSN_TOOL_GATEWAY_GRPC_TOKEN: 'Gw7Rq2Lm9Xz4Kp8Vn3Ty' }).MSN_GRPC_TOKEN).toBe('b7Qz1xR9kLmN4pVw2sYt8uHc');
     }
     expect(testConfig({ MSN_ENV: 'local' }).MSN_GRPC_TOKEN).toBeUndefined();
+  });
+  it('staging/prod require the outbound Tool Gateway bearer (the gateway refuses unauthenticated gRPC there)', () => {
+    for (const env of ['staging', 'prod']) {
+      expect(() => testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc' })).toThrow(/MSN_TOOL_GATEWAY_GRPC_TOKEN/);
+      expect(() => testConfig({ MSN_ENV: env, MSN_GRPC_TOKEN: 'b7Qz1xR9kLmN4pVw2sYt8uHc', MSN_TOOL_GATEWAY_GRPC_TOKEN: 'dev-token-gateway-000' })).toThrow(/MSN_TOOL_GATEWAY_GRPC_TOKEN/);
+    }
+    expect(testConfig({ MSN_ENV: 'local' }).MSN_TOOL_GATEWAY_GRPC_TOKEN).toBeUndefined();
+  });
+  it('the bearer interceptor adds `authorization: Bearer <token>` to tool-gateway calls', async () => {
+    const grpc = await import('@grpc/grpc-js');
+    const { bearerClientOptions } = await import('../src/grpc/bearer.js');
+    expect(bearerClientOptions(undefined, { 'grpc.x': 1 })).toEqual({ 'grpc.x': 1 });
+    const seen: string[] = [];
+    const server = new grpc.Server();
+    const echo = { path: '/t.Echo/Ping', requestStream: false, responseStream: false, requestSerialize: (b: Buffer) => b, requestDeserialize: (b: Buffer) => b, responseSerialize: (b: Buffer) => b, responseDeserialize: (b: Buffer) => b };
+    server.addService({ Ping: echo } as never, { Ping: (call: { metadata: { get(k: string): unknown[] } }, cb: (e: null, r: Buffer) => void) => { seen.push(String(call.metadata.get('authorization')[0] ?? '')); cb(null, Buffer.from('ok')); } } as never);
+    const port = await new Promise<number>((res, rej) => server.bindAsync('127.0.0.1:0', grpc.ServerCredentials.createInsecure(), (e, p) => (e ? rej(e) : res(p))));
+    const Client = grpc.makeGenericClientConstructor({ Ping: echo } as never, 't.Echo');
+    const c = new Client(`127.0.0.1:${port}`, grpc.credentials.createInsecure(), bearerClientOptions('Gw7Rq2Lm9Xz4Kp8Vn3Ty')) as unknown as { Ping(b: Buffer, cb: (e: unknown) => void): void; close(): void };
+    try { await new Promise<void>((res, rej) => c.Ping(Buffer.from('x'), (e) => (e ? rej(e) : res()))); } finally { c.close(); server.forceShutdown(); }
+    expect(seen).toEqual(['Bearer Gw7Rq2Lm9Xz4Kp8Vn3Ty']);
   });
 });
 

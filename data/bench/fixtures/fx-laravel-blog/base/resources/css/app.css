@@ -1,0 +1,64 @@
+/* Laravel Blog — plain CSS, served as-is from /css/app.css (no build step). Colours are tokens on :root. */
+:root {
+    --bg: #ffffff;
+    --fg: #1f2937;
+    --muted: #4b5563;
+    --link: #1d4ed8;
+    --border: #d1d5db;
+    --surface: #f3f4f6;
+    --danger: #b91c1c;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.6;
+    color: var(--fg);
+    background: var(--bg);
+}
+
+a { color: var(--link); }
+
+.site-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.brand { font-weight: 700; text-decoration: none; color: var(--fg); }
+
+.site-nav .nav-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.container { max-width: 48rem; margin: 0 auto; padding: 1.5rem; }
+.site-footer { padding: 1.5rem; border-top: 1px solid var(--border); color: var(--muted); }
+.muted { color: var(--muted); }
+.post-body, .comment-body { white-space: pre-line; }
+
+.comment { padding: 0.75rem 0; border-top: 1px solid var(--border); }
+.comment-meta { color: var(--muted); font-size: 0.9rem; }
+
+label { display: block; margin-top: 0.75rem; font-weight: 600; }
+input, textarea { width: 100%; padding: 0.5rem; border: 1px solid var(--border); background: var(--bg); color: var(--fg); }
+
+.btn { display: inline-block; padding: 0.4rem 0.9rem; border: 1px solid var(--border); background: var(--surface); color: var(--fg); cursor: pointer; text-decoration: none; }
+.btn-danger { color: var(--danger); }
+.inline-form { display: inline; }
+
+.alert { padding: 0.75rem 1rem; margin-bottom: 1rem; border: 1px solid var(--border); background: var(--surface); }
+.alert-error { color: var(--danger); }
+
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { padding: 0.5rem; border-bottom: 1px solid var(--border); text-align: left; }
+.pagination { display: flex; gap: 1rem; margin-top: 1rem; }

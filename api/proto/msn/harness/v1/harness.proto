@@ -34,6 +34,14 @@ message PublishResultResponse {
   bool published = 1; string branch = 2; string head_commit = 3; string base_commit = 4;
   string evidence_id = 5; string change_set_id = 6; repeated string files = 7; int32 additions = 8; int32 deletions = 9;
   string reason = 10;               // why nothing was published (conflict, no changes, …)
+  // Result push (MSN_HARNESS_RESULT_PUSH, repositories cloned from a remote only): the merged head pushed to
+  // <remote>:refs/heads/<pushed_branch>. Empty pushed_branch ⇒ not pushed (push_skipped_reason or push_error says why).
+  // A push failure never fails publishing (published stays true).
+  string pushed_branch = 11;        // e.g. msn/wi-<work item>
+  string push_remote = 12;          // remote URL without credentials (userinfo stripped)
+  string push_error = 13;           // the push was attempted and failed
+  string default_branch = 14;       // the remote's default branch (HEAD of the clone), the pull request base
+  string push_skipped_reason = 15;  // push not attempted (disabled, no remote, no changes, …)
 }
 
 message StartTaskRequest {
@@ -70,6 +78,9 @@ message TaskOutcome {
   repeated string evidence_ids = 4; string checkpoint_id = 5; string inbox_item_id = 6;
   msn.common.v1.Error error = 7; msn.common.v1.Budget usage = 8; string attestation_digest = 9;
   string head_commit = 10; string diff_ref = 11;
+  // accepted completion-claim payload (JSON) of design roles — the architect's design-note@1 interface contract or the
+  // designer's ui-spec@1 — handed to the dependent builders' contracts (contract-first, SDLC stages 3–4); else empty
+  string output_json = 12;
 }
 
 // ================================================================ admin / observability (operator console, docs/06 §9)

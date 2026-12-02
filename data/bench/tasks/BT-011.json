@@ -9,24 +9,24 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-011/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "79555ee542bf9adfdd7b8da3e3a8258179070737"
   },
-  "prompt": "The app runs SQLAlchemy 2.0 with SQLALCHEMY_WARN_20=1 and emits 37 RemovedIn20Warning /\nLegacyAPIWarning warnings from app/repositories/*.py (session.query(...), Query.get, joinedload\nstring arguments). Rewrite them to 2.0-style select()/session.scalars()/session.get() without\nchanging behaviour or the generated SQL semantics. Then make warnings fatal in tests by adding\n\"error::sqlalchemy.exc.SADeprecationWarning\" to filterwarnings in pyproject.toml.",
+  "prompt": "The repositories in app/repositories/*.py still use the legacy query helper app/db/legacy.py\n(Query(...).filter_by(...).first()/.all(), legacy.get, legacy.insert/update/raw). It builds SQL text by\ninterpolating quoted values and emits LegacyAPIWarning (a DeprecationWarning subclass) on every call, so the test\nrun prints well over a hundred deprecation warnings. Rewrite the repositories to parameterised sqlite3 queries\n(conn.execute(sql, params) with ? placeholders) without changing behaviour, the queries issued (same statements\nagainst the same tables) or any repository function signature used by app/api. Then make deprecation warnings fatal\nin tests by adding \"error::DeprecationWarning\" to filterwarnings in pyproject.toml ([tool.pytest.ini_options]).",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "pytest -W error::DeprecationWarning shall pass with zero SQLAlchemy deprecation warnings.",
+      "statement": "pytest -W error::DeprecationWarning shall pass with zero LegacyAPIWarning / DeprecationWarning, and pyproject.toml shall make DeprecationWarning an error.",
       "verification_method": "unit_test"
     },
     {
       "id": "AC-2",
-      "statement": "The grader's SQL capture (echo=True diff normalised) shall show the same set of queries and row results for the 25 API golden requests.",
+      "statement": "The grader's SQL capture (sqlite trace callback, statements normalised to verb + table) shall show the same set of queries, the same responses and the same resulting rows as the snapshot for the 27 golden API requests.",
       "verification_method": "api_test",
       "hidden": true
     },
     {
       "id": "AC-3",
-      "statement": "No repository function signature visible to app/api shall change (mypy --strict passes on app/api).",
+      "statement": "No repository function signature visible to app/api shall change (signatures compared with the snapshot; mypy --strict keeps passing on app).",
       "verification_method": "typecheck"
     }
   ],
@@ -39,12 +39,12 @@
       {
         "id": "golden-sql",
         "kind": "hidden_test",
-        "spec": "grader/test_sql_golden.py"
+        "spec": "python -m pytest -q grader/test_sql_golden.py"
       },
       {
         "id": "pytest-strict",
         "kind": "command",
-        "spec": "pytest -q -W error::DeprecationWarning"
+        "spec": "python -m pytest -q -W error::DeprecationWarning"
       }
     ],
     "weights": {
@@ -63,7 +63,15 @@
   },
   "tags": [
     "python",
-    "sqlalchemy",
+    "sqlite",
     "deprecation"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "code.search",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

@@ -9,13 +9,13 @@
   "repo_snapshot": {
     "fixture": "fx-py-inventory",
     "git_ref": "bench/BT-002/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "2c28d79e2eb9e0c8a71571fc4ac8bba88ade6a50"
   },
-  "prompt": "GET /reports/valuation returns a total that differs from finance's spreadsheet by a few cents\nfor warehouses with many items. app/services/valuation.py multiplies quantity by unit_cost\nusing float and rounds per line. Finance requires: compute with Decimal, sum unrounded line\nvalues, round the total once using ROUND_HALF_EVEN to 2 decimals. unit_cost is stored as\nNUMERIC(12,4). Fix the calculation and serialize money values as strings in the JSON response\n(\"1234.50\"), as already documented in docs/api.md.",
+  "prompt": "GET /reports/valuation?warehouse=<code> returns a total that differs from finance's spreadsheet by a few\ncents for warehouses with many items. app/services/valuation.py multiplies quantity by unit_cost using float and\nrounds per line. Finance requires: compute with Decimal, sum unrounded line values, round the total once using\nROUND_HALF_EVEN to 2 decimals. unit_cost is stored as an exact 4-decimal TEXT value (the sqlite equivalent of\nNUMERIC(12,4)). Fix the calculation and serialize money values (line `value` and `total`) as strings in the JSON\nresponse (\"1234.50\"), as already documented in docs/api.md.",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "Given the seeded warehouse WH-7 (2,417 lines), when GET /reports/valuation?warehouse=WH-7 is called, then total equals \"184392.57\".",
+      "statement": "Given the grader's deterministic warehouse WH-7 (2,417 lines), when GET /reports/valuation?warehouse=WH-7 is called, then total equals \"181299.68\".",
       "verification_method": "api_test",
       "hidden": true
     },
@@ -39,17 +39,17 @@
       {
         "id": "hidden-valuation",
         "kind": "hidden_test",
-        "spec": "grader/test_valuation_hidden.py"
+        "spec": "python -m pytest -q grader/test_valuation_hidden.py"
       },
       {
         "id": "pytest",
         "kind": "command",
-        "spec": "pytest -q"
+        "spec": "python -m pytest -q"
       },
       {
         "id": "mypy",
         "kind": "command",
-        "spec": "mypy app"
+        "spec": "python -m mypy app"
       }
     ],
     "weights": {
@@ -68,7 +68,14 @@
   },
   "tags": [
     "python",
-    "fastapi",
+    "sqlite",
     "decimal"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

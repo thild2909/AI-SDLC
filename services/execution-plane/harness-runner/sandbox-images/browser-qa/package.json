@@ -1,0 +1,12 @@
+{
+  "name": "@msn/browser-qa-runner",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Browser QA runner baked into the browser-qa sandbox image (Playwright + axe-core). Not a workspace package.",
+  "type": "module",
+  "main": "runner.mjs",
+  "dependencies": {
+    "axe-core": "4.11.0",
+    "playwright": "1.56.1"
+  }
+}

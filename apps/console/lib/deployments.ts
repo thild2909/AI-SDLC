@@ -19,10 +19,14 @@ export type TargetSchema = RouterOutputs['deployments']['targetSchemas'][number]
 export type LogLine = RouterOutputs['deployments']['deployments']['logs']['lines'][number];
 export type CreateEnvironmentInput = RouterInputs['deployments']['environments']['create'];
 export type Protection = NonNullable<CreateEnvironmentInput['protection']>;
+export type CostConfig = NonNullable<CreateEnvironmentInput['cost']>;
+export type CostPolicy = RouterOutputs['deployments']['costPolicy']['get'];
+export type CostGuardrail = NonNullable<ReleaseDetail['approvals'][number]['cost']>;
 
 export const RELEASE_STATUSES = ['draft', 'pending_approval', 'approved', 'rejected', 'deploying', 'verifying', 'released', 'failed', 'rolled_back', 'cancelled'] as const;
 export const ENV_KINDS = ['development', 'staging', 'production', 'custom'] as const;
 export const TIERS = ['T0', 'T1', 'T2', 'T3', 'T4'] as const;
+export const INSTANCE_SIZES = ['xs', 's', 'm', 'l', 'xl', '2xl'] as const;
 
 const TONES: Record<string, Tone> = {
   // release
@@ -109,7 +113,48 @@ export function parseFreezeWindows(text: string): { ok: true; value: Protection[
 export const EXAMPLE_CONFIG: Record<string, Record<string, unknown>> = {
   'local-process': { command: ['node', 'scripts/deploy.mjs'], workdir: '.', timeoutSec: 600, healthUrl: 'http://localhost:3000/healthz', smoke: [{ name: 'home', url: 'http://localhost:3000/', expectStatus: 200 }], canary: { windowSec: 60, intervalSec: 5, minSuccessRatio: 0.95, maxP95Ms: 1000 }, undeployCommand: ['node', 'scripts/stop.mjs'] },
   noop: { outcome: 'succeed', logLines: 3 },
+  docker: { image: 'ghcr.io/acme/api', containerName: 'api', ports: ['8080:80'], env: { LOG_LEVEL: 'info' }, envFileSecretRef: 'API_ENV', healthUrl: 'http://localhost:8080/healthz', dryRun: true },
+  kubernetes: { namespace: 'shop', deployment: 'api', container: 'api', image: 'registry.example.com/shop/api', kubeconfigSecretRef: 'PROD_KUBECONFIG', context: 'prod-eu', replicas: 3, rolloutTimeoutSec: 600, rollbackStrategy: 'undo', dryRun: true },
+  'aws-ecs': { region: 'eu-west-1', cluster: 'prod', service: 'api', container: 'api', image: '123456789012.dkr.ecr.eu-west-1.amazonaws.com/api', profileSecretRef: 'ECS_DEPLOYER', desiredCount: 2, rollbackStrategy: 'previous-revision', dryRun: true },
 };
+/** Drivers that execute a CLI on the orchestrator worker (credentials come from worker secret references). */
+export const TOOL_DRIVERS: Record<string, string> = {
+  docker: 'docker CLI on the worker; envFileSecretRef names a worker secret (MSN_DEPLOY_SECRET_<REF>) holding an env-file path.',
+  kubernetes: 'kubectl on the worker; kubeconfigSecretRef names a worker secret (MSN_DEPLOY_SECRET_<REF>) holding the kubeconfig path — never paste a kubeconfig here.',
+  'aws-ecs': 'AWS CLI v2 on the worker; profileSecretRef names a worker secret (MSN_DEPLOY_SECRET_<REF>) holding the AWS profile (which may assume a role) — never paste access keys here.',
+};
+
+/** Cost form fields (strings, as typed) → the platform's cost config; empty fields are omitted. */
+export function parseCost(f: { estimatedMonthlyCost: string; currency: string; maxReplicas: string; instanceSize: string }): { ok: true; value: CostConfig } | { ok: false; error: string } {
+  const value: CostConfig = {};
+  if (f.estimatedMonthlyCost.trim()) {
+    const n = Number(f.estimatedMonthlyCost);
+    if (!Number.isFinite(n) || n < 0) return { ok: false, error: 'estimated monthly cost must be a number ≥ 0' };
+    value.estimatedMonthlyCost = n;
+  }
+  if (f.currency.trim()) {
+    if (!/^[A-Z]{3}$/.test(f.currency.trim())) return { ok: false, error: 'currency must be an ISO code such as USD' };
+    value.currency = f.currency.trim();
+  }
+  if (f.maxReplicas.trim()) {
+    const n = Number(f.maxReplicas);
+    if (!Number.isInteger(n) || n < 0 || n > 1000) return { ok: false, error: 'max replicas must be an integer between 0 and 1000' };
+    value.maxReplicas = n;
+  }
+  if (f.instanceSize) {
+    if (!(INSTANCE_SIZES as readonly string[]).includes(f.instanceSize)) return { ok: false, error: 'unknown instance size' };
+    value.instanceSize = f.instanceSize as CostConfig['instanceSize'];
+  }
+  return { ok: true, value };
+}
+export function costSummary(c: { estimatedMonthlyCost?: number; currency?: string; maxReplicas?: number; instanceSize?: string } | null | undefined): string | null {
+  if (!c) return null;
+  const parts: string[] = [];
+  if (c.estimatedMonthlyCost !== undefined) parts.push(`~${c.estimatedMonthlyCost.toLocaleString('en-US')} ${c.currency ?? 'USD'}/month`);
+  if (c.maxReplicas !== undefined) parts.push(`max ${c.maxReplicas} replica(s)`);
+  if (c.instanceSize) parts.push(`size ${c.instanceSize}`);
+  return parts.length ? parts.join(' · ') : null;
+}
 
 // ------------------------------------------------------------------ display
 export function duration(start: string | null | undefined, end: string | null | undefined, now = Date.now()): string {

@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	aiv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/ai/v1"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/adapters"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/canon"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/glob"
@@ -117,8 +116,8 @@ func (c *Controller) retryTransient(ctx context.Context, s *Session, e *adapters
 		s.H.VendorSessionID = "" // next turn starts a fresh CLI session (system prompt included)
 		msg := "The previous agent CLI session could not be resumed (" + trunc(e.Message, 200) + "); this is a fresh session. " +
 			"Your earlier changes are in the workspace: review them (git status / git diff) before continuing."
-		if pkg, err := c.D.Svc.Context.Assemble(ctx, assembleReq(c, s)); err == nil {
-			_, brief := c.renderContext(s.Contract, pkg, nil)
+		if pkg, err := c.D.Svc.Context.Assemble(ctx, c.assembleFor(s)); err == nil {
+			_, brief := c.renderContext(s.Contract, pkg)
 			msg += "\n\n" + brief
 		}
 		if s.lastInput.Message != "" {
@@ -153,11 +152,6 @@ func (c *Controller) retryTransient(ctx context.Context, s *Session, e *adapters
 	}
 	st.NextInput = adapters.TurnInput{Message: msg}
 	return true, nil
-}
-
-func assembleReq(c *Controller, s *Session) *aiv1.AssembleRequest {
-	ct := s.Contract
-	return &aiv1.AssembleRequest{Contract: ct, Profile: ct.ContextProfile, TokenBudget: c.contextTokens(), InstructionDelivery: c.D.Executor.Capabilities().InstructionDelivery}
 }
 
 func trunc(s string, n int) string {

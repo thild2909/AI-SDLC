@@ -1,0 +1,34 @@
+# syntax=docker/dockerfile:1
+# MSN per-sandbox egress + credential proxy (services/execution-plane/harness-runner/cmd/egress-proxy). Build context:
+# repo root.
+#   docker build -f tools/sandbox/Dockerfile.egress-proxy -t msn/egress-proxy:dev .
+# Sandbox port 3128 (HTTP(S)_PROXY with a per-sandbox credential), admin port 3129 (harness only: register/unregister
+# sandboxes, CA certificate, /healthz, /metrics). Decisions come from the Rust guard (MSN_GUARD_GRPC_ADDR); the guard
+# being unreachable denies all traffic. Dev run (CA generated into a volume the harness bind-mounts into sandboxes):
+#   docker run -d --name msn-egress-proxy -e MSN_GUARD_GRPC_ADDR=host.docker.internal:50091 \
+#     -e MSN_EGRESS_ADMIN_TOKEN=dev-egress-admin -e MSN_EGRESS_CA_DIR=/var/lib/msn-egress \
+#     -e MSN_EGRESS_INFRA_HOSTS=host.docker.internal:4000,host.docker.internal:8461 \
+#     -v <host dir>:/var/lib/msn-egress -p 127.0.0.1:3129:3129 msn/egress-proxy:dev
+#   harness: MSN_HARNESS_EGRESS_PROXY_URL=http://msn-egress-proxy:3128 MSN_HARNESS_EGRESS_ADMIN_URL=http://localhost:3129
+#            MSN_HARNESS_EGRESS_ADMIN_TOKEN=dev-egress-admin MSN_HARNESS_EGRESS_CA_FILE=<host dir>/ca.pem
+# Replaces the static tinyproxy allowlist (Dockerfile.egress, kept only as a fallback for stacks without the guard).
+ARG GO_VERSION=1.27.4
+
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-bookworm AS build
+ARG TARGETOS
+ARG TARGETARCH
+ENV CGO_ENABLED=0 GOWORK=off GOFLAGS=-trimpath
+WORKDIR /src
+COPY libs/go/contracts/ libs/go/contracts/
+COPY services/execution-plane/harness-runner/go.mod services/execution-plane/harness-runner/go.sum services/execution-plane/harness-runner/
+WORKDIR /src/services/execution-plane/harness-runner
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY services/execution-plane/harness-runner/ ./
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags="-s -w" -o /out/egress-proxy ./cmd/egress-proxy
+
+FROM gcr.io/distroless/static-debian12:nonroot
+COPY --from=build /out/egress-proxy /usr/local/bin/egress-proxy
+USER 65532:65532
+EXPOSE 3128 3129
+ENTRYPOINT ["/usr/local/bin/egress-proxy"]

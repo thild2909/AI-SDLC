@@ -24,14 +24,18 @@ const (
 )
 
 type SubmitWorkItemRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Scope         *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
-	WorkItemId    string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
-	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
-	Description   string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
-	RepoRef       string                 `protobuf:"bytes,5,opt,name=repo_ref,json=repoRef,proto3" json:"repo_ref,omitempty"`
-	BaseCommit    string                 `protobuf:"bytes,6,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
-	TouchedPaths  []string               `protobuf:"bytes,7,rep,name=touched_paths,json=touchedPaths,proto3" json:"touched_paths,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Scope        *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	WorkItemId   string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	Title        string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	Description  string                 `protobuf:"bytes,4,opt,name=description,proto3" json:"description,omitempty"`
+	RepoRef      string                 `protobuf:"bytes,5,opt,name=repo_ref,json=repoRef,proto3" json:"repo_ref,omitempty"`
+	BaseCommit   string                 `protobuf:"bytes,6,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"`
+	TouchedPaths []string               `protobuf:"bytes,7,rep,name=touched_paths,json=touchedPaths,proto3" json:"touched_paths,omitempty"`
+	// Set to start a rework run of a work item whose previous lifecycle run ended in `in_progress` (release changes
+	// requested) or `rolled_back`: a NEW run under the same workflow id (signals keep reaching it) that re-specifies with
+	// the feedback, re-plans (new plan round) and executes again. Unset = first run (idempotent submit).
+	Rework        *ReworkRequest `protobuf:"bytes,8,opt,name=rework,proto3" json:"rework,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -115,6 +119,81 @@ func (x *SubmitWorkItemRequest) GetTouchedPaths() []string {
 	return nil
 }
 
+func (x *SubmitWorkItemRequest) GetRework() *ReworkRequest {
+	if x != nil {
+		return x.Rework
+	}
+	return nil
+}
+
+type ReworkRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Round         int32                  `protobuf:"varint,1,opt,name=round,proto3" json:"round,omitempty"`
+	FromStatus    string                 `protobuf:"bytes,2,opt,name=from_status,json=fromStatus,proto3" json:"from_status,omitempty"`
+	Feedback      string                 `protobuf:"bytes,3,opt,name=feedback,proto3" json:"feedback,omitempty"`
+	RequestedBy   string                 `protobuf:"bytes,4,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReworkRequest) Reset() {
+	*x = ReworkRequest{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReworkRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReworkRequest) ProtoMessage() {}
+
+func (x *ReworkRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReworkRequest.ProtoReflect.Descriptor instead.
+func (*ReworkRequest) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ReworkRequest) GetRound() int32 {
+	if x != nil {
+		return x.Round
+	}
+	return 0
+}
+
+func (x *ReworkRequest) GetFromStatus() string {
+	if x != nil {
+		return x.FromStatus
+	}
+	return ""
+}
+
+func (x *ReworkRequest) GetFeedback() string {
+	if x != nil {
+		return x.Feedback
+	}
+	return ""
+}
+
+func (x *ReworkRequest) GetRequestedBy() string {
+	if x != nil {
+		return x.RequestedBy
+	}
+	return ""
+}
+
 type WorkflowRef struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -126,7 +205,7 @@ type WorkflowRef struct {
 
 func (x *WorkflowRef) Reset() {
 	*x = WorkflowRef{}
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[1]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -138,7 +217,7 @@ func (x *WorkflowRef) String() string {
 func (*WorkflowRef) ProtoMessage() {}
 
 func (x *WorkflowRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[1]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -151,7 +230,7 @@ func (x *WorkflowRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowRef.ProtoReflect.Descriptor instead.
 func (*WorkflowRef) Descriptor() ([]byte, []int) {
-	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{1}
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *WorkflowRef) GetTenantId() string {
@@ -187,7 +266,7 @@ type SignalRequest struct {
 
 func (x *SignalRequest) Reset() {
 	*x = SignalRequest{}
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[2]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -199,7 +278,7 @@ func (x *SignalRequest) String() string {
 func (*SignalRequest) ProtoMessage() {}
 
 func (x *SignalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[2]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -212,7 +291,7 @@ func (x *SignalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalRequest.ProtoReflect.Descriptor instead.
 func (*SignalRequest) Descriptor() ([]byte, []int) {
-	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{2}
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *SignalRequest) GetRef() *WorkflowRef {
@@ -256,7 +335,7 @@ type WorkflowState struct {
 
 func (x *WorkflowState) Reset() {
 	*x = WorkflowState{}
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[3]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -268,7 +347,7 @@ func (x *WorkflowState) String() string {
 func (*WorkflowState) ProtoMessage() {}
 
 func (x *WorkflowState) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[3]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -281,7 +360,7 @@ func (x *WorkflowState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkflowState.ProtoReflect.Descriptor instead.
 func (*WorkflowState) Descriptor() ([]byte, []int) {
-	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{3}
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *WorkflowState) GetRef() *WorkflowRef {
@@ -330,7 +409,7 @@ type StartReleaseRequest struct {
 
 func (x *StartReleaseRequest) Reset() {
 	*x = StartReleaseRequest{}
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[4]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -342,7 +421,7 @@ func (x *StartReleaseRequest) String() string {
 func (*StartReleaseRequest) ProtoMessage() {}
 
 func (x *StartReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[4]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -355,7 +434,7 @@ func (x *StartReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartReleaseRequest.ProtoReflect.Descriptor instead.
 func (*StartReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{4}
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *StartReleaseRequest) GetScope() *v1.TenantScope {
@@ -392,7 +471,7 @@ type RollbackReleaseRequest struct {
 
 func (x *RollbackReleaseRequest) Reset() {
 	*x = RollbackReleaseRequest{}
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[5]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -404,7 +483,7 @@ func (x *RollbackReleaseRequest) String() string {
 func (*RollbackReleaseRequest) ProtoMessage() {}
 
 func (x *RollbackReleaseRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[5]
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -417,7 +496,7 @@ func (x *RollbackReleaseRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackReleaseRequest.ProtoReflect.Descriptor instead.
 func (*RollbackReleaseRequest) Descriptor() ([]byte, []int) {
-	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{5}
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RollbackReleaseRequest) GetScope() *v1.TenantScope {
@@ -455,11 +534,574 @@ func (x *RollbackReleaseRequest) GetActor() string {
 	return ""
 }
 
+// mode: supervised | requester. budget: stop conditions {maxUsd, maxTokens, deadlineAt (RFC 3339), maxRounds, maxReworkPerStory, wipLimit, includeShould}.
+type StartProjectRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Scope          *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	RunId          string                 `protobuf:"bytes,2,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	EpicWorkItemId string                 `protobuf:"bytes,3,opt,name=epic_work_item_id,json=epicWorkItemId,proto3" json:"epic_work_item_id,omitempty"`
+	Title          string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Request        string                 `protobuf:"bytes,5,opt,name=request,proto3" json:"request,omitempty"`
+	Mode           string                 `protobuf:"bytes,6,opt,name=mode,proto3" json:"mode,omitempty"`
+	Budget         *structpb.Struct       `protobuf:"bytes,7,opt,name=budget,proto3" json:"budget,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *StartProjectRequest) Reset() {
+	*x = StartProjectRequest{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StartProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StartProjectRequest) ProtoMessage() {}
+
+func (x *StartProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StartProjectRequest.ProtoReflect.Descriptor instead.
+func (*StartProjectRequest) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *StartProjectRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *StartProjectRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetEpicWorkItemId() string {
+	if x != nil {
+		return x.EpicWorkItemId
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetRequest() string {
+	if x != nil {
+		return x.Request
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetMode() string {
+	if x != nil {
+		return x.Mode
+	}
+	return ""
+}
+
+func (x *StartProjectRequest) GetBudget() *structpb.Struct {
+	if x != nil {
+		return x.Budget
+	}
+	return nil
+}
+
+// ---- agent self-delegation ----
+type DelegateTaskRequest struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Scope              *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	WorkItemId         string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	ParentTaskId       string                 `protobuf:"bytes,3,opt,name=parent_task_id,json=parentTaskId,proto3" json:"parent_task_id,omitempty"`                    // platform task id of the delegating (parent) task
+	ParentFencingToken int64                  `protobuf:"varint,4,opt,name=parent_fencing_token,json=parentFencingToken,proto3" json:"parent_fencing_token,omitempty"` // the parent's live lease token (stale ⇒ refused)
+	IdempotencyKey     string                 `protobuf:"bytes,5,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`                // same key ⇒ same delegation (harness replay / retries)
+	Role               string                 `protobuf:"bytes,6,opt,name=role,proto3" json:"role,omitempty"`
+	Goal               string                 `protobuf:"bytes,7,opt,name=goal,proto3" json:"goal,omitempty"` // role name (developer, qa, …)
+	OwnershipPaths     []string               `protobuf:"bytes,8,rep,name=ownership_paths,json=ownershipPaths,proto3" json:"ownership_paths,omitempty"`
+	SideEffectClass    string                 `protobuf:"bytes,9,opt,name=side_effect_class,json=sideEffectClass,proto3" json:"side_effect_class,omitempty"` // SE0..SE4 (ceiling: orchestrator Options.DelegationMaxSE)
+	ChildContract      *v1.TaskContract       `protobuf:"bytes,10,opt,name=child_contract,json=childContract,proto3" json:"child_contract,omitempty"`        // unsealed draft built by the harness from the parent contract
+	RequestedBy        string                 `protobuf:"bytes,11,opt,name=requested_by,json=requestedBy,proto3" json:"requested_by,omitempty"`              // agent:<role>:<agent_run_id>
+	Reason             string                 `protobuf:"bytes,12,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *DelegateTaskRequest) Reset() {
+	*x = DelegateTaskRequest{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DelegateTaskRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DelegateTaskRequest) ProtoMessage() {}
+
+func (x *DelegateTaskRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DelegateTaskRequest.ProtoReflect.Descriptor instead.
+func (*DelegateTaskRequest) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *DelegateTaskRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *DelegateTaskRequest) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetParentTaskId() string {
+	if x != nil {
+		return x.ParentTaskId
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetParentFencingToken() int64 {
+	if x != nil {
+		return x.ParentFencingToken
+	}
+	return 0
+}
+
+func (x *DelegateTaskRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetGoal() string {
+	if x != nil {
+		return x.Goal
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetOwnershipPaths() []string {
+	if x != nil {
+		return x.OwnershipPaths
+	}
+	return nil
+}
+
+func (x *DelegateTaskRequest) GetSideEffectClass() string {
+	if x != nil {
+		return x.SideEffectClass
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetChildContract() *v1.TaskContract {
+	if x != nil {
+		return x.ChildContract
+	}
+	return nil
+}
+
+func (x *DelegateTaskRequest) GetRequestedBy() string {
+	if x != nil {
+		return x.RequestedBy
+	}
+	return ""
+}
+
+func (x *DelegateTaskRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type DelegateTaskResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Accepted      bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	DelegationId  string                 `protobuf:"bytes,2,opt,name=delegation_id,json=delegationId,proto3" json:"delegation_id,omitempty"`
+	ChildTaskId   string                 `protobuf:"bytes,3,opt,name=child_task_id,json=childTaskId,proto3" json:"child_task_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Depth         int32                  `protobuf:"varint,5,opt,name=depth,proto3" json:"depth,omitempty"`
+	Budget        *v1.Budget             `protobuf:"bytes,6,opt,name=budget,proto3" json:"budget,omitempty"` // the budget granted to the child (≤ requested, ≤ parent share)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DelegateTaskResponse) Reset() {
+	*x = DelegateTaskResponse{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DelegateTaskResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DelegateTaskResponse) ProtoMessage() {}
+
+func (x *DelegateTaskResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DelegateTaskResponse.ProtoReflect.Descriptor instead.
+func (*DelegateTaskResponse) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DelegateTaskResponse) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *DelegateTaskResponse) GetDelegationId() string {
+	if x != nil {
+		return x.DelegationId
+	}
+	return ""
+}
+
+func (x *DelegateTaskResponse) GetChildTaskId() string {
+	if x != nil {
+		return x.ChildTaskId
+	}
+	return ""
+}
+
+func (x *DelegateTaskResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *DelegateTaskResponse) GetDepth() int32 {
+	if x != nil {
+		return x.Depth
+	}
+	return 0
+}
+
+func (x *DelegateTaskResponse) GetBudget() *v1.Budget {
+	if x != nil {
+		return x.Budget
+	}
+	return nil
+}
+
+type DelegationRef struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	WorkItemId    string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	DelegationId  string                 `protobuf:"bytes,3,opt,name=delegation_id,json=delegationId,proto3" json:"delegation_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DelegationRef) Reset() {
+	*x = DelegationRef{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DelegationRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DelegationRef) ProtoMessage() {}
+
+func (x *DelegationRef) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DelegationRef.ProtoReflect.Descriptor instead.
+func (*DelegationRef) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DelegationRef) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *DelegationRef) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *DelegationRef) GetDelegationId() string {
+	if x != nil {
+		return x.DelegationId
+	}
+	return ""
+}
+
+// status: accepted | running | completed | failed | cancelled | rejected
+type Delegation struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DelegationId  string                 `protobuf:"bytes,1,opt,name=delegation_id,json=delegationId,proto3" json:"delegation_id,omitempty"`
+	ParentTaskId  string                 `protobuf:"bytes,2,opt,name=parent_task_id,json=parentTaskId,proto3" json:"parent_task_id,omitempty"`
+	ChildTaskId   string                 `protobuf:"bytes,3,opt,name=child_task_id,json=childTaskId,proto3" json:"child_task_id,omitempty"`
+	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	Role          string                 `protobuf:"bytes,5,opt,name=role,proto3" json:"role,omitempty"`
+	Summary       string                 `protobuf:"bytes,6,opt,name=summary,proto3" json:"summary,omitempty"`
+	EvidenceIds   []string               `protobuf:"bytes,7,rep,name=evidence_ids,json=evidenceIds,proto3" json:"evidence_ids,omitempty"`
+	HeadCommit    string                 `protobuf:"bytes,8,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"`
+	OutputJson    string                 `protobuf:"bytes,9,opt,name=output_json,json=outputJson,proto3" json:"output_json,omitempty"`
+	Reason        string                 `protobuf:"bytes,10,opt,name=reason,proto3" json:"reason,omitempty"`
+	Depth         int32                  `protobuf:"varint,11,opt,name=depth,proto3" json:"depth,omitempty"`
+	SessionId     string                 `protobuf:"bytes,12,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Delegation) Reset() {
+	*x = Delegation{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Delegation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Delegation) ProtoMessage() {}
+
+func (x *Delegation) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Delegation.ProtoReflect.Descriptor instead.
+func (*Delegation) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *Delegation) GetDelegationId() string {
+	if x != nil {
+		return x.DelegationId
+	}
+	return ""
+}
+
+func (x *Delegation) GetParentTaskId() string {
+	if x != nil {
+		return x.ParentTaskId
+	}
+	return ""
+}
+
+func (x *Delegation) GetChildTaskId() string {
+	if x != nil {
+		return x.ChildTaskId
+	}
+	return ""
+}
+
+func (x *Delegation) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *Delegation) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *Delegation) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *Delegation) GetEvidenceIds() []string {
+	if x != nil {
+		return x.EvidenceIds
+	}
+	return nil
+}
+
+func (x *Delegation) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+func (x *Delegation) GetOutputJson() string {
+	if x != nil {
+		return x.OutputJson
+	}
+	return ""
+}
+
+func (x *Delegation) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *Delegation) GetDepth() int32 {
+	if x != nil {
+		return x.Depth
+	}
+	return 0
+}
+
+func (x *Delegation) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+type CancelDelegationRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *DelegationRef         `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	Actor         string                 `protobuf:"bytes,2,opt,name=actor,proto3" json:"actor,omitempty"`
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CancelDelegationRequest) Reset() {
+	*x = CancelDelegationRequest{}
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CancelDelegationRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CancelDelegationRequest) ProtoMessage() {}
+
+func (x *CancelDelegationRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_orchestrator_v1_orchestrator_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CancelDelegationRequest.ProtoReflect.Descriptor instead.
+func (*CancelDelegationRequest) Descriptor() ([]byte, []int) {
+	return file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *CancelDelegationRequest) GetRef() *DelegationRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *CancelDelegationRequest) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+func (x *CancelDelegationRequest) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
 var File_msn_orchestrator_v1_orchestrator_proto protoreflect.FileDescriptor
 
 const file_msn_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\n" +
-	"&msn/orchestrator/v1/orchestrator.proto\x12\x13msn.orchestrator.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\x84\x02\n" +
+	"&msn/orchestrator/v1/orchestrator.proto\x12\x13msn.orchestrator.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1amsn/common/v1/common.proto\"\xc0\x02\n" +
 	"\x15SubmitWorkItemRequest\x120\n" +
 	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12 \n" +
 	"\fwork_item_id\x18\x02 \x01(\tR\n" +
@@ -469,7 +1111,14 @@ const file_msn_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"\brepo_ref\x18\x05 \x01(\tR\arepoRef\x12\x1f\n" +
 	"\vbase_commit\x18\x06 \x01(\tR\n" +
 	"baseCommit\x12#\n" +
-	"\rtouched_paths\x18\a \x03(\tR\ftouchedPaths\"b\n" +
+	"\rtouched_paths\x18\a \x03(\tR\ftouchedPaths\x12:\n" +
+	"\x06rework\x18\b \x01(\v2\".msn.orchestrator.v1.ReworkRequestR\x06rework\"\x85\x01\n" +
+	"\rReworkRequest\x12\x14\n" +
+	"\x05round\x18\x01 \x01(\x05R\x05round\x12\x1f\n" +
+	"\vfrom_status\x18\x02 \x01(\tR\n" +
+	"fromStatus\x12\x1a\n" +
+	"\bfeedback\x18\x03 \x01(\tR\bfeedback\x12!\n" +
+	"\frequested_by\x18\x04 \x01(\tR\vrequestedBy\"b\n" +
 	"\vWorkflowRef\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1f\n" +
 	"\vworkflow_id\x18\x02 \x01(\tR\n" +
@@ -497,13 +1146,74 @@ const file_msn_orchestrator_v1_orchestrator_proto_rawDesc = "" +
 	"release_id\x18\x02 \x01(\tR\treleaseId\x12#\n" +
 	"\rdeployment_id\x18\x03 \x01(\tR\fdeploymentId\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x14\n" +
-	"\x05actor\x18\x05 \x01(\tR\x05actor2\xc9\x03\n" +
+	"\x05actor\x18\x05 \x01(\tR\x05actor\"\xfe\x01\n" +
+	"\x13StartProjectRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12\x15\n" +
+	"\x06run_id\x18\x02 \x01(\tR\x05runId\x12)\n" +
+	"\x11epic_work_item_id\x18\x03 \x01(\tR\x0eepicWorkItemId\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12\x18\n" +
+	"\arequest\x18\x05 \x01(\tR\arequest\x12\x12\n" +
+	"\x04mode\x18\x06 \x01(\tR\x04mode\x12/\n" +
+	"\x06budget\x18\a \x01(\v2\x17.google.protobuf.StructR\x06budget\"\xe6\x03\n" +
+	"\x13DelegateTaskRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12 \n" +
+	"\fwork_item_id\x18\x02 \x01(\tR\n" +
+	"workItemId\x12$\n" +
+	"\x0eparent_task_id\x18\x03 \x01(\tR\fparentTaskId\x120\n" +
+	"\x14parent_fencing_token\x18\x04 \x01(\x03R\x12parentFencingToken\x12'\n" +
+	"\x0fidempotency_key\x18\x05 \x01(\tR\x0eidempotencyKey\x12\x12\n" +
+	"\x04role\x18\x06 \x01(\tR\x04role\x12\x12\n" +
+	"\x04goal\x18\a \x01(\tR\x04goal\x12'\n" +
+	"\x0fownership_paths\x18\b \x03(\tR\x0eownershipPaths\x12*\n" +
+	"\x11side_effect_class\x18\t \x01(\tR\x0fsideEffectClass\x12B\n" +
+	"\x0echild_contract\x18\n" +
+	" \x01(\v2\x1b.msn.common.v1.TaskContractR\rchildContract\x12!\n" +
+	"\frequested_by\x18\v \x01(\tR\vrequestedBy\x12\x16\n" +
+	"\x06reason\x18\f \x01(\tR\x06reason\"\xd8\x01\n" +
+	"\x14DelegateTaskResponse\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x12#\n" +
+	"\rdelegation_id\x18\x02 \x01(\tR\fdelegationId\x12\"\n" +
+	"\rchild_task_id\x18\x03 \x01(\tR\vchildTaskId\x12\x16\n" +
+	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x14\n" +
+	"\x05depth\x18\x05 \x01(\x05R\x05depth\x12-\n" +
+	"\x06budget\x18\x06 \x01(\v2\x15.msn.common.v1.BudgetR\x06budget\"s\n" +
+	"\rDelegationRef\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12 \n" +
+	"\fwork_item_id\x18\x02 \x01(\tR\n" +
+	"workItemId\x12#\n" +
+	"\rdelegation_id\x18\x03 \x01(\tR\fdelegationId\"\xf3\x02\n" +
+	"\n" +
+	"Delegation\x12#\n" +
+	"\rdelegation_id\x18\x01 \x01(\tR\fdelegationId\x12$\n" +
+	"\x0eparent_task_id\x18\x02 \x01(\tR\fparentTaskId\x12\"\n" +
+	"\rchild_task_id\x18\x03 \x01(\tR\vchildTaskId\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\x12\x12\n" +
+	"\x04role\x18\x05 \x01(\tR\x04role\x12\x18\n" +
+	"\asummary\x18\x06 \x01(\tR\asummary\x12!\n" +
+	"\fevidence_ids\x18\a \x03(\tR\vevidenceIds\x12\x1f\n" +
+	"\vhead_commit\x18\b \x01(\tR\n" +
+	"headCommit\x12\x1f\n" +
+	"\voutput_json\x18\t \x01(\tR\n" +
+	"outputJson\x12\x16\n" +
+	"\x06reason\x18\n" +
+	" \x01(\tR\x06reason\x12\x14\n" +
+	"\x05depth\x18\v \x01(\x05R\x05depth\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\f \x01(\tR\tsessionId\"}\n" +
+	"\x17CancelDelegationRequest\x124\n" +
+	"\x03ref\x18\x01 \x01(\v2\".msn.orchestrator.v1.DelegationRefR\x03ref\x12\x14\n" +
+	"\x05actor\x18\x02 \x01(\tR\x05actor\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason2\xc3\x06\n" +
 	"\x13OrchestratorService\x12^\n" +
 	"\x0eSubmitWorkItem\x12*.msn.orchestrator.v1.SubmitWorkItemRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12B\n" +
 	"\x06Signal\x12\".msn.orchestrator.v1.SignalRequest\x1a\x14.msn.common.v1.Error\x12P\n" +
 	"\bDescribe\x12 .msn.orchestrator.v1.WorkflowRef\x1a\".msn.orchestrator.v1.WorkflowState\x12Z\n" +
 	"\fStartRelease\x12(.msn.orchestrator.v1.StartReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12`\n" +
-	"\x0fRequestRollback\x12+.msn.orchestrator.v1.RollbackReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRefBZZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1b\x06proto3"
+	"\x0fRequestRollback\x12+.msn.orchestrator.v1.RollbackReleaseRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12Z\n" +
+	"\fStartProject\x12(.msn.orchestrator.v1.StartProjectRequest\x1a .msn.orchestrator.v1.WorkflowRef\x12c\n" +
+	"\fDelegateTask\x12(.msn.orchestrator.v1.DelegateTaskRequest\x1a).msn.orchestrator.v1.DelegateTaskResponse\x12T\n" +
+	"\rGetDelegation\x12\".msn.orchestrator.v1.DelegationRef\x1a\x1f.msn.orchestrator.v1.Delegation\x12a\n" +
+	"\x10CancelDelegation\x12,.msn.orchestrator.v1.CancelDelegationRequest\x1a\x1f.msn.orchestrator.v1.DelegationBZZXgithub.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/orchestrator/v1;orchestratorv1b\x06proto3"
 
 var (
 	file_msn_orchestrator_v1_orchestrator_proto_rawDescOnce sync.Once
@@ -517,41 +1227,65 @@ func file_msn_orchestrator_v1_orchestrator_proto_rawDescGZIP() []byte {
 	return file_msn_orchestrator_v1_orchestrator_proto_rawDescData
 }
 
-var file_msn_orchestrator_v1_orchestrator_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_msn_orchestrator_v1_orchestrator_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_msn_orchestrator_v1_orchestrator_proto_goTypes = []any{
-	(*SubmitWorkItemRequest)(nil),  // 0: msn.orchestrator.v1.SubmitWorkItemRequest
-	(*WorkflowRef)(nil),            // 1: msn.orchestrator.v1.WorkflowRef
-	(*SignalRequest)(nil),          // 2: msn.orchestrator.v1.SignalRequest
-	(*WorkflowState)(nil),          // 3: msn.orchestrator.v1.WorkflowState
-	(*StartReleaseRequest)(nil),    // 4: msn.orchestrator.v1.StartReleaseRequest
-	(*RollbackReleaseRequest)(nil), // 5: msn.orchestrator.v1.RollbackReleaseRequest
-	(*v1.TenantScope)(nil),         // 6: msn.common.v1.TenantScope
-	(*structpb.Struct)(nil),        // 7: google.protobuf.Struct
-	(*v1.Error)(nil),               // 8: msn.common.v1.Error
+	(*SubmitWorkItemRequest)(nil),   // 0: msn.orchestrator.v1.SubmitWorkItemRequest
+	(*ReworkRequest)(nil),           // 1: msn.orchestrator.v1.ReworkRequest
+	(*WorkflowRef)(nil),             // 2: msn.orchestrator.v1.WorkflowRef
+	(*SignalRequest)(nil),           // 3: msn.orchestrator.v1.SignalRequest
+	(*WorkflowState)(nil),           // 4: msn.orchestrator.v1.WorkflowState
+	(*StartReleaseRequest)(nil),     // 5: msn.orchestrator.v1.StartReleaseRequest
+	(*RollbackReleaseRequest)(nil),  // 6: msn.orchestrator.v1.RollbackReleaseRequest
+	(*StartProjectRequest)(nil),     // 7: msn.orchestrator.v1.StartProjectRequest
+	(*DelegateTaskRequest)(nil),     // 8: msn.orchestrator.v1.DelegateTaskRequest
+	(*DelegateTaskResponse)(nil),    // 9: msn.orchestrator.v1.DelegateTaskResponse
+	(*DelegationRef)(nil),           // 10: msn.orchestrator.v1.DelegationRef
+	(*Delegation)(nil),              // 11: msn.orchestrator.v1.Delegation
+	(*CancelDelegationRequest)(nil), // 12: msn.orchestrator.v1.CancelDelegationRequest
+	(*v1.TenantScope)(nil),          // 13: msn.common.v1.TenantScope
+	(*structpb.Struct)(nil),         // 14: google.protobuf.Struct
+	(*v1.TaskContract)(nil),         // 15: msn.common.v1.TaskContract
+	(*v1.Budget)(nil),               // 16: msn.common.v1.Budget
+	(*v1.Error)(nil),                // 17: msn.common.v1.Error
 }
 var file_msn_orchestrator_v1_orchestrator_proto_depIdxs = []int32{
-	6,  // 0: msn.orchestrator.v1.SubmitWorkItemRequest.scope:type_name -> msn.common.v1.TenantScope
-	1,  // 1: msn.orchestrator.v1.SignalRequest.ref:type_name -> msn.orchestrator.v1.WorkflowRef
-	7,  // 2: msn.orchestrator.v1.SignalRequest.payload:type_name -> google.protobuf.Struct
-	1,  // 3: msn.orchestrator.v1.WorkflowState.ref:type_name -> msn.orchestrator.v1.WorkflowRef
-	7,  // 4: msn.orchestrator.v1.WorkflowState.detail:type_name -> google.protobuf.Struct
-	6,  // 5: msn.orchestrator.v1.StartReleaseRequest.scope:type_name -> msn.common.v1.TenantScope
-	6,  // 6: msn.orchestrator.v1.RollbackReleaseRequest.scope:type_name -> msn.common.v1.TenantScope
-	0,  // 7: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:input_type -> msn.orchestrator.v1.SubmitWorkItemRequest
-	2,  // 8: msn.orchestrator.v1.OrchestratorService.Signal:input_type -> msn.orchestrator.v1.SignalRequest
-	1,  // 9: msn.orchestrator.v1.OrchestratorService.Describe:input_type -> msn.orchestrator.v1.WorkflowRef
-	4,  // 10: msn.orchestrator.v1.OrchestratorService.StartRelease:input_type -> msn.orchestrator.v1.StartReleaseRequest
-	5,  // 11: msn.orchestrator.v1.OrchestratorService.RequestRollback:input_type -> msn.orchestrator.v1.RollbackReleaseRequest
-	1,  // 12: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:output_type -> msn.orchestrator.v1.WorkflowRef
-	8,  // 13: msn.orchestrator.v1.OrchestratorService.Signal:output_type -> msn.common.v1.Error
-	3,  // 14: msn.orchestrator.v1.OrchestratorService.Describe:output_type -> msn.orchestrator.v1.WorkflowState
-	1,  // 15: msn.orchestrator.v1.OrchestratorService.StartRelease:output_type -> msn.orchestrator.v1.WorkflowRef
-	1,  // 16: msn.orchestrator.v1.OrchestratorService.RequestRollback:output_type -> msn.orchestrator.v1.WorkflowRef
-	12, // [12:17] is the sub-list for method output_type
-	7,  // [7:12] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	13, // 0: msn.orchestrator.v1.SubmitWorkItemRequest.scope:type_name -> msn.common.v1.TenantScope
+	1,  // 1: msn.orchestrator.v1.SubmitWorkItemRequest.rework:type_name -> msn.orchestrator.v1.ReworkRequest
+	2,  // 2: msn.orchestrator.v1.SignalRequest.ref:type_name -> msn.orchestrator.v1.WorkflowRef
+	14, // 3: msn.orchestrator.v1.SignalRequest.payload:type_name -> google.protobuf.Struct
+	2,  // 4: msn.orchestrator.v1.WorkflowState.ref:type_name -> msn.orchestrator.v1.WorkflowRef
+	14, // 5: msn.orchestrator.v1.WorkflowState.detail:type_name -> google.protobuf.Struct
+	13, // 6: msn.orchestrator.v1.StartReleaseRequest.scope:type_name -> msn.common.v1.TenantScope
+	13, // 7: msn.orchestrator.v1.RollbackReleaseRequest.scope:type_name -> msn.common.v1.TenantScope
+	13, // 8: msn.orchestrator.v1.StartProjectRequest.scope:type_name -> msn.common.v1.TenantScope
+	14, // 9: msn.orchestrator.v1.StartProjectRequest.budget:type_name -> google.protobuf.Struct
+	13, // 10: msn.orchestrator.v1.DelegateTaskRequest.scope:type_name -> msn.common.v1.TenantScope
+	15, // 11: msn.orchestrator.v1.DelegateTaskRequest.child_contract:type_name -> msn.common.v1.TaskContract
+	16, // 12: msn.orchestrator.v1.DelegateTaskResponse.budget:type_name -> msn.common.v1.Budget
+	10, // 13: msn.orchestrator.v1.CancelDelegationRequest.ref:type_name -> msn.orchestrator.v1.DelegationRef
+	0,  // 14: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:input_type -> msn.orchestrator.v1.SubmitWorkItemRequest
+	3,  // 15: msn.orchestrator.v1.OrchestratorService.Signal:input_type -> msn.orchestrator.v1.SignalRequest
+	2,  // 16: msn.orchestrator.v1.OrchestratorService.Describe:input_type -> msn.orchestrator.v1.WorkflowRef
+	5,  // 17: msn.orchestrator.v1.OrchestratorService.StartRelease:input_type -> msn.orchestrator.v1.StartReleaseRequest
+	6,  // 18: msn.orchestrator.v1.OrchestratorService.RequestRollback:input_type -> msn.orchestrator.v1.RollbackReleaseRequest
+	7,  // 19: msn.orchestrator.v1.OrchestratorService.StartProject:input_type -> msn.orchestrator.v1.StartProjectRequest
+	8,  // 20: msn.orchestrator.v1.OrchestratorService.DelegateTask:input_type -> msn.orchestrator.v1.DelegateTaskRequest
+	10, // 21: msn.orchestrator.v1.OrchestratorService.GetDelegation:input_type -> msn.orchestrator.v1.DelegationRef
+	12, // 22: msn.orchestrator.v1.OrchestratorService.CancelDelegation:input_type -> msn.orchestrator.v1.CancelDelegationRequest
+	2,  // 23: msn.orchestrator.v1.OrchestratorService.SubmitWorkItem:output_type -> msn.orchestrator.v1.WorkflowRef
+	17, // 24: msn.orchestrator.v1.OrchestratorService.Signal:output_type -> msn.common.v1.Error
+	4,  // 25: msn.orchestrator.v1.OrchestratorService.Describe:output_type -> msn.orchestrator.v1.WorkflowState
+	2,  // 26: msn.orchestrator.v1.OrchestratorService.StartRelease:output_type -> msn.orchestrator.v1.WorkflowRef
+	2,  // 27: msn.orchestrator.v1.OrchestratorService.RequestRollback:output_type -> msn.orchestrator.v1.WorkflowRef
+	2,  // 28: msn.orchestrator.v1.OrchestratorService.StartProject:output_type -> msn.orchestrator.v1.WorkflowRef
+	9,  // 29: msn.orchestrator.v1.OrchestratorService.DelegateTask:output_type -> msn.orchestrator.v1.DelegateTaskResponse
+	11, // 30: msn.orchestrator.v1.OrchestratorService.GetDelegation:output_type -> msn.orchestrator.v1.Delegation
+	11, // 31: msn.orchestrator.v1.OrchestratorService.CancelDelegation:output_type -> msn.orchestrator.v1.Delegation
+	23, // [23:32] is the sub-list for method output_type
+	14, // [14:23] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_msn_orchestrator_v1_orchestrator_proto_init() }
@@ -565,7 +1299,7 @@ func file_msn_orchestrator_v1_orchestrator_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_orchestrator_v1_orchestrator_proto_rawDesc), len(file_msn_orchestrator_v1_orchestrator_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

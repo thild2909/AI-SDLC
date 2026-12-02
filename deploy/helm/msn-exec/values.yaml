@@ -1,0 +1,266 @@
+# msn-exec — execution-plane cluster (docs/architecture/04-infrastructure.md §2, §2.1, §5).
+# This cluster has NO route to the control-plane Postgres/Redis/Temporal: it reaches only the control-plane API
+# endpoints (platform, tool-gateway, ai, model-gateway) and the egress proxy, all through networkPolicy.groups CIDRs.
+# Image values shape is a contract with the release workflow: <svcKey>.image.{repository,tag,digest}
+# (images built from deploy/docker/<svc>.Dockerfile, published as <registry>/msn-<svc>).
+# Strings in <angle-brackets> are placeholders (see deploy/README.md "Placeholders").
+
+global:
+  env: dev
+  plane: exec
+  runAsUser: 65532
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+  podLabels: {}
+  podAnnotations: {}
+  nodeSelector:
+    msn.ai/node-group: exec        # system/runner node group (NOT the tainted kata group)
+  tolerations: []
+  topologySpread: true
+  terminationGracePeriodSeconds: 30
+  preStopSleepSeconds: 5
+  config:
+    HOME: /tmp
+    XDG_CACHE_HOME: /tmp/.cache
+  otel:
+    enabled: false
+    endpoint: http://otel-collector.observability:4317
+  rollout:
+    steps:
+      - setWeight: 25
+      - pause: { duration: 10m }
+
+serviceMonitor:
+  enabled: true
+  force: false
+  interval: 30s
+  scrapeTimeout: 10s
+  labels: {}
+
+externalSecrets:
+  enabled: false
+  apiVersion: external-secrets.io/v1beta1
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-secrets-manager
+  keyPrefix: msn/dev
+
+# --------------------------------------------------------------------------------------------- kata / sandbox
+# RuntimeClasses the harness k8s driver may use (MSN_HARNESS_K8S_RUNTIME_CLASS picks one; the attested isolation
+# comes from the handler: kata* => microvm, runsc => container). Handlers are installed by kata-deploy / gVisor on
+# the tainted sandbox node group (deploy/terraform/modules/eks: label msn.ai/sandbox-runtime=kata).
+runtimeClasses:
+  create: true
+  scheduling:
+    nodeSelector:
+      msn.ai/sandbox-runtime: kata
+    tolerations:
+      - key: msn.ai/sandbox
+        operator: Equal
+        value: "true"
+        effect: NoSchedule
+  classes:
+    - { name: kata, handler: kata, overhead: { cpu: 250m, memory: 160Mi } }
+    - { name: kata-fc, handler: kata-fc, overhead: { cpu: 250m, memory: 130Mi } }   # Firecracker VMM
+    - { name: gvisor, handler: runsc, overhead: { cpu: 100m, memory: 64Mi } }       # container isolation only (SE0)
+
+sandbox:
+  create: true                      # create the Namespace (false: it must already exist)
+  namespace: msn-sandboxes
+  runtimeClassName: kata                 # MSN_HARNESS_K8S_RUNTIME_CLASS
+  egressPolicyName: msn-sandbox-egress   # must equal harness MSN_HARNESS_K8S_EGRESS_POLICY (checked before every pod)
+  podSecurity: restricted           # see the justification in templates/sandbox.yaml
+  # The sandbox namespace NetworkPolicies render whenever the sandbox is enabled (independent of
+  # networkPolicy.enabled): the driver refuses to create pods without msn-sandbox-egress.
+  allowHarnessRelay: false          # true: proxy-profile sandboxes may also reach harness-runner hooks/relay port directly
+  allowDirectModelGateway: false    # sandbox -> networkPolicy.groups.modelGateway (only if the relay runs there)
+  # Node-level limit, NOT settable here: kubelet podPidsLimit on the sandbox node group (Terraform kata node group
+  # `pod_pids_limit`, rendered into the AL2023 nodeadm kubelet config of its launch template).
+  quota:
+    pods: "100"
+    requests.cpu: "200"
+    requests.memory: 400Gi
+    limits.memory: 800Gi
+    requests.ephemeral-storage: 2Ti
+  limitRange:
+    default: { cpu: "2", memory: 4Gi, ephemeral-storage: 20Gi }
+    defaultRequest: { cpu: 500m, memory: 1Gi, ephemeral-storage: 5Gi }
+    max: { cpu: "8", memory: 16Gi, ephemeral-storage: 50Gi }
+
+rbac:
+  create: true
+  nodeRead: true                    # ClusterRole nodes:get (node kernel / CRI version in attestations; optional)
+  extraRules: []
+
+networkPolicy:
+  enabled: true
+  dns:
+    namespace: kube-system
+    podLabels: { k8s-app: kube-dns }
+  monitoringNamespace: monitoring
+  ingressController: { namespace: "", podLabels: {}, cidrs: [] }
+  groups:
+    kubeApiServer: { cidrs: [], ports: [443] }            # EKS control-plane ENIs (harness-runner creates sandbox pods)
+    awsApis: { cidrs: [], ports: [443] }                  # interface VPC endpoints (STS for IRSA, ECR)
+    controlPlatform: { cidrs: [], ports: [50071] }        # control platform gRPC endpoint (PrivateLink ENIs)
+    controlToolGateway: { cidrs: [], ports: [50081] }     # control tool-gateway gRPC endpoint
+    controlAi: { cidrs: [], ports: [50051] }              # control ai gRPC endpoint (context / attribution)
+    modelGateway: { cidrs: [], ports: [4000] }            # control model-gateway endpoint
+    egressProxy: { cidrs: [], ports: [3128] }             # external egress proxy (when egressProxy.enabled=false)
+    execDatabase: { cidrs: [], ports: [5432] }            # exec-plane-local Postgres for harness state (NOT the control DB)
+    controlPlaneClients: { cidrs: [] }                    # SOURCE CIDRs of orchestrator/platform/ai calling HarnessService
+    toolGatewayClients: { cidrs: [] }                     # SOURCE CIDRs of the control tool-gateway (browser-QA on 9464)
+    internet:                                             # egress proxy upstreams: public HTTPS/HTTP only
+      cidrs: ["0.0.0.0/0"]
+      except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8]
+      ports: [443, 80]
+    dnsPinningResolver: { cidrs: [], ports: [53] }        # Envoy's pinning resolver if outside kube-dns
+
+# --------------------------------------------------------------------------------------------- services
+harnessRunner:
+  enabled: true
+  name: harness-runner
+  image: { repository: "<registry>/msn-harness-runner", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { grpc: 50061, metrics: 9464, hooks: 8461 }
+  probes: { type: http, port: 9464, liveness: /healthz, readiness: /readyz }
+  metrics: { port: metrics, path: /metrics }
+  resources:
+    requests: { cpu: "1", memory: 1Gi }
+    limits: { memory: 2Gi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 20, targetCPUUtilizationPercentage: 60 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  # Needs the Kubernetes API (sandbox pods); RBAC is a namespaced Role in sandbox.namespace only.
+  serviceAccount: { roleArn: "", automountToken: true }
+  # SIGTERM: checkpoint active sessions (MSN_HARNESS_SHUTDOWN_GRACE) before exit.
+  terminationGracePeriodSeconds: 120
+  tmpSizeLimit: 2Gi
+  config:
+    MSN_HARNESS_PORT: "50061"
+    MSN_HARNESS_METRICS_PORT: "9464"
+    MSN_HARNESS_HOOK_PORT: "8461"
+    MSN_HARNESS_SHUTDOWN_GRACE: "90s"
+    # Kubernetes sandbox driver (see deploy/README.md "Sandbox driver env" — names track harness-runner config).
+    MSN_HARNESS_SANDBOX_DRIVER: kubernetes
+    MSN_HARNESS_K8S_NAMESPACE: "{{ .Values.sandbox.namespace }}"
+    MSN_HARNESS_K8S_RUNTIME_CLASS: "{{ .Values.sandbox.runtimeClassName }}"
+    MSN_HARNESS_K8S_EGRESS_POLICY: "{{ .Values.sandbox.egressPolicyName }}"
+    MSN_HARNESS_K8S_POD_START_TIMEOUT: "3m"
+    MSN_HARNESS_K8S_SERVICE_ACCOUNT: ""          # sandbox pod SA (token never mounted); "" = namespace default
+    MSN_HARNESS_K8S_IMAGE_PULL_SECRETS: ""       # comma list; ECR pulls normally use the node role
+    MSN_HARNESS_K8S_WORKSPACE_PVC: "{{ if .Values.harnessRunner.workspace.enabled }}{{ .Values.harnessRunner.workspace.claimName }}{{ end }}"
+    MSN_HARNESS_WORKSPACE_ROOT: "{{ if .Values.harnessRunner.workspace.enabled }}{{ .Values.harnessRunner.workspace.mountPath }}{{ end }}"
+    MSN_HARNESS_HOOK_PUBLIC_URL: "http://harness-runner.{{ .Release.Namespace }}.svc:8461"
+    MSN_HARNESS_EGRESS_PROXY_URL: "http://egress-proxy.{{ .Release.Namespace }}.svc:3128"
+    MSN_HARNESS_MODEL_GATEWAY_URL: "https://<model-gateway-endpoint>:4000"
+    MSN_PLATFORM_GRPC_ADDR: "<control-platform-endpoint>:50071"
+    MSN_TOOL_GATEWAY_GRPC_ADDR: "<control-tool-gateway-endpoint>:50081"
+    MSN_AI_GRPC_ADDR: "<control-ai-endpoint>:50051"
+    MSN_GUARD_GRPC_ADDR: "guard:50091"
+    MSN_HARNESS_DEFAULT_PROFILE: dev-build
+    # Signed sandbox images pinned by digest (refused otherwise): MSN_HARNESS_IMAGE_<PROFILE>
+    MSN_HARNESS_IMAGE_DEV_BUILD: "<registry>/msn-sandbox-dev-build@sha256:<digest>"
+    MSN_HARNESS_IMAGE_BROWSER_QA: "<registry>/msn-sandbox-browser-qa@sha256:<digest>"
+    MSN_HARNESS_VALIDATE_LEASE: "true"
+    MSN_HARNESS_ALLOW_MOCK: "false"
+    MSN_HARNESS_ALLOW_UNISOLATED: "false"
+    MSN_HARNESS_ALLOW_WEAKER_ISOLATION: "false"
+  secret:
+    existingSecret: msn-harness-runner
+    optional: false
+    remoteKey: harness-runner
+    # Keys: MSN_DATABASE_URL (exec-plane DB), MSN_GRPC_TOKEN, MSN_TOOL_GATEWAY_GRPC_TOKEN,
+    #       MSN_HARNESS_ATTESTATION_KEY, MSN_HARNESS_MODEL_GATEWAY_TOKEN, MSN_HARNESS_POLICY_BUNDLE_HASH,
+    #       MSN_HARNESS_BROWSER_QA_TOKEN (bearer for POST /v1/browser-qa on the metrics port)
+  # Optional RWX workspace (e.g. EFS CSI). A PVC is namespaced, so the chart creates one claim named claimName in the
+  # release namespace (mounted on the runner at mountPath) and one in the sandbox namespace (used by sandbox pods via
+  # subPath); bind both to the SAME filesystem with static PVs (runnerVolumeName / sandboxVolumeName).
+  workspace:
+    enabled: false
+    claimName: msn-workspaces
+    mountPath: /workspaces
+    storageClassName: ""             # e.g. efs-sc
+    size: 500Gi
+    runnerVolumeName: ""
+    sandboxVolumeName: ""
+  network:
+    egressServices: [guard, egressProxy]
+    egressGroups: [kubeApiServer, awsApis, controlPlatform, controlToolGateway, controlAi, modelGateway, egressProxy, execDatabase]
+    ingressGroups:
+      - { group: controlPlaneClients, ports: [50061] }   # orchestrator / platform / ai -> HarnessService
+      # Metrics/browser-QA port 9464 stays cluster-internal: only the control tool-gateway (+ monitoring namespace,
+      # added automatically for metrics) may reach it.
+      - { group: toolGatewayClients, ports: [9464] }
+    ingressFromNamespaces:
+      - { namespaceLabels: { msn.ai/role: sandbox }, ports: [8461] }   # sandbox hooks + model relay
+  rollout: { enabled: false }
+
+guard:
+  enabled: true
+  name: guard
+  image: { repository: "<registry>/msn-guard", tag: "0.1.0", digest: "" }
+  replicas: 2
+  ports: { grpc: 50091 }
+  probes: { type: grpc, port: 50091 }
+  metrics: null
+  resources:
+    requests: { cpu: 100m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  config:
+    MSN_GUARD_HOST: "0.0.0.0"
+    MSN_GUARD_PORT: "50091"
+  secret: {}
+  network:
+    egressServices: []
+    egressGroups: []
+  rollout: { enabled: false }
+
+# Optional Envoy forward proxy for sandboxes (ported from the v2 archive infra/egress/envoy.yaml; config in
+# files/envoy.json). Layered controls: RBAC deny of IP literals/metadata/cluster-internal names, platform ceiling
+# regex on :authority, optional ext_authz (per-session allowlist; fail-closed), DNS only via the pinning resolver.
+# Needs an internet path from its nodes (NAT in the exec VPC, or run it in a brokers VPC instead and set
+# networkPolicy.groups.egressProxy). Not a release-workflow-managed image.
+egressProxy:
+  enabled: false
+  name: egress-proxy
+  image: { repository: "envoyproxy/envoy", tag: "distroless-v1.31.2", digest: "" }
+  replicas: 2
+  ports: { proxy: 3128, health: 8081, metrics: 9464 }
+  adminPort: 9901                    # bound to 127.0.0.1 only
+  probes: { type: http, port: 8081, liveness: /healthz, readiness: /readyz }
+  metrics: { port: metrics, path: /metrics }
+  resources:
+    requests: { cpu: 250m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  hpa: { enabled: true, minReplicas: 2, maxReplicas: 6, targetCPUUtilizationPercentage: 70 }
+  pdb: { enabled: true, maxUnavailable: 1 }
+  serviceAccount: { roleArn: "", automountToken: false }
+  command: ["/usr/local/bin/envoy"]
+  args: ["--config-path", "/etc/envoy/envoy.json", "--drain-time-s", "20", "--drain-strategy", "immediate"]
+  checksumFile: files/envoy.json
+  extraVolumes:
+    - name: envoy-config
+      configMap: { name: egress-proxy-envoy }
+  extraVolumeMounts:
+    - name: envoy-config
+      mountPath: /etc/envoy
+      readOnly: true
+  # Platform-wide ALLOW ceiling (RE2) on :authority; tenants can never widen beyond it.
+  allowAuthorityRegex: '^(api\.github\.com|codeload\.github\.com|github\.com|registry\.npmjs\.org|pypi\.org|files\.pythonhosted\.org|proxy\.golang\.org|sum\.golang\.org|crates\.io|static\.crates\.io|index\.crates\.io)(:443)$'
+  dnsResolver: "<dns-pinning-resolver-ip>"   # IP only (c-ares); e.g. the kube-dns ClusterIP or a dedicated pinning CoreDNS
+  extAuthz:
+    enabled: false                   # per-session allowlist decision service (envoy.service.auth.v3), fail-closed
+    host: "<ext-authz-host>"
+    port: 9001
+  config: {}
+  secret: {}
+  network:
+    egressServices: []
+    egressGroups: [internet, dnsPinningResolver]
+    ingressFromNamespaces:
+      - { namespaceLabels: { msn.ai/role: sandbox }, ports: [3128] }
+  rollout: { enabled: false }

@@ -1,0 +1,130 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Orders API", "version": "1.4.0" },
+  "paths": {
+    "/v1/orders": {
+      "get": {
+        "operationId": "listOrders",
+        "summary": "List orders, newest first (keyset pagination).",
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantId" },
+          { "name": "limit", "in": "query", "description": "Page size; out-of-range values are clamped to 1..100.", "schema": { "type": "integer", "default": 20 } },
+          { "name": "cursor", "in": "query", "description": "Opaque cursor from next_cursor.", "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of orders.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OrderPage" } } }
+          },
+          "400": { "$ref": "#/components/responses/InvalidCursor" },
+          "401": { "$ref": "#/components/responses/MissingTenant" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/orders/{id}": {
+      "get": {
+        "operationId": "getOrder",
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantId" },
+          { "$ref": "#/components/parameters/OrderId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } }
+          },
+          "401": { "$ref": "#/components/responses/MissingTenant" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    },
+    "/v1/orders/{id}/cancel": {
+      "post": {
+        "operationId": "cancelOrder",
+        "summary": "Cancel a pending or paid order.",
+        "parameters": [
+          { "$ref": "#/components/parameters/TenantId" },
+          { "$ref": "#/components/parameters/OrderId" }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled order.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Order" } } }
+          },
+          "401": { "$ref": "#/components/responses/MissingTenant" },
+          "404": { "$ref": "#/components/responses/NotFound" },
+          "409": {
+            "description": "The order is shipped or already cancelled (error: not_cancellable).",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "429": { "$ref": "#/components/responses/RateLimited" }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "TenantId": {
+        "name": "x-tenant-id",
+        "in": "header",
+        "required": true,
+        "description": "Tenant identifier ([A-Za-z0-9_-]{1,64}); also the rate-limit key.",
+        "schema": { "type": "string", "pattern": "^[\\w-]{1,64}$" }
+      },
+      "OrderId": { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+    },
+    "schemas": {
+      "Order": {
+        "type": "object",
+        "required": ["id", "customer_id", "total", "currency", "status", "created_at"],
+        "properties": {
+          "id": { "type": "string" },
+          "customer_id": { "type": "string" },
+          "total": { "type": "string", "pattern": "^\\d+\\.\\d{2}$", "description": "Order total in major units as a decimal string, e.g. \"10.65\"." },
+          "currency": { "type": "string", "enum": ["EUR"] },
+          "status": { "type": "string", "enum": ["pending", "paid", "shipped", "cancelled"] },
+          "created_at": { "type": "string", "format": "date-time" }
+        },
+        "additionalProperties": false
+      },
+      "OrderPage": {
+        "type": "object",
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Order" } },
+          "next_cursor": { "type": ["string", "null"] }
+        },
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": { "error": { "type": "string" } },
+        "additionalProperties": false
+      }
+    },
+    "responses": {
+      "InvalidCursor": {
+        "description": "The cursor could not be decoded (error: invalid_cursor).",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "MissingTenant": {
+        "description": "x-tenant-id is missing or malformed (error: missing_tenant).",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "NotFound": {
+        "description": "No such order (error: not_found).",
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      },
+      "RateLimited": {
+        "description": "Per-tenant rate limit exceeded (error: rate_limited).",
+        "headers": {
+          "Retry-After": { "description": "Seconds until the window resets.", "schema": { "type": "integer" } }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+      }
+    }
+  }
+}

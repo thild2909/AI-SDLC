@@ -141,6 +141,68 @@ export const prComment = defineTool({
   backends: githubBackends, timeoutMs: 20_000, retry: NO_RETRY, toolset: 'scm_write',
 });
 
+/**
+ * SDLC stage 5 (Development → Pull Request): open — or find — THE pull request of a work item's result branch, which
+ * the harness pushed to `msn/…` (MSN_HARNESS_RESULT_PUSH). System callers only (`callers: 'system'`: the platform on
+ * behalf of the orchestrator, principal `system:platform`); agents keep `github.pr_open`, whose ownership guard
+ * (branch created by the same task) is unchanged. The head is restricted to `msn/` branches instead of an ownership
+ * record: the branch is pushed by the harness host, not created through a tool. Lookup-or-create ⇒ idempotent (one
+ * open PR per head branch; GitHub itself refuses a duplicate), so no idempotency key is needed. Policy still applies
+ * (SE2: `ask` ⇒ APPROVAL_REQUIRED, which the platform records as skipped). No ownership record ⇒ never reaped by GC.
+ */
+export const resultPrOpen = defineTool({
+  toolId: 'github.result_pr', capability: 'pr.publish_result', version: '1.0.0',
+  summaryForAgent: 'System only: open or reuse the pull request of a work item result branch (msn/…).',
+  input: z.object({
+    repo, head: branchName.regex(/^msn\//, 'result branches live under msn/'), base: branchName.optional(), title: z.string().min(1).max(256),
+    body: z.string().max(60_000).optional(), draft: z.boolean().optional(),
+  }).strict(),
+  effects: ['network', 'mutates_target', 'idempotent'], sideEffectClass: 'SE2', riskLevel: 'medium',
+  backends: githubBackends, timeoutMs: 30_000, retry: NO_RETRY, toolset: 'system', callers: 'system',
+});
+
+/**
+ * SDLC stage 5/7 (human approval before merge): review state of THE result pull request — who approved its current head,
+ * who requests changes, merged or not. System callers only (the platform's GQ gate refresh, principal `system:platform`).
+ */
+export const prReviews = defineTool({
+  toolId: 'github.pr_reviews', capability: 'pr.reviews', version: '1.0.0',
+  summaryForAgent: 'System only: state and human reviews (approvals on the current head, changes requested) of a pull request.',
+  input: z.object({ repo, number: z.number().int().positive() }).strict(),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 20_000, retry: READ_RETRY, toolset: 'system', callers: 'system',
+});
+
+/** CI evidence of the result PR head: GitHub check runs + combined commit status, aggregated (passed | failed | pending | none). */
+export const prChecks = defineTool({
+  toolId: 'github.pr_checks', capability: 'pr.checks', version: '1.0.0',
+  summaryForAgent: 'System only: CI check runs and commit statuses of a pull request head (or a ref), aggregated.',
+  input: z.object({ repo, number: z.number().int().positive().optional(), ref: z.string().min(1).max(250).optional() }).strict()
+    .refine((a) => a.number !== undefined || a.ref !== undefined, 'number or ref is required'),
+  effects: ['network', 'carries_target_content'], sideEffectClass: 'SE0', riskLevel: 'low',
+  backends: githubBackends, timeoutMs: 30_000, retry: READ_RETRY, toolset: 'system', callers: 'system',
+});
+
+/**
+ * The lifecycle's merge gate (workflow version wil-merge-result): merge THE result pull request of a work item after
+ * its release approval. System callers only; the operation itself re-checks what the platform already gated (open,
+ * `msn/` head, head == approved sha, ≥ min_approvals human approvals on that head, no changes requested, CI neither
+ * failing nor pending) and refuses with CONFLICT otherwise. Idempotent (already merged ⇒ the merge commit), so no
+ * idempotency key is needed. SE2 like `github.result_pr`: the human release approval that precedes it IS the
+ * approval of this change to the default branch; a policy `ask` / deny still stops it (the lifecycle escalates).
+ */
+export const prMerge = defineTool({
+  toolId: 'github.pr_merge', capability: 'pr.merge_result', version: '1.0.0',
+  summaryForAgent: 'System only: merge a work item result pull request once approvals and CI are satisfied.',
+  input: z.object({
+    repo, number: z.number().int().positive(), sha: z.string().regex(/^[0-9a-f]{40}$/, '40-hex commit sha').optional(),
+    merge_method: z.enum(['squash', 'merge', 'rebase']).optional(), min_approvals: z.number().int().min(0).max(10).optional(),
+    require_ci: z.boolean().optional(), commit_title: z.string().min(1).max(256).optional(),
+  }).strict(),
+  effects: ['network', 'mutates_target', 'idempotent'], sideEffectClass: 'SE2', riskLevel: 'high',
+  backends: githubBackends, timeoutMs: 45_000, retry: NO_RETRY, toolset: 'system', callers: 'system',
+});
+
 // ---------------------------------------------------------------- tracker
 export const issueSearch = defineTool({
   toolId: 'jira.issue_search', capability: 'issue.search', version: '1.0.0',
@@ -198,7 +260,7 @@ export const browserQa = defineTool({
 
 export const BUILTIN_TOOLS: readonly ToolSpec[] = [
   repoRead, codeSearch, webFetch, webSearch, issueGet, prGet, prFiles,
-  branchCreate, commit, prOpen, prComment,
+  branchCreate, commit, prOpen, prComment, resultPrOpen, prReviews, prChecks, prMerge,
   issueSearch, issueComment, issueTransition,
   ciDispatch, ciRunStatus,
   browserQa,

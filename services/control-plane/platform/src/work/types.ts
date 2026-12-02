@@ -10,8 +10,22 @@ export interface WorkItemRecord extends WorkItem {
   updatedAt: string;
   /** Autopilot (console Autonomous mode, migration 0030): the platform decides this work item's Inbox items (inbox/autopilot.ts). */
   autopilot?: boolean; autopilotBy?: string; autopilotSince?: string;
+  /** Product backlog (migration 0037): epic | feature | story (absent ⇒ story); only stories run the delivery lifecycle. */
+  level?: BacklogLevel; parentWorkItemId?: string;
+  /** Business priority (MoSCoW) and optional value score (0–1000). */
+  priority?: MoscowPriority; valueScore?: number;
 }
 export interface AutopilotPatch { enabled: boolean; by: string; at: string }
+
+export const BACKLOG_LEVELS = ['epic', 'feature', 'story'] as const;
+export type BacklogLevel = (typeof BACKLOG_LEVELS)[number];
+export const MOSCOW = ['must', 'should', 'could', 'wont'] as const;
+export type MoscowPriority = (typeof MOSCOW)[number];
+/** Backlog fields patch: `null` clears a field, `undefined` leaves it unchanged. */
+export interface BacklogPatch { parentWorkItemId?: string | null; priority?: MoscowPriority | null; valueScore?: number | null; title?: string; description?: string }
+export interface WorkItemListQuery { projectId?: string; status?: string; riskTier?: string; level?: BacklogLevel;
+  /** parent filter: an id ⇒ its direct children; `null` ⇒ items without a parent (backlog roots). */
+  parentWorkItemId?: string | null }
 
 export interface SpecRecord { specId: string; tenantId: string; workItemId: string; lifecycleMode: LifecycleMode; currentVersion: number; createdAt: string }
 
@@ -55,7 +69,9 @@ export interface WorkStore {
 
   insertWorkItem(ctx: TxContext, wi: WorkItemRecord): Promise<void>;
   getWorkItem(ctx: TxContext, workItemId: string): Promise<WorkItemRecord | null>;
-  listWorkItems(ctx: TxContext, q: { projectId?: string; status?: string; riskTier?: string }): Promise<WorkItemRecord[]>;
+  listWorkItems(ctx: TxContext, q: WorkItemListQuery): Promise<WorkItemRecord[]>;
+  /** Updates the backlog fields (parent, priority, value score) and title / description of a work item. */
+  updateWorkItemBacklog(ctx: TxContext, workItemId: string, patch: BacklogPatch, at: string): Promise<boolean>;
   updateWorkItemStatus(ctx: TxContext, workItemId: string, from: WorkItemStatus, to: WorkItemStatus, at: string): Promise<boolean>;
   /** Sets autopilot on/off: autopilot_by = p.by, autopilot_since = p.at when enabled (NULL when disabled). */
   setWorkItemAutopilot(ctx: TxContext, workItemId: string, p: AutopilotPatch): Promise<boolean>;

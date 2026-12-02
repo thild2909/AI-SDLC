@@ -59,13 +59,24 @@ def methods_for(statement: str, tier: RiskTier) -> list[str]:
     if at_least(tier, RiskTier.T2):
         if API_WORDS.search(statement):
             m.append("api_test")
-        if UI_WORDS.search(statement):
-            m.append("e2e")
         if DATA_WORDS.search(statement):
             m.append("integration_test")
     if at_least(tier, RiskTier.T3):
         m.append("security_scan")
-    return ensure_reaches(m, min_proof(tier))
+    return ensure_reaches(ensure_ui_methods(statement, m, tier), min_proof(tier))
+
+
+def ensure_ui_methods(statement: str, methods: Sequence[str], tier: RiskTier) -> list[str]:
+    """UI acceptance criteria are proven through the UI (SDLC stage 4/6): from T2 a user-facing statement needs an
+    e2e / visual / a11y method (a model draft proposing only unit tests is fixed up by code); T3+ also gets a11y."""
+    ms = list(methods)
+    if not at_least(tier, RiskTier.T2) or not UI_WORDS.search(statement):
+        return ms
+    if not any(m in ("e2e", "visual", "a11y") for m in ms):
+        ms.append("e2e")
+    if at_least(tier, RiskTier.T3) and "a11y" not in ms:
+        ms.append("a11y")
+    return ms
 
 
 def ensure_reaches(methods: Sequence[str], level: ProofLevel) -> list[str]:
@@ -211,7 +222,7 @@ def normalize_draft(raw: dict[str, Any], tier: RiskTier) -> SpecDraft:
         acs.append(AcceptanceCriterion(
             ac_id=f"AC-{i}", statement=str(a.get("statement", "")), given=str(a.get("given", "")),
             when=str(a.get("when", "")), then=str(a.get("then", "")),
-            verification_methods=ensure_reaches(list(a.get("verification_methods") or []), level),  # type: ignore[arg-type]
+            verification_methods=ensure_reaches(ensure_ui_methods(str(a.get("statement", "")), list(a.get("verification_methods") or []), tier), level),  # type: ignore[arg-type]
             min_proof_level=level))
     behaviours: list[Behaviour] = []
     for b in raw.get("behaviours") or []:

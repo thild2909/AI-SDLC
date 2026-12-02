@@ -21,7 +21,12 @@ export type QuestionPayload = z.infer<typeof QuestionPayload>;
 /** Approval package = action + impact (from KG) + diff + evidence + risk (docs/03 §15.1). */
 export const ApprovalPackage = z.object({
   action: z.string().min(1), sideEffectClass: SideEffectClass,
-  impact: z.object({ summary: z.string().min(1), affectedComponents: z.array(z.string()).default([]), blastRadius: z.enum(['low', 'medium', 'high']).optional() }),
+  impact: z.object({
+    summary: z.string().min(1), affectedComponents: z.array(z.string()).default([]), blastRadius: z.enum(['low', 'medium', 'high']).optional(),
+    /** where `blastRadius` / affected sets come from: Knowledge Graph impact (`graph`) or the risk-tier rule (`heuristic`) */
+    basis: z.enum(['graph', 'heuristic']).optional(),
+    affectedServices: z.array(z.string()).optional(), affectedWorkItems: z.array(z.string()).optional(), affectedTests: z.array(z.string()).optional(),
+  }),
   diffRef: z.string().optional(), evidenceIds: z.array(z.string()).default([]),
   risk: z.object({ tier: RiskTier.optional(), notes: z.string().optional() }).optional(),
   rollbackPlan: z.string().optional(),

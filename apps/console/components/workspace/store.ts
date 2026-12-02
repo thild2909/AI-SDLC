@@ -9,6 +9,10 @@ const LEGACY_KEY = 'msn.workspace.threads.v1';
 /** Per tenant + user, so another account signing in on the same browser never sees these threads. */
 const keyFor = (owner: string) => `msn.workspace.threads.v2:${owner}`;
 const MAX_THREADS = 50;
+/** Fired (detail = owner) after every save, so the sidebar's Recents stay live in the same tab. */
+const THREADS_EVENT = 'msn:threads';
+/** Fired (detail = { owner, id }) by the sidebar to delete a conversation; the open workspace drops it from state. */
+const THREAD_REMOVE_EVENT = 'msn:thread-remove';
 /** A proposal not confirmed within this window is expired: the platform state it was based on may have changed. */
 export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -48,7 +52,17 @@ export function useThreads(owner: string) {
   useEffect(() => {
     if (!ready) return;
     try { localStorage.setItem(keyFor(owner), JSON.stringify(threads.slice(0, MAX_THREADS))); } catch { /* quota: ignore */ }
+    window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
   }, [threads, ready, owner]);
+  // A conversation deleted from the sidebar's Recents while this workspace is open.
+  useEffect(() => {
+    const onRemove = (e: Event) => {
+      const d = (e as CustomEvent<{ owner: string; id: string }>).detail;
+      if (d?.owner === owner) setThreads((all) => all.filter((t) => t.id !== d.id));
+    };
+    window.addEventListener(THREAD_REMOVE_EVENT, onRemove);
+    return () => window.removeEventListener(THREAD_REMOVE_EVENT, onRemove);
+  }, [owner]);
 
   const upsert = useCallback((id: string, fn: (t: Thread) => Thread) => {
     setThreads((all) => {
@@ -61,6 +75,40 @@ export function useThreads(owner: string) {
   const create = useCallback((t: Thread) => setThreads((all) => [t, ...all]), []);
   const remove = useCallback((id: string) => setThreads((all) => all.filter((t) => t.id !== id)), []);
   return { threads, ready, upsert, create, remove };
+}
+
+export interface RecentThread { id: string; title: string; updatedAt: number; streaming: boolean }
+
+/** Read-only view of the owner's conversations for the sidebar's Recents (same localStorage store as useThreads). */
+export function useRecentThreads(owner: string | null, limit = 30) {
+  const [items, setItems] = useState<RecentThread[]>([]);
+  useEffect(() => {
+    if (!owner) { setItems([]); return; }
+    const read = () => {
+      try {
+        const raw = localStorage.getItem(keyFor(owner));
+        const all = raw ? (JSON.parse(raw) as Thread[]) : [];
+        setItems(all.slice(0, limit).map((t) => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt, streaming: t.messages.some((m) => m.streaming) })));
+      } catch { setItems([]); }
+    };
+    read();
+    const onLocal = (e: Event) => { if ((e as CustomEvent<string>).detail === owner) read(); };
+    const onStorage = (e: StorageEvent) => { if (e.key === keyFor(owner)) read(); };
+    window.addEventListener(THREADS_EVENT, onLocal);
+    window.addEventListener('storage', onStorage);
+    return () => { window.removeEventListener(THREADS_EVENT, onLocal); window.removeEventListener('storage', onStorage); };
+  }, [owner, limit]);
+  const remove = useCallback((id: string) => {
+    if (!owner) return;
+    try {
+      const raw = localStorage.getItem(keyFor(owner));
+      const all = raw ? (JSON.parse(raw) as Thread[]) : [];
+      localStorage.setItem(keyFor(owner), JSON.stringify(all.filter((t) => t.id !== id)));
+    } catch { /* ignore */ }
+    window.dispatchEvent(new CustomEvent(THREAD_REMOVE_EVENT, { detail: { owner, id } }));
+    window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
+  }, [owner]);
+  return { items, remove };
 }
 
 const OPTIONS_KEY = 'msn.workspace.options.v1';

@@ -32,6 +32,11 @@ type SCM struct {
 	Checkout bool          // clone repo_ref into the integration repo (else: empty baseline, dev stack / E2E)
 	GitBin   string        // default "git"
 	Timeout  time.Duration // per git command (default 5 min: clones)
+	// Push (MSN_HARNESS_RESULT_PUSH): after a published merge, push the result commit of an integration repo that was
+	// cloned from a remote to <remote>:refs/heads/<PushPrefix><work item> (push.go). Git's own credential helpers /
+	// environment on the runner host authenticate; GIT_TERMINAL_PROMPT=0 never blocks on a prompt.
+	Push       bool
+	PushPrefix string // MSN_HARNESS_RESULT_BRANCH_PREFIX, default "msn/wi-" (must live under "msn/")
 }
 
 var safeRefPart = regexp.MustCompile(`[^A-Za-z0-9._-]+`)

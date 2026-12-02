@@ -9,7 +9,7 @@ export interface WhoAmI {
   /** Roles bound per project (`{ projectId: roles[] }`); absent on older platforms. */ projectRoles?: Record<string, string[]>;
   credential: string | null; sessionExpiresAt: string | null; isAdmin: boolean;
 }
-export interface PlatformProblem { status: number; detail: string; code?: string; reason?: string }
+export interface PlatformProblem { status: number; detail: string; code?: string; reason?: string; errors?: unknown }
 
 export class PlatformAuthError extends Error {
   constructor(readonly problem: PlatformProblem) { super(problem.detail); }
@@ -28,7 +28,7 @@ async function call<T>(path: string, init: { method?: string; body?: unknown; to
     throw new PlatformAuthError({ status: 503, detail: 'The platform API could not be reached.' });
   }
   const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!res.ok) throw new PlatformAuthError({ status: res.status, detail: typeof json.detail === 'string' ? json.detail : `HTTP ${res.status}`, ...(typeof json.code === 'string' ? { code: json.code } : {}), ...(typeof json.reason === 'string' ? { reason: json.reason } : {}) });
+  if (!res.ok) throw new PlatformAuthError({ status: res.status, detail: typeof json.detail === 'string' ? json.detail : `HTTP ${res.status}`, ...(typeof json.code === 'string' ? { code: json.code } : {}), ...(typeof json.reason === 'string' ? { reason: json.reason } : {}), ...(json.errors !== undefined ? { errors: json.errors } : {}) });
   return json as T;
 }
 
@@ -50,8 +50,11 @@ export const invitationInfo = (token: string) => call<{ tenantId: string; email:
 export interface SessionGrant { tenantId: string; userId: string; sessionToken: string; expiresAt: string }
 export const acceptInvitation = (token: string, userAgent?: string, password?: string) =>
   call<SessionGrant>('/v1/auth/invitations/accept', { method: 'POST', body: { token, ...(password ? { password } : {}) }, ...(userAgent ? { userAgent } : {}) });
-/** Password sign-in (tenant policy permitting). Any failure is a generic 401; 429 when rate limited. */
-export const passwordLogin = (body: { tenant: string; email: string; password: string }, userAgent?: string) =>
+/**
+ * Password sign-in (tenant policy permitting). Without `tenant` the platform finds the organization from the e-mail;
+ * 409 ORG_CHOICE_REQUIRED (`errors.organizations`) when the password matches in several. Other failures: generic 401; 429.
+ */
+export const passwordLogin = (body: { tenant?: string; email: string; password: string }, userAgent?: string) =>
   call<SessionGrant>('/v1/auth/password/login', { method: 'POST', body, ...(userAgent ? { userAgent } : {}) });
 export const passwordResetInfo = (token: string) => call<{ tenantId: string; email: string | null; minPasswordLength: number }>('/v1/auth/password/reset/info', { method: 'POST', body: { token } });
 export const completePasswordReset = (token: string, password: string, userAgent?: string) =>

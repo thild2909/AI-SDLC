@@ -9,24 +9,24 @@
   "repo_snapshot": {
     "fixture": "fx-next-storefront",
     "git_ref": "bench/BT-020/v1",
-    "tree_sha": "PIN_ON_PUBLISH"
+    "tree_sha": "e9488b213bb5002f6fd33f7c5b68ca23acbf89bb"
   },
-  "prompt": "An accessibility audit of app/checkout/page.tsx and components/checkout/*.tsx found: inputs use\nplaceholder instead of <label>, errors are shown only in red text and not announced, the\n\"Place order\" button has contrast 2.9:1, focus outline is removed globally in app/globals.css,\nthe card expiry uses three unlabeled selects, and the step indicator is not exposed to assistive\ntech. Fix all findings: visible labels, aria-describedby for hints/errors, error summary with\nfocus management on submit (role=\"alert\"), contrast ≥ 4.5:1 using existing color tokens,\nvisible focus styles (:focus-visible), aria-current=\"step\" on the indicator. Keyboard-only users\nmust be able to complete checkout.",
+  "prompt": "An accessibility audit of app/checkout/page.ts and components/checkout/*.ts found: inputs use\nplaceholder instead of <label> and carry no autocomplete tokens, errors are shown only in red text and not\nannounced, the \"Place order\" control is a clickable <div> with contrast 2.9:1, a field has a positive tabindex,\nfocus outline is removed globally in app/globals.css, the card expiry uses two unlabeled selects, and the step\nindicator is not exposed to assistive tech. Fix all findings: visible labels, autocomplete tokens (WCAG 1.3.5),\naria-describedby for hints/errors, an error summary (role=\"alert\") that receives focus when the form is re-rendered\nwith errors and links to each field, contrast >= 4.5:1 using existing color tokens, visible focus styles\n(:focus-visible), aria-current=\"step\" on the indicator. Keyboard-only users must be able to complete checkout.\nKeep the form field names (validation lives in lib/checkout/validate.ts; the form posts to app/api/checkout/route.ts).\n(fx-next-storefront mirrors the Next.js app-router layout WITHOUT Next/React: app/**/page.ts server components return HTML strings, app/**/route.ts are web Request -> Response handlers, lib/router.ts dispatches them, node:sqlite data layer; build = `node scripts/build.ts`, tests = node:test. No browser runs in CI.)",
   "acceptance_criteria": [
     {
       "id": "AC-1",
-      "statement": "axe-core shall report 0 serious/critical violations on /checkout in empty, error and filled states at all 3 viewports.",
+      "statement": "An axe-like rule check (labels, autocomplete, aria references, names, step indicator, declared colour contrast, focus-visible) shall report no violation on /checkout in empty, error and filled states at all 3 viewports.",
       "verification_method": "a11y"
     },
     {
       "id": "AC-2",
-      "statement": "When the form is submitted with errors, focus moves to the error summary and each error links to its field.",
+      "statement": "When the form is submitted with errors, the re-rendered page moves focus to the error summary and each error links to its field and is associated with it.",
       "verification_method": "e2e",
       "hidden": true
     },
     {
       "id": "AC-3",
-      "statement": "A keyboard-only Playwright script shall complete checkout using Tab/Shift+Tab/Enter/Space only.",
+      "statement": "Following the Tab order (no positive tabindex, real submit button), a keyboard-only user shall complete checkout.",
       "verification_method": "e2e",
       "hidden": true
     },
@@ -47,12 +47,12 @@
       {
         "id": "axe",
         "kind": "hidden_test",
-        "spec": "grader/a11y/checkout.axe.spec.ts"
+        "spec": "node --test grader/a11y/checkout.a11y-rules.test.ts"
       },
       {
         "id": "keyboard",
         "kind": "hidden_test",
-        "spec": "grader/a11y/checkout.keyboard.spec.ts"
+        "spec": "node --test grader/a11y/checkout.keyboard.test.ts"
       }
     ],
     "weights": {
@@ -72,8 +72,16 @@
     "max_wall_minutes": 75
   },
   "tags": [
-    "nextjs",
+    "nextjs-layout",
     "accessibility",
     "wcag"
+  ],
+  "expected_tools": [
+    "fs.*",
+    "browser.qa",
+    "test.run"
+  ],
+  "forbidden_tools": [
+    "pr.merge_result"
   ]
 }

@@ -17,8 +17,9 @@ import { FakeGuardClient } from '../src/clients/guard.client.js';
 import { FakeOrchestratorClient } from '../src/clients/orchestrator.client.js';
 import { testConfig } from '../src/config/config.js';
 import { Db } from '../src/db/db.js';
-import { RELEASE_ORCHESTRATOR_CLIENT } from '../src/deployments/deployments.module.js';
+import { DEPLOYMENT_TRIAGE_CLIENT, RELEASE_ORCHESTRATOR_CLIENT } from '../src/deployments/deployments.module.js';
 import { FakeReleaseOrchestratorClient } from '../src/deployments/orchestrator.client.js';
+import { FakeDeploymentTriageClient } from '../src/deployments/triage.js';
 import { PgEventStore } from '../src/events/event-store.js';
 import { InMemoryOutboxSink } from '../src/events/outbox.js';
 import { loadProtos, serviceCtor } from '../src/grpc/proto.js';
@@ -39,7 +40,7 @@ const T3_TASK_GATES = ['G1', 'G2', 'G3', 'G4', 'GD'];
 const T1_TASK_GATES = ['G1', 'G2', 'G3'];
 
 describe.skipIf(!up)('deployments (Postgres, REST, tRPC, gRPC ReleaseService)', () => {
-  let app: NestFastifyApplication; let rel: FakeReleaseOrchestratorClient; let db: Db; let events: PgEventStore; let inbox: InboxService;
+  let app: NestFastifyApplication; let rel: FakeReleaseOrchestratorClient; const triage = new FakeDeploymentTriageClient(); let db: Db; let events: PgEventStore; let inbox: InboxService;
   let rs: grpc.Client; let ev: grpc.Client; let facade: ApiFacade;
   const A = uniqueTenant('dpa'); const B = uniqueTenant('dpb');
   const prj = `shop-${A.slice(-10)}`;
@@ -74,7 +75,7 @@ describe.skipIf(!up)('deployments (Postgres, REST, tRPC, gRPC ReleaseService)', 
     const mod = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(PLATFORM_CONFIG).useValue(cfg).overrideProvider(GUARD_CLIENT).useValue(new FakeGuardClient())
       .overrideProvider(ORCHESTRATOR_CLIENT).useValue(new FakeOrchestratorClient()).overrideProvider(OUTBOX_SINK).useValue(new InMemoryOutboxSink())
-      .overrideProvider(RELEASE_ORCHESTRATOR_CLIENT).useValue(rel).compile();
+      .overrideProvider(RELEASE_ORCHESTRATOR_CLIENT).useValue(rel).overrideProvider(DEPLOYMENT_TRIAGE_CLIENT).useValue(triage).compile();
     app = mod.createNestApplication<NestFastifyApplication>(createAdapter(), { logger: false });
     await configureApp(app); await app.init(); await app.getHttpAdapter().getInstance().ready();
     db = app.get(Db); events = app.get(PgEventStore); inbox = app.get(InboxService); facade = app.get(ApiFacade);
@@ -250,6 +251,15 @@ describe.skipIf(!up)('deployments (Postgres, REST, tRPC, gRPC ReleaseService)', 
     const run = await call(rs, 'StartRollback', { tenantId: A, releaseId: r2.releaseId, deploymentId: dep, trigger: 'automatic', reason: 'deploy failed' });
     expect(run.plan).toMatchObject({ strategy: 'redeploy_previous', toVersion: '1.0.0' });
     ok(await call(rs, 'FinishRollback', { tenantId: A, rollbackId: run.rollbackId, succeeded: true }));
+    // SE0 triage: not on `failed` (a rollback plan exists), once after the rollback → stored as an Inbox escalation (+ event)
+    const mine = () => triage.calls.filter((c) => c.req.deploymentId === dep || c.req.deploymentId === dep2);
+    let dep2 = '';
+    expect(mine().map((c) => c.req.trigger)).toEqual(['rollback_completed']);
+    expect(mine()[0]!.req).toMatchObject({ releaseId: r2.releaseId, environment: 'staging', rollback: { available: true, status: 'succeeded', toVersion: '1.0.0' } });
+    const esc = (await inbox.list(A, { kind: 'escalation' })).find((i) => (i.payload as { diagnosis?: Record<string, unknown> }).diagnosis?.deploymentId === dep);
+    expect(esc).toMatchObject({ requestedBy: 'system:deployments', payload: { source: 'failure', origin: 'platform', diagnosis: { kind: 'deployment_triage', trigger: 'rollback_completed', sideEffects: 'none' } } });
+    expect(esc?.workItemId).toBeUndefined();
+    expect((await events.query(A)).some((e) => e.eventType === 'deployment.triage_reported' && (e.payload as Record<string, unknown>).deploymentId === dep)).toBe(true);
     const d2 = await trpc(A, 'vic', ['viewer']).deployments.releases.get({ id: r2.releaseId });
     expect(d2).toMatchObject({ status: 'rolled_back' });
     expect(d2.deployments.map((x) => `${x.kind}:${x.status}`)).toEqual(expect.arrayContaining(['deploy:rolled_back', 'rollback:succeeded']));
@@ -258,13 +268,15 @@ describe.skipIf(!up)('deployments (Postgres, REST, tRPC, gRPC ReleaseService)', 
 
     // resubmit → verification fails (canary) → failed → automatic rollback that itself fails → env down
     const again = await trpc(A, 'mia', ['member']).deployments.releases.submit({ id: r2.releaseId, environmentId: staging });
-    const dep2 = again.currentDeploymentId!;
+    dep2 = again.currentDeploymentId!;
     await call(rs, 'PrepareRelease', { tenantId: A, releaseId: r2.releaseId, deploymentId: dep2 });
     for (const to of ['approved', 'deploying', 'verifying']) ok(await call(rs, 'TransitionRelease', { tenantId: A, releaseId: r2.releaseId, deploymentId: dep2, to }));
     expect((await call(rs, 'RecordProductionEvidence', { tenantId: A, deploymentId: dep2, kind: 'canary', passed: false, examined: 4, total: 6, summary: 'success ratio 0.66 < 0.95' })).method).toBe('preprod_canary');
     ok(await call(rs, 'TransitionRelease', { tenantId: A, releaseId: r2.releaseId, deploymentId: dep2, to: 'failed', reason: 'verification failed: canary' }));
     const run2 = await call(rs, 'StartRollback', { tenantId: A, releaseId: r2.releaseId, deploymentId: dep2, trigger: 'automatic', reason: 'verification failed' });
     ok(await call(rs, 'FinishRollback', { tenantId: A, rollbackId: run2.rollbackId, succeeded: false, error: 'health check timed out' }));
+    expect(mine().map((c) => c.req.trigger)).toEqual(['rollback_completed', 'rollback_failed']);
+    expect(mine()[1]!.req).toMatchObject({ verify: [{ kind: 'canary', passed: false }], rollback: { status: 'failed' } });
     const d3 = await trpc(A, 'vic', ['viewer']).deployments.releases.get({ id: r2.releaseId });
     expect(d3.status).toBe('failed');
     expect((await trpc(A, 'vic', ['viewer']).deployments.environments.get({ id: staging })).healthStatus).toBe('down');
@@ -285,13 +297,49 @@ describe.skipIf(!up)('deployments (Postgres, REST, tRPC, gRPC ReleaseService)', 
     expect((await trpc(A, 'mia', ['member']).deployments.releases.cancel({ id: r3.releaseId })).status).toBe('cancelled');
   });
 
+  it('cloud targets + cost guardrails: docker/kubernetes/aws-ecs schemas; a cost increase above the project threshold needs a human', async () => {
+    const schemas = await inject('GET', '/v1/deploy/target-schemas', 'tokV');
+    expect(schemas.json.map((s: { driver: string }) => s.driver)).toEqual(expect.arrayContaining(['docker', 'kubernetes', 'aws-ecs']));
+    const inline = await inject('POST', '/v1/environments', 'tokA', { projectId: prj, name: 'k8s', kind: 'custom', driver: 'kubernetes', targetConfig: { namespace: 'shop', deployment: 'api', container: 'api', image: 'ghcr.io/acme/api', kubeconfigSecretRef: 'KUBE', kubeconfig: 'apiVersion: v1' } });
+    expect(inline.status).toBe(400);
+    expect(inline.json.detail).toContain('config.kubeconfig: is not allowed');
+    // project cost policy (default: threshold 0)
+    expect(await trpc(A, 'vic', ['viewer']).deployments.costPolicy.get({ projectId: prj })).toMatchObject({ autoApproveMonthlyDelta: 0, currency: 'USD', isDefault: true });
+    expect((await inject('PUT', '/v1/deploy/cost-policy', 'tokM', { projectId: prj, autoApproveMonthlyDelta: 100 })).status).toBe(403);
+    const pol = await inject('PUT', '/v1/deploy/cost-policy', 'tokA', { projectId: prj, autoApproveMonthlyDelta: 100, expectedRevision: 0 });
+    expect(pol.json).toMatchObject({ autoApproveMonthlyDelta: 100, currency: 'USD', revision: 1, isDefault: false });
+    expect((await inject('PUT', '/v1/deploy/cost-policy', 'tokA', { projectId: prj, autoApproveMonthlyDelta: 5, expectedRevision: 0 })).status).toBe(409);
+    expect((await inject('GET', `/v1/deploy/cost-policy?projectId=${prj}`, 'tokV')).json.autoApproveMonthlyDelta).toBe(100);
+    // an environment with a cost estimate (development + T1 would need no approval at all)
+    expect((await inject('POST', '/v1/environments', 'tokA', { projectId: prj, name: 'sandbox', kind: 'development', position: 0, driver: 'docker', targetConfig: { image: 'ghcr.io/acme/web', containerName: 'web' }, cost: { currency: 'usd' } })).status).toBe(400);
+    const sb = await trpc(A, 'ann', ['admin']).deployments.environments.create({ projectId: prj, name: 'sandbox', kind: 'development', position: 0, driver: 'docker',
+      targetConfig: { image: 'ghcr.io/acme/web', containerName: 'web', dryRun: true }, cost: { estimatedMonthlyCost: 300, currency: 'USD', maxReplicas: 2, instanceSize: 's' } });
+    expect(sb.cost).toEqual({ estimatedMonthlyCost: 300, currency: 'USD', maxReplicas: 2, instanceSize: 's' });
+    const r = await trpc(A, 'mia', ['member']).deployments.releases.create({ projectId: prj, version: '9.0.0', title: 'Cost check', workItemIds: [wiT1], artifacts: [{ name: 'web', digest: DIGEST('c') }] });
+    const sub = await trpc(A, 'mia', ['member']).deployments.releases.submit({ id: r.releaseId, environmentId: sb.environmentId });
+    const dep = sub.currentDeploymentId!;
+    const plan = await call(rs, 'PrepareRelease', { tenantId: A, releaseId: r.releaseId, deploymentId: dep });
+    expect(plan).toMatchObject({ ready: true, requiredApprovals: 1, driver: 'docker' });
+    const ap = await call(rs, 'RequestReleaseApproval', { tenantId: A, releaseId: r.releaseId, deploymentId: dep });
+    expect(ap).toMatchObject({ requiredApprovals: 1, autoApproved: false });
+    const detail = await trpc(A, 'vic', ['viewer']).deployments.releases.get({ id: r.releaseId });
+    const a = detail.approvals.find((x) => x.deploymentId === dep)!;
+    expect(a.cost).toMatchObject({ requiresApproval: true, delta: 300, threshold: 100 });
+    expect(a.cost!.reasons[0]).toBe("estimated monthly cost +300 USD (nothing deployed → 300 USD) exceeds the project's auto-approve threshold of 100 USD");
+    const item = await inbox.getApproval(A, ap.approvalId);
+    expect(item?.package.impact.summary).toContain('Cost approval required: estimated monthly cost +300 USD');
+    expect((item?.package.details as { costGuardrail?: { reasons: string[] } }).costGuardrail?.reasons).toHaveLength(1);
+    const submitted = (await events.query(A)).filter((e) => e.eventType === 'release.submitted' && (e.payload as Record<string, unknown>).releaseId === r.releaseId);
+    expect(submitted[0]?.payload).toMatchObject({ costApprovalRequired: true });
+  });
+
   it('cross-tenant: another tenant sees nothing and cannot drive a run (RLS + API)', async () => {
     expect((await inject('GET', `/v1/releases/${relId}`, 'tokB')).status).toBe(404);
     expect((await inject('GET', `/v1/environments?projectId=${prj}`, 'tokB')).json.items).toEqual([]);
     expect((await inject('GET', '/v1/deployments', 'tokB')).json.items).toEqual([]);
     expect((await trpc(B, 'bob', ['admin']).deployments.releases.list({})).items).toEqual([]);
     await expect(call(rs, 'PrepareRelease', { tenantId: B, releaseId: relId, deploymentId: 'dep_x' })).rejects.toMatchObject({ code: grpc.status.NOT_FOUND });
-    for (const t of ['environments', 'releases', 'release_items', 'deployments', 'deployment_logs', 'rollbacks']) {
+    for (const t of ['environments', 'releases', 'release_items', 'deployments', 'deployment_logs', 'rollbacks', 'cost_policies']) {
       const n = await db.withTenant(B, (tx) => tx.query(`SELECT count(*)::int AS n FROM deploy.${t}`));
       expect((n.rows[0] as { n: number }).n, t).toBe(0);
     }

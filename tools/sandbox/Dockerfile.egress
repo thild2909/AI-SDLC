@@ -1,3 +1,5 @@
+# FALLBACK ONLY: static host allowlist (no per-sandbox rules, no method/path, no DNS pinning, no credential substitution).
+# The real egress control is the per-sandbox egress proxy (Dockerfile.egress-proxy, harness cmd/egress-proxy).
 # Dev-stack egress proxy for agent sandboxes: the only way out of the internal `msn-sandbox` network.
 # Allowlist: model gateway + harness hook endpoint (host.docker.internal) and package registries.
 FROM alpine:3.20

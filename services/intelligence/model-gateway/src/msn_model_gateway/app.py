@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import json
 import time
@@ -26,7 +27,9 @@ from . import __version__
 from .auth import Authenticator, AuthError, Principal
 from .config import GatewayConfig, load_config
 from .credentials import CredentialService, InMemoryCredentialStore, PgCredentialStore
-from .envelope import load_keyring
+from .envelope import EnvelopeError, load_keyring
+from .modelstats import PgQualityStore, PgTaskOutcomes, QualityStore, TaskOutcomes
+from .promptlog import InMemoryPromptLogStore, PgPromptLogStore, PromptLogger, PromptLogStore
 from .admin import build_admin_router
 from .gateway import Gateway, GatewayError, Result
 from .metering import (
@@ -40,7 +43,7 @@ from .metering import (
     UsageStore,
 )
 from .metrics import GatewayMetrics
-from .tracing import flush_tracing, init_tracing, instrument_fastapi
+from .tracing import flush_tracing, init_tracing, instrument_fastapi, trace_ids
 from .persistence import (
     InMemoryOverrideStore,
     InMemoryUsageLedger,
@@ -92,10 +95,37 @@ def _persistence(s: Settings, metrics: GatewayMetrics) -> tuple[UsageLedger, Ove
             PgOverrideStore(s.database_url, ttl_s=s.model_gateway_override_ttl_s))
 
 
+def _prompt_logger(s: Settings, metrics: GatewayMetrics, redactor: Redactor, clock: Callable[[], float],
+                   environ: dict[str, str] | None, store: PromptLogStore | None) -> PromptLogger | None:
+    """Opt-in prompt log: needs the envelope KEK (encryption at rest); without one it is unavailable, never plaintext."""
+    try:
+        ring = load_keyring(environ, s.env)
+    except EnvelopeError as e:
+        log.warning("prompt log unavailable: no key-encryption key", error=str(e))
+        return None
+    if store is None:
+        store = InMemoryPromptLogStore() if s.model_gateway_persistence == "memory" else PgPromptLogStore(s.database_url)
+    errors = metrics.registry.counter("msn_mgw_prompt_log_errors_total", "Prompt log writes that failed")
+    logged = metrics.registry.counter("msn_mgw_prompt_logs_total", "Calls stored in the opt-in prompt log")
+    return PromptLogger(store, ring, redactor, clock, settings_ttl_s=s.model_gateway_override_ttl_s,
+                        on_error=lambda: errors.inc({}), on_logged=lambda t: logged.inc({"tenant": t}))
+
+
+async def _purge_loop(pl: PromptLogger, interval_s: float) -> None:
+    """Retention: delete expired prompt log rows (all tenants; RLS policy `purge_expired`) every `interval_s`."""
+    while True:
+        n = await pl.purge()
+        if n:
+            log.info("prompt log purge", deleted=n)
+        await asyncio.sleep(interval_s)
+
+
 def create_app(settings: Settings | None = None, config: GatewayConfig | None = None, *, usage: UsageStore | None = None,
                events: EventSink | None = None, redactor: Redactor | None = None, clock: Callable[[], float] = time.time,
                environ: dict[str, str] | None = None, ledger: UsageLedger | None = None,
-               overrides: OverrideStore | None = None, credentials: CredentialService | None = None) -> FastAPI:
+               overrides: OverrideStore | None = None, credentials: CredentialService | None = None,
+               prompt_log_store: PromptLogStore | None = None, quality: QualityStore | None = None,
+               task_outcomes: TaskOutcomes | None = None) -> FastAPI:
     s = settings or get_settings()
     if s.model_gateway_httpx_transport:
         litellm.disable_aiohttp_transport = True
@@ -119,17 +149,34 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
         store = InMemoryCredentialStore() if s.model_gateway_persistence == "memory" else PgCredentialStore(s.database_url)
         credentials = CredentialService(store, load_keyring(environ, s.env), ttl_s=s.model_gateway_override_ttl_s,
                                         require_approval=s.env in ("staging", "prod"))
-    gw = Gateway(cfg, usage=usage or _usage_store(s), events=events or _event_sink(s), redactor=redactor or Redactor(guard),
-                 metrics=metrics, clock=clock, environ=environ, ledger=ledger, overrides=overrides, credentials=credentials)
+    red = redactor or Redactor(guard)
+    prompt_log = _prompt_logger(s, metrics, red, clock, environ, prompt_log_store)
+    gw = Gateway(cfg, usage=usage or _usage_store(s), events=events or _event_sink(s), redactor=red,
+                 metrics=metrics, clock=clock, environ=environ, ledger=ledger, overrides=overrides, credentials=credentials,
+                 prompt_log=prompt_log)
+    if quality is not None:
+        gw.quality = quality
+    elif s.model_gateway_persistence == "postgres":
+        gw.quality = PgQualityStore(s.database_url)
+    if task_outcomes is not None:
+        gw.task_outcomes = task_outcomes
+    elif s.model_gateway_persistence == "postgres":
+        gw.task_outcomes = PgTaskOutcomes(s.database_url)
     state = {"draining": False}
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):  # type: ignore[no-untyped-def]
         log.info("model gateway started", version=__version__, deployments=len(gw.catalog.all_candidates()),
                  configured_providers=sorted(gw.catalog.configured or []), guard=bool(guard))
+        purge_task = None
+        if prompt_log is not None and s.model_gateway_prompt_log_purge_interval_s > 0:
+            purge_task = asyncio.create_task(_purge_loop(prompt_log, s.model_gateway_prompt_log_purge_interval_s))
         yield
         state["draining"] = True
-        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard, gw.ledger, gw.overrides, getattr(credentials, "store", None)):
+        if purge_task is not None:
+            purge_task.cancel()
+        for res in (gw.usage, *getattr(gw.events, "sinks", []), guard, gw.ledger, gw.overrides, getattr(credentials, "store", None),
+                    getattr(prompt_log, "store", None), gw.quality, gw.task_outcomes):
             closer = getattr(getattr(res, "primary", res), "close", None)
             if closer:
                 try:
@@ -156,6 +203,7 @@ def create_app(settings: Settings | None = None, config: GatewayConfig | None = 
         if p.kind == "session" and request.url.path not in SESSION_ALLOWED:
             return error_response(fmt, 403, "permission_error", "session tokens may only call the inference endpoints")
         extra = {k: headers[h][:128] for h, k in ATTRIBUTION_HEADERS.items() if headers.get(h)}
+        extra.update(trace_ids(headers))  # prompt log ↔ trace correlation (never used for authorization)
         return dataclasses.replace(p, extra={**p.extra, **extra}) if extra else p
 
     async def read_json(request: Request, fmt: str) -> dict[str, Any] | JSONResponse:

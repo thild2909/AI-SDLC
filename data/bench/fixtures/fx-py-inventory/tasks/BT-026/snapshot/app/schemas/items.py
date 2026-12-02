@@ -1,0 +1,62 @@
+"""Item schemas."""
+from __future__ import annotations
+
+from decimal import Decimal
+
+from app.vendor.modelkit import BaseModel, validator
+
+
+def _check_cost(v: Decimal | None) -> Decimal | None:
+    if v is None:
+        return v
+    if v < 0:
+        raise ValueError("unit_cost must not be negative")
+    exponent = v.as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -4:
+        raise ValueError("unit_cost has at most 4 decimals")
+    return v
+
+
+class ItemOut(BaseModel):
+    class Config:
+        orm_mode = True
+
+    id: int
+    sku: str
+    name: str
+    unit_cost: Decimal
+    supplier_id: int | None = None
+
+
+class ItemCreate(BaseModel):
+    class Config:
+        extra = "forbid"
+        anystr_strip_whitespace = True
+
+    sku: str
+    name: str
+    unit_cost: Decimal
+    supplier_id: int | None = None
+
+    @validator("sku")
+    def _sku(cls, v: str) -> str:
+        if not v:
+            raise ValueError("sku must not be empty")
+        return v.upper()
+
+    @validator("unit_cost")
+    def _unit_cost(cls, v: Decimal) -> Decimal | None:
+        return _check_cost(v)
+
+
+class ItemPatch(BaseModel):
+    class Config:
+        extra = "forbid"
+        anystr_strip_whitespace = True
+
+    name: str | None = None
+    unit_cost: Decimal | None = None
+
+    @validator("unit_cost")
+    def _unit_cost(cls, v: Decimal | None) -> Decimal | None:
+        return _check_cost(v)
