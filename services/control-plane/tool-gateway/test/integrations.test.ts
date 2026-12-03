@@ -105,6 +105,13 @@ describe('IntegrationAdmin.TestConnection probes (existing connectors, no secret
     expect(r.detail).not.toContain('tok-secret-1');
   });
 
+  it('a stored secret that could not be decrypted fails the test with that reason, before any upstream call', async () => {
+    const { s, m } = svc([entry('t', { kind: 'mcp_server', config: { serverName: 'figma', url: 'https://mcp.figma.test/mcp' }, secretError: 'stored secret could not be decrypted (no key-encryption key kek-1)' })], [{ url: /./, respond: () => json({}, 401) }]);
+    const r = await s.testConnection('t', 'int_t');
+    expect(r).toMatchObject({ ok: false, code: 'PERMISSION_DENIED', detail: expect.stringContaining('could not be decrypted') });
+    expect(m.calls).toHaveLength(0);
+  });
+
   it('github_app: GET /app with the App JWT (+ installation token when an installation is set)', async () => {
     const { s, m } = svc([entry('t', { kind: 'github_app', config: { appId: '42', installationId: 9, apiBaseUrl: 'https://api.github.test' }, secret: keys.privatePem })], [
       { method: 'GET', url: /\/app$/, respond: () => json({ id: 42, slug: 'msn-bot' }) },

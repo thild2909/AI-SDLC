@@ -40,6 +40,7 @@ export class IntegrationAdminService {
     let probe = e.kind;
     const secrets = [e.secret, ...all.map((x) => x.secret)];
     try {
+      if (e.secretError) throw new GatewayError('PERMISSION_DENIED', e.secretError);
       for (const u of entryUrls(e.kind === 'github_actions' ? linkedApp(e, all) : e)) await assertPublicHost(u, this.d.allowPrivateHosts);
       const r = await this.probe(e, all, signal, (p) => { probe = p as typeof probe; });
       return { ok: r.count > 0, detail: scrub(r.detail, secrets), latencyMs: this.now() - start, checkedAt: new Date().toISOString(), probe, itemCount: r.count, ...(r.count > 0 ? {} : { code: 'UPSTREAM_BROKEN' as ErrorCode }) };

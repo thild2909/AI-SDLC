@@ -140,6 +140,7 @@ services:
       MSN_POLICY_ADDR: platform:50071
       MSN_GUARD_ADDR: guard:50091
       MSN_GH_CLI_ENABLED: "false"
+      MSN_ADMIN_KEK: "${ADMIN_KEK}"   # decrypts the integration secrets the platform stores (same key as platform)
       MSN_REDIS_URL: *redis_url
       MSN_WEB_SEARCH_SEARXNG_URL: http://searxng:8080
 

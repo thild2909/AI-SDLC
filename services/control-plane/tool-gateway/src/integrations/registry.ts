@@ -13,6 +13,8 @@ export type IntegrationKind = 'github_app' | 'gitlab' | 'github_actions' | 'jira
 export interface RegistryEntry {
   integrationId: string; tenantId: string; kind: IntegrationKind; name: string; enabled: boolean; version: number;
   config: Record<string, unknown>; secret?: string;
+  /** Set when a stored secret exists but could not be decrypted (wrong / missing KEK): calls would go out unauthenticated. */
+  secretError?: string;
 }
 
 export interface Envelope { v: 1; kid: string; wrappedDek: string; dekIv: string; dekTag: string; iv: string; tag: string; ct: string }
@@ -98,6 +100,7 @@ export class PgIntegrationRegistry implements IntegrationRegistry {
       if (r.secret_ref && r.envelope && r.purpose) {
         try { e.secret = openEnvelope(this.ring, tenantId, `${r.purpose}#${r.secret_ref}`, r.envelope); } catch (err) {
           this.warn?.('integration secret could not be decrypted (wrong KEK?)', { integrationId: r.integration_id, err: (err as Error).message });
+          e.secretError = `stored secret could not be decrypted (${(err as Error).message}): the tool gateway needs the same MSN_ADMIN_KEK as the platform`;
         }
       }
       return e;
