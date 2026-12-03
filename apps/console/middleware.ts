@@ -21,7 +21,7 @@ export function middleware(req: NextRequest) {
   const slug = previewOfReferer(req.headers.get('referer'), req.headers.get('host'));
   if (slug) {
     const target = `/project/${slug}${path0}${req.nextUrl.search}`;
-    if (req.headers.get('sec-fetch-mode') === 'navigate') return NextResponse.redirect(new URL(target, req.url), 307);
+    if (req.headers.get('sec-fetch-mode') === 'navigate') return new NextResponse(null, { status: 307, headers: { location: target } });
     const headers = new Headers(req.headers);
     headers.set(PREVIEW_PATH_HEADER, target);
     return NextResponse.rewrite(new URL(`/project/${slug}${path0}`, req.url), { request: { headers } });
@@ -29,9 +29,8 @@ export function middleware(req: NextRequest) {
   if (path0.startsWith('/_next/') || path0 === '/favicon.ico') return NextResponse.next();
   // trailing slashes are kept for previews (skipTrailingSlashRedirect); console pages drop them as before
   if (path0.length > 1 && path0.endsWith('/')) {
-    const url = req.nextUrl.clone();
-    url.pathname = path0.replace(/\/+$/, '') || '/';
-    return NextResponse.redirect(url, 308);
+    // a relative Location: NextURL would re-add the trailing slash it saw on the request (skipTrailingSlashRedirect)
+    return new NextResponse(null, { status: 308, headers: { location: `${path0.replace(/\/+$/, '') || '/'}${req.nextUrl.search}` } });
   }
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV !== 'production';
