@@ -659,6 +659,11 @@ func (s *lifecycle) planWork(ctx workflow.Context) error {
 			return err
 		}
 		findings := domain.ValidatePlan(plan, s.tier, s.spec.ACIDs())
+		// SDLC steps unlock in order (UI/UX after step 3, builders after every design task). Version-gated: work items
+		// planned before this check replay their recorded plan decisions unchanged.
+		if workflow.GetVersion(ctx, changeStageOrder, workflow.DefaultVersion, 1) >= 1 {
+			findings = append(findings, domain.StageOrderFindings(plan)...)
+		}
 		if len(findings) > 0 {
 			s.emit(ctx, "plan.rejected_by_critic", map[string]any{"attempt": attempt, "findings": findings, "plan_hash": plan.PlanHash})
 			if attempt >= s.opt.MaxPlanAttempts {

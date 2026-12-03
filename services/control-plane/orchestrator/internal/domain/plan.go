@@ -238,7 +238,6 @@ func ValidatePlan(p Plan, tier Tier, acIDs []string) []string {
 			}
 		}
 	}
-	out = append(out, StageOrderFindings(p)...)
 	prof := Profile(tier)
 	if prof.ContractFirst {
 		hasContract := false

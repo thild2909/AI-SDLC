@@ -18,6 +18,7 @@ import (
 // cancel). Work that builds no code (documents, designs) and platforms without a runner are not gated.
 const (
 	changePreviewGate  = "wil-preview-gate"
+	changeStageOrder   = "wil-stage-order"
 	versionPreviewGate = workflow.Version(1)
 
 	maxPreviewFixes = 3
