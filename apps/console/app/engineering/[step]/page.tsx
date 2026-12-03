@@ -2,18 +2,20 @@ import { ArrowLeft, ArrowRight, FileText } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
-import { Ago, ProjectFilter, RecordCount, STEP_AGENT, StateGlyph, StepNav, StepRail, Workflow } from '@/components/engineering/sdlc';
-import { AgentAvatar, HolderBadge } from '@/components/issues/agent';
-import { RiskIcon, shortKey } from '@/components/issues/icons';
+import { StepDeliverables } from '@/components/engineering/step-deliverables';
+import { Lists, ListsWithCounts } from '@/components/engineering/work-lists';
+import { STEP_AGENT, Workflow } from '@/components/engineering/sdlc';
+import { AgentAvatar } from '@/components/issues/agent';
+import { shortKey } from '@/components/issues/icons';
 import { Badge, ErrorPanel, StatTile, Time } from '@/components/ui';
-import { ENGINEERING_STEPS, STATE_TEXT, recordsHref, resolveStepState, stepBySlug, type EngineeringStep, type StepFacts } from '@/lib/engineering';
+import { ENGINEERING_STEPS, resolveStepState, stepBySlug } from '@/lib/engineering';
 import { settle } from '@/lib/errors';
 import { incidentTone, severityTone } from '@/lib/monitoring';
 import { first, type SearchParams } from '@/lib/params';
-import { READINESS_LIMIT, SDLC_SAMPLE, loadReadiness, loadSdlc, type Readiness } from '@/lib/server/engineering';
+import { scopedProjectId } from '@/lib/server/project-scope';
+import { SDLC_SAMPLE, loadSdlc } from '@/lib/server/engineering';
 import { monitoringApi } from '@/lib/server/monitoring';
 import type { WorkItemRow } from '@/lib/trpc/types';
-import { STAGE_LABEL, type WorkStatus } from '@/lib/work';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,8 +28,10 @@ export async function generateMetadata({ params }: { params: Promise<{ step: str
 export default async function EngineeringStepPage({ params, searchParams }: { params: Promise<{ step: string }>; searchParams: Promise<SearchParams> }) {
   const step = stepBySlug((await params).step);
   if (!step) notFound();
-  const projectId = first((await searchParams).projectId) || undefined;
-  const { projects, work, items, counts, projectName, partial, readiness, facts } = await loadSdlc(projectId);
+  const sp = await searchParams;
+  const projectId = await scopedProjectId(sp);
+  const doc = first(sp.doc);
+  const { work, items, projectName, partial, readiness, facts } = await loadSdlc(projectId);
   const q = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
   const prev = ENGINEERING_STEPS.find((s) => s.step === step.step - 1);
   const next = ENGINEERING_STEPS.find((s) => s.step === step.step + 1) ?? ENGINEERING_STEPS[0]; // 8 → 1: the loop
@@ -37,16 +41,19 @@ export default async function EngineeringStepPage({ params, searchParams }: { pa
   const through = items.filter((w) => stateOf(w) === 'done');
   // cancelled / rejected are 'stopped' too, but only a rollback belongs to step 7
   const stopped = step.step === 7 ? items.filter((w) => w.status === 'rolled_back') : [];
-  const lists = { step, now, through, stopped, projectName, showProject: !projectId, facts, active: readiness };
+  const lists = { step, now, through, stopped, projectName, showProject: !projectId, facts, active: readiness, completedHref: `/engineering/${step.slug}/completed` };
+
+  // The step's finished version comes from the work items that completed it (gate approved), newest first.
+  const docItems = [...through].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+    .map((w) => ({ workItemId: w.workItemId, title: w.title, shortKey: shortKey(w.workItemId), completedAt: w.updatedAt }));
+  // The project scope lives in the header (cookie): the link only names the document.
+  const docHref = (kind: string) => `/engineering/${step.slug}?doc=${encodeURIComponent(kind)}#deliverables`;
 
   const agent = STEP_AGENT[step.step];
   return (
     <>
-      <StepRail counts={counts} active={step.step} projectId={projectId} className="lg:hidden" />
-
-      <div className="grid gap-6 lg:grid-cols-[208px_minmax(0,1fr)] xl:gap-8">
-        <div className="hidden lg:block"><StepNav counts={counts} active={step.step} projectId={projectId} /></div>
-
+      {/* The sidebar menu already lists the 8 steps: no step navigation repeated here. */}
+      <div>
         <div className="min-w-0">
           {/* ── Step header ── */}
           <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
@@ -60,7 +67,6 @@ export default async function EngineeringStepPage({ params, searchParams }: { pa
                 <span className="inline-flex h-6 items-center gap-1.5 rounded-md border border-orange-500/25 bg-orange-500/[0.06] px-1.5 text-orange-800 dark:text-orange-200" title="Reviews and approves the step's output"><AgentAvatar person size="xs" />Approved by {step.approver}</span>
               </p>
             </div>
-            {projects.ok ? <ProjectFilter projects={projects.data.items} projectId={projectId} action={`/engineering/${step.slug}`} /> : null}
           </header>
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
@@ -69,6 +75,10 @@ export default async function EngineeringStepPage({ params, searchParams }: { pa
                 <Suspense fallback={<p className="muted text-body">Loading the monitoring dashboard…</p>}>
                   <MonitoringBlock projectId={projectId} projectName={projectName} />
                 </Suspense>
+              ) : null}
+
+              {work.ok && step.step < 8 ? (
+                <StepDeliverables key={doc ?? ''} step={step.step} kinds={step.deliverables.map((d) => ({ kind: d.kind, title: d.title }))} workItems={docItems} initialKind={doc} />
               ) : null}
 
               {!work.ok ? <ErrorPanel error={work.error} context="workItems.list" /> : (
@@ -95,8 +105,16 @@ export default async function EngineeringStepPage({ params, searchParams }: { pa
               </section>
               <section aria-labelledby="h-deliv" className="panel p-4">
                 <h2 id="h-deliv" className="mb-2 flex items-center justify-between text-body font-semibold">Deliverables <span className="text-caption font-normal text-zinc-500 tabular-nums">{step.deliverables.length}</span></h2>
-                <ul className="space-y-1">
-                  {step.deliverables.map((d) => <li key={d.kind} className="flex items-center gap-2 text-label text-zinc-700 dark:text-zinc-300"><FileText className="size-3.5 shrink-0 text-zinc-400" aria-hidden />{d.title}</li>)}
+                <ul className="space-y-0.5">
+                  {step.deliverables.map((d) => (
+                    <li key={d.kind}>
+                      {step.step < 8 ? (
+                        <Link href={docHref(d.kind)} scroll={false} className="-mx-1.5 flex h-7 items-center gap-2 rounded-md px-1.5 text-label text-zinc-700 no-underline transition-colors hover:bg-hover hover:text-ink hover:no-underline dark:text-zinc-300 dark:hover:bg-hover-dark dark:hover:text-zinc-50">
+                          <FileText className="size-3.5 shrink-0 text-zinc-400" aria-hidden /><span className="truncate">{d.title}</span>
+                        </Link>
+                      ) : <span className="flex items-center gap-2 text-label text-zinc-700 dark:text-zinc-300"><FileText className="size-3.5 shrink-0 text-zinc-400" aria-hidden />{d.title}</span>}
+                    </li>
+                  ))}
                 </ul>
                 <p className="mt-3 border-t border-line pt-2.5 text-caption text-zinc-500 dark:border-line-dark dark:text-zinc-400">{step.step === 8 ? 'Kept in Monitoring: incidents, their root cause analysis, and the bug work items filed from them.' : 'Recorded per work item and versioned: draft → in review → approved.'}</p>
               </section>
@@ -126,91 +144,6 @@ function StepLink({ href, dir, label, title }: { href: string; dir: 'prev' | 'ne
       {dir === 'prev' ? <ArrowLeft className="size-4 shrink-0 text-zinc-400 transition-transform group-hover:-translate-x-0.5" aria-hidden /> : <ArrowRight className="size-4 shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5" aria-hidden />}
       <span className="min-w-0"><span className="block text-caption text-zinc-500 dark:text-zinc-400">{label}</span><span className="block truncate text-label font-medium">{title}</span></span>
     </Link>
-  );
-}
-
-interface ListsProps { step: EngineeringStep; now: WorkItemRow[]; through: WorkItemRow[]; stopped: WorkItemRow[]; projectName: Map<string, string>; showProject: boolean; facts: (wi: string) => StepFacts; active: Readiness }
-
-async function ListsWithCounts(p: ListsProps) {
-  const more = await loadReadiness([...p.now, ...p.stopped, ...p.through].filter((w) => !p.active.has(w.workItemId)).slice(0, READINESS_LIMIT).map((w) => w.workItemId));
-  return <Lists {...p} readiness={new Map([...p.active, ...more])} />;
-}
-
-/** `readiness` null = counts still loading (only the first READINESS_LIMIT items get counts). */
-function Lists({ step, now, through, stopped, projectName, showProject, facts, active, readiness }: ListsProps & { readiness: Readiness | null }) {
-  const counted = new Set([...now, ...stopped, ...through].filter((w) => !active.has(w.workItemId)).slice(0, READINESS_LIMIT).map((w) => w.workItemId));
-  const common = { step, projectName, showProject, readiness: readiness ?? active, loadingCounts: readiness === null, counted, facts };
-  return (
-    <>
-      <WorkList id="now" title={step.step === 8 ? 'Released, under monitoring' : 'At this step now'} items={now} {...common}
-        empty={step.step === 8 ? 'Nothing released yet.' : 'No work item is at this step right now.'} />
-      {stopped.length ? <WorkList id="stopped" title="Rolled back" items={stopped} {...common} /> : null}
-      {step.step < 8 ? (
-        <WorkList id="through" title="Completed this step" items={through.slice(0, 25)} {...common}
-          empty="No work item has completed this step yet." note={through.length > 25 ? `25 most recent of ${through.length}.` : null} />
-      ) : null}
-    </>
-  );
-}
-
-function WorkList({ id, step, title, items, projectName, showProject, empty, note, readiness, loadingCounts, counted, facts }: {
-  id: string; step: EngineeringStep; title: string; items: WorkItemRow[]; projectName: Map<string, string>; showProject: boolean; empty?: string; note?: string | null;
-  readiness: Readiness; loadingCounts: boolean; counted: Set<string>; facts: (wi: string) => StepFacts;
-}) {
-  const rd = (wi: string) => readiness.get(wi)?.get(step.step);
-  const now = id === 'now';
-  return (
-    <section aria-labelledby={`h-${id}`}>
-      <div className="mb-2.5 flex flex-wrap items-baseline gap-x-2">
-        <h2 id={`h-${id}`} className="text-body font-semibold">{title}</h2>
-        <span className="text-label text-zinc-500 tabular-nums dark:text-zinc-400">{items.length}</span>
-        {note ? <span className="text-caption text-zinc-500 dark:text-zinc-400">· {note}</span> : null}
-      </div>
-      {items.length === 0 ? <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-label text-zinc-500 dark:border-line-dark dark:text-zinc-400">{empty}</p> : (
-        <ul className={now ? 'grid gap-2.5 md:grid-cols-2 2xl:grid-cols-3' : 'divide-y divide-line overflow-hidden rounded-xl border border-line bg-canvas dark:divide-line-dark dark:border-line-dark dark:bg-canvas-dark'}>
-          {items.map((w) => {
-            const st = resolveStepState(w.status, step.step, facts(w.workItemId));
-            const r = rd(w.workItemId);
-            const meta = <>{showProject ? <>{projectName.get(w.projectId) ?? w.projectId} · </> : null}{STAGE_LABEL[w.status as WorkStatus] ?? w.status}</>;
-            if (!now) {
-              return (
-                <li key={w.workItemId} className="flex items-center gap-2.5 px-3 py-2 text-label transition-colors hover:bg-hover/50 dark:hover:bg-hover-dark/50">
-                  <StateGlyph state={st} />
-                  <span className="shrink-0 text-caption tabular-nums text-zinc-500 dark:text-zinc-400">{shortKey(w.workItemId)}</span>
-                  <Link href={`/work/${encodeURIComponent(w.workItemId)}`} className="min-w-0 flex-1 truncate font-medium text-ink no-underline hover:underline dark:text-zinc-100" title={w.title}>{w.title}</Link>
-                  <span className="hidden max-w-[12rem] truncate text-caption text-zinc-500 sm:block dark:text-zinc-400">{meta}</span>
-                  {step.step < 8 ? <Link href={recordsHref(w.workItemId, step)} className="shrink-0 no-underline hover:underline"><RecordCount ready={r?.ready} total={r?.total} notApplicable={r?.notApplicable} state={st} loading={loadingCounts && counted.has(w.workItemId)} /></Link> : null}
-                  <span className="w-16 shrink-0 text-right text-caption text-zinc-500 dark:text-zinc-400"><Ago iso={w.updatedAt} /></span>
-                </li>
-              );
-            }
-            return (
-              <li key={w.workItemId} className="relative flex flex-col rounded-lg border border-line bg-canvas px-3 py-2.5 shadow-card transition-colors hover:border-zinc-300 dark:border-line-dark dark:bg-canvas-dark dark:hover:border-zinc-600">
-                <div className="flex items-center gap-1.5">
-                  <RiskIcon tier={w.riskTier} />
-                  <span className="text-caption tabular-nums text-zinc-500 dark:text-zinc-400">{shortKey(w.workItemId)}</span>
-                  <span className="ml-auto"><HolderBadge status={w.status} waiting={st === 'waiting'} /></span>
-                </div>
-                <Link href={`/work/${encodeURIComponent(w.workItemId)}`} title={w.title}
-                  className="mt-1.5 line-clamp-2 text-body leading-snug font-medium text-ink no-underline after:absolute after:inset-0 after:rounded-lg hover:no-underline dark:text-zinc-100">{w.title}</Link>
-                <p className="mt-1 truncate text-caption text-zinc-500 dark:text-zinc-400">{meta}</p>
-                {step.step < 8 ? (
-                  <div className="relative z-10 mt-2.5 flex flex-wrap items-center gap-1 border-t border-line pt-2 dark:border-line-dark">
-                    {step.deliverables.map((d) => (
-                      <Link key={d.kind} href={recordsHref(w.workItemId, step, d.kind)} className="inline-flex h-6 items-center gap-1 rounded-md border border-line px-1.5 text-caption text-zinc-700 no-underline transition-colors hover:bg-hover hover:text-ink hover:no-underline dark:border-line-dark dark:text-zinc-300 dark:hover:bg-hover-dark dark:hover:text-zinc-50">
-                        <FileText className="size-3 text-zinc-400" aria-hidden />{d.title}
-                      </Link>
-                    ))}
-                    <span className="ml-auto pl-1"><RecordCount ready={r?.ready} total={r?.total} notApplicable={r?.notApplicable} state={st} loading={loadingCounts && counted.has(w.workItemId)} /></span>
-                  </div>
-                ) : null}
-                <span className="relative mt-2 flex items-center justify-between text-caption text-zinc-500 dark:text-zinc-400"><span>{STATE_TEXT[st]}</span><Ago iso={w.updatedAt} /></span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
   );
 }
 

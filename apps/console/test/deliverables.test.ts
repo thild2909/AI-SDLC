@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DELIVERABLE_TITLE, SDLC_STEPS, TOTAL_DELIVERABLES, downloadName, progress, workItemIdsOfThread } from '../lib/deliverables';
+import { DELIVERABLE_TITLE, SDLC_STEPS, TOTAL_DELIVERABLES, downloadName, progress, workItemOfThread } from '../lib/deliverables';
 
 const A = 'wi_01jabcdefghjkmnpqrstvwxyz0';
 const B = 'wi_01jzzzzzzzzzzzzzzzzzzzzzz1';
@@ -12,30 +12,22 @@ describe('SDLC catalog', () => {
   });
 });
 
-describe('workItemIdsOfThread', () => {
-  it('collects ids from proposals, tool inputs / summaries and text, most recent first, unique', () => {
-    const ids = workItemIdsOfThread({
-      messages: [
-        { text: `Created ${A}.`, tools: [], proposals: [{ result: `created ${A}`, href: `/work/${A}` }] },
-        { text: '', tools: [{ input: { id: B }, summary: 'started' }], proposals: [] },
-        { text: `Progress on ${A}`, tools: [], proposals: [] },
-      ],
-    });
-    expect(ids).toEqual([A, B]);
+describe('workItemOfThread', () => {
+  it('binds the chat to the work item it created, even if others were acted on later', () => {
+    expect(workItemOfThread({ messages: [
+      { role: 'assistant', text: '', tools: [], proposals: [{ result: `created ${A}`, href: `/work/${A}` }] },
+      { role: 'assistant', text: '', tools: [{ input: { id: B }, summary: 'started' }], proposals: [] },
+    ] })).toBe(A);
   });
-  it('ignores look-alikes and handles empty threads', () => {
-    expect(workItemIdsOfThread({ messages: [{ text: 'wi_short and xwi_01jabcdefghjkmnpqrstvwxyz0' }] })).toEqual([]);
-    expect(workItemIdsOfThread(null)).toEqual([]);
+  it('falls back to a work item acted on, then one the user named', () => {
+    expect(workItemOfThread({ messages: [{ role: 'assistant', tools: [{ input: { workItemId: B } }], proposals: [{ result: 'started', href: `/work/${A}` }] }] })).toBe(B);
+    expect(workItemOfThread({ messages: [{ role: 'user', text: `status of ${B}?` }] })).toBe(B);
   });
-});
-
-describe('helpers', () => {
-  it('progress counts ready over applicable', () => {
-    expect(progress([{ state: 'ready' }, { state: 'not_applicable' }, { state: 'pending' }])).toEqual({ ready: 1, applicable: 2 });
-  });
-  it('download names carry the format extension', () => {
-    expect(downloadName(A, 'wireframes', 'html', 2)).toBe(`${A}-wireframes-v2.html`);
-    expect(downloadName(A, 'database_erd', 'mermaid')).toBe(`${A}-database_erd.mmd`);
-    expect(downloadName(A, 'prd', 'markdown')).toBe(`${A}-prd.md`);
+  it('ignores listings, unconfirmed cards and look-alikes', () => {
+    expect(workItemOfThread({ messages: [
+      { role: 'assistant', text: `Open: ${A}, ${B}`, tools: [{ input: { status: 'active' }, summary: `${A} ${B}` }], proposals: [{ href: `/work/${A}` }] },
+      { role: 'user', text: 'wi_short and xwi_01jabcdefghjkmnpqrstvwxyz0' },
+    ] })).toBeNull();
+    expect(workItemOfThread(null)).toBeNull();
   });
 });

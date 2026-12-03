@@ -88,6 +88,7 @@ export const isAdmin = (s: WithRoles) => hasRole(s, 'admin');
 export const canWrite = (s: WithRoles, projectId?: string | null) => can(s, 'work.write', projectId);
 export const canApprove = (s: WithRoles, projectId?: string | null) => can(s, 'specs.approve', projectId);
 export const canManageProjects = (s: WithRoles, projectId?: string | null) => can(s, 'projects.manage', projectId);
+export const canDeleteProjects = (s: WithRoles, projectId?: string | null) => can(s, 'projects.delete', projectId);
 export const canAudit = (s: WithRoles) => can(s, 'audit.reconstruct');
 
 /**

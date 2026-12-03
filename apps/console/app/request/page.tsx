@@ -4,6 +4,7 @@ import { Badge, Empty, ErrorPanel, PageHeader } from '@/components/ui';
 import { canWrite } from '@/lib/auth';
 import { settle } from '@/lib/errors';
 import { first, type SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { DECISION_CLASS_TONE, decisionClassLabel, subtypeLabel, type AutonomyMode } from '@/lib/project-run';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
@@ -14,7 +15,7 @@ export const metadata = { title: 'Build a product' };
 /** "Human as Requester" entry: one plain-language request → the Master Orchestrator runs the whole SDLC. */
 export default async function RequestPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
-  const wanted = first(sp.project) ?? first(sp.projectId);
+  const wanted = first(sp.project) ?? await scopedProjectId(sp);
   const client = await api();
   const [projects, policy, session, autonomy] = await Promise.all([
     settle(client.projects.list.query()),

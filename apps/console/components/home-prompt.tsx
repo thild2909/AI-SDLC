@@ -1,11 +1,12 @@
 'use client';
-import { FileText, FolderKanban, GitBranch, Hammer, ListChecks, Rocket, X } from 'lucide-react';
+import { FileText, GitBranch, Hammer, ListChecks, Rocket } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { NEW_TASK_EVENT } from '@/components/nav';
 import { useAttachments } from '@/components/workspace/attachments';
-import { Composer, ModeToggle } from '@/components/workspace/controls';
+import { ComposerBar } from '@/components/workspace/composer-bar';
+import { Composer } from '@/components/workspace/controls';
 import { setHandoff, useChatOptions } from '@/components/workspace/store';
 import type { AgentMode } from '@/lib/nav';
 
@@ -17,7 +18,7 @@ const CHIPS = [
 ];
 
 /** Claude-style hero prompt: hands the request to the AI Workspace (`/workspace?q=…`). */
-export function HomePrompt({ projects, greeting, webSearchUnavailable }: { projects: { projectId: string; name: string }[]; greeting: string; webSearchUnavailable?: string | undefined }) {
+export function HomePrompt({ owner, projects, greeting, webSearchUnavailable }: { owner: string; projects: { projectId: string; name: string }[]; greeting: string; webSearchUnavailable?: string | undefined }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [mode, setMode] = useState<AgentMode>('supervised');
@@ -40,7 +41,6 @@ export function HomePrompt({ projects, greeting, webSearchUnavailable }: { proje
     window.addEventListener(NEW_TASK_EVENT, reset);
     return () => window.removeEventListener(NEW_TASK_EVENT, reset);
   }, []);
-  const project = projects.find((p) => p.projectId === projectId);
   /** Template chips fill the prompt and put the cursor at its end so the user keeps typing. */
   const prefill = (t: string) => {
     setText(t);
@@ -62,19 +62,12 @@ export function HomePrompt({ projects, greeting, webSearchUnavailable }: { proje
           placeholder="Describe what you want to build or ask the AI SDLC agents…"
           attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
           plus={{
-            projects, projectId, onProject: setProjectId, options, onOptions: update, webSearchUnavailable,
+            options, onOptions: update, webSearchUnavailable,
             ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
           }}
-          toolbar={<>
-            <ModeToggle mode={mode} onChange={setMode} />
-            {project ? (
-              <span className="inline-flex max-w-48 items-center gap-1 rounded-lg bg-zinc-100 py-1 pl-2 pr-1 text-xs dark:bg-hover-dark">
-                <FolderKanban className="size-3.5 text-zinc-500" aria-hidden /><span className="truncate">{project.name}</span>
-                <button type="button" onClick={() => setProjectId('')} className="rounded p-0.5 hover:bg-canvas dark:hover:bg-bubble-dark" aria-label={`Remove project ${project.name}`}><X className="size-3" aria-hidden /></button>
-              </span>
-            ) : null}
-          </>}
         />
+        {/* Claude-style: project on the left, agent mode on the right, under the prompt. */}
+        <ComposerBar owner={owner} projects={projects} projectId={projectId} onProject={setProjectId} mode={mode} onMode={setMode} />
       </div>
       <ul className="mt-4 flex flex-wrap justify-center gap-2">
         {CHIPS.map(({ Icon, label, prompt }) => (

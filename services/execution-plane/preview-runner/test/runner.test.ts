@@ -197,6 +197,22 @@ describe('PreviewManager', () => {
     for (const x of [a, b, c]) await m.stop(x.id);
   });
 
+  it('purgeChangeSets stops and forgets every preview of the change sets, only for that tenant', async () => {
+    const docker = new FakeDocker();
+    const m = mk(docker);
+    const a = m.ensure({ tenant: 't1', changeSetId: 'px1', source: src });
+    const b = m.ensure({ tenant: 't1', changeSetId: 'px1', source: { ...src, commit: 'bbbbbb2' } });
+    const other = m.ensure({ tenant: 't2', changeSetId: 'px1', source: src });
+    await wait(() => docker.specs.length >= 2);
+    const r = await m.purgeChangeSets('t1', ['px1']);
+    expect(r.previews).toBe(2);
+    expect(m.get(a.id)).toBeUndefined();
+    expect(m.get(b.id)).toBeUndefined();
+    expect(fs.existsSync(path.join(root, a.id))).toBe(false);
+    expect(m.get(other.id)).toBeDefined(); // another tenant's preview of the same change set id is untouched
+    await m.stop(other.id);
+  });
+
   it('sweep stops idle previews; orphan cleanup removes leftovers', async () => {
     let t = 1_000_000;
     const docker = new FakeDocker();

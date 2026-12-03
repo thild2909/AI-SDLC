@@ -6,6 +6,7 @@ import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { healthTone, incidentTone, INCIDENT_STATUSES, severityTone, SEVERITIES, since } from '@/lib/monitoring';
 import { first, firstOf, withParams, type SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { monitoringApi } from '@/lib/server/monitoring';
 import { api } from '@/lib/server/trpc';
 
@@ -16,7 +17,7 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const client = await api();
   const projects = await settle(client.projects.list.query());
-  const projectId = first(sp.projectId) ?? (projects.ok && projects.data.items.length === 1 ? projects.data.items[0]!.projectId : undefined);
+  const projectId = await scopedProjectId(sp) ?? (projects.ok && projects.data.items.length === 1 ? projects.data.items[0]!.projectId : undefined);
   const status = firstOf(sp.status, INCIDENT_STATUSES);
   const severity = firstOf(sp.severity, SEVERITIES);
   const environmentId = first(sp.environmentId);
@@ -45,12 +46,6 @@ export default async function Monitoring({ searchParams }: { searchParams: Promi
       ) : <div className="mb-6"><ErrorPanel error={summary.error} context="monitoring.summary" /></div>}
 
       <form className="mb-4 flex flex-wrap items-end gap-3" aria-label="Filter incidents">
-        <label className="flex flex-col gap-1 text-sm">Project
-          <select name="projectId" defaultValue={projectId ?? ''}>
-            <option value="">All projects</option>
-            {projects.ok ? projects.data.items.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>) : null}
-          </select>
-        </label>
         <label className="flex flex-col gap-1 text-sm">Environment
           <select name="environmentId" defaultValue={environmentId ?? ''}>
             <option value="">All</option>

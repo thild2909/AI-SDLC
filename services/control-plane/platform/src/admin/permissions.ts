@@ -28,6 +28,7 @@ const ADMIN = ['admin'] as const;
 export const PERMISSIONS: readonly Permission[] = [
   { id: 'platform.read', area: 'General', label: 'Read projects, work items, evidence, inbox, policies, KPIs', roles: 'any' },
   { id: 'projects.manage', area: 'Projects', label: 'Create projects and connect repositories', roles: ['lead', 'admin'] },
+  { id: 'projects.delete', area: 'Projects', label: 'Delete a project and everything it created', roles: ['admin'] },
   { id: 'work.write', area: 'Work', label: 'Create, start and cancel work items; draft and edit specs; steer tasks; evaluate gates', roles: WRITE },
   { id: 'questions.answer', area: 'Work', label: 'Answer clarification questions', roles: WRITE },
   { id: 'inbox.decide', area: 'Inbox', label: 'Decide inbox items (approvals, escalations)', roles: WRITE },

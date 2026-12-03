@@ -1,8 +1,8 @@
 /**
- * Engineering SDLC building blocks (server components): the 8-step rail, a state glyph, the workflow list and the
- * project filter. Data comes from the pages (app/engineering/*); the step catalog from lib/engineering.ts.
+ * Engineering SDLC building blocks (server components): the 8-step rail (overview page), a state glyph and the workflow
+ * list. Data comes from the pages (app/engineering/*); the step catalog from lib/engineering.ts.
  */
-import { Check, CircleDashed, CircleDot, Cog, FolderClosed, GitBranch, Hand, RotateCcw, X } from 'lucide-react';
+import { Check, CircleDashed, CircleDot, Cog, Hand, RotateCcw, X } from 'lucide-react';
 import Link from 'next/link';
 import { AgentAvatar } from '@/components/issues/agent';
 import { ENGINEERING_STEPS, STATE_TEXT, type StepState, type WorkflowStep } from '@/lib/engineering';
@@ -63,39 +63,6 @@ export function StepRail({ counts, active, projectId, className = '' }: { counts
         })}
       </ol>
       <p className="mt-2 flex items-center gap-1.5 text-caption text-zinc-500 dark:text-zinc-400"><RotateCcw className="size-3" aria-hidden />Step 8 feeds incidents and improvements back into steps 1–2 as new work items.</p>
-    </nav>
-  );
-}
-
-/** Vertical step list of a step page (workflow-editor style): one card per step, the current one ringed. */
-export function StepNav({ counts, active, projectId }: { counts: Map<number, { now: number; waiting: number }>; active: number; projectId?: string | undefined }) {
-  return (
-    <nav aria-label="SDLC steps" className="lg:sticky lg:top-0 lg:self-start">
-      <Link href={withProject('/engineering', projectId)} className="mb-2 flex h-7 items-center gap-1.5 rounded-md px-1.5 text-label text-zinc-500 no-underline transition-colors hover:bg-hover hover:text-ink hover:no-underline dark:text-zinc-400 dark:hover:bg-hover-dark dark:hover:text-zinc-50">
-        <GitBranch className="size-3.5" aria-hidden />Overview
-      </Link>
-      <ol className="space-y-1.5">
-        {ENGINEERING_STEPS.map((s) => {
-          const c = counts.get(s.step) ?? { now: 0, waiting: 0 };
-          const on = active === s.step;
-          const agent = STEP_AGENT[s.step];
-          return (
-            <li key={s.slug}>
-              <Link href={withProject(`/engineering/${s.slug}`, projectId)} aria-current={on ? 'page' : undefined} title={s.title}
-                className={`block rounded-lg border px-2.5 py-2 text-ink no-underline transition-colors hover:no-underline dark:text-zinc-100 ${on
-                  ? 'border-brand-400 bg-canvas shadow-card ring-2 ring-brand-500/20 dark:border-brand-500 dark:bg-canvas-dark'
-                  : 'border-line bg-canvas hover:border-zinc-300 dark:border-line-dark dark:bg-canvas-dark dark:hover:border-zinc-600'}`}>
-                <span className="flex items-center gap-2">
-                  <StepDot n={s.step} c={c} on={on} />
-                  <span className="min-w-0 flex-1 truncate text-label font-medium">{s.short}</span>
-                  {c.now ? <span className={`text-caption font-medium tabular-nums ${c.waiting ? 'text-orange-700 dark:text-orange-300' : 'text-zinc-500 dark:text-zinc-400'}`}>{c.now}</span> : null}
-                </span>
-                {agent ? <span className="mt-0.5 flex items-center gap-1 pl-7 text-caption text-zinc-500 dark:text-zinc-400"><span aria-hidden className="text-faint dark:text-faint-dark">↳</span>{agent.label} Agent</span> : null}
-              </Link>
-            </li>
-          );
-        })}
-      </ol>
     </nav>
   );
 }
@@ -161,18 +128,3 @@ export function Legend() {
   );
 }
 
-export function ProjectFilter({ projects, projectId, action }: { projects: Array<{ projectId: string; name: string }>; projectId?: string | undefined; action: string }) {
-  return (
-    <form action={action} className="flex items-center gap-1.5" aria-label="Filter by project">
-      <label className="relative flex items-center">
-        <span className="sr-only">Project</span>
-        <FolderClosed className="pointer-events-none absolute left-2.5 size-3.5 text-zinc-500" aria-hidden />
-        <select name="projectId" defaultValue={projectId ?? ''} className="!h-8 max-w-56 !pl-8">
-          <option value="">All projects</option>
-          {projects.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>)}
-        </select>
-      </label>
-      <button className="btn-secondary">Apply</button>
-    </form>
-  );
-}

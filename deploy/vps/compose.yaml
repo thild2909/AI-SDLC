@@ -108,6 +108,7 @@ services:
       MSN_GUARD_ADDR: guard:50091
       MSN_ORCHESTRATOR_ADDR: orchestrator:50101
       MSN_HARNESS_ADDR: harness-runner:50061
+      MSN_HARNESS_HTTP_URL: http://harness-runner:9465   # project deletion: POST /v1/purge (internal network only)
       MSN_TOOL_GATEWAY_ADDR: tool-gateway:50081
       MSN_INTELLIGENCE_AI_ADDR: ai:50051
       MSN_MODEL_GATEWAY_URL: http://model-gateway:4000

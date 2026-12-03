@@ -9,10 +9,14 @@ const LEGACY_KEY = 'msn.workspace.threads.v1';
 /** Per tenant + user, so another account signing in on the same browser never sees these threads. */
 const keyFor = (owner: string) => `msn.workspace.threads.v2:${owner}`;
 const MAX_THREADS = 50;
-/** Fired (detail = owner) after every save, so the sidebar's Recents stay live in the same tab. */
+/** Fired (detail = owner) after every save, so the workspace chats column and the sidebar stay live in the same tab. */
 const THREADS_EVENT = 'msn:threads';
 /** Fired (detail = { owner, id }) by the sidebar to delete a conversation; the open workspace drops it from state. */
 const THREAD_REMOVE_EVENT = 'msn:thread-remove';
+/** Fired (detail = { owner, id, patch }) by the sidebar / chats page to rename or move a conversation; the open workspace applies it. */
+const THREAD_PATCH_EVENT = 'msn:thread-patch';
+/** Fields a conversation can be changed in from outside the workspace. */
+export type ThreadPatch = Partial<Pick<Thread, 'title' | 'projectId'>>;
 /** A proposal not confirmed within this window is expired: the platform state it was based on may have changed. */
 export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -135,14 +139,20 @@ export function useThreads(owner: string) {
     try { localStorage.setItem(keyFor(owner), JSON.stringify(threads.slice(0, MAX_THREADS))); } catch { /* quota: ignore */ }
     window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
   }, [threads, ready, owner]);
-  // A conversation deleted from the sidebar's Recents while this workspace is open.
+  // A conversation deleted from the chats list while this workspace is open.
   useEffect(() => {
     const onRemove = (e: Event) => {
       const d = (e as CustomEvent<{ owner: string; id: string }>).detail;
       if (d?.owner === owner) setThreads((all) => all.filter((t) => t.id !== d.id));
     };
+    // Renamed / moved to a project from the sidebar: same in place change (no reordering).
+    const onPatch = (e: Event) => {
+      const d = (e as CustomEvent<{ owner: string; id: string; patch: ThreadPatch }>).detail;
+      if (d?.owner === owner) setThreads((all) => all.map((t) => (t.id === d.id ? { ...t, ...d.patch } : t)));
+    };
     window.addEventListener(THREAD_REMOVE_EVENT, onRemove);
-    return () => window.removeEventListener(THREAD_REMOVE_EVENT, onRemove);
+    window.addEventListener(THREAD_PATCH_EVENT, onPatch);
+    return () => { window.removeEventListener(THREAD_REMOVE_EVENT, onRemove); window.removeEventListener(THREAD_PATCH_EVENT, onPatch); };
   }, [owner]);
 
   const upsert = useCallback((id: string, fn: (t: Thread) => Thread) => {
@@ -158,36 +168,39 @@ export function useThreads(owner: string) {
     for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
     return all.filter((t) => t.id !== id);
   }), []);
-  return { threads, ready, upsert, create, remove };
+  /** Rename in place (does not move the conversation to the top of the history). */
+  const rename = useCallback((id: string, title: string) => setThreads((all) => all.map((t) => (t.id === id ? { ...t, title } : t))), []);
+  return { threads, ready, upsert, create, remove, rename };
 }
 
 export interface RecentThread { id: string; title: string; updatedAt: number; streaming: boolean; projectId?: string | undefined }
 
-/** Read-only view of the owner's conversations for the sidebar's Recents (same localStorage store as useThreads). */
-/** `limit` defaults to everything this browser keeps (MAX_THREADS), so a project's older chats are never cut from its folder / page. */
-export function useRecentThreads(owner: string | null, limit = MAX_THREADS) {
-  const [items, setItems] = useState<RecentThread[]>([]);
+const readStored = (owner: string): Thread[] => {
+  try { const raw = localStorage.getItem(keyFor(owner)); return sanitizeThreads(raw ? JSON.parse(raw) : []); } catch { return []; }
+};
+
+/**
+ * Read-only live view of the owner's stored conversations, for the workspace chats column, the chats page and project pages
+ * (same localStorage store as useThreads; never writes back what it read, so it cannot clobber the open workspace).
+ * `remove` / `patch` change the store and tell an open workspace to do the same.
+ */
+export function useStoredThreads(owner: string | null) {
+  const [threads, setThreads] = useState<Thread[]>([]);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (!owner) { setItems([]); return; }
-    const read = () => {
-      try {
-        const raw = localStorage.getItem(keyFor(owner));
-        const all = sanitizeThreads(raw ? JSON.parse(raw) : []);
-        setItems(all.slice(0, limit).map((t) => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt, streaming: t.messages.some((m) => m.streaming), projectId: t.projectId || undefined })));
-      } catch { setItems([]); }
-    };
+    if (!owner) { setThreads([]); return; }
+    const read = () => { setThreads(readStored(owner)); setReady(true); };
     read();
     const onLocal = (e: Event) => { if ((e as CustomEvent<string>).detail === owner) read(); };
     const onStorage = (e: StorageEvent) => { if (e.key === keyFor(owner)) read(); };
     window.addEventListener(THREADS_EVENT, onLocal);
     window.addEventListener('storage', onStorage);
     return () => { window.removeEventListener(THREADS_EVENT, onLocal); window.removeEventListener('storage', onStorage); };
-  }, [owner, limit]);
+  }, [owner]);
   const remove = useCallback((id: string) => {
     if (!owner) return;
     try {
-      const raw = localStorage.getItem(keyFor(owner));
-      const all = raw ? sanitizeThreads(JSON.parse(raw)) : [];
+      const all = readStored(owner);
       // Deleting a conversation also stops its answers still running on the server (nobody could see them any more).
       for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
       localStorage.setItem(keyFor(owner), JSON.stringify(all.filter((t) => t.id !== id)));
@@ -195,7 +208,76 @@ export function useRecentThreads(owner: string | null, limit = MAX_THREADS) {
     window.dispatchEvent(new CustomEvent(THREAD_REMOVE_EVENT, { detail: { owner, id } }));
     window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
   }, [owner]);
-  return { items, remove };
+  const patch = useCallback((id: string, change: ThreadPatch) => {
+    if (!owner) return;
+    try {
+      const all = readStored(owner);
+      localStorage.setItem(keyFor(owner), JSON.stringify(all.map((t) => (t.id === id ? { ...t, ...change } : t))));
+    } catch { /* ignore */ }
+    window.dispatchEvent(new CustomEvent(THREAD_PATCH_EVENT, { detail: { owner, id, patch: change } }));
+    window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
+  }, [owner]);
+  return { threads, ready, remove, patch };
+}
+
+/** Summary rows of the stored conversations, newest first. `limit` defaults to everything this browser keeps. */
+export function useRecentThreads(owner: string | null, limit = MAX_THREADS) {
+  const { threads, remove, patch } = useStoredThreads(owner);
+  const items: RecentThread[] = [...threads].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit)
+    .map((t) => ({ id: t.id, title: t.title || 'Untitled', updatedAt: t.updatedAt, streaming: t.messages.some((m) => m.streaming), projectId: t.projectId || undefined }));
+  return { items, remove, patch };
+}
+
+const pinsKey = (owner: string) => `msn.sidebar.pinnedProjects.v1:${owner}`;
+const PINS_EVENT = 'msn:pins';
+
+/**
+ * A deleted project leaves nothing in this browser: its conversations (and their answers still running on the
+ * server) and its sidebar pin are removed. Returns how many conversations were removed.
+ */
+export function forgetProjectLocally(owner: string, projectId: string): number {
+  let removed = 0;
+  try {
+    const all = readStored(owner);
+    const gone = all.filter((t) => t.projectId === projectId);
+    for (const t of gone) for (const runId of runningRuns(t)) void cancelRun(runId);
+    removed = gone.length;
+    if (removed) localStorage.setItem(keyFor(owner), JSON.stringify(all.filter((t) => t.projectId !== projectId)));
+    for (const t of gone) window.dispatchEvent(new CustomEvent(THREAD_REMOVE_EVENT, { detail: { owner, id: t.id } }));
+    const pins = JSON.parse(localStorage.getItem(pinsKey(owner)) ?? '[]') as unknown;
+    if (Array.isArray(pins) && pins.includes(projectId)) localStorage.setItem(pinsKey(owner), JSON.stringify(pins.filter((p) => p !== projectId)));
+  } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
+  window.dispatchEvent(new CustomEvent(PINS_EVENT, { detail: owner }));
+  return removed;
+}
+
+/** Projects pinned to the sidebar (Claude-style "Pinned"), per tenant + user in this browser, in pin order. */
+export function usePinnedProjects(owner: string | null) {
+  const [pins, setPins] = useState<string[]>([]);
+  useEffect(() => {
+    if (!owner) { setPins([]); return; }
+    const read = () => {
+      try { const v = JSON.parse(localStorage.getItem(pinsKey(owner)) ?? '[]') as unknown; setPins(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []); } catch { setPins([]); }
+    };
+    read();
+    const onLocal = (e: Event) => { if ((e as CustomEvent<string>).detail === owner) read(); };
+    const onStorage = (e: StorageEvent) => { if (e.key === pinsKey(owner)) read(); };
+    window.addEventListener(PINS_EVENT, onLocal);
+    window.addEventListener('storage', onStorage);
+    return () => { window.removeEventListener(PINS_EVENT, onLocal); window.removeEventListener('storage', onStorage); };
+  }, [owner]);
+  const setPinned = useCallback((projectId: string, pinned: boolean) => {
+    if (!owner) return;
+    try {
+      const raw = JSON.parse(localStorage.getItem(pinsKey(owner)) ?? '[]') as unknown;
+      const cur = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+      const next = pinned ? [...cur.filter((x) => x !== projectId), projectId] : cur.filter((x) => x !== projectId);
+      localStorage.setItem(pinsKey(owner), JSON.stringify(next));
+    } catch { /* ignore */ }
+    window.dispatchEvent(new CustomEvent(PINS_EVENT, { detail: owner }));
+  }, [owner]);
+  return { pins, setPinned };
 }
 
 const OPTIONS_KEY = 'msn.workspace.options.v1';

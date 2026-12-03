@@ -5,6 +5,9 @@ import { AcceptanceCriterion, AutonomyLevel, Gate, InterventionReason, Lifecycle
 export const Id = z.string().min(1).max(200);
 export const PageQuery = { cursor: z.string().optional(), limit: z.coerce.number().int().positive().max(200).optional() };
 
+export const UpdateProjectInput = z.object({
+  name: z.string().trim().min(1).max(200).optional(), policyProfile: z.string().min(1).max(64).optional(), defaultRiskFloor: RiskTier.optional(),
+}).strict();
 export const CreateProjectInput = z.object({ name: z.string().min(1).max(200), projectId: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional(), policyProfile: z.string().optional(), defaultRiskFloor: RiskTier.optional() });
 export const AddRepositoryInput = z.object({ provider: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'local']), externalRef: z.string().min(1), defaultBranch: z.string().optional(), appInstallationRef: z.string().nullish() });
 

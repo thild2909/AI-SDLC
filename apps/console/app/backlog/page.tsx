@@ -4,7 +4,8 @@ import { BACKLOG_SORTS, LEVEL_LABEL, PRIORITY_LABEL, ROLLUP_LABEL, flattenTree, 
 import { canOnAnyProject } from '@/lib/permissions';
 import { settle } from '@/lib/errors';
 import { formatRelative } from '@/lib/format';
-import { first, firstOf, withParams, type SearchParams } from '@/lib/params';
+import { firstOf, withParams, type SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 import { STAGE_LABEL, type WorkStatus } from '@/lib/work';
@@ -26,7 +27,9 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
   if (!projects.ok) return <><PageHeader title="Backlog" /><ErrorPanel error={projects.error} context="projects.list" /></>;
   const items = projects.data.items;
   if (!items.length) return <><PageHeader title="Backlog" /><Empty>No projects yet. <Link href="/projects">Create a project first</Link>.</Empty></>;
-  const projectId = first(sp.projectId) && items.some((p) => p.projectId === first(sp.projectId)) ? first(sp.projectId)! : items[0]!.projectId;
+  // The backlog is per project: the header's shared choice, or the first project when it is "All projects".
+  const scoped = await scopedProjectId(sp);
+  const projectId = scoped && items.some((p) => p.projectId === scoped) ? scoped : items[0]!.projectId;
   const tree = await settle(client.backlog.tree.query({ projectId }));
   const canCreate = canOnAnyProject(session, 'work.write');
   const newHref = (level: Level) => `/work/new?projectId=${encodeURIComponent(projectId)}&level=${level}`;
@@ -45,14 +48,11 @@ export default async function BacklogPage({ searchParams }: { searchParams: Prom
         </> : null} />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <form method="get" className="flex items-center gap-2 text-sm">
-          <label className="flex items-center gap-2">Project
-            <select name="projectId" defaultValue={projectId}>{items.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>)}</select>
-          </label>
-          <input type="hidden" name="sort" value={sort} />
-          <button className="btn-secondary">Show</button>
-        </form>
-        <PillNav label="Sort backlog" items={BACKLOG_SORTS.map((s) => ({ href: `/backlog${withParams(sp, { projectId, sort: s })}`, label: SORT_LABEL[s], active: s === sort }))} />
+        <p className="text-sm text-zinc-600 dark:text-zinc-300">
+          <span className="font-medium text-ink dark:text-zinc-100">{items.find((p) => p.projectId === projectId)?.name ?? projectId}</span>
+          {projectId !== scoped ? <span className="muted"> · pick a project in the header to change it</span> : null}
+        </p>
+        <PillNav label="Sort backlog" items={BACKLOG_SORTS.map((s) => ({ href: `/backlog${withParams(sp, { sort: s })}`, label: SORT_LABEL[s], active: s === sort }))} />
       </div>
 
       {!tree.ok ? <ErrorPanel error={tree.error} context="backlog.tree" /> : rows.length === 0 ? (

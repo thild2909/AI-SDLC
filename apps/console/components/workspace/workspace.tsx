@@ -1,7 +1,7 @@
 'use client';
 /**
- * AI Workspace — the core product experience. Conversations are listed under "Recents" in the app sidebar
- * (components/nav.tsx) and selected with `?t=`. Center: conversation with Claude, tool activity, proposals · Right:
+ * AI Workspace — the core product experience. Left: this page's conversation list (recents.tsx; all of them on /chats),
+ * selected with `?t=`. Center: conversation with Claude, tool activity, proposals · Right:
  * activity log, pending approvals, context and work in flight. Talks to `/api/chat` (NDJSON stream) and executes confirmed proposals via tRPC.
  *
  * An answer runs on the server (lib/server/chat-runs.ts), not in this page: leaving the page, switching conversation,
@@ -9,7 +9,7 @@
  * event it applied (`runId` + `cursor` on the message). Only the Stop button cancels the run (DELETE on the server).
  */
 import {
-  AlertTriangle, ArrowDown, Brain, Check, ChevronRight, CircleDashed, Layers, ListChecks, Loader2, MessageSquarePlus, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
+  AlertTriangle, ArrowDown, Brain, Check, ChevronRight, CircleDashed, Layers, ListChecks, Loader2, MessageSquarePlus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, RotateCcw, Wrench, X,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -20,14 +20,16 @@ import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
 import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatAttachment, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
 import { CONTINUE_PROMPT, codeForHttp, describeTurnFailure, proposalRecovery, retryHistory, toTurns, type TurnErrorCode } from '@/lib/chat-recovery';
-import { workItemIdsOfThread } from '@/lib/deliverables';
+import { workItemOfThread } from '@/lib/deliverables';
 import { describeError } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { parseMode, type AgentMode } from '@/lib/nav';
 import { trpc } from '@/lib/trpc/react';
 import type { CreateWorkItemInput } from '@/lib/trpc/types';
 import { releaseAttachment, toMeta, toWire, useAttachments, type PendingAttachment } from './attachments';
-import { AttachmentChip, Composer, ModeToggle } from './controls';
+import { ComposerBar } from './composer-bar';
+import { RecentChats } from './recents';
+import { AttachmentChip, Composer } from './controls';
 import { cancelRun, pickQueued, takeHandoff, useChatOptions, useThreads } from './store';
 import { uid, type AskCard, type DecisionInput, type Proposal, type QueuedPrompt, type Thread, type ToolCall, type UiMessage } from './types';
 import { AskCardView, DecisionCard, ProposalRecoveryActions, cardRail } from './decision-cards';
@@ -38,6 +40,8 @@ const SUGGESTIONS = [
   'Create a feature: add payment integration with Stripe checkout, including acceptance criteria.',
   'Summarise delivery KPIs for the last 7 days: verified vs claimed completion.',
 ];
+
+const CHATS_KEY = 'msn.ws.chatsOpen';
 
 export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous = true, webSearchUnavailable }: { owner: string; defaultMode?: AgentMode; allowAutonomous?: boolean; webSearchUnavailable?: string | undefined }) {
   const router = useRouter();
@@ -51,6 +55,18 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const setMode = (m: AgentMode) => setModeRaw(allowed(m));
   const [projectId, setProjectId] = useState(params.get('project') ?? '');
   const [rightOpen, setRightOpen] = useState(true);
+  // Chats column: shown beside the conversation from lg (hideable, remembered); a drawer below lg.
+  const [chatsOpen, setChatsOpen] = useState(true);
+  const [chatsDrawer, setChatsDrawer] = useState(false);
+  useEffect(() => { setChatsOpen(localStorage.getItem(CHATS_KEY) !== '0'); }, []);
+  const toggleChats = () => setChatsOpen((v) => { localStorage.setItem(CHATS_KEY, v ? '0' : '1'); return !v; });
+  const showChats = () => { if (window.matchMedia('(min-width: 1024px)').matches) toggleChats(); else setChatsDrawer(true); };
+  useEffect(() => {
+    if (!chatsDrawer) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setChatsDrawer(false); };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [chatsDrawer]);
   // draggable dividers: conversation width next to the deliverables preview, details panel width
   const [chatW, setChatW, resetChatW] = usePanelWidth('msn.ws.chatWidth', 480, 360, 1000);
   const [asideW, setAsideW, resetAsideW] = usePanelWidth('msn.ws.asideWidth', 320, 260, 560);
@@ -113,7 +129,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
-  // Recents (sidebar) navigate with ?t=; keep the open conversation and the URL in step.
+  // Links (history, project page) navigate with ?t=; keep the open conversation and the URL in step.
   const tParam = params.get('t');
   const projectParam = params.get('project');
   const newParam = params.get('new');
@@ -129,7 +145,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     else if (!activeId && tParam) router.replace('/workspace', { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId]);
-  // The open conversation was deleted (sidebar Recents).
+  // The open conversation was deleted (chats column, /chats, another tab).
   useEffect(() => { if (ready && activeId && !threads.some((t) => t.id === activeId)) setActiveId(null); }, [threads, activeId, ready]);
 
   // Follow the answer only while the reader is at the bottom (ChatGPT / Claude): scrolling up to read stops the
@@ -440,7 +456,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     // Stop means stop: the agent does not resume on its own. Instructions the user typed stay queued (they go next).
     upsert(active.id, (t) => ({ ...t, queue: (t.queue ?? []).filter((q) => q.kind === 'user') }));
   };
-  // A new conversation does not stop the current answer: it keeps running (and shows up again in Recents).
+  // A new conversation does not stop the current answer: it keeps running (and shows up again in the chats column).
   /** A new conversation stays in the open conversation's project (shown in the header, clearable there). */
   const newThread = () => { setActiveId(null); setDraft(''); };
 
@@ -551,9 +567,9 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
     if (active && (active.projectId ?? '') !== v) upsert(active.id, (t) => ({ ...t, projectId: v || undefined }));
   };
 
-  /** Work items this conversation drives: their SDLC deliverables fill the preview pane (Lovable-style split view). */
-  const deliverableIds = useMemo(() => workItemIdsOfThread(active), [active]);
-  const preview = rightOpen && deliverableIds.length > 0;
+  /** The work item this conversation drives: its SDLC deliverables fill the preview pane. One chat = one work item, no picker. */
+  const chatWorkItem = useMemo(() => workItemOfThread(active), [active]);
+  const preview = rightOpen && !!chatWorkItem;
   const details = (
       <>
       <div role="tablist" aria-label="Details" className="flex h-14 shrink-0 items-end gap-1 border-b border-line px-3 dark:border-line-dark">
@@ -625,19 +641,51 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       </>
   );
 
+  const chats = (
+    <>
+      <div className="flex h-14 shrink-0 items-center gap-1 pr-2 pl-4">
+        <h2 className="flex-1 font-sans text-label font-medium tracking-normal text-zinc-500 dark:text-zinc-400">Chats</h2>
+        <button type="button" className="btn-ghost !size-8 !p-0" onClick={() => { newThread(); setChatsDrawer(false); }} title="New conversation" aria-label="New conversation">
+          <MessageSquarePlus className="size-4" aria-hidden />
+        </button>
+        <button type="button" className="btn-ghost hidden !size-8 !p-0 lg:inline-flex" onClick={toggleChats} title="Hide chats" aria-label="Hide chats">
+          <PanelLeftClose className="size-4" aria-hidden />
+        </button>
+        <button type="button" className="btn-ghost !size-8 !p-0 lg:hidden" onClick={() => setChatsDrawer(false)} aria-label="Close chats">
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        <RecentChats owner={owner} activeId={activeId} projects={projectList} canMove onNavigate={() => setChatsDrawer(false)} />
+      </div>
+    </>
+  );
+
   return (
     <div className="flex h-full min-h-0 overflow-hidden bg-content dark:bg-content-dark"
       style={{ ['--chat-w' as string]: `${chatW}px`, ['--aside-w' as string]: `${asideW}px` }}>
+      {/* ── Left: conversations (lg+: a column; below: a drawer) ── */}
+      {chatsOpen ? (
+        <aside aria-label="Chats" className="hidden w-60 shrink-0 flex-col border-r border-line bg-page/60 lg:flex dark:border-line-dark dark:bg-page-dark/60">{chats}</aside>
+      ) : null}
+      {chatsDrawer ? (
+        <>
+          <div className="fixed inset-0 z-40 bg-black/10 backdrop-blur-[2px] lg:hidden" aria-hidden onClick={() => setChatsDrawer(false)} />
+          <aside aria-label="Chats" className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-content shadow-float lg:hidden dark:bg-content-dark">{chats}</aside>
+        </>
+      ) : null}
       {/* ── Center: conversation ── */}
       <section aria-label="Conversation" className={`flex min-w-0 flex-1 flex-col ${preview ? 'xl:w-[min(var(--chat-w),calc(100%-420px))] xl:flex-none' : ''}`}>
         <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-2 sm:px-4">
+          <button type="button" className={`btn-ghost !size-8 !p-0 ${chatsOpen ? 'lg:hidden' : ''}`} onClick={showChats} title="Show chats" aria-label="Show chats">
+            <PanelLeftOpen className="size-4" aria-hidden />
+          </button>
           <h1 className="min-w-0 flex-1 basis-40 truncate font-sans text-[15px] leading-6 font-medium tracking-normal">
             {projectName && projectId ? <><Link href={`/projects/${encodeURIComponent(projectId)}`} className="text-zinc-500 no-underline hover:text-ink hover:underline dark:text-zinc-400 dark:hover:text-zinc-50">{projectName}</Link>{!active ? <button type="button" onClick={() => changeProject('')} className="ml-0.5 rounded p-0.5 align-middle text-zinc-400 hover:bg-hover hover:text-ink dark:hover:bg-hover-dark dark:hover:text-zinc-50" aria-label={`Start outside ${projectName}`} title="Start this conversation outside the project"><X className="size-3.5" aria-hidden /></button> : null}<span className="px-1.5 text-zinc-400" aria-hidden>/</span></> : null}
             {active?.title ?? 'New conversation'}
           </h1>
           {active ? <button type="button" className="btn-ghost" onClick={newThread} title="New conversation"><MessageSquarePlus className="size-4" aria-hidden /><span className="sr-only">New conversation</span></button> : null}
-          <ModeToggle mode={mode} onChange={setMode} compact autonomousDisabled={!allowAutonomous} />
-          {deliverableIds[0] ? <Link href={`/work/${encodeURIComponent(deliverableIds[0])}/deliverables`} className="btn-ghost text-xs xl:hidden" title="SDLC deliverables"><Layers className="size-4" aria-hidden />Deliverables</Link> : null}
+          {chatWorkItem ? <Link href={`/work/${encodeURIComponent(chatWorkItem)}/deliverables`} className="btn-ghost text-xs xl:hidden" title="SDLC deliverables"><Layers className="size-4" aria-hidden />Deliverables</Link> : null}
           <button type="button" className="btn-ghost hidden xl:inline-flex" onClick={() => setRightOpen((v) => !v)} aria-label={rightOpen ? 'Hide side panel' : 'Show side panel'}>
             {rightOpen ? <PanelRightClose className="size-4" aria-hidden /> : <PanelRightOpen className="size-4" aria-hidden />}
           </button>
@@ -682,12 +730,13 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
               value={draft} onChange={setDraft} onSubmit={() => void send(draft)} onStop={stop} busy={busy} queueWhileBusy autoFocus
               attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
               plus={{
-                direction: 'up', projects: projectList, projectsLoading: projects.isLoading, projectId, onProject: changeProject,
-                options, onOptions: updateOptions, webSearchUnavailable, ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
+                direction: 'up', options, onOptions: updateOptions, webSearchUnavailable, ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
               }}
               placeholder={busy ? 'The assistant is working. Type your next instruction: it is queued and sent when this answer finishes (Stop cancels it).' : mode === 'supervised' ? 'Give the AI a task or ask about your delivery… (changes need your confirmation)' : 'Give the AI a task… (autonomous: it will act within policy)'}
             />
-            <p className="mt-2 hidden text-center text-xs text-zinc-400 sm:block dark:text-zinc-500">Claude can make mistakes. Verify important results against evidence and gates.</p>
+            <ComposerBar owner={owner} projects={projectList} projectsLoading={projects.isLoading} projectId={projectId} onProject={changeProject}
+              mode={mode} onMode={setMode} autonomousDisabled={!allowAutonomous} direction="up" />
+            <p className="mt-1.5 hidden text-center text-xs text-zinc-400 sm:block dark:text-zinc-500">Claude can make mistakes. Verify important results against evidence and gates.</p>
           </div>
         </div>
       </section>
@@ -698,9 +747,9 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       ) : rightOpen ? (
         <ResizeHandle className="hidden xl:block" value={asideW} onChange={setAsideW} onReset={resetAsideW} min={260} max={560} grows="right" label="Resize side panel" />
       ) : null}
-      {preview ? (
+      {preview && chatWorkItem ? (
         <div className="hidden min-h-0 min-w-0 flex-1 overflow-hidden xl:flex">
-          <DeliverablesPane workItemIds={deliverableIds} activity={details} activityCount={allTools.length + pending.length} onClose={() => setRightOpen(false)} />
+          <DeliverablesPane key={chatWorkItem} workItemId={chatWorkItem} activity={details} activityCount={allTools.length + pending.length} onClose={() => setRightOpen(false)} />
         </div>
       ) : rightOpen ? (
         <aside aria-label="Execution details" className="hidden w-[min(var(--aside-w),45%)] shrink-0 flex-col bg-page/60 xl:flex dark:bg-page-dark/60">

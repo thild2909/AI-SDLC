@@ -3,6 +3,7 @@ import { ErrorPanel } from '@/components/ui';
 import { canApprove, canWrite } from '@/lib/auth';
 import { settle } from '@/lib/errors';
 import { first, firstOf, type SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 
@@ -23,7 +24,7 @@ export default async function Architecture({ searchParams }: { searchParams: Pro
           projects={projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name }))}
           roles={{ canWrite: canWrite(session), canApprove: canApprove(session) }}
           init={{
-            projectId: first(sp.project) ?? null, documentId: first(sp.doc) ?? null, adrId: first(sp.adr) ?? null,
+            projectId: first(sp.project) ?? (await scopedProjectId(sp)) ?? null, documentId: first(sp.doc) ?? null, adrId: first(sp.adr) ?? null,
             tab: firstOf(sp.tab, ['documents', 'adrs'] as const) ?? (first(sp.adr) ? 'adrs' : 'documents'), workItemId: first(sp.wi) ?? null,
           }}
         />

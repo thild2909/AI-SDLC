@@ -25,6 +25,20 @@ export class ProjectService {
       return toProject(r.rows[0]!);
     });
   }
+  /** Rename / change the policy profile or risk floor (lead / admin). A project being deleted cannot be edited. */
+  update(tenantId: string, projectId: string, input: { name?: string; policyProfile?: string; defaultRiskFloor?: RiskTier }, actor: string): Promise<Project> {
+    return this.db.withTenant(tenantId, async (tx) => {
+      const cur = (await tx.query<Row>('SELECT * FROM core.projects WHERE project_id = $1 FOR UPDATE', [projectId])).rows[0];
+      if (!cur) throw new PlatformError('NOT_FOUND', `project ${projectId} not found`);
+      if (cur.status === 'deleting') throw new PlatformError('BUSY', `project ${projectId} is being deleted`, 'PROJECT_DELETING');
+      const next = { name: input.name?.trim() || String(cur.name), policy_profile: input.policyProfile ?? String(cur.policy_profile), default_risk_floor: input.defaultRiskFloor ?? String(cur.default_risk_floor) };
+      const changed = (Object.keys(next) as (keyof typeof next)[]).filter((k) => next[k] !== String(cur[k]));
+      if (!changed.length) return toProject(cur);
+      const r = await tx.query<Row>('UPDATE core.projects SET name = $2, policy_profile = $3, default_risk_floor = $4 WHERE project_id = $1 RETURNING *', [projectId, next.name, next.policy_profile, next.default_risk_floor]);
+      await this.events.emit({ eventType: 'project.updated', tenantId, projectId, actor, payload: { changed, name: next.name } }, { tenantId, tx });
+      return toProject(r.rows[0]!);
+    });
+  }
   list(tenantId: string) { return this.db.withTenant(tenantId, async (tx) => (await tx.query<Row>('SELECT * FROM core.projects ORDER BY created_at, project_id')).rows.map(toProject)); }
   async get(tenantId: string, projectId: string): Promise<Project | null> {
     const r = await this.db.withTenant(tenantId, (tx) => tx.query<Row>('SELECT * FROM core.projects WHERE project_id = $1', [projectId]));

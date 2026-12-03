@@ -10,8 +10,10 @@ import { RiskIcon, shortKey } from '@/components/issues/icons';
 import { IssueList, StatusHeading, type IssueGroup } from '@/components/issues/views';
 import { AddRepositoryForm, PROVIDER_LABEL } from '@/components/projects/forms';
 import { ProjectChats } from '@/components/projects/project-chats';
+import { PinProjectButton } from '@/components/projects/pin-project';
 import { ErrorPanel, Mono, PageHeader, Time } from '@/components/ui';
-import { canManageProjects, canWrite } from '@/lib/auth';
+import { canDeleteProjects, canManageProjects, canWrite } from '@/lib/auth';
+import { DeleteProjectPanel, DeletionProgress, EditProjectForm } from '@/components/projects/manage-project';
 import { settle, type Result } from '@/lib/errors';
 import { falseCompletionGap, formatDateTime, formatRate, formatRelative, humanize, windowFrom } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/params';
@@ -51,8 +53,11 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const pid = encodeURIComponent(proj.projectId);
   const base = `/projects/${pid}`;
   const items = work.ok ? work.data.items : [];
-  const canManage = canManageProjects(session, proj.projectId);
-  const canFile = canWrite(session, proj.projectId);
+  const deleting = proj.status === 'deleting';
+  const canManage = canManageProjects(session, proj.projectId) && !deleting;
+  const canDelete = canDeleteProjects(session, proj.projectId);
+  const owner = `${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`;
+  const canFile = canWrite(session, proj.projectId) && !deleting;
   const newHref = `/work/new?projectId=${pid}`;
   const viewHref = (v: View) => `${base}${v === 'board' ? '' : `?view=${v}`}`;
   const inFlight = items.filter((w) => isInFlight(w.status)).length;
@@ -80,6 +85,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <PinProjectButton owner={`${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`} projectId={proj.projectId} />
           <Link href={`/engineering?projectId=${pid}`} className="btn-ghost !h-7 !text-label">Deliverables</Link>
           <Link href={`/analytics?scope=${encodeURIComponent(`project:${proj.projectId}`)}`} className="btn-ghost !h-7 !text-label">Metrics</Link>
           <Link href={`${base}/run`} className="btn-ghost !h-7 !text-label">Project run</Link>
@@ -93,6 +99,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         <ViewLink href={viewHref('chats')} on={view === 'chats'} icon={<MessageSquare className="size-3.5" aria-hidden />}>Conversations</ViewLink>
         <ViewLink href={viewHref('settings')} on={view === 'settings'} icon={<Settings2 className="size-3.5" aria-hidden />}>Settings</ViewLink>
       </nav>
+
+      {deleting ? <div className="panel mb-4 max-w-2xl"><DeletionProgress projectId={proj.projectId} owner={owner} /></div> : null}
 
       {(view === 'board' || view === 'list') && !work.ok ? <ErrorPanel error={work.error} context="workItems.list" /> : null}
       {(view === 'board' || view === 'list') && work.ok && items.length === 0 ? (
@@ -139,7 +147,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
           projectId={proj.projectId} projectName={proj.name} canChat={!!session} />
       ) : null}
 
-      {view === 'settings' ? <SettingsView proj={proj} repos={repos} kpi={kpi} canManage={canManage} /> : null}
+      {view === 'settings' ? <SettingsView proj={proj} repos={repos} kpi={kpi} canManage={canManage} canDelete={canDelete && !deleting} owner={owner} /> : null}
 
       {/* ── Peek: a work item's activity next to the board ── */}
       {peekId && peek ? <Peek client={client} peek={peek} projectName={proj.name} closeHref={viewHref(view)} canWrite={canFile} /> : null}
@@ -212,11 +220,11 @@ async function PeekBody({ client, w, projectName, closeHref, writer }: {
   );
 }
 
-function SettingsView({ proj, repos, kpi, canManage }: {
-  proj: { projectId: string; defaultRiskFloor: string; policyProfile: string; status: string; createdAt: string };
+function SettingsView({ proj, repos, kpi, canManage, canDelete, owner }: {
+  proj: { projectId: string; name: string; defaultRiskFloor: string; policyProfile: string; status: string; createdAt: string };
   repos: Result<RouterOutputs['projects']['repositories']> | null;
   kpi: Result<RouterOutputs['metrics']['kpi']> | null;
-  canManage: boolean;
+  canManage: boolean; canDelete: boolean; owner: string;
 }) {
   const k = kpi?.ok ? kpi.data.kpis : null;
   const gap = k ? falseCompletionGap(k.taskCompletionRate, k.verifiedSuccessRate) : null;
@@ -261,7 +269,10 @@ function SettingsView({ proj, repos, kpi, canManage }: {
           <dt className="muted">Created</dt><dd><Time iso={proj.createdAt} /></dd>
           <dt className="muted">ID</dt><dd className="font-mono text-caption break-all select-all">{proj.projectId}</dd>
         </dl>
+        {canManage ? <EditProjectForm projectId={proj.projectId} name={proj.name} policyProfile={proj.policyProfile} defaultRiskFloor={proj.defaultRiskFloor} /> : null}
       </section>
+
+      {canDelete ? <DeleteProjectPanel projectId={proj.projectId} name={proj.name} owner={owner} /> : null}
     </div>
   );
 }

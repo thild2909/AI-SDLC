@@ -17,7 +17,7 @@ export const NAV: readonly NavGroup[] = [
   {
     id: 'main', label: '', links: [
       { href: '/', label: 'Overview', icon: 'home' },
-      { href: '/workspace', label: 'AI Workspace', icon: 'workspace' },
+      { href: '/workspace', label: 'AI Workspace', icon: 'workspace', also: ['/chats'] },
       { href: '/inbox', label: 'Approvals & Inbox', icon: 'inbox' },
       { href: '/projects', label: 'Projects', icon: 'projects' },
       { href: '/work', label: 'Work Items', icon: 'work' },

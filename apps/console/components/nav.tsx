@@ -1,21 +1,24 @@
 'use client';
 /**
  * App shell, Claude-style sidebar on the quiet app background: brand + collapse toggle, the primary links,
- * collapsible Engineering / AI Operations groups, the account row at the foot
- * (conversations and project folders live in the workspace). Collapsible to icons on desktop, a slide-in drawer below md.
+ * collapsible Engineering / AI Operations groups, then Pinned projects (sidebar-chats.tsx; conversations are listed on the Workspace page),
+ * the account row at the foot. Collapsible to icons on desktop, a slide-in drawer below md.
  * The page sits on a rounded content card next to it: a 48px header bar (breadcrumb) over the scrolling body.
  */
 import { ChevronDown, ChevronRight, Menu, PanelLeftClose, PanelLeftOpen, Plus, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { NAV_ICONS } from '@/components/icons';
 import { NAV, activeLink, type NavGroup, type NavLink } from '@/lib/nav';
 import { canAccessRoute, visibleNav } from '@/lib/permissions';
 import { trpc } from '@/lib/trpc/react';
 import { UserMenu } from '@/components/user-menu';
+import { SidebarChats } from '@/components/sidebar-chats';
+import { EngineeringProjectPicker } from '@/components/engineering/project-scope';
+import { isProjectScopedRoute } from '@/lib/project-scope';
 
-interface ShellProps { /** Kept for callers; the sidebar no longer lists conversations. */ owner?: string; subject: string | null; mode: string | null; roles: string[]; children: ReactNode }
+interface ShellProps { /** tenant:user — key of this browser's conversation store (Pinned). */ owner?: string; subject: string | null; mode: string | null; roles: string[]; children: ReactNode }
 
 const COLLAPSE_KEY = 'msn.sidebar.collapsed';
 const GROUPS_KEY = 'msn.sidebar.groups';
@@ -36,7 +39,7 @@ const ACCOUNT_LINKS: NavLink[] = [
 /** Routes that belong to a group without being one of its links (for the header breadcrumb). */
 const GROUP_OF_PREFIX: [string, string, string][] = [['/tasks', 'Work Items', '/work'], ['/traceability', 'Work Items', '/work'], ['/knowledge', 'Knowledge & Memory', '/memory']];
 
-export function AppShell({ subject, mode, roles, children }: ShellProps) {
+export function AppShell({ owner, subject, mode, roles, children }: ShellProps) {
   const path = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -58,7 +61,7 @@ export function AppShell({ subject, mode, roles, children }: ShellProps) {
     try { localStorage.setItem(GROUPS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
     return next;
   });
-  const fullBleed = path === '/workspace' || path.startsWith('/workspace/') || /^\/work\/[^/]+\/(graph|deliverables)$/.test(path) || /^\/reviews\/projects\/[^/]+$/.test(path);
+  const fullBleed = path === '/workspace' || path.startsWith('/workspace/') || path === '/work/new' || path === '/settings/assistant' || /^\/work\/[^/]+\/(graph|deliverables)$/.test(path) || /^\/reviews\/projects\/[^/]+$/.test(path);
   // RBAC: pages the user's roles cannot open (Administration, Audit, …) are not offered (lib/permissions).
   const groups = visibleNav(NAV, { roles }).filter((g) => g.placement !== 'account');
   const inboxAllowed = !!subject && canAccessRoute({ roles }, '/inbox');
@@ -76,6 +79,8 @@ export function AppShell({ subject, mode, roles, children }: ShellProps) {
     window.dispatchEvent(new Event(NEW_TASK_EVENT));
   };
   const crumbs = breadcrumb(path, groups);
+  // Engineering pages share one project choice, picked here in the header (lib/project-scope.ts).
+  const scoped = isProjectScopedRoute(path);
 
   return (
     <div className="flex h-dvh overflow-hidden bg-page dark:bg-page-dark">
@@ -85,7 +90,8 @@ export function AppShell({ subject, mode, roles, children }: ShellProps) {
           {mobileOpen ? <X className="size-[18px]" aria-hidden /> : <Menu className="size-[18px]" aria-hidden />}<span className="sr-only">Menu</span>
         </button>
         <Crumbs items={crumbs} />
-        <Link href="/" onClick={newTask} className="btn-ghost ml-auto !size-8 !p-0" aria-label="New task"><Plus className="size-[18px]" aria-hidden /></Link>
+        {scoped ? <Suspense><EngineeringProjectPicker className="ml-auto max-w-44" /></Suspense> : null}
+        <Link href="/" onClick={newTask} className={`btn-ghost !size-8 !p-0 ${scoped ? '' : 'ml-auto'}`} aria-label="New task"><Plus className="size-[18px]" aria-hidden /></Link>
       </div>
       {mobileOpen ? <div className="fixed inset-0 z-30 bg-black/10 backdrop-blur-[2px] md:hidden" aria-hidden onClick={() => setMobileOpen(false)} /> : null}
 
@@ -120,7 +126,12 @@ export function AppShell({ subject, mode, roles, children }: ShellProps) {
               </div>
             );
           })}
-
+          {/* Conversations (Claude-style): hidden while the sidebar is collapsed to icons. */}
+          {subject && owner && canAccessRoute({ roles }, '/workspace') ? (
+            <div className={collapsed ? 'md:hidden' : ''}>
+              <Suspense><SidebarChats owner={owner} canSeeProjects={canAccessRoute({ roles }, '/projects')} onNavigate={() => setMobileOpen(false)} /></Suspense>
+            </div>
+          ) : null}
         </div>
 
         <div className={`shrink-0 px-2 pb-2 ${collapsed ? 'md:flex md:justify-center' : ''}`}>
@@ -133,6 +144,7 @@ export function AppShell({ subject, mode, roles, children }: ShellProps) {
           {fullBleed ? null : (
             <header className="hidden h-12 shrink-0 items-center gap-2 border-b border-line px-4 md:flex dark:border-line-dark">
               <Crumbs items={crumbs} />
+              {scoped ? <Suspense><EngineeringProjectPicker className="ml-auto" /></Suspense> : null}
             </header>
           )}
           <div className="min-h-0 flex-1 overflow-y-auto">

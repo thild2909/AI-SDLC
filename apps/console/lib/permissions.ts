@@ -51,6 +51,7 @@ export interface Permission { id: string; area: string; label: string; roles: re
 export const PERMISSIONS = [
   { id: 'platform.read', area: 'General', label: 'Read projects, work items, evidence, inbox, policies, KPIs', roles: 'any', source: 'platform' },
   { id: 'projects.manage', area: 'Projects', label: 'Create projects and connect repositories', roles: LEAD, source: 'platform' },
+  { id: 'projects.delete', area: 'Projects', label: 'Delete a project and everything it created', roles: ADMIN, source: 'platform' },
   { id: 'work.write', area: 'Work', label: 'Create, start and cancel work items; draft and edit specs; steer tasks; evaluate gates', roles: WRITE, source: 'platform' },
   { id: 'questions.answer', area: 'Work', label: 'Answer clarification questions', roles: WRITE, source: 'platform' },
   { id: 'inbox.decide', area: 'Inbox', label: 'Decide inbox items (approvals, escalations)', roles: WRITE, source: 'platform' },

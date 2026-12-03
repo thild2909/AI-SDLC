@@ -42,7 +42,7 @@ export default async function Overview() {
   return (
     <div className="space-y-10">
       <section className="px-0 pb-2 pt-6 sm:pt-10 md:pt-16">
-        <HomePrompt projects={projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : []} greeting={greeting} webSearchUnavailable={webSearchUnavailable(settings.assistant.provider, process.env)} />
+        <HomePrompt owner={`${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`} projects={projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : []} greeting={greeting} webSearchUnavailable={webSearchUnavailable(settings.assistant.provider, process.env)} />
       </section>
 
       <section aria-labelledby="h-pulse">

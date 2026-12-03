@@ -157,6 +157,26 @@ export class PreviewManager {
     }
   }
 
+  /**
+   * Project deletion: stops and forgets every preview of these change sets (any commit), removes their source dirs and
+   * any container still labelled with one of them (also ones a previous runner process left behind).
+   */
+  async purgeChangeSets(tenant: string, changeSetIds: string[]): Promise<{ previews: number; containers: number }> {
+    const ids = new Set(changeSetIds);
+    let previews = 0;
+    for (const p of [...this.byId.values()]) {
+      if (p.tenant !== tenant || !ids.has(p.changeSetId)) continue;
+      await this.stop(p.id);
+      this.forget(p);
+      previews++;
+    }
+    let containers = 0;
+    for (const cs of ids) {
+      for (const id of await this.d.docker.listByLabel(`msn.preview.change_set=${cs}`)) { await this.d.docker.remove(id).catch(() => undefined); containers++; }
+    }
+    return { previews, containers };
+  }
+
   /** Removes containers a previous runner process left behind. */
   async cleanupOrphans(): Promise<number> {
     const ids = await this.d.docker.listByLabel('msn.preview');

@@ -24,16 +24,13 @@ interface StepView { step: number; key?: string; title?: string; objective?: str
 
 const VIEW_ICON: Record<string, LucideIcon> = { document: FileText, diagram: Workflow, canvas: LayoutGrid, design_system: Palette, dashboard: LayoutDashboard, code: Code2, html: LayoutGrid, json: Code2 };
 
-export function DeliverablesPane({ workItemIds, activity, activityCount, onClose, initialKind }: {
-  workItemIds: string[]; activity?: ReactNode; activityCount?: number; onClose?: () => void; initialKind?: string | undefined;
+/** SDLC deliverables of ONE work item: the one the open chat drives, or the work item page's. There is no work item picker. */
+export function DeliverablesPane({ workItemId: wi, activity, activityCount, onClose, initialKind }: {
+  workItemId: string; activity?: ReactNode; activityCount?: number; onClose?: () => void; initialKind?: string | undefined;
 }) {
   const [body, setBody] = useState<Body>('preview');
-  const [wi, setWi] = useState<string>(workItemIds[0] ?? '');
-  // the most recently mentioned work item becomes the focus when it changes (e.g. the agent just created one)
-  const newest = workItemIds[0] ?? '';
-  useEffect(() => { if (newest) setWi(newest); }, [newest]);
 
-  const summary = trpc.deliverables.summary.useQuery({ workItemIds: workItemIds.slice(0, 20) }, { enabled: workItemIds.length > 0, refetchInterval: 20_000 });
+  const summary = trpc.deliverables.summary.useQuery({ workItemIds: [wi] }, { enabled: !!wi, refetchInterval: 20_000 });
   const detail = trpc.deliverables.forWorkItem.useQuery({ workItemId: wi }, { enabled: !!wi, refetchInterval: 10_000 });
   const steps: StepView[] = useMemo(() => normalise(detail.data?.steps as StepView[] | undefined), [detail.data]);
 
@@ -103,8 +100,7 @@ export function DeliverablesPane({ workItemIds, activity, activityCount, onClose
             <span className="min-w-0 truncate text-[15px] font-medium">{itemTitle}</span>
             <ChevronDown className="size-4 shrink-0 text-zinc-400" aria-hidden />
           </button>
-          {switcher ? <Switcher steps={steps} current={item?.kind} workItemIds={workItemIds} wi={wi} titleOf={titleOf} onWi={(id) => { setWi(id); setSwitcher(false); }}
-            onPick={(k) => { setKind(k); setBody('preview'); setSwitcher(false); }} onClose={() => setSwitcher(false)} /> : null}
+          {switcher ? <Switcher steps={steps} current={item?.kind} onPick={(k) => { setKind(k); setBody('preview'); setSwitcher(false); }} onClose={() => setSwitcher(false)} /> : null}
         </div>
         {body === 'preview' && view === 'document' && item?.state === 'ready' ? (
           <IconButton label={outline ? 'Hide outline' : 'Show outline'} pressed={outline} onClick={() => setOutline((v) => !v)}><List className="size-4" aria-hidden /></IconButton>
@@ -193,9 +189,8 @@ function IconButton({ label, pressed, onClick, children }: { label: string; pres
   );
 }
 
-function Switcher({ steps, current, workItemIds, wi, titleOf, onWi, onPick, onClose }: {
-  steps: StepView[]; current?: string | undefined; workItemIds: string[]; wi: string; titleOf: (id: string) => string;
-  onWi: (id: string) => void; onPick: (kind: string) => void; onClose: () => void;
+function Switcher({ steps, current, onPick, onClose }: {
+  steps: StepView[]; current?: string | undefined; onPick: (kind: string) => void; onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -207,16 +202,6 @@ function Switcher({ steps, current, workItemIds, wi, titleOf, onWi, onPick, onCl
   }, [onClose]);
   return (
     <div ref={ref} className="scroll-thin absolute top-full left-0 z-40 mt-1 max-h-[70vh] w-[340px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-2xl border border-line bg-canvas p-1.5 text-[13px] shadow-[0_12px_40px_rgb(0_0_0/0.14)] dark:border-line-dark dark:bg-canvas-dark">
-      {workItemIds.length > 1 ? (
-        <div className="mb-1 border-b border-line pb-1.5 dark:border-line-dark">
-          <p className="eyebrow px-2 py-1">Work item</p>
-          {workItemIds.map((id) => (
-            <button key={id} type="button" onClick={() => onWi(id)} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover dark:hover:bg-hover-dark ${id === wi ? 'font-medium' : ''}`}>
-              {id === wi ? <Check className="size-3.5" aria-hidden /> : <span className="w-3.5" />}<span className="min-w-0 truncate">{titleOf(id)}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
       {steps.map((s) => (
         <div key={s.step} className="mb-1">
           <p className="eyebrow px-2 pt-1.5 pb-0.5">{s.step}. {s.title}</p>
@@ -272,7 +257,7 @@ function Records({ steps, wiLabel, onOpen }: { steps: StepView[]; wiLabel: strin
   );
 }
 
-function download(name: string, html: string) {
+export function download(name: string, html: string) {
   const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url; a.download = name.replace(/[^\p{L}\p{N}._-]+/gu, '-'); a.click();

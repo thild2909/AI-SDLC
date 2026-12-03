@@ -121,7 +121,7 @@ export default async function WorkItemPage({ params, searchParams }: { params: P
       <BackLink href="/work" label="Work items" trail={[{ href: `/work?projectId=${encodeURIComponent(w.projectId)}`, label: projectName }, { label: shortKey(w.workItemId) }]} />
 
       <div className="grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_288px]">
-      <div className="min-w-0">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
       {/* ── Header: title, parent line, actions ── */}
       <header className="mb-5 flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0 flex-1 basis-[28rem]">

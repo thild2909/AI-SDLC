@@ -1,7 +1,7 @@
 'use client';
 import { ArrowDown, ArrowUp, Loader2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 
 type Msg = { ok: boolean; text: string } | null;
 
@@ -19,10 +19,26 @@ function Status({ msg }: { msg: Msg }) {
 
 const splitList = (s: string) => s.split(/[\n,]/).map((x) => x.trim()).filter(Boolean);
 
+/** Numbered form step: what the author fills in, in the order the agent uses it. */
+function FormStep({ n, title, hint, children }: { n: number; title: string; hint: string; children: ReactNode }) {
+  return (
+    <fieldset className="grid gap-3 rounded-xl border border-line p-4 sm:grid-cols-2 dark:border-white/10 dark:bg-white/[0.02]">
+      <legend className="flex items-center gap-2 px-1 text-sm font-semibold">
+        <span aria-hidden className="grid size-5 place-items-center rounded-full bg-zinc-900 text-[11px] text-white dark:bg-zinc-100 dark:text-zinc-900">{n}</span>
+        {title}<span className="muted text-xs font-normal">{hint}</span>
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
+
 /** New skill, or a new version of an existing one (prefilled). Created as a draft; activation is a separate step. */
-export function SkillForm({ canAuthor, initial }: {
+export function SkillForm({ canAuthor, initial, onDone, onCancel }: {
   canAuthor: boolean;
   initial?: { skillId: string; title: string; summary: string; body: string; keywords: string[]; paths: string[] };
+  /** Called after the draft is created (e.g. to close an inline editor). */
+  onDone?: () => void;
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const [f, setF] = useState({
@@ -42,44 +58,54 @@ export function SkillForm({ canAuthor, initial }: {
     });
     setBusy(false);
     if (r.ok) {
-      setMsg({ ok: true, text: `Draft ${String(r.json.skillId)}@${String(r.json.version)} created. An admin or approver activates it before agents receive it.` });
+      setMsg({ ok: true, text: `Draft ${String(r.json.skillId)}@${String(r.json.version)} created. Next step: an admin or approver activates it before agents receive it.` });
       router.refresh();
+      onDone?.();
       return;
     }
     setMsg({ ok: false, text: errText(r) });
   }
 
   return (
-    <form onSubmit={submit} className="space-y-3" aria-label={initial ? `New version of ${initial.skillId}` : 'New skill'}>
-      <fieldset disabled={!canAuthor || busy} className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">Skill id
-          <input required value={f.skillId} onChange={(e) => set('skillId', e.target.value)} readOnly={!!initial} placeholder="api-versioning or playbook/db-migration" className="font-mono text-xs" pattern="^[a-z][a-z0-9-]{1,62}(/[a-z0-9][a-z0-9-]{0,62})?$" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">Version <span className="muted text-xs">optional, defaults to the next minor</span>
-          <input value={f.version} onChange={(e) => set('version', e.target.value)} placeholder="1.1.0" className="font-mono text-xs" pattern="^\d+\.\d+\.\d+$" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">Title
-          <input required maxLength={120} value={f.title} onChange={(e) => set('title', e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">Summary <span className="muted text-xs">always in the agent&apos;s context. One or two sentences ({f.summary.length}/1000)</span>
-          <textarea required rows={2} maxLength={1000} value={f.summary} onChange={(e) => set('summary', e.target.value)} />
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">Guidance <span className="muted text-xs">Markdown. Loaded only when a trigger matches the task</span>
-          <textarea rows={6} maxLength={20000} value={f.body} onChange={(e) => set('body', e.target.value)} className="font-mono text-xs" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">Keyword triggers <span className="muted text-xs">comma-separated, matched as whole words in the task</span>
-          <input value={f.keywords} onChange={(e) => set('keywords', e.target.value)} placeholder="migration, schema change" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm">Path triggers <span className="muted text-xs">comma-separated globs over touched files</span>
-          <input value={f.paths} onChange={(e) => set('paths', e.target.value)} placeholder="**/migrations/**, **/*.sql" className="font-mono text-xs" />
-        </label>
-        <label className="flex flex-col gap-1 text-sm sm:col-span-2">Change note
-          <input maxLength={500} value={f.changeNote} onChange={(e) => set('changeNote', e.target.value)} />
-        </label>
+    <form onSubmit={submit} className="space-y-4" aria-label={initial ? `New version of ${initial.skillId}` : 'New skill'}>
+      <fieldset disabled={!canAuthor || busy} className="space-y-4">
+        <FormStep n={1} title="Identify" hint={initial ? 'same skill id, next version' : 'unique id and title'}>
+          <label className="flex flex-col gap-1 text-sm">Skill id
+            <input required value={f.skillId} onChange={(e) => set('skillId', e.target.value)} readOnly={!!initial} placeholder="api-versioning or playbook/db-migration" className="font-mono text-xs read-only:opacity-70" pattern="^[a-z][a-z0-9-]{1,62}(/[a-z0-9][a-z0-9-]{0,62})?$" />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">Version <span className="muted text-xs">optional, defaults to the next minor</span>
+            <input value={f.version} onChange={(e) => set('version', e.target.value)} placeholder="1.1.0" className="font-mono text-xs" pattern="^\d+\.\d+\.\d+$" />
+          </label>
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">Title
+            <input required maxLength={120} value={f.title} onChange={(e) => set('title', e.target.value)} />
+          </label>
+        </FormStep>
+        <FormStep n={2} title="Write the guidance" hint="what the agent reads">
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">Summary <span className="muted text-xs">always in the agent&apos;s context. One or two sentences ({f.summary.length}/1000)</span>
+            <textarea required rows={2} maxLength={1000} value={f.summary} onChange={(e) => set('summary', e.target.value)} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">Guidance <span className="muted text-xs">Markdown. Loaded only when a trigger matches the task</span>
+            <textarea rows={8} maxLength={20000} value={f.body} onChange={(e) => set('body', e.target.value)} className="font-mono text-xs" />
+          </label>
+        </FormStep>
+        <FormStep n={3} title="Set triggers" hint="when the guidance loads">
+          <label className="flex flex-col gap-1 text-sm">Keyword triggers <span className="muted text-xs">comma-separated, matched as whole words in the task</span>
+            <input value={f.keywords} onChange={(e) => set('keywords', e.target.value)} placeholder="migration, schema change" />
+          </label>
+          <label className="flex flex-col gap-1 text-sm">Path triggers <span className="muted text-xs">comma-separated globs over touched files</span>
+            <input value={f.paths} onChange={(e) => set('paths', e.target.value)} placeholder="**/migrations/**, **/*.sql" className="font-mono text-xs" />
+          </label>
+        </FormStep>
+        <FormStep n={4} title="Save as draft" hint="activation is a separate step">
+          <label className="flex flex-col gap-1 text-sm sm:col-span-2">Change note <span className="muted text-xs">what changed and why, shown to the approver</span>
+            <input maxLength={500} value={f.changeNote} onChange={(e) => set('changeNote', e.target.value)} />
+          </label>
+        </FormStep>
       </fieldset>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        {!canAuthor ? <span className="muted mr-auto text-xs">Authoring skills needs the lead or admin role.</span> : null}
+        {onCancel ? <button type="button" className="btn-secondary" disabled={busy} onClick={onCancel}>Cancel</button> : null}
         <button className="btn" disabled={!canAuthor || busy}>{busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}Create draft</button>
-        {!canAuthor ? <span className="muted text-xs">Authoring skills needs the lead or admin role.</span> : null}
       </div>
       <Status msg={msg} />
     </form>

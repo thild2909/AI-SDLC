@@ -10,6 +10,7 @@ import { ArchitectureModule } from './architecture/architecture.module.js';
 import { ReviewsModule } from './reviews/reviews.module.js';
 import { DeploymentsModule } from './deployments/deployments.module.js';
 import { HarnessOpsModule } from './harness-ops/harness-ops.module.js';
+import { ProjectPurgeModule } from './work/project-purge.module.js';
 import { ContextModelsModule } from './context-models/context-models.module.js';
 import { MonitoringModule } from './monitoring/monitoring.module.js';
 import { TraceabilityModule } from './traceability/traceability.module.js';
@@ -54,7 +55,7 @@ export class MetricsController {
 }
 
 @Module({
-  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule, MonitoringModule, TraceabilityModule, ProjectRunsModule, KnowledgeModule, ImpactModule, VersionsModule, DeliverablesModule, AuditExportModule],
+  imports: [ConfigModule, DbModule, ClientsModule, MetricsModule, EventsModule, AuthModule, AdminModule, LifecycleModule, KpiModule, FacadeModule, GrpcModule, ArchitectureModule, ReviewsModule, DeploymentsModule, HarnessOpsModule, ContextModelsModule, MonitoringModule, TraceabilityModule, ProjectRunsModule, KnowledgeModule, ImpactModule, VersionsModule, DeliverablesModule, AuditExportModule, ProjectPurgeModule],
   controllers: [...REST_CONTROLLERS, HealthController, MetricsController],
   providers: [DrainState, { provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_FILTER, useClass: ProblemFilter }],
   exports: [DrainState],

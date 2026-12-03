@@ -12,7 +12,7 @@ export default async function WorkItemDeliverablesPage({ params, searchParams }:
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 px-4 pt-3"><BackLink href={`/work/${encodeURIComponent(id)}`} label="Work item" /></div>
-      <div className="flex min-h-0 flex-1"><DeliverablesPane workItemIds={[id]} initialKind={kind && /^[a-z_]{2,40}$/.test(kind) ? kind : undefined} /></div>
+      <div className="flex min-h-0 flex-1"><DeliverablesPane workItemId={id} initialKind={kind && /^[a-z_]{2,40}$/.test(kind) ? kind : undefined} /></div>
     </div>
   );
 }

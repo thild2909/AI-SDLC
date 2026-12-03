@@ -62,6 +62,12 @@ export function createApiServer(m: PreviewManager, token: string): http.Server {
         m.touch(p.id); // the console polls this while its Preview pane is open: that counts as use
         return json(res, 200, m.view(p));
       }
+      if (req.method === 'POST' && u.pathname === '/v1/previews/purge') {
+        const b = ((await readBody(req)) ?? {}) as { changeSetIds?: unknown };
+        const ids = Array.isArray(b.changeSetIds) ? b.changeSetIds.filter((x): x is string => typeof x === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(x)) : [];
+        if (!tenant) return json(res, 400, { error: 'tenant is required' });
+        return json(res, 200, await m.purgeChangeSets(tenant, ids));
+      }
       const mm = /^\/v1\/previews\/([a-z0-9]{8,40})(\/logs|\/stop)?$/.exec(u.pathname);
       if (mm) {
         const p = own(mm[1]!);

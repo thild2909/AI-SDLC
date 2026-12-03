@@ -9,7 +9,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useAttachments } from '@/components/workspace/attachments';
-import { Composer, ModeToggle } from '@/components/workspace/controls';
+import { ComposerBar } from '@/components/workspace/composer-bar';
+import { Composer } from '@/components/workspace/controls';
 import { setHandoff, useChatOptions, useRecentThreads } from '@/components/workspace/store';
 import { formatRelative } from '@/lib/format';
 import type { AgentMode } from '@/lib/nav';
@@ -38,13 +39,13 @@ export function ProjectChats({ owner, projectId, projectName, canChat }: { owner
           placeholder={`Start a chat in ${projectName}…`}
           attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
           plus={{ options, onOptions: update, ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}) }}
-          toolbar={<ModeToggle mode={mode} onChange={setMode} />}
         />
       ) : null}
+      {canChat ? <ComposerBar owner={owner} projects={[{ projectId, name: projectName }]} projectId={projectId} mode={mode} onMode={setMode} /> : null}
       <div className="mt-6">
         <p className="mb-2 text-sm font-medium">Chats <span className="muted font-normal tabular-nums">{chats.length}</span></p>
         {chats.length === 0 ? (
-          <p className="muted text-sm">No chats in this project yet. Conversations you start here stay in this project's folder in the sidebar.</p>
+          <p className="muted text-sm">No chats in this project yet. Conversations you start here stay in this project. Pin the project to keep it in the sidebar.</p>
         ) : (
           <ul className="divide-y divide-zinc-100 rounded-xl border border-line dark:divide-zinc-800 dark:border-line-dark">
             {chats.map((t) => (

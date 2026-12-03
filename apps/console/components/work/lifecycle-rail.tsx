@@ -20,12 +20,14 @@ export function LifecycleRail({ transitions, current }: { transitions: readonly 
   const t = buildTimeline(transitions, current);
   const step = new Map(t.steps.map((s) => [s.status, s]));
   return (
-    <section aria-label="Lifecycle" className="panel px-4 pt-3.5 pb-3 sm:px-5">
-      <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:-mx-5 sm:px-5">
-        <ol className="grid min-w-[720px] grid-cols-[4fr_3fr_3fr] gap-x-3">
+    // Container query, not viewport: the rail sits beside the properties column, so its own width decides the layout.
+    // Wide: the three phases side by side. Narrow: one row per phase (label left, stages across). Never scrolls sideways.
+    <section aria-label="Lifecycle" className="panel @container px-4 pt-3.5 pb-3 sm:px-5">
+      <div className="pb-1">
+        <ol className="grid gap-y-3.5 @3xl:grid-cols-[4fr_3fr_3fr] @3xl:gap-x-3">
           {PHASES.map((phase) => (
-            <li key={phase.id} className="min-w-0">
-              <p className="mb-2 text-[11px] font-medium tracking-wide text-zinc-400 uppercase dark:text-zinc-500">{phase.label}</p>
+            <li key={phase.id} className="grid min-w-0 grid-cols-[3.75rem_minmax(0,1fr)] items-start @3xl:block">
+              <p className="pt-px text-[11px] font-medium tracking-wide text-zinc-400 uppercase @3xl:mb-2 @3xl:pt-0 dark:text-zinc-500">{phase.label}</p>
               <ol className="grid" style={{ gridTemplateColumns: `repeat(${phase.stages.length}, minmax(0, 1fr))` }}>
                 {phase.stages.map((s) => {
                   const st = step.get(s);

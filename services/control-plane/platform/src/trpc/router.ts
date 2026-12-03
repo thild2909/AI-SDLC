@@ -67,6 +67,10 @@ export const appRouter = t.router({
     list: authed.query(({ ctx }) => ctx.facade.listProjects(ctx.caller)),
     get: authed.input(id).query(({ ctx, input }) => ctx.facade.getProject(ctx.caller, input.id)),
     create: withRoles('lead', 'admin').input(S.CreateProjectInput).mutation(({ ctx, input }) => ctx.facade.createProject(ctx.caller, input)),
+    update: withRoles('lead', 'admin').input(z.object({ id: S.Id, patch: S.UpdateProjectInput })).mutation(({ ctx, input }) => ctx.facade.updateProject(ctx.caller, input.id, input.patch)),
+    /** Deletes the project and everything it created (admin; the typed project name confirms). Runs in the background. */
+    delete: withRoles('admin').input(z.object({ id: S.Id, confirmName: z.string().min(1).max(200) })).mutation(({ ctx, input }) => ctx.facade.deleteProject(ctx.caller, input.id, input.confirmName)),
+    deletion: authed.input(id).query(({ ctx, input }) => ctx.facade.projectDeletion(ctx.caller, input.id)),
     repositories: authed.input(id).query(({ ctx, input }) => ctx.facade.listRepositories(ctx.caller, input.id)),
     addRepository: withRoles('lead', 'admin').input(z.object({ projectId: S.Id, repository: S.AddRepositoryInput })).mutation(({ ctx, input }) => ctx.facade.addRepository(ctx.caller, input.projectId, input.repository)),
   }),

@@ -484,6 +484,53 @@ export class DeploymentService {
     return { workflowId: ref.workflowId, deploymentId: d.deploymentId, plan: d.rollbackPlan };
   }
 
+  /**
+   * Project deletion: what is still running on the project's targets. `inFlight`: deployments / rollbacks not settled
+   * yet; `live`: environments whose current release is still deployed (an undeploy has not removed it yet).
+   */
+  async projectFootprint(tenantId: string, projectId: string) {
+    return this.tx(tenantId, async (tx) => {
+      const envs = await this.store.listEnvs(tx, { projectId, includeArchived: true });
+      let inFlight = 0; const live: { environmentId: string; name: string; deploymentId: string; releaseId: string; undeployable: boolean }[] = [];
+      for (const env of envs) {
+        inFlight += (await this.store.listDeployments(tx, { environmentId: env.environmentId })).filter((d) => ACTIVE_DEPLOYMENT.has(d.status)).length;
+        if (!env.currentDeploymentId || !env.currentReleaseId) continue;
+        const d = await this.store.getDeployment(tx, env.currentDeploymentId);
+        if (!d || d.status !== 'succeeded') continue;
+        live.push({ environmentId: env.environmentId, name: env.name, deploymentId: d.deploymentId, releaseId: d.releaseId, undeployable: rollbackPlan(env, null).strategy === 'undeploy' });
+      }
+      return { inFlight, live };
+    });
+  }
+
+  /**
+   * Project deletion: removes the app from every target it is deployed on. The recorded rollback plan may redeploy a
+   * previous release; deletion replaces it with an undeploy (docker removes the container + its volumes, kubernetes /
+   * ECS scale to zero, local-process runs its undeployCommand) and starts the rollback workflow. Targets that cannot
+   * undeploy are returned in `manual`.
+   */
+  async undeployProject(tenantId: string, by: Principal, projectId: string, reason: string) {
+    const actor = principalRef(by);
+    const { live } = await this.projectFootprint(tenantId, projectId);
+    const started: string[] = []; const manual: string[] = [];
+    for (const l of live) {
+      if (!l.undeployable) { manual.push(l.name); continue; }
+      const go = await this.tx(tenantId, async (tx) => {
+        const env = await this.store.getEnv(tx, l.environmentId);
+        const d = await this.store.getDeployment(tx, l.deploymentId);
+        if (!env || !d) return false;
+        const rb = await this.store.rollbackOfDeployment(tx, d.deploymentId);
+        if (rb) return false; // an earlier attempt already started it: wait for that one
+        await this.store.patchDeployment(tx, d.deploymentId, { rollbackPlan: rollbackPlan(env, null) }, this.now());
+        return true;
+      });
+      if (!go) continue;
+      await this.d.orchestrator.requestRollback({ tenantId, projectId, principal: actor }, l.releaseId, l.deploymentId, reason, actor);
+      started.push(l.name);
+    }
+    return { started, manual };
+  }
+
   // ================================================================== deployments (history, logs)
   async listDeployments(tenantId: string, q: { projectId?: string; releaseId?: string; environmentId?: string; cursor?: string; limit?: number }) {
     return this.tx(tenantId, async (tx) => {

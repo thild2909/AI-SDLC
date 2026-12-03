@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { AiConnectionNotice, AiError } from '@/components/agents/ai-state';
 import { SkillForm, SkillVersionActions } from '@/components/agents/skill-controls';
+import { SkillDetailCard } from '@/components/agents/skill-detail';
 import { BackLink, Badge, Empty, PageHeader, Section, TableWrap, Time } from '@/components/ui';
 import { ROLE_LABELS, skillAnchor } from '@/lib/agents';
 import { hasRole } from '@/lib/auth';
@@ -64,14 +65,18 @@ export default async function Skills() {
               </table></TableWrap></div>
             </Section>
 
-            <Section id="h-new" title="New skill">
-              <div className="panel p-5"><SkillForm canAuthor={canAuthor} /></div>
-            </Section>
-
-            <Section id="h-details" title="Skill details & versions">
-              <div className="space-y-4">
-                {data.items.map((s) => <SkillDetail key={s.skillId} s={s} canAuthor={canAuthor} canApprove={canApprove} />)}
+            <section aria-labelledby="h-details" className="space-y-3">
+              <div>
+                <h2 id="h-details" className="text-body font-semibold">Skill details & versions</h2>
+                <p className="muted text-xs">Each skill goes through three steps: author a draft (lead/admin) → activate it (admin/approver) → live in agent context. Open a skill to see its current step and next action.</p>
               </div>
+              <div className="space-y-3">
+                {data.items.map((s) => <SkillDetailCard key={s.skillId} s={s} anchor={skillAnchor(s.skillId)} canAuthor={canAuthor} canApprove={canApprove} />)}
+              </div>
+            </section>
+
+            <Section id="h-new" title="New skill">
+              <SkillForm canAuthor={canAuthor} />
             </Section>
 
             <Section id="h-proposals" title="Consolidation proposals">
@@ -87,45 +92,5 @@ export default async function Skills() {
         ) : null}
       </div>
     </>
-  );
-}
-
-function SkillDetail({ s, canAuthor, canApprove }: { s: SkillView; canAuthor: boolean; canApprove: boolean }) {
-  const base = s.effective ?? s.versions[0] ?? s.builtin;
-  return (
-    <details id={skillAnchor(s.skillId)} className="panel p-4 [&[open]>summary]:mb-3">
-      <summary className="cursor-pointer text-sm">
-        <span className="font-semibold">{base?.title ?? s.skillId}</span> <span className="mono muted">{s.skillId}</span>
-        {s.effective ? <span className="muted text-xs"> · {s.effective.source} {s.effective.version}</span> : <span className="text-xs text-amber-700 dark:text-amber-300"> · not active</span>}
-      </summary>
-      <div className="space-y-4 text-sm">
-        {s.effective ? (
-          <div>
-            <p>{s.effective.summary}</p>
-            {s.effective.body ? <pre className="mono mt-2 max-h-64 overflow-auto whitespace-pre-wrap rounded-lg bg-sidebar p-3 dark:bg-sidebar-dark">{s.effective.body}</pre> : null}
-            <p className="muted mt-2 text-xs">Default roles: {s.defaultRoles.length ? s.defaultRoles.join(', ') : 'none'} · in use by: {s.roles.length ? s.roles.join(', ') : 'none'}</p>
-          </div>
-        ) : null}
-        {s.versions.length ? (
-          <TableWrap label={`Versions of ${s.skillId}`}><table className="tbl">
-            <thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Author</th><th scope="col">Activated</th><th scope="col">Note</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
-            <tbody>{s.versions.map((v) => (
-              <tr key={v.version}>
-                <td className="mono">{v.version}</td><td><Badge value={v.status} /></td><td>{v.createdBy}<span className="muted block text-xs"><Time iso={v.createdAt} /></span></td>
-                <td>{v.activatedBy ? <>{v.activatedBy}<span className="muted block text-xs"><Time iso={v.activatedAt} /></span></> : <span className="muted">-</span>}</td>
-                <td className="text-xs">{v.changeNote || <span className="muted">-</span>}</td>
-                <td><SkillVersionActions skillId={s.skillId} version={v.version} status={v.status} canApprove={canApprove} /></td>
-              </tr>
-            ))}</tbody>
-          </table></TableWrap>
-        ) : <p className="muted text-xs">Built-in only (agents/skills/{s.skillId}.md). A tenant version shadows it once activated; deprecating that version falls back to the built-in.</p>}
-        {base ? (
-          <details>
-            <summary className="cursor-pointer text-sm font-medium">New version</summary>
-            <div className="mt-3"><SkillForm canAuthor={canAuthor} initial={{ skillId: s.skillId, title: base.title, summary: base.summary, body: base.body, keywords: base.keywords, paths: base.paths }} /></div>
-          </details>
-        ) : null}
-      </div>
-    </details>
   );
 }

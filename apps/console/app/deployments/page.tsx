@@ -7,6 +7,7 @@ import { canManageEnvironments, canWriteRelease, deployTone, duration, protectio
 import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { first, firstOf, withParams, type SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 
@@ -19,7 +20,7 @@ export default async function Deployments({ searchParams }: { searchParams: Prom
   const session = await getSession();
   const roles = session?.roles ?? [];
   const projects = await settle(client.projects.list.query());
-  const projectId = first(sp.projectId) ?? (projects.ok && projects.data.items.length === 1 ? projects.data.items[0]!.projectId : undefined);
+  const projectId = await scopedProjectId(sp) ?? (projects.ok && projects.data.items.length === 1 ? projects.data.items[0]!.projectId : undefined);
   const status = firstOf(sp.status, RELEASE_STATUSES);
   const cursor = first(sp.cursor);
   const q = projectId ? { projectId } : {};
@@ -40,12 +41,6 @@ export default async function Deployments({ searchParams }: { searchParams: Prom
         </>} />
 
       <form className="mb-4 flex flex-wrap items-end gap-3" aria-label="Filter deployments">
-        <label className="flex flex-col gap-1 text-sm">Project
-          <select name="projectId" defaultValue={projectId ?? ''}>
-            <option value="">All projects</option>
-            {projects.ok ? projects.data.items.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>) : null}
-          </select>
-        </label>
         <label className="flex flex-col gap-1 text-sm">Release status
           <select name="status" defaultValue={status ?? ''}><option value="">All</option>{RELEASE_STATUSES.map((s) => <option key={s} value={s}>{humanize(s)}</option>)}</select>
         </label>

@@ -1,12 +1,13 @@
 import { GitBranch } from 'lucide-react';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { Ago, Legend, ProjectFilter, RecordCount, StateGlyph, StepRail } from '@/components/engineering/sdlc';
+import { Ago, Legend, RecordCount, StateGlyph, StepRail } from '@/components/engineering/sdlc';
 import { ModuleHeader } from '@/components/module-page';
 import { ErrorPanel } from '@/components/ui';
 import { StatusIcon, shortKey } from '@/components/issues/icons';
 import { ENGINEERING_STEPS, STATE_TEXT, recordsHref, resolveStepState, type StepFacts } from '@/lib/engineering';
-import { first, type SearchParams } from '@/lib/params';
+import type { SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { READINESS_LIMIT, SDLC_SAMPLE, loadReadiness, loadSdlc, type Readiness } from '@/lib/server/engineering';
 import type { WorkItemRow } from '@/lib/trpc/types';
 import { STAGE_LABEL, type WorkStatus } from '@/lib/work';
@@ -17,15 +18,14 @@ export const metadata = { title: 'Overview' };
 
 /** Every work item across the 8 SDLC steps: where it is now and a link to each step's records. */
 export default async function SdlcOverview({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const projectId = first((await searchParams).projectId) || undefined;
-  const { projects, work, items, counts, projectName, partial, readiness, facts } = await loadSdlc(projectId);
+  const projectId = await scopedProjectId(await searchParams);
+  const { work, items, counts, projectName, partial, readiness, facts } = await loadSdlc(projectId);
   const matrix = { items, projectId, projectName, facts, active: readiness };
 
   return (
     <>
       <ModuleHeader layer="Engineering" title="Overview" Icon={GitBranch}
-        subtitle="One flow from requirement to production and back: each work item moves through the 8 steps, and every step leaves its documents and outputs as records you can open, review and approve."
-        actions={projects.ok ? <ProjectFilter projects={projects.data.items} projectId={projectId} action="/engineering" /> : null} />
+        subtitle="One flow from requirement to production and back: each work item moves through the 8 steps, and every step leaves its documents and outputs as records you can open, review and approve." />
 
       <StepRail counts={counts} projectId={projectId} />
 

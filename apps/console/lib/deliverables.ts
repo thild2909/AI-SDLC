@@ -46,37 +46,50 @@ export const TOTAL_DELIVERABLES = SDLC_STEPS.reduce((n, s) => n + s.kinds.length
 /** Minimal structural view of a workspace thread (components/workspace/types.ts) — kept loose so old threads parse. */
 export interface ThreadLike {
   messages: Array<{
+    role?: string;
     text?: string;
     tools?: Array<{ input?: unknown; summary?: string | undefined }>;
     proposals?: Array<{ result?: string | undefined; href?: string | undefined; action?: unknown }>;
   }>;
 }
 
+const firstWi = (s: unknown): string | null => {
+  if (typeof s !== 'string') return null;
+  WI_RE.lastIndex = 0;
+  const m = WI_RE.exec(s);
+  WI_RE.lastIndex = 0;
+  return m ? m[0] : null;
+};
+
+/** A tool call that targets one work item (`{ id }` / `{ workItemId }`), not a listing that merely mentions many. */
+const targetOfTool = (input: unknown): string | null => {
+  if (!input || typeof input !== 'object') return null;
+  const o = input as Record<string, unknown>;
+  return firstWi(o.workItemId) ?? firstWi(o.id);
+};
+
 /**
- * Work items this conversation created or drove, most recent first: ids found in proposal results / links, tool inputs
- * and results, and the assistant's text. At most `max`.
+ * The one work item this conversation is about, or null. A conversation follows a single work item, chosen by how
+ * directly the chat drove it (latest wins within a tier):
+ *   1. a work item this chat created (confirmed `create_work_item` card: result "created wi_…");
+ *   2. one it acted on (another confirmed card's link, or a tool call targeting that id);
+ *   3. one the user named in their own message.
+ * Ids that only appear in listings (tool summaries, the assistant's text) never bind the chat.
  */
-export function workItemIdsOfThread(thread: ThreadLike | null | undefined, max = 20): string[] {
-  if (!thread) return [];
-  const order: string[] = [];
-  const add = (s: unknown) => {
-    if (s == null) return;
-    const text = typeof s === 'string' ? s : safeJson(s);
-    for (const m of text.matchAll(WI_RE)) order.push(m[0]);
-  };
+export function workItemOfThread(thread: ThreadLike | null | undefined): string | null {
+  if (!thread) return null;
+  let created: string | null = null, acted: string | null = null, named: string | null = null;
   for (const m of thread.messages ?? []) {
-    for (const p of m.proposals ?? []) { add(p.href); add(p.result); add(p.action); }
-    for (const t of m.tools ?? []) { add(t.input); add(t.summary); }
-    add(m.text);
+    for (const p of m.proposals ?? []) {
+      if (!p.result) continue; // not confirmed
+      const c = p.result.startsWith('created ') ? firstWi(p.result) : null;
+      if (c) created = c;
+      else acted = firstWi(p.href) ?? acted;
+    }
+    for (const t of m.tools ?? []) acted = targetOfTool(t.input) ?? acted;
+    if (m.role === 'user') named = firstWi(m.text) ?? named;
   }
-  // most recent mention first, unique
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (let i = order.length - 1; i >= 0; i--) {
-    const id = order[i]!;
-    if (!seen.has(id)) { seen.add(id); out.push(id); }
-  }
-  return out.slice(0, max);
+  return created ?? acted ?? named;
 }
 
 function safeJson(v: unknown): string {

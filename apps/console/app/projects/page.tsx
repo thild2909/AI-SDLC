@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { CreateProjectForm } from '@/components/projects/forms';
 import { ErrorPanel } from '@/components/ui';
-import { canManageProjects } from '@/lib/auth';
+import { Pencil, Trash2 } from 'lucide-react';
+import { canDeleteProjects, canManageProjects } from '@/lib/auth';
 import { settle } from '@/lib/errors';
 import { formatDateTime, formatRelative } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/params';
@@ -25,6 +26,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
     getSession(),
   ]);
   const canCreate = canManageProjects(session);
+  const canDelete = canDeleteProjects(session);
   const creating = canCreate && first(sp.new) === '1';
   const activity = work.ok ? projectActivity(work.data.items) : new Map<string, ProjectActivity>();
   const partial = work.ok && !!work.data.nextCursor;
@@ -75,7 +77,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
           <div className="-mx-4 overflow-x-auto px-4" role="region" aria-label="Projects" tabIndex={0}>
             <table className="w-full min-w-[680px] border-collapse text-sm">
               <caption className="sr-only">Projects and their current work</caption>
-              <colgroup><col /><col className="w-28" /><col className="w-36" /><col className="w-24" /><col className="w-24" /><col className="w-28" /></colgroup>
+              <colgroup><col /><col className="w-28" /><col className="w-36" /><col className="w-24" /><col className="w-24" /><col className="w-28" />{canCreate ? <col className="w-20" /> : null}</colgroup>
               <thead>
                 <tr className="border-b border-line text-left text-xs text-zinc-500 dark:border-line-dark dark:text-zinc-400">
                   <th scope="col" className="py-2 pr-4 font-medium">Project</th>
@@ -84,6 +86,7 @@ export default async function Projects({ searchParams }: { searchParams: Promise
                   <th scope="col" className="py-2 pr-4 text-right font-medium">Done</th>
                   <th scope="col" className="py-2 pr-4 font-medium">Risk floor</th>
                   <th scope="col" className="py-2 text-right font-medium">Last activity</th>
+                  {canCreate ? <th scope="col" className="py-2 text-right font-medium"><span className="sr-only">Actions</span></th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -109,6 +112,16 @@ export default async function Projects({ searchParams }: { searchParams: Promise
                       <td className="py-4 text-right whitespace-nowrap text-zinc-500 dark:text-zinc-400">
                         <time dateTime={last} title={formatDateTime(last)}>{formatRelative(last)}</time>
                       </td>
+                      {canCreate ? (
+                        <td className="py-4 pl-2 text-right whitespace-nowrap">
+                          {p.status === 'deleting' ? <span className="muted text-xs">Deleting…</span> : (
+                            <span className="inline-flex gap-0.5 opacity-60 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                              <Link href={`${href}?view=settings#edit`} className="btn-ghost !size-7 !p-0" aria-label={`Edit ${p.name}`} title="Edit"><Pencil className="size-3.5" aria-hidden /></Link>
+                              {canDelete ? <Link href={`${href}?view=settings#delete`} className="btn-ghost !size-7 !p-0 text-red-600 dark:text-red-400" aria-label={`Delete ${p.name}`} title="Delete"><Trash2 className="size-3.5" aria-hidden /></Link> : null}
+                            </span>
+                          )}
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}

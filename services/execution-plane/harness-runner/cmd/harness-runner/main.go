@@ -243,6 +243,8 @@ func run(log *slog.Logger) error {
 	mux.Handle("/metrics", promhttp.HandlerFor(svc.Metrics.Registry, promhttp.HandlerOpts{}))
 	// work item result download (git bundle of refs/heads/wi/<id>); the shared service token guards it when set
 	mux.Handle("/v1/results/", svc.ResultBundleHandler(os.Getenv("MSN_GRPC_TOKEN")))
+	// project deletion: sandboxes, task workspaces and integration repositories of the project's tasks / work items
+	mux.Handle("/v1/purge", svc.PurgeHandler(os.Getenv("MSN_GRPC_TOKEN")))
 	// browser.qa (Tool Gateway HttpPlaywrightRunner): Playwright + axe-core in an attested browser-qa sandbox; 412 when
 	// no attested sandbox can be provided (no pinned MSN_HARNESS_IMAGE_BROWSER_QA, isolation below microvm, …)
 	bqa := browserqa.NewRunner(browserqa.Runner{M: mgr, Image: cfg.Images[sandbox.BrowserQA], PolicyBundleHash: cfg.PolicyBundleHash,

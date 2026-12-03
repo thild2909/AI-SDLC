@@ -113,6 +113,8 @@ export const EnvSchema = z.object({
   /** harness-ops: harness-runner (HarnessAdminService + HarnessService control RPCs) address and per-call deadline. */
   MSN_HARNESS_ADDR: z.string().default('localhost:50061'),
   MSN_HARNESS_DEADLINE_MS: int(5000),
+  /** harness-runner HTTP (metrics port: /v1/results, /v1/purge). Empty = http://<host of MSN_HARNESS_ADDR>:9464; `off` disables project file purge. */
+  MSN_HARNESS_HTTP_URL: z.string().default(''),
   /** When set, inbound gRPC calls must carry `authorization: Bearer <token>` (mTLS is the production plan). Required in staging/prod. */
   MSN_GRPC_TOKEN: z.string().optional(),
   /** Outbound bearer for the Tool Gateway (it requires MSN_TOOL_GATEWAY_GRPC_TOKEN outside local/dev/test); sent by every tool-gateway client. */

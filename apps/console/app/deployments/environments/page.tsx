@@ -6,6 +6,7 @@ import { canManageEnvironments, costSummary, protectionSummary, type Environment
 import { settle } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { first, type SearchParams } from '@/lib/params';
+import { scopedProjectId } from '@/lib/server/project-scope';
 import { getSession } from '@/lib/server/session';
 import { api } from '@/lib/server/trpc';
 
@@ -14,7 +15,7 @@ export const metadata = { title: 'Environments' };
 
 export default async function Environments({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
-  const projectId = first(sp.projectId);
+  const projectId = await scopedProjectId(sp);
   const editId = first(sp.edit);
   const session = await getSession();
   const manage = canManageEnvironments(session?.roles ?? []);
@@ -33,12 +34,6 @@ export default async function Environments({ searchParams }: { searchParams: Pro
     <>
       <BackLink href={`/deployments${projectId ? `?projectId=${encodeURIComponent(projectId)}` : ''}`} label="Deployments" />
       <PageHeader title="Environments" subtitle="Each project's promotion path, protection rules and deployment target." />
-      <form className="mb-4 flex flex-wrap items-end gap-3" aria-label="Filter environments">
-        <label className="flex flex-col gap-1 text-sm">Project
-          <select name="projectId" defaultValue={projectId ?? ''}><option value="">All projects</option>{projectList.map((p) => <option key={p.projectId} value={p.projectId}>{p.name}</option>)}</select>
-        </label>
-        <button className="btn-secondary">Apply</button>
-      </form>
       <div className="space-y-6">
         {!envs.ok ? <ErrorPanel error={envs.error} context="deployments.environments.list" /> : envs.data.items.length === 0 ? <Empty>No environments{projectId ? ' in this project' : ''} yet.</Empty> : [...byProject.entries()].map(([pid, list]) => (
           <Section key={pid} title={`${projectName.get(pid) ?? pid}: promotion path`} id={`p-${pid}`}>

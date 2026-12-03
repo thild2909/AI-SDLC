@@ -18,6 +18,7 @@ import type { KpiService } from '../kpi/kpi.service.js';
 import type { LifecycleService } from '../lifecycle/lifecycle.service.js';
 import type { PolicyService } from '../policy/policy.service.js';
 import type { ProjectService } from '../work/projects.service.js';
+import type { ProjectPurgeService } from '../work/project-purge.js';
 import type { SpecService } from '../work/specs.service.js';
 import type { TaskRecord, WorkItemRecord } from '../work/types.js';
 import type { WorkItemService } from '../work/work-items.service.js';
@@ -59,10 +60,27 @@ const nodeView = (n: BacklogNode): BacklogNodeView => ({ item: workItemView(n.it
 export class ApiFacade {
   constructor(private readonly d: FacadeDeps) {}
 
+  /** Project deletion (work/project-purge.module.ts attaches it; absent ⇒ deleting answers UNAVAILABLE). */
+  private purge?: ProjectPurgeService;
+  attachProjectPurge(p: ProjectPurgeService) { this.purge = p; }
+
   // ------------------------------------------------------------------ projects
   createProject(c: Caller, input: z.infer<typeof S.CreateProjectInput>) { return this.d.projects.create(c.tenantId, input, principalRef(c.principal)); }
   async listProjects(c: Caller) { return { items: await this.d.projects.list(c.tenantId), nextCursor: null as string | null }; }
   getProject(c: Caller, id: string) { return this.d.projects.require(c.tenantId, id); }
+  updateProject(c: Caller, id: string, input: z.infer<typeof S.UpdateProjectInput>) { return this.d.projects.update(c.tenantId, id, input, principalRef(c.principal)); }
+  /** Starts (or resumes) the deletion of a project and everything it created; `confirmName` must equal its name. */
+  deleteProject(c: Caller, id: string, confirmName: string) {
+    if (!this.purge) throw new PlatformError('UPSTREAM_BROKEN', 'project deletion is not available on this platform', 'PURGE_UNAVAILABLE');
+    return this.purge.start(c.tenantId, c.principal, id, confirmName);
+  }
+  /** Deletion progress (null when no deletion runs in this platform process). */
+  async projectDeletion(c: Caller, id: string) {
+    const v = this.purge?.status(c.tenantId, id) ?? null;
+    if (v) return v;
+    const p = await this.d.projects.get(c.tenantId, id);
+    return p?.status === 'deleting' ? { projectId: id, name: p.name, status: 'running' as const, startedAt: null, finishedAt: null, steps: [], warnings: [], error: null } : null;
+  }
   addRepository(c: Caller, projectId: string, input: z.infer<typeof S.AddRepositoryInput>) { return this.d.projects.addRepository(c.tenantId, projectId, input, principalRef(c.principal)); }
   /** Repositories connected to a project (NOT_FOUND for an unknown project, so an empty list always means "none connected"). */
   async listRepositories(c: Caller, projectId: string) {
@@ -139,6 +157,8 @@ export class ApiFacade {
   }
 
   private async intakeWorkItem(c: Caller, input: Omit<z.infer<typeof S.CreateWorkItemInput>, 'idempotencyKey'>, workItemId?: string) {
+    const project = await this.d.projects.get(c.tenantId, input.projectId);
+    if (project?.status === 'deleting') throw new PlatformError('BUSY', `project ${project.name} is being deleted`, 'PROJECT_DELETING');
     const attachments = input.attachments ?? [];
     const dependsOn = input.dependsOn ?? [];
     if ((attachments.length || dependsOn.length) && !this.d.backlog) throw new PlatformError('NOT_FOUND', 'the backlog module is not enabled', 'MODULE_MISSING');
