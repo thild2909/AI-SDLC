@@ -29,7 +29,7 @@ func isDesignTask(pt domain.PlannedTask) bool {
 // isStageDesignTask (wil-stage-gates): the design tasks of stages 3–4 the requester approves — the design tasks above
 // plus the threat model (security design, T-threat).
 func isStageDesignTask(pt domain.PlannedTask) bool {
-	return isDesignTask(pt) || (pt.Role == "security" && strings.HasPrefix(pt.ID, "T-threat"))
+	return isDesignTask(pt) || domain.IsThreatModelTask(pt.Role, pt.ID)
 }
 
 // designStage: 4 for the UI/UX design, 3 for the architecture, data model and security design.

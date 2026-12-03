@@ -26,7 +26,7 @@ import type { FindingRecord } from './findings.js';
 import type { ResultPrEvidence } from './pr-evidence.js';
 
 export const QA_SIGNOFF_ACTION = 'qa_signoff';
-export interface QaTask { taskId: string; status: string; role?: string; title?: string; acceptanceRefs?: string[]; latestGates: Partial<Record<Gate, Pick<GateResult, 'status' | 'evidenceIds' | 'reasons' | 'waiverApprovalId'>>> }
+export interface QaTask { taskId: string; nodeId?: string; status: string; role?: string; title?: string; acceptanceRefs?: string[]; latestGates: Partial<Record<Gate, Pick<GateResult, 'status' | 'evidenceIds' | 'reasons' | 'waiverApprovalId'>>> }
 export interface QaBug { id: string; source: 'finding' | 'gate' | 'coverage'; severity: string; title: string; taskId?: string; acceptanceRefs: string[]; status: string; detail?: string }
 export interface QaReport {
   workItemId: string; tier: RiskTier; generatedAt: string; verdict: 'passed' | 'failed' | 'blocked';
@@ -117,7 +117,7 @@ export function buildQaReport(input: { workItemId: string; tier: RiskTier; tasks
   const active = input.tasks.filter((t) => t.status !== 'cancelled');
   if (!active.length) blockers.push('no planned tasks: nothing was built or verified');
   const tasks = active.map((t) => {
-    const required = taskGates(tier, t.role);
+    const required = taskGates(tier, t.role, t.nodeId);
     if (t.status !== 'completed') blockers.push(`task ${t.taskId} is ${t.status}`);
     for (const g of required) {
       const r = t.latestGates[g];
@@ -141,7 +141,7 @@ export function buildQaReport(input: { workItemId: string; tier: RiskTier; tasks
   const acIds = [...new Set(active.flatMap((t) => t.acceptanceRefs ?? []))].sort();
   const acceptance = acIds.map((acId) => {
     const coveredBy = active.filter((t) => (t.acceptanceRefs ?? []).includes(acId)).map((t) => t.taskId);
-    const proven = active.some((t) => (t.acceptanceRefs ?? []).includes(acId) && t.status === 'completed' && (!needsProof || (taskGates(tier, t.role).includes('G3') && gateOk(t.latestGates.G3))));
+    const proven = active.some((t) => (t.acceptanceRefs ?? []).includes(acId) && t.status === 'completed' && (!needsProof || (taskGates(tier, t.role, t.nodeId).includes('G3') && gateOk(t.latestGates.G3))));
     if (!proven) {
       (needsProof ? blockers : []).push(`${acId} not proven by a completed task`);
       if (needsProof) bugs.push({ id: `coverage:${acId}`, source: 'coverage', severity: 'high', title: `${acId} has no passing proof`, acceptanceRefs: [acId], status: 'open' });
@@ -164,7 +164,7 @@ export function buildQaReport(input: { workItemId: string; tier: RiskTier; tasks
   // result pull request (stage 5/7): human approvals before merge + CI of the head
   let prPolicy: PrPolicy | undefined;
   if (input.autonomyMode === 'requester') {
-    const reviewed = active.filter((t) => t.role !== 'verifier' && taskGates(tier, t.role).includes('G4'));
+    const reviewed = active.filter((t) => t.role !== 'verifier' && taskGates(tier, t.role, t.nodeId).includes('G4'));
     const aiReviewOk = reviewed.every((t) => t.status === 'completed' && gateOk(t.latestGates.G4));
     prPolicy = { eligible: vStatus === 'passed' && aiReviewOk,
       evidence: [...(v ? [`verifier ${v.taskId}: ${vStatus}`] : []), `AI review (G4) passing on ${reviewed.filter((t) => gateOk(t.latestGates.G4)).length}/${reviewed.length} task(s)`] };

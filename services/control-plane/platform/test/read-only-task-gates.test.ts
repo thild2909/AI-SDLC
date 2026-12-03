@@ -27,3 +27,21 @@ describe('no-diff roles and empty gate sets (orchestrator RoleTaskGates, wil-rea
     expect(taskGates('T0', 'developer')).toEqual(['G2']);
   });
 });
+
+describe('design-stage threat model (security T-threat*) is a read-only design task', () => {
+  it('binds only G1: it runs before any builder, so no code or AC test exists to lint / prove', () => {
+    expect(taskGates('T1', 'security', 'T-threat')).toEqual(['G1']);
+    expect(taskGates('T3', 'security', 'T-threat-2')).toEqual(['G1']);
+    expect(taskGates('T0', 'security', 'T-threat')).toEqual(['G1']);
+  });
+  it('the post-implementation security review keeps the no-diff gates', () => {
+    expect(taskGates('T1', 'security', 'T-secreview')).toEqual(['G1', 'G2', 'G3']);
+    expect(taskGates('T1', 'developer', 'T-threat')).toEqual(['G1', 'G2', 'G3']);
+  });
+  it('release readiness accepts a threat model completed on G1', () => {
+    const r = itemReadiness({ workItemId: 'wi_1', title: 't', tier: 'T1', status: 'releasing', tasks: [
+      { taskId: 't_t', nodeId: 'T-threat', status: 'completed', role: 'security', latestGates: { G1: { status: 'passed' } } },
+    ] });
+    expect(r).toEqual({ gatesPassed: true, reasons: [] });
+  });
+});

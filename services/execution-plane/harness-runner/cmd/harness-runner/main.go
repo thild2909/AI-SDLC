@@ -205,6 +205,16 @@ func run(log *slog.Logger) error {
 		if roleSchemas, err = loop.LoadRoleOutputSchemas(cfg.AgentRolesDir); err != nil {
 			return fmt.Errorf("MSN_HARNESS_AGENT_ROLES_DIR: %w", err)
 		}
+		if len(roleSchemas) == 0 {
+			return fmt.Errorf("MSN_HARNESS_AGENT_ROLES_DIR %q: no role declares an output_schema (wrong directory?)", cfg.AgentRolesDir)
+		}
+		log.Info("role output schemas loaded", "dir", cfg.AgentRolesDir, "roles", len(roleSchemas))
+	} else {
+		// without the role → output_schema map no completion claim is schema-checked, agents are not told which fields
+		// to return, and NO design / report artifact (ui-spec, data model, interface contract, threat model, test plan,
+		// test report, …) is captured in harness_completion — the SDLC deliverables of those steps stay "Missing" and
+		// builders never receive the reviewed designs.
+		log.Warn("MSN_HARNESS_AGENT_ROLES_DIR is unset: role output schemas are off (no claim schema check, no design/report artifacts captured)")
 	}
 	var scm *service.SCM
 	if cfg.SCM && cfg.WorkspaceRoot != "" {

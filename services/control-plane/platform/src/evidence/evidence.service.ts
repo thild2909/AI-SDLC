@@ -26,6 +26,8 @@ export interface EvidenceSubjectContext {
   taskId?: string; workItemId: string; projectId: string; tier: RiskTier;
   /** Agent role of the task (read-only roles skip G2/G3/G4/GD, gates.ts READ_ONLY_ROLES). */
   role?: string;
+  /** Plan node id of the task (`T-threat` ⇒ design-stage threat model, gates.ts isThreatModelTask). */
+  nodeId?: string;
   specId?: string; specVersion?: number; acceptanceCriteria: AcceptanceCriterion[];
   ambiguityScore?: number; blockingOpenQuestions: number;
   /** Spec held by the AI service (Go orchestrator flow); ACs come from the task's acceptance refs. */
@@ -35,7 +37,7 @@ export interface EvidenceContextResolver {
   forTask(tenantId: string, taskId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   forWorkItem(tenantId: string, workItemId: string, ctx?: TxContext): Promise<EvidenceSubjectContext>;
   /** Optional: tasks of the work item's plan (pre-production G6 for tiers that do not require production proof). */
-  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; status: string; role?: string; title?: string; acceptanceRefs?: string[] }[]>;
+  tasksOfWorkItem?(tenantId: string, workItemId: string, ctx?: TxContext): Promise<{ taskId: string; nodeId?: string; status: string; role?: string; title?: string; acceptanceRefs?: string[] }[]>;
 }
 
 /** Check ids used by the harness (`lint`, `unit`, `unit:AC-1`, `unit_tests`, …) → evidence method (proof level table). */
@@ -245,7 +247,7 @@ export class EvidenceService {
       const subject = scope.taskId ? await this.contexts.forTask(tenantId, scope.taskId, ctx) : scope.workItemId ? await this.contexts.forWorkItem(tenantId, scope.workItemId, ctx) : undefined;
       if (!subject) throw new PlatformError('BAD_INPUT', 'task_id or work_item_id required');
       const tier = opts.tier ?? subject.tier;
-      const gates = opts.gates?.length ? [...new Set(opts.gates)] : subject.taskId ? taskGates(tier, subject.role) : workItemGates(tier);
+      const gates = opts.gates?.length ? [...new Set(opts.gates)] : subject.taskId ? taskGates(tier, subject.role, subject.nodeId) : workItemGates(tier);
       const loaded = await this.loadSubject(ctx, subject);
       const unknowns = await this.repo.listUnknowns(ctx, subject.taskId ? { taskId: subject.taskId } : { workItemId: subject.workItemId });
       const approvals = await this.repo.listApprovals(ctx, { ...(subject.taskId ? { taskId: subject.taskId } : {}), workItemId: subject.workItemId });
@@ -360,7 +362,7 @@ export class EvidenceService {
       if (t.status !== 'completed') { blocked = true; reasons.push(`BLOCK task ${t.taskId} is ${t.status}`); continue; }
       const latest = new Map<Gate, GateResult>();
       for (const g of await this.repo.listGateResults(ctx, { taskId: t.taskId })) latest.set(g.gate, g);
-      for (const g of taskGates(tier, t.role)) {
+      for (const g of taskGates(tier, t.role, t.nodeId)) {
         const r = latest.get(g);
         if (!r) { blocked = true; reasons.push(`BLOCK task ${t.taskId} gate ${g} not evaluated`); continue; }
         if (r.status === 'failed') { failed = true; reasons.push(`FAIL task ${t.taskId} gate ${g} failed`); }
@@ -405,7 +407,7 @@ export class EvidenceService {
     const stored = subject.taskId ? await this.repo.listGateResults(ctx, { taskId: subject.taskId }) : await this.repo.listGateResults(ctx, { workItemId: subject.workItemId, taskless: true });
     const latest = new Map<Gate, GateResult>();
     for (const g of stored) latest.set(g.gate, g);
-    return { requiredGates: subject.taskId ? taskGates(tier, subject.role) : workItemGates(tier), results: [...latest.values()].map((r) => ({ gate: r.gate, status: r.status, gateResultId: r.gateResultId, ...(r.waiverApprovalId ? { waiverApprovalId: r.waiverApprovalId } : {}) })) };
+    return { requiredGates: subject.taskId ? taskGates(tier, subject.role, subject.nodeId) : workItemGates(tier), results: [...latest.values()].map((r) => ({ gate: r.gate, status: r.status, gateResultId: r.gateResultId, ...(r.waiverApprovalId ? { waiverApprovalId: r.waiverApprovalId } : {}) })) };
   }
 
   /** Current gate summary for a task (after staleness refresh) — used to justify `completed`. */

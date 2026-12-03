@@ -190,6 +190,27 @@ def _artifact_kind(art: str) -> str:
     return "design"
 
 
+def is_threat_model(task: PlannedTask) -> bool:
+    """The design-stage threat model (security, `T-threat*`; planning.py and its repairs use that id): it runs before
+    any builder, unlike the post-implementation security review (`T-secreview`)."""
+    return task.role is AgentRole.SECURITY and task.id.startswith("T-threat")
+
+
+def _runs_checks(capability: str) -> bool:
+    """Mirror of the harness contract compiler's CanRunChecks for one capability."""
+    return capability in ("*", "shell.exec", "check.run") or capability.startswith(("test.", "lint."))
+
+
+def task_capabilities(task: PlannedTask) -> list[str]:
+    """The role's effective capabilities for this task. The design-stage threat model gets no check-running capability:
+    no code and no acceptance test exist yet, so the lint / typecheck / unit:<AC> checks the harness would add (and the
+    G2/G3 gates the orchestrator would bind) could never pass — the task looped to escalation and blocked every builder.
+    It analyses the contract / design read-only and publishes security-report@1."""
+    role = ROLES.get(task.role)
+    caps = role.effective_capabilities() if role else []
+    return [c for c in caps if not _runs_checks(c)] if is_threat_model(task) else caps
+
+
 def idempotency_key(thread_id: str, task_id: str, attempt: int) -> str:
     return f"{thread_id}:{task_id}:{attempt}"
 
@@ -251,7 +272,7 @@ def build_contract(*, tenant_id: str, project_id: str, work_item_id: str, task: 
         role=ROLE_TO_PB[task.role], goal=goal, spec_id=spec_id, spec_version=spec_version,
         acceptance=[ac_to_pb(a) for a in acs], protected_paths=PROTECTED_PATHS,
         ownership_paths=task.ownership_paths,
-        allowed_capabilities=role.effective_capabilities() if role else [],
+        allowed_capabilities=task_capabilities(task),
         forbidden_actions=role.denied_expanded() if role else [],
         risk_tier=RISK_TO_PB[tier], autonomy=AUTONOMY_TO_PB[autonomy], budget=budget_to_pb(task.budget),
         memory_profile=role.memory_profile if role else "", context_profile=CONTEXT_PROFILE[tier],

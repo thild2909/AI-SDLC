@@ -42,6 +42,11 @@ RUN apt-get update \
  && useradd --uid 65532 --gid 65532 --home-dir /home/nonroot --create-home --shell /usr/sbin/nologin nonroot
 COPY --from=build /out/harness-runner /usr/local/bin/harness-runner
 COPY --from=build /out/hook-shim /opt/msn/bin/hook-shim
+# Role definitions (role → output_schema): completion claims are checked against the role's schema and the design /
+# report artifacts (ui-spec, data model, interface contract, threat model, test plan, …) are captured in
+# harness_completion for the SDLC deliverables and handed to the dependent builders. Without them none of that happens.
+COPY agents/roles/ /opt/msn/agents/roles/
+ENV MSN_HARNESS_AGENT_ROLES_DIR=/opt/msn/agents/roles
 USER 65532:65532
 WORKDIR /home/nonroot
 EXPOSE 50061 9464 8461

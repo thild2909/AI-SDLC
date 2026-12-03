@@ -2154,7 +2154,8 @@ func (c *Controller) finish(ctx context.Context, s *Session, outcome Outcome, re
 				Episode: toStruct(map[string]any{"summary": reason, "agent_run_id": st.AgentRunID, "role": contract.RoleName(ct.Role), "attributions": attrs,
 					"turns": st.Turn, "attempts": st.Attempt, "contract_hash": ct.ContractHash, "multi_tenant": false,
 					// tool experience + success signature inputs (msn_ai.memory.extractors tool-experience@1 / success-pattern@1)
-					"tool_calls": st.toolCallsEpisode(), "touched_paths": st.TouchedPaths})})
+					// never null: the AI service TaskEpisode requires a list (read-only tasks touch no path)
+					"tool_calls": st.toolCallsEpisode(), "touched_paths": append([]string{}, st.TouchedPaths...)})})
 			if err != nil {
 				d.Log.Warn("memory capture failed", "err", err)
 			} else if _, err := s.J.Append(ctx, state.KMemoryCaptured, map[string]any{"candidate_ids": cr.CandidateIds}); err != nil {

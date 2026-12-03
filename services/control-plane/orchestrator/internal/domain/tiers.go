@@ -231,6 +231,34 @@ func RoleTaskGates(t Tier, role string) []string {
 	return out
 }
 
+// IsThreatModelTask: the design-stage threat model the planner adds before every builder (role security, node
+// `T-threat*`; the AI service planner and its repairs use that id). Distinct from the post-implementation security
+// review (`T-secreview`), which runs after the builders.
+func IsThreatModelTask(role, taskID string) bool {
+	return role == "security" && strings.HasPrefix(taskID, "T-threat")
+}
+
+// PlanTaskGates is RoleTaskGates for one plan task. The design-stage threat model runs BEFORE any builder, so there is
+// no code to lint (G2) and no test that could prove the work item's acceptance criteria (G3): those gates blocked it
+// forever (repair loop → escalation) and every builder waiting on it. Like the other design tasks it is bound to G1
+// only (its output is reviewed by the requester's design approval, isStageDesignTask). The gate list is only the
+// EvaluateGates activity input, so this is replay-safe for running workflows. Same rule as the platform's taskGates.
+func PlanTaskGates(t Tier, role, taskID string) []string {
+	if !IsThreatModelTask(role, taskID) {
+		return RoleTaskGates(t, role)
+	}
+	var out []string
+	for _, g := range TaskGates(t) {
+		if !readOnlyDropped[g] {
+			out = append(out, g)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"G1"}
+	}
+	return out
+}
+
 func dropGates(t Tier, role string, drop map[string]bool) []string {
 	gates := TaskGates(t)
 	if !readOnlyRoles[role] {

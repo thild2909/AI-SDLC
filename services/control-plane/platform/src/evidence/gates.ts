@@ -207,9 +207,17 @@ export const READ_ONLY_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G2', '
 /** Roles that run checks (G2/G3 apply) but commit no diff (fs.write / git.commit denied): G4/GD only ever see an empty run. */
 export const NO_DIFF_ROLES: ReadonlySet<string> = new Set(['reviewer', 'security', 'verifier']);
 export const NO_DIFF_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G4', 'GD']);
-/** Same rule as the orchestrator's RoleTaskGates; never empty (a role whose gates are all dropped is bound to G1). */
-export const taskGates = (tier: RiskTier, role?: string): Gate[] => {
-  const skipped = role && READ_ONLY_ROLES.has(role) ? READ_ONLY_SKIPPED_GATES : role && NO_DIFF_ROLES.has(role) ? NO_DIFF_SKIPPED_GATES : null;
+/**
+ * The design-stage threat model (planner node `T-threat*`, role security): it runs BEFORE any builder, so there is no
+ * code to lint and no test that could prove the work item's acceptance criteria — G2/G3 blocked it forever (repair
+ * loop → escalation) and every builder waiting on it with it. Like the other design tasks (contract, data model, UI
+ * spec) it is bound to G1 only and reviewed by the requester's design approval; the post-implementation security
+ * review (`T-secreview`) keeps the no-diff gates. Same rule as the orchestrator's PlanTaskGates.
+ */
+export const isThreatModelTask = (role?: string, nodeId?: string): boolean => role === 'security' && !!nodeId && nodeId.startsWith('T-threat');
+/** Same rule as the orchestrator's PlanTaskGates; never empty (a role whose gates are all dropped is bound to G1). */
+export const taskGates = (tier: RiskTier, role?: string, nodeId?: string): Gate[] => {
+  const skipped = (role && READ_ONLY_ROLES.has(role)) || isThreatModelTask(role, nodeId) ? READ_ONLY_SKIPPED_GATES : role && NO_DIFF_ROLES.has(role) ? NO_DIFF_SKIPPED_GATES : null;
   const out = TIER_PROFILES[tier].requiredGates.filter((g) => !WORK_ITEM_LEVEL.has(g) && !(skipped && skipped.has(g)));
   return out.length ? out : ['G1'];
 };

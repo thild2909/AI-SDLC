@@ -275,7 +275,8 @@ func (s *lifecycle) taskGates(ctx workflow.Context, t *domain.TaskState) []strin
 	pt, _ := s.plan.Task(t.ID)
 	switch {
 	case v >= versionReadOnlyTaskGatesV3:
-		return domain.RoleTaskGates(s.tier, pt.Role)
+		// the design-stage threat model (T-threat) is bound to G1 like the other design tasks (domain.PlanTaskGates)
+		return domain.PlanTaskGates(s.tier, pt.Role, pt.ID)
 	case v >= versionReadOnlyTaskGatesV2:
 		return domain.ReadOnlyTaskGatesFor(s.tier, pt.Role)
 	case v >= versionReadOnlyTaskGates:

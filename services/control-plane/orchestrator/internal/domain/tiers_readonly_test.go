@@ -78,3 +78,22 @@ func TestRoleTaskGatesSpecialistRoles(t *testing.T) {
 		t.Fatal("a backend task without ownership paths must be a plan finding")
 	}
 }
+
+func TestPlanTaskGatesThreatModelIsReadOnly(t *testing.T) {
+	// the design-stage threat model (security, T-threat*) runs before any builder: no code to lint, no AC test to
+	// prove — G2/G3 blocked it forever. It is bound to G1 like the other design tasks.
+	for _, tier := range []Tier{T0, T1, T3} {
+		for _, id := range []string{"T-threat", "T-threat-2"} {
+			if got := PlanTaskGates(tier, "security", id); !reflect.DeepEqual(got, []string{"G1"}) {
+				t.Fatalf("%s %s: %v", tier, id, got)
+			}
+		}
+	}
+	// the post-implementation security review and every other task keep the role gates
+	if got := PlanTaskGates(T1, "security", "T-secreview"); !reflect.DeepEqual(got, []string{"G1", "G2", "G3"}) {
+		t.Fatalf("secreview: %v", got)
+	}
+	if got := PlanTaskGates(T1, "developer", "T-threat"); !reflect.DeepEqual(got, RoleTaskGates(T1, "developer")) {
+		t.Fatalf("developer: %v", got)
+	}
+}

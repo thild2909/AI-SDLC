@@ -220,6 +220,10 @@ def services() -> dict[str, Svc]:
         # each dev-build sandbox may use up to 8 GB: 3 concurrent sessions keep a 16 GB dev machine responsive
         "MSN_HARNESS_MAX_SESSIONS": "3", "MSN_HARNESS_SHUTDOWN_GRACE": "20s", "MSN_HARNESS_INTERRUPT_GRACE": "5s",
     }
+    if AGENT_ADAPTER != "mock":
+        # role → output_schema (claim schema check + design/report artifact capture for the SDLC deliverables). The
+        # offline contract mock answers with a plain-text claim, so it stays without schemas.
+        harness_env["MSN_HARNESS_AGENT_ROLES_DIR"] = str(ROOT / "agents" / "roles")
     if _agent_image() and sandbox == "docker":
         harness_env.update({
             # sandboxes sit on an internal network; the egress proxy is the only way out (allowlist: gateway, hooks,
