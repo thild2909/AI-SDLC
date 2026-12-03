@@ -11,7 +11,7 @@ import { getSession, getVerifiedSession } from '@/lib/server/session';
 export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Workspace assistant · Settings' };
 
-/** Full screen: the shell drops its header / padding and the settings layout its tabs for this page (nav.tsx, settings-chrome.tsx). */
+/** Rendered inside the Settings header + tabs (settings-chrome.tsx), styled like System & connections. */
 export default async function AssistantSettingsPage() {
   const [session, settings, verified] = await Promise.all([getSession(), readSettings(), getVerifiedSession()]);
   const keys = await assistantKeyStatus();

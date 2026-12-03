@@ -6,7 +6,8 @@ import type { ReactNode } from 'react';
 import { ModuleHeader } from '@/components/module-page';
 import { SettingsTabs } from './tabs';
 
-export const FULL_SCREEN_SETTINGS = ['/settings/assistant'];
+/** Settings pages that bring their own top bar instead of the shared header + tabs. None today. */
+export const FULL_SCREEN_SETTINGS: string[] = [];
 
 export function SettingsChrome({ children }: { children: ReactNode }) {
   const path = usePathname();

@@ -61,7 +61,7 @@ export function AppShell({ owner, subject, mode, roles, children }: ShellProps) 
     try { localStorage.setItem(GROUPS_KEY, JSON.stringify(next)); } catch { /* ignore */ }
     return next;
   });
-  const fullBleed = path === '/workspace' || path.startsWith('/workspace/') || path === '/work/new' || path === '/settings/assistant' || /^\/work\/[^/]+\/(graph|deliverables)$/.test(path) || /^\/reviews\/projects\/[^/]+$/.test(path);
+  const fullBleed = path === '/workspace' || path.startsWith('/workspace/') || path === '/work/new' || /^\/work\/[^/]+\/(graph|deliverables)$/.test(path) || /^\/reviews\/projects\/[^/]+$/.test(path);
   // RBAC: pages the user's roles cannot open (Administration, Audit, …) are not offered (lib/permissions).
   const groups = visibleNav(NAV, { roles }).filter((g) => g.placement !== 'account');
   const inboxAllowed = !!subject && canAccessRoute({ roles }, '/inbox');
