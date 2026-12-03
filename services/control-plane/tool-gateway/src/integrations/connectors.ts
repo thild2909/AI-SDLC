@@ -29,11 +29,23 @@ export function githubAppConfig(e: RegistryEntry) {
   if (!appId || !e.secret) throw new GatewayError('PERMISSION_DENIED', `integration ${e.name} is missing its app id or private key`);
   return { appId, privateKeyPem: e.secret, apiBase: s(e.config.apiBaseUrl) ?? 'https://api.github.com', ...(typeof e.config.installationId === 'number' ? { installationId: e.config.installationId } : {}) };
 }
+/**
+ * Headers that carry an MCP server's secret. Default `Authorization: Bearer <secret>`; `config.authHeader` names a
+ * vendor header that takes the raw secret instead. Figma personal access tokens (`figd_…`) are refused as a Bearer
+ * token by mcp.figma.com ("must be passed via X-Figma-Token"), so they go there automatically.
+ */
+export function mcpAuthHeaders(secret: string | null | undefined, authHeader?: string): Record<string, string> | undefined {
+  if (!secret) return undefined;
+  const h = (authHeader ?? (secret.startsWith('figd_') ? 'x-figma-token' : 'authorization')).toLowerCase();
+  if (!/^(authorization|x-[a-z0-9-]{1,60})$/.test(h)) throw new GatewayError('BAD_INPUT', `invalid authHeader ${authHeader}`);
+  return h === 'authorization' ? { authorization: /^(bearer|basic)\s/i.test(secret) ? secret : `Bearer ${secret}` } : { [h]: secret };
+}
+
 export function mcpConfig(e: RegistryEntry): McpServerConfig {
   const name = s(e.config.serverName); const url = s(e.config.url);
   if (!name || !url) throw new GatewayError('BAD_INPUT', `integration ${e.name} has no serverName/url`);
   return {
-    name, transport: { kind: 'http', url, ...(e.secret ? { headers: { authorization: `Bearer ${e.secret}` } } : {}) },
+    name, transport: { kind: 'http', url, ...(e.secret ? { headers: mcpAuthHeaders(e.secret, s(e.config.authHeader))! } : {}) },
     trust: (s(e.config.trust) as McpServerConfig['trust']) ?? 'low',
     ...(Array.isArray(e.config.toolAllowlist) ? { toolAllowlist: e.config.toolAllowlist as string[] } : {}),
     ...(typeof e.config.timeoutMs === 'number' ? { timeoutMs: e.config.timeoutMs } : {}),

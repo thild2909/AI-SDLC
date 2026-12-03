@@ -1,9 +1,9 @@
-import { Key, KeyRound, Plug, ScrollText, Settings2, ShieldCheck, UserRound, UsersRound, type LucideIcon } from 'lucide-react';
+import { Key, KeyRound, ScrollText, Settings2, ShieldCheck, UserRound, UsersRound, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { AuditTab } from '@/components/admin/audit-tab';
 import { AuthPolicyCard } from '@/components/admin/auth-policy';
 import { Forbidden } from '@/components/forbidden';
-import { IntegrationsTab } from '@/components/admin/integrations-tab';
 import { RolesTab } from '@/components/admin/roles-tab';
 import { SsoTab } from '@/components/admin/sso-tab';
 import { TeamsTab } from '@/components/admin/teams-tab';
@@ -20,11 +20,13 @@ export const dynamic = 'force-dynamic';
 export const metadata = { title: 'Administration' };
 
 const ICONS: Record<AdminTab, LucideIcon> = {
-  users: UserRound, teams: UsersRound, roles: ShieldCheck, sso: KeyRound, tokens: Key, integrations: Plug, audit: ScrollText,
+  users: UserRound, teams: UsersRound, roles: ShieldCheck, sso: KeyRound, tokens: Key, audit: ScrollText,
 };
 
 export default async function Admin({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const sp = await searchParams;
+  // Integrations are managed with the other connectors in Plugins → Connectors.
+  if (first(sp.tab) === 'integrations') redirect('/plugins?tab=connectors');
   const s = await getSession();
   // Admins see every tab; auditors only the audit log (admin.audit.read). The platform enforces each tab's API.
   const allowed = allowedAdminTabs(s);
@@ -34,7 +36,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Se
   const groups = [...new Set(tabs.map((t) => t.group))];
   const header = (
     <ModuleHeader layer="AI Operations & Control" title="Administration" Icon={Settings2}
-      subtitle="People, access and connected tools. Every change is audited." />
+      subtitle="People, access and sign-in. Connectors live in Plugins. Every change is audited." />
   );
   if (!tabs.length) return <>{header}<Forbidden title="Admins only" need={routeRequirement('/admin')} roles={s?.roles} /></>;
   const current = tabs.find((t) => t.id === tab) ?? tabs[0]!;
@@ -83,7 +85,6 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Se
           {tab === 'teams' ? <TeamsTab /> : null}
           {tab === 'roles' ? <RolesTab /> : null}
           {tab === 'sso' ? <div className="space-y-6"><AuthPolicyCard /><SsoTab /></div> : null}
-          {tab === 'integrations' ? <IntegrationsTab /> : null}
           {tab === 'tokens' ? <TokensTab /> : null}
           {tab === 'audit' ? <AuditTab /> : null}
         </div>

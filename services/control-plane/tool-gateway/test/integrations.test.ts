@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadProto } from '../src/clients/proto.js';
 import { ToolGatewayGrpcServer } from '../src/grpc/server.js';
 import { IntegrationAdminService, INTEGRATIONS_PROTO } from '../src/integrations/admin-service.js';
-import { assertPublicHost, isPrivateAddress } from '../src/integrations/connectors.js';
+import { assertPublicHost, isPrivateAddress, mcpAuthHeaders } from '../src/integrations/connectors.js';
 import { HttpClient } from '../src/connectors/http.js';
 import { InMemoryIntegrationRegistry, loadKeyring, openEnvelope, type Envelope, type RegistryEntry } from '../src/integrations/registry.js';
 import type { Runtime } from '../src/runtime.js';
@@ -149,5 +149,17 @@ describe('IntegrationAdmin.TestConnection probes (existing connectors, no secret
       const inv = await new Promise<Record<string, unknown>>((resolve, reject) => (c as unknown as Record<string, Function>).InvalidateRegistry!({ scope: { tenant_id: 't' } }, (e: Error | null, r: Record<string, unknown>) => (e ? reject(e) : resolve(r))));
       expect(inv).toHaveProperty('dropped');
     } finally { c.close(); await server.stop(); }
+  });
+});
+
+describe('mcpAuthHeaders', () => {
+  it('sends secrets as Bearer by default, Figma PATs as X-Figma-Token, and honours config.authHeader', () => {
+    expect(mcpAuthHeaders(undefined)).toBeUndefined();
+    expect(mcpAuthHeaders('abc')).toEqual({ authorization: 'Bearer abc' });
+    expect(mcpAuthHeaders('Bearer abc')).toEqual({ authorization: 'Bearer abc' });
+    expect(mcpAuthHeaders('figd_123')).toEqual({ 'x-figma-token': 'figd_123' });
+    expect(mcpAuthHeaders('figd_123', 'Authorization')).toEqual({ authorization: 'Bearer figd_123' });
+    expect(mcpAuthHeaders('k', 'X-Api-Key')).toEqual({ 'x-api-key': 'k' });
+    expect(() => mcpAuthHeaders('k', 'host')).toThrow(/authHeader/);
   });
 });

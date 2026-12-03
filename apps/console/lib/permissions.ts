@@ -110,7 +110,7 @@ export function canOnAnyProject(who: Principal | null | undefined, id: Permissio
 // ---------------------------------------------------------------- administration tabs
 export const ADMIN_TAB_PERMISSION = {
   users: 'admin.users.manage', teams: 'admin.teams.manage', roles: 'admin.roles.manage', sso: 'admin.sso.manage',
-  tokens: 'admin.tokens.manage', integrations: 'admin.integrations.manage', audit: 'admin.audit.read',
+  tokens: 'admin.tokens.manage', audit: 'admin.audit.read',
 } as const satisfies Record<string, PermissionId>;
 export type AdminTabId = keyof typeof ADMIN_TAB_PERMISSION;
 

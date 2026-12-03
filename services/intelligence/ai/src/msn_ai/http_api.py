@@ -549,6 +549,15 @@ class MarketplaceImportedBody(_CamelBody):
     integration_id: str
 
 
+class MarketplaceUninstallBody(_CamelBody):
+    marketplace_id: str
+    item_id: str
+
+
+class MarketplaceForgetBody(_CamelBody):
+    integration_id: str = Field(pattern=r"^int_[0-9a-z]{26}$")
+
+
 class SkillUsageBody(_CamelBody):
     skills: list[str]
     source: str = "assistant"
@@ -565,6 +574,9 @@ def _mount_marketplaces(app: Any, deps: Any, auth: Any) -> None:
       POST /v1/marketplaces:import {marketplaceId, itemId, skillId?}         skill → DRAFT tenant version   lead/admin
       POST /v1/marketplaces:imported {marketplaceId, itemId, integrationId}  record a connector the console
                                                                              created as a platform integration  admin
+      POST /v1/marketplaces:uninstall {marketplaceId, itemId}  undo an import (skill: deprecate its versions,
+                                                               lead/admin; connector: forget it, admin)
+      POST /v1/marketplaces:forgetConnector {integrationId}    the integration was deleted: re-importable   admin
       GET  /v1/skills/usage?days=30                      skill use counts (agents + assistant), most used first
       POST /v1/skills/usage {skills, source:"assistant"} the Workspace assistant used these skills this turn   member+
     """
@@ -626,6 +638,14 @@ def _mount_marketplaces(app: Any, deps: Any, auth: Any) -> None:
     @app.post("/v1/marketplaces:imported")
     def imported_item(body: MarketplaceImportedBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
         return item_view(service.mark_connector_imported(actor(p), body.marketplace_id, body.item_id, body.integration_id))
+
+    @app.post("/v1/marketplaces:uninstall")
+    def uninstall_item(body: MarketplaceUninstallBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        return item_view(service.uninstall(actor(p), body.marketplace_id, body.item_id))
+
+    @app.post("/v1/marketplaces:forgetConnector")
+    def forget_connector(body: MarketplaceForgetBody, p: Principal = Depends(auth)) -> dict[str, Any]:  # noqa: B008
+        return {"cleared": service.forget_connector(actor(p), body.integration_id)}
 
     @app.get("/v1/skills/usage")
     def skill_usage(days: int = 30, p: Principal = Depends(reader)) -> dict[str, Any]:  # noqa: B008

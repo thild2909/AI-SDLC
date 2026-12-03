@@ -10,7 +10,6 @@ export const ADMIN_TABS = [
   { id: 'roles', label: 'Roles & permissions', group: 'People', hint: 'What each role is allowed to do.' },
   { id: 'sso', label: 'Sign-in & SSO', group: 'Access', hint: 'Password rules and single sign-on.' },
   { id: 'tokens', label: 'API tokens', group: 'Access', hint: 'Tokens for scripts, CI and service accounts.' },
-  { id: 'integrations', label: 'Integrations', group: 'System', hint: 'Connect Jira, GitHub and other tools.' },
   { id: 'audit', label: 'Audit log', group: 'System', hint: 'Every admin change, newest first.' },
 ] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number]['id'];

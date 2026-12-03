@@ -17,8 +17,8 @@ function Modal({ open, title, onClose, children }: { open: boolean; title: strin
   useEffect(() => { const d = ref.current; if (!d) return; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); }, [open]);
   return (
     <dialog ref={ref} aria-label={title} onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      className="m-auto w-[min(40rem,calc(100vw-2rem))] rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-zinc-950/40 dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
-      {open ? <div className="p-6"><h2 className="mb-4 text-lg font-semibold">{title}</h2>{children}</div> : null}
+      className="modal modal-lg">
+      {open ? <><div className="modal-header"><h2 className="text-title-sm font-semibold">{title}</h2></div><div className="modal-body">{children}</div></> : null}
     </dialog>
   );
 }

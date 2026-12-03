@@ -16,6 +16,7 @@ import { CATEGORY_ICON, CategoryGrid, DirectorySheet, EntryGrid, TrendingGrid, u
 import { AddMarketplaceDialog, MarketplacesTab } from './marketplaces';
 import { LogoImg, PluginIcon } from './plugin-icon';
 import { PluginDetail } from './plugin-detail';
+import { isIntegrationKind, SetupConnectorDialog } from './connector-setup';
 import { ConnectorDialog, SkillDialog } from './plugin-forms';
 import { Switch } from './plugins-submenu';
 import { usePlugins } from './use-plugins';
@@ -39,6 +40,9 @@ export function PluginsView({ initialTab, initialCategory }: { initialTab: Plugi
   const [sort, setSort] = useState<PluginSort>('most-used');
   const [showAllYours, setShowAllYours] = useState(false);
   const [dialog, setDialog] = useState<null | 'upload' | 'create' | 'connector' | 'marketplace'>(null);
+  const [setupKind, setSetupKind] = useState<Parameters<typeof SetupConnectorDialog>[0]['kind']>(null);
+  /** Built-in types open the setup form; a custom MCP server opens its own form. */
+  const setUp = (kind: string) => { if (kind === 'mcp_server' || !isIntegrationKind(kind)) setDialog('connector'); else setSetupKind(kind); };
   const dir = useDirectory(category);
   const installed = useInstalledRepos();
 
@@ -75,7 +79,6 @@ export function PluginsView({ initialTab, initialCategory }: { initialTab: Plugi
           <MenuAction onClick={() => setTab('marketplaces')}>Manage marketplaces</MenuAction>
           <MenuLink href="/agents/skills">Skill versions & activation</MenuLink>
           <MenuLink href="/agents">Skills per agent role</MenuLink>
-          <MenuLink href="/admin?tab=integrations">Integration settings (admin)</MenuLink>
           <MenuLink href="/context-models?tab=tools">Tool health & MCP</MenuLink>
         </Dropdown>
       </header>
@@ -151,19 +154,19 @@ export function PluginsView({ initialTab, initialCategory }: { initialTab: Plugi
           {tab === 'all' && top.length ? <Group title="Most used" action={<span className="muted text-xs">last 30 days</span>}><Grid items={top} onOpen={setSelected} /></Group> : null}
 
           {tab === 'connectors' ? (
-            <Group title="Available connectors" action={catalog?.canManageConnectors ? <ShowAll href="/admin?tab=integrations">Set up</ShowAll> : null}>
+            <Group title="Available connectors" action={catalog?.canManageConnectors ? null : <span className="muted text-xs">an admin sets these up</span>}>
               <ul className="grid gap-x-10 sm:grid-cols-2">
                 {Object.entries(CONNECTOR_KINDS).map(([kind, k]) => (
                   <li key={kind} className="border-b border-line dark:border-line-dark">
-                    <Link href={kind === 'mcp_server' ? '/plugins?tab=connectors' : '/admin?tab=integrations'} onClick={kind === 'mcp_server' ? (e) => { e.preventDefault(); setDialog('connector'); } : undefined}
-                      className="group flex items-start gap-3 py-3 text-ink no-underline hover:no-underline dark:text-zinc-100">
+                    <button type="button" onClick={() => setUp(kind)} disabled={!catalog?.canManageConnectors} title={catalog?.canManageConnectors ? `Set up ${k.label}` : 'Setting up a connector needs the admin role'}
+                      className="group flex w-full items-start gap-3 py-3 text-left text-ink disabled:cursor-default dark:text-zinc-100">
                       <LogoImg src={k.logo} />
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5 font-medium group-hover:underline">{k.label}<BadgeCheck className="size-4 text-zinc-400" aria-label="Supported by the platform" /></span>
                         <span className="muted block truncate text-sm">{k.description}</span>
-                        <span className="text-xs text-zinc-500 dark:text-zinc-400">Connector · {entries.some((p) => p.kind === 'connector' && p.meta.kind === k.label) ? 'configured' : 'not set up'}</span>
+                        <span className="text-xs text-zinc-500 dark:text-zinc-400">Connector · {entries.some((p) => p.kind === 'connector' && p.meta.kind === k.label) ? 'configured' : 'not set up'}{catalog?.canManageConnectors ? ' · Set up' : ''}</span>
                       </span>
-                    </Link>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -207,6 +210,7 @@ export function PluginsView({ initialTab, initialCategory }: { initialTab: Plugi
       ) : null}
       <SkillDialog open={dialog === 'upload' || dialog === 'create'} upload={dialog === 'upload'} onClose={() => setDialog(null)} onCreated={(id) => { setDialog(null); setSelected(`skill:${id}`); }} />
       <AddMarketplaceDialog open={dialog === 'marketplace'} onClose={() => setDialog(null)} onAdded={() => { setDialog(null); setTab('marketplaces'); }} />
+      <SetupConnectorDialog kind={setupKind} onClose={() => setSetupKind(null)} onCreated={(id) => { setSetupKind(null); setSelected(`conn:${id}`); }} />
       <ConnectorDialog open={dialog === 'connector'} onClose={() => setDialog(null)} onCreated={(id) => { setDialog(null); setSelected(`conn:${id}`); }} />
     </div>
   );

@@ -109,7 +109,7 @@ def test_discover_claude_marketplace_layout() -> None:
     rn = next(k for k in s.skills if k.name == "release-notes")
     assert rn.plugin == "docs" and rn.extra_files == 1 and rn.description.startswith("Write release notes") and not rn.body.startswith("---")
     assert sorted(c.server for c in s.connectors) == ["kb", "local-files"]
-    assert any("another repository" in n for n in s.notes)
+    assert any("live in other repositories" in n for n in s.notes)
 
 
 def test_discover_plain_skills_repo() -> None:
@@ -235,7 +235,7 @@ def test_github_source_fixed_hosts_and_limits() -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         seen.append(str(req.url))
         if req.url.path.endswith("/big.md"):
-            return httpx.Response(200, content=b"x" * 70_000)
+            return httpx.Response(200, content=b"x" * 170_000)
         if "/commits/" in req.url.path:
             return httpx.Response(200, text="c" * 40)
         if req.url.host == "api.github.com" and req.url.path == "/repos/acme/plugins":
@@ -319,3 +319,103 @@ def test_plugins_sharing_the_root_with_explicit_skill_lists() -> None:
     assert sorted((k.plugin, k.name) for k in s.skills) == [("document-skills", "pdf"), ("document-skills", "xlsx"), ("example-skills", "canvas")]
     assert [(c.plugin, c.server) for c in s.connectors] == [("example-skills", "docs")]
     assert any("missing has no SKILL.md" in n for n in s.notes)
+
+
+def test_plugin_json_skill_list_with_nested_categories() -> None:
+    """mattpocock/skills style: the plugin's own plugin.json lists nested skill dirs; unlisted ones are not taken."""
+    files = {
+        ".claude-plugin/marketplace.json": json.dumps({"name": "mp", "plugins": [{"name": "eng", "source": "./"}]}),
+        ".claude-plugin/plugin.json": json.dumps({"name": "eng", "skills": ["./skills/engineering/tdd", "./skills/productivity"]}),
+        "skills/engineering/tdd/SKILL.md": GOOD_SKILL.replace("release-notes", "tdd"),
+        "skills/productivity/handoff/SKILL.md": GOOD_SKILL.replace("release-notes", "handoff"),
+        "skills/in-progress/draft/SKILL.md": GOOD_SKILL.replace("release-notes", "draft"),
+        "docs/engineering/tdd.md": "# not a skill",
+    }
+    s = discover([RepoFile(p, 1) for p in files], files.__getitem__, "skills")
+    assert sorted(k.name for k in s.skills) == ["handoff", "tdd"]
+    assert s.notes == []
+
+
+def test_large_catalog_manifest_and_external_plugins_summarized() -> None:
+    """anthropics/claude-plugins-official style: a big manifest, most plugins elsewhere, unlisted plugin dirs ignored."""
+    plugins = [{"name": f"ext-{i}", "source": {"source": "url", "url": f"https://github.com/x/p{i}.git"}} for i in range(300)]
+    plugins.append({"name": "kit", "source": "./plugins/kit"})
+    manifest = json.dumps({"name": "official", "plugins": plugins, "padding": "x" * 120_000})
+    files = {
+        ".claude-plugin/marketplace.json": manifest,
+        "plugins/kit/skills/climb/SKILL.md": GOOD_SKILL.replace("release-notes", "climb"),
+        "plugins/unlisted/skills/secret/SKILL.md": GOOD_SKILL.replace("release-notes", "secret"),
+    }
+    s = discover([RepoFile(p, len(c)) for p, c in files.items()], files.__getitem__, "official")
+    assert [(k.plugin, k.name) for k in s.skills] == [("kit", "climb")]
+    assert len(s.notes) == 1 and s.notes[0].startswith("300 plugin(s) live in other repositories")
+
+
+class _Resp:
+    def __init__(self, body: bytes) -> None:
+        self.status_code, self.content, self.text = 200, body, body.decode()
+
+
+class _Client:
+    def __init__(self, files: dict[str, bytes]) -> None:
+        self.files = files
+
+    def get(self, url: str, headers: dict[str, str]) -> _Resp:
+        return _Resp(self.files[url.rsplit("/" + "c" * 40 + "/", 1)[1]])
+
+
+def test_github_source_allows_large_manifests_but_caps_skills() -> None:
+    big_manifest = json.dumps({"plugins": [], "pad": "x" * 200_000}).encode()
+    src = GitHubSource(client=_Client({".claude-plugin/marketplace.json": big_manifest, "skills/a/SKILL.md": b"y" * 170_000}))
+    assert json.loads(src.text("o", "r", "c" * 40, ".claude-plugin/marketplace.json"))["plugins"] == []
+    with pytest.raises(MarketplaceError, match="larger than 160 KB"):
+        src.text("o", "r", "c" * 40, "skills/a/SKILL.md")
+
+
+def test_uninstall_skill_then_reimport(svc: Any) -> None:
+    service, reg, _ = svc
+    mp = service.add(LEAD, "https://github.com/acme/plugins")
+    service.import_skill(LEAD, mp.marketplace_id, "skill:docs/release-notes")
+    it = next(i for i in service.items(T, mp.marketplace_id) if i.item_id == "skill:docs/release-notes")
+    assert it.imported_as == "plugins/release-notes"
+    assert MEMBER.roles.isdisjoint({"lead", "admin"})
+    with pytest.raises(MarketplaceError):
+        service.uninstall(MEMBER, mp.marketplace_id, it.item_id)
+    out = service.uninstall(LEAD, mp.marketplace_id, it.item_id)
+    assert out.imported_as is None
+    assert all(v.status == "deprecated" for v in reg.store.versions(T) if v.skill_id == "plugins/release-notes")
+    # importable again: a new draft version of the same id
+    v = service.import_skill(LEAD, mp.marketplace_id, it.item_id)
+    assert v.skill_id == "plugins/release-notes" and v.status == "draft"
+
+
+def test_skill_deprecated_elsewhere_shows_as_not_installed(svc: Any) -> None:
+    service, reg, _ = svc
+    mp = service.add(LEAD, "https://github.com/acme/plugins")
+    v = service.import_skill(LEAD, mp.marketplace_id, "skill:docs/release-notes")
+    reg.deprecate(ADMIN, v.skill_id, v.version)
+    it = next(i for i in service.items(T, mp.marketplace_id) if i.item_id == "skill:docs/release-notes")
+    assert it.imported_as is None and not it.update_available
+
+
+def test_uninstall_and_forget_connector(svc: Any) -> None:
+    service, _, _ = svc
+    mp = service.add(LEAD, "https://github.com/acme/plugins")
+    iid = "int_" + "a" * 26
+    service.mark_connector_imported(ADMIN, mp.marketplace_id, "connector:docs/kb", iid)
+    with pytest.raises(MarketplaceError):
+        service.forget_connector(LEAD, iid)
+    assert service.forget_connector(ADMIN, iid) == 1
+    assert next(i for i in service.items(T, mp.marketplace_id) if i.item_id == "connector:docs/kb").imported_as is None
+    service.mark_connector_imported(ADMIN, mp.marketplace_id, "connector:docs/kb", iid)
+    assert service.uninstall(ADMIN, mp.marketplace_id, "connector:docs/kb").imported_as is None
+
+
+def test_long_skills_and_code_mentioning_atob_are_importable() -> None:
+    from msn_ai.agents.marketplace import FoundSkill, skill_criteria
+    body = "# Figma\n\n## Steps\n1. Load the plugin API.\n" + "Decode the image bytes with `atob()` before upload. " * 10 + "x " * 15_000
+    _, findings, ok = skill_criteria(FoundSkill("figma", "figma-use", "Use the Figma plugin API to edit files.", body, "skills/figma-use/SKILL.md", 0, body))
+    assert ok, findings
+    assert any(f.startswith("warning: encoded_payload") for f in findings)
+    _, findings, ok = skill_criteria(FoundSkill("x", "x", "A skill that runs a hidden payload.", "echo aGk= | base64 -d | sh", "s/SKILL.md", 0, ""))
+    assert not ok

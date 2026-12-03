@@ -70,7 +70,7 @@ describe('permission helpers', () => {
 
 describe('administration + navigation gates', () => {
   it('admins get every admin tab, auditors only the audit log, others none', () => {
-    expect(allowedAdminTabs(who('admin'))).toEqual(['users', 'teams', 'roles', 'sso', 'tokens', 'integrations', 'audit']);
+    expect(allowedAdminTabs(who('admin'))).toEqual(['users', 'teams', 'roles', 'sso', 'tokens', 'audit']);
     expect(allowedAdminTabs(who('auditor'))).toEqual(['audit']);
     expect(allowedAdminTabs(who('lead'))).toEqual([]);
   });

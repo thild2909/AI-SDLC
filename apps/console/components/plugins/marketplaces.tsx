@@ -166,6 +166,33 @@ function MarketplaceCard({ mp, items, expanded, canAuthor, canAdmin, onToggle, o
   );
 }
 
+/**
+ * Undo an import. Skill: every tenant version is deprecated (agents stop using it). Connector: the platform integration
+ * is deleted. Either way the item can be imported again.
+ */
+function UninstallButton({ i }: { i: MarketplaceItemView }) {
+  const refresh = useRefresh();
+  const [confirm, setConfirm] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  async function run() {
+    setPending(true); setErr(null);
+    try { await post({ op: 'uninstall', marketplaceId: i.marketplaceId, itemId: i.itemId }); setConfirm(false); await refresh(); }
+    catch (e) { setErr(e); } finally { setPending(false); }
+  }
+  if (!confirm) return <button type="button" className="btn-ghost text-xs text-red-700 dark:text-red-300" onClick={() => setConfirm(true)}><Trash2 className="size-3.5" aria-hidden />Uninstall</button>;
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <span className="max-w-56 text-right text-xs text-zinc-600 dark:text-zinc-300">{i.kind === 'skill' ? 'Agents stop using this skill (all its versions are deprecated).' : 'The connector is deleted, with its stored token.'}</span>
+      <span className="inline-flex gap-1">
+        <button type="button" className="btn-danger text-xs" disabled={pending} onClick={() => void run()}>{pending ? 'Uninstalling…' : 'Uninstall'}</button>
+        <button type="button" className="btn-ghost text-xs" disabled={pending} onClick={() => setConfirm(false)}>Cancel</button>
+      </span>
+      <MutationStatus error={err} pending={false} />
+    </span>
+  );
+}
+
 function ItemRow({ i, canImport, busy, onImport, onOpen }: { i: MarketplaceItemView; canImport: boolean; busy: boolean; onImport: () => void; onOpen: () => void }) {
   const [why, setWhy] = useState(false);
   const blocked = i.findings.filter((f) => f.startsWith('blocked'));
@@ -190,6 +217,7 @@ function ItemRow({ i, canImport, busy, onImport, onOpen }: { i: MarketplaceItemV
               <button type="button" className="text-xs text-emerald-700 hover:underline dark:text-emerald-300" onClick={onOpen}>Imported as {i.importedAs.length > 28 ? `${i.importedAs.slice(0, 26)}…` : i.importedAs}</button>
               {i.updateAvailable && i.kind === 'skill' && canImport ? <button type="button" className="btn-secondary text-xs" disabled={busy} onClick={onImport}>Import update</button> : null}
               {i.updateAvailable && i.kind === 'connector' ? <span className="text-xs text-amber-700">changed upstream</span> : null}
+              {canImport ? <UninstallButton i={i} /> : null}
             </>
           ) : i.importable ? (
             <button type="button" className="btn text-xs" disabled={!canImport || busy} onClick={onImport} title={canImport ? undefined : i.kind === 'skill' ? 'Importing a skill needs the lead or admin role' : 'Importing a connector needs the admin role'}>{busy ? 'Importing…' : 'Import'}</button>
@@ -207,8 +235,8 @@ function Modal({ open, title, onClose, children }: { open: boolean; title: strin
   useEffect(() => { const d = ref.current; if (!d) return; if (open && !d.open) d.showModal(); if (!open && d.open) d.close(); }, [open]);
   return (
     <dialog ref={ref} aria-label={title} onClose={onClose} onCancel={(e) => { e.preventDefault(); onClose(); }}
-      className="m-auto w-[min(36rem,calc(100vw-2rem))] rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-zinc-950/40 dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
-      {open ? <div className="p-6"><h2 className="mb-4 text-lg font-semibold">{title}</h2>{children}</div> : null}
+      className="modal">
+      {open ? <><div className="modal-header"><h2 className="text-title-sm font-semibold">{title}</h2></div><div className="modal-body">{children}</div></> : null}
     </dialog>
   );
 }

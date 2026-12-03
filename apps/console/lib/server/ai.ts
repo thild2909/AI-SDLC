@@ -131,6 +131,8 @@ export const marketplaceApi = {
   items: (q: { marketplaceId?: string; kind?: 'skill' | 'connector' } = {}) => call<{ items: MarketplaceItemView[] }>(`/v1/marketplaces/items${qs(q)}`),
   importSkill: (marketplaceId: string, itemId: string, skillId?: string) => call<SkillVersion>('/v1/marketplaces:import', { method: 'POST', body: JSON.stringify({ marketplaceId, itemId, ...(skillId ? { skillId } : {}) }) }),
   markImported: (marketplaceId: string, itemId: string, integrationId: string) => call<MarketplaceItemView>('/v1/marketplaces:imported', { method: 'POST', body: JSON.stringify({ marketplaceId, itemId, integrationId }) }),
+  uninstall: (marketplaceId: string, itemId: string) => call<MarketplaceItemView>('/v1/marketplaces:uninstall', { method: 'POST', body: JSON.stringify({ marketplaceId, itemId }) }),
+  forgetConnector: (integrationId: string) => call<{ cleared: number }>('/v1/marketplaces:forgetConnector', { method: 'POST', body: JSON.stringify({ integrationId }) }),
   usage: (days = 30) => call<{ days: number; items: SkillUsageView[] }>(`/v1/skills/usage${qs({ days })}`),
   recordUsage: (skills: string[]) => call<{ recorded: string[] }>('/v1/skills/usage', { method: 'POST', body: JSON.stringify({ skills, source: 'assistant' }) }),
 };

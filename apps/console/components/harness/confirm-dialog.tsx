@@ -26,9 +26,10 @@ export function HarnessConfirmDialog({ open, title, description, confirmLabel, d
   const tooShort = reason.trim().length < minReason;
   return (
     <dialog ref={ref} aria-labelledby={titleId} aria-describedby={descId} onClose={onClose} onCancel={(e) => { e.preventDefault(); if (!pending) onClose(); }}
-      className="w-[min(36rem,calc(100vw-2rem))] rounded-xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-zinc-950/50 dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
-      <form method="dialog" className="flex flex-col gap-4 p-5" onSubmit={(e) => { e.preventDefault(); if (!pending && !tooShort) onConfirm({ reason: reason.trim(), reasonCode: code }); }}>
-        <h2 id={titleId} className="text-base font-semibold">{title}</h2>
+      className="modal">
+      <form method="dialog" onSubmit={(e) => { e.preventDefault(); if (!pending && !tooShort) onConfirm({ reason: reason.trim(), reasonCode: code }); }}>
+        <div className="modal-header"><h2 id={titleId} className="text-title-sm font-semibold">{title}</h2></div>
+        <div className="modal-body">
         <div id={descId} className="space-y-2 text-sm">{description}</div>
         {children}
         <label htmlFor={reasonId} className="flex flex-col gap-1">{reasonLabel}
@@ -39,7 +40,8 @@ export function HarnessConfirmDialog({ open, title, description, confirmLabel, d
             {INTERVENTION_REASONS.map((r) => <option key={r} value={r}>{humanize(r)}</option>)}
           </select>
         </label>
-        <div className="flex justify-end gap-2">
+        </div>
+        <div className="modal-footer">
           <button type="button" className="btn-secondary" onClick={onClose} disabled={pending} autoFocus>Cancel</button>
           <button type="submit" className={danger ? 'btn-danger' : 'btn'} disabled={pending || tooShort}>{pending ? 'Working…' : confirmLabel}</button>
         </div>

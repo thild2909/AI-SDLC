@@ -63,7 +63,9 @@ export const IntegrationConfigSchemas = {
     .refine((c) => c.authKind !== 'basic' || !!c.email, { message: 'email is required for basic auth', path: ['email'] }),
   slack_webhook: z.object({ channelLabel: z.string().max(80).optional() }).strict(),
   /** HTTP (Streamable HTTP) MCP servers only: a tenant can never make the gateway spawn a local process. */
-  mcp_server: z.object({ serverName: z.string().regex(/^[a-z0-9_]{1,40}$/), url: HttpsUrl, trust: z.enum(['high', 'medium', 'low']).default('low'), toolAllowlist: z.array(z.string().max(120)).max(200).optional(), timeoutMs: z.number().int().min(100).max(120_000).optional() }).strict(),
+  mcp_server: z.object({ serverName: z.string().regex(/^[a-z0-9_]{1,40}$/), url: HttpsUrl, trust: z.enum(['high', 'medium', 'low']).default('low'), toolAllowlist: z.array(z.string().max(120)).max(200).optional(), timeoutMs: z.number().int().min(100).max(120_000).optional(),
+    // header that carries the secret: `authorization` (default, sent as `Bearer <secret>`) or a vendor header sent raw (e.g. X-Figma-Token)
+    authHeader: z.string().regex(/^(authorization|x-[a-z0-9-]{1,60})$/i).optional() }).strict(),
 } as const satisfies Record<IntegrationKind, z.ZodTypeAny>;
 
 /** What the write-only secret is for each kind (and whether one is required to enable the integration). */

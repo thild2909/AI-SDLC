@@ -106,27 +106,35 @@ function DeleteDialog({ projectId, name, owner, onClose }: { projectId: string; 
 
   return (
     <dialog ref={ref} onClose={onClose} onCancel={(e) => { if (started) e.preventDefault(); }}
-      className="w-[min(560px,calc(100vw-2rem))] rounded-xl border border-line bg-canvas p-0 text-ink shadow-float backdrop:bg-black/40 dark:border-line-dark dark:bg-canvas-dark dark:text-zinc-100">
+      className="modal">
       {started ? <DeletionProgress projectId={projectId} owner={owner} /> : (
-        <form method="dialog" className="p-5" onSubmit={(e) => { e.preventDefault(); if (match) del.mutate({ id: projectId, confirmName: typed }); }}>
-          <div className="mb-3 flex items-start gap-3">
-            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400"><AlertTriangle className="size-4" aria-hidden /></span>
-            <div className="min-w-0">
-              <h2 className="text-title-sm font-semibold">Delete {name}?</h2>
-              <p className="muted mt-0.5 text-body">This permanently removes, from every service:</p>
+        <form method="dialog" onSubmit={(e) => { e.preventDefault(); if (match) del.mutate({ id: projectId, confirmName: typed }); }}>
+          <div className="modal-header">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400"><AlertTriangle className="size-5" aria-hidden /></span>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-title-sm font-semibold break-words">Delete {name}?</h2>
+              <p className="muted mt-0.5 text-body">This cannot be undone. It permanently removes, from every service:</p>
             </div>
-            <button type="button" className="btn-ghost ml-auto !size-7 !p-0" aria-label="Close" onClick={() => ref.current?.close()}><X className="size-4" aria-hidden /></button>
+            <button type="button" className="btn-ghost -mt-1 -mr-1 !size-8 !p-0" aria-label="Close" onClick={() => ref.current?.close()}><X className="size-4" aria-hidden /></button>
           </div>
-          <ul className="mb-4 space-y-1 pl-12 text-body">
-            {REMOVED.map((r) => <li key={r} className="list-disc">{r}</li>)}
-          </ul>
-          <label htmlFor={inputId} className="mb-1 block text-label">Type <strong className="font-semibold select-all">{name}</strong> to confirm</label>
-          <input id={inputId} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} autoFocus className="w-full" />
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
-            <MutationStatus error={del.error} pending={del.isPending} />
-            <button type="button" className="btn-ghost" onClick={() => ref.current?.close()}>Cancel</button>
+          <div className="modal-body">
+            <ul className="space-y-1.5 rounded-xl border border-red-200 bg-red-50/60 p-3 dark:border-red-900/60 dark:bg-red-950/30">
+              {REMOVED.map((r) => (
+                <li key={r} className="flex gap-2 text-body text-zinc-700 dark:text-zinc-300">
+                  <X className="mt-0.5 size-3.5 shrink-0 text-red-600 dark:text-red-400" aria-hidden />{r}
+                </li>
+              ))}
+            </ul>
+            <div>
+              <label htmlFor={inputId} className="mb-1.5 block text-label">Type <strong className="rounded bg-zinc-100 px-1 font-mono font-semibold select-all dark:bg-white/10">{name}</strong> to confirm</label>
+              <input id={inputId} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} autoFocus className="w-full" aria-invalid={typed.length > 0 && !match ? true : undefined} />
+            </div>
+          </div>
+          <div className="modal-footer">
+            <span className="mr-auto"><MutationStatus error={del.error} pending={del.isPending} /></span>
+            <button type="button" className="btn-secondary" onClick={() => ref.current?.close()}>Cancel</button>
             <button type="submit" className="btn !bg-red-600 !text-white hover:!bg-red-700 disabled:!opacity-50" disabled={!match || del.isPending}>
-              {del.isPending ? 'Starting…' : 'Delete project'}
+              <Trash2 className="size-3.5" aria-hidden />{del.isPending ? 'Starting…' : 'Delete project'}
             </button>
           </div>
         </form>

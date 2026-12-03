@@ -50,12 +50,20 @@ log = logging.getLogger(__name__)
 GITHUB_URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?(?:/tree/([A-Za-z0-9_./-]{1,200}))?$")
 MP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 MAX_TREE = 8000
-MAX_FILE_BYTES = 64_000
-MAX_FILES = 150
+MAX_FILE_BYTES = 160_000
+#: plugin manifests (.claude-plugin/marketplace.json, plugin.json, .mcp.json): catalogs such as
+#: anthropics/claude-plugins-official list hundreds of plugins (~200 KB); they are parsed, never stored
+MAX_MANIFEST_BYTES = 4_000_000
+MANIFEST_RE = re.compile(r"(?:^|/)(?:\.claude-plugin/(?:marketplace|plugin)\.json|\.mcp\.json)$")
+#: files the scan reads (kept ahead of the MAX_TREE cap so large repositories never lose a skill)
+RELEVANT_RE = re.compile(r"(?:^|/)SKILL\.md$|^agents/skills/[^/]+\.md$|(?:^|/)\.claude-plugin/(?:marketplace|plugin)\.json$|(?:^|/)\.mcp\.json$")
+MAX_FILES = 400
 MAX_TOTAL_BYTES = 3_000_000
-MAX_BODY = 20_000
+MAX_BODY = 100_000  # = skills.MAX_BODY_CHARS (DB CHECK, migration 0064)
 #: safety findings that make a skill not importable (the rest are shown as warnings: skills legitimately say "run X")
-WARN_ONLY = frozenset({"exec_command", "system_prompt", "new_instructions"})
+#: encoded_payload: a skill that teaches code mentions atob() / base64 decoding; decode-then-run stays blocking
+#: (decode_and_execute), and so does an actual hidden payload (encoded_instructions)
+WARN_ONLY = frozenset({"exec_command", "system_prompt", "new_instructions", "encoded_payload"})
 OSI_LICENSES = frozenset({"mit", "apache-2.0", "bsd-2-clause", "bsd-3-clause", "isc", "mpl-2.0", "gpl-2.0", "gpl-3.0",
                           "lgpl-2.1", "lgpl-3.0", "agpl-3.0", "cc-by-4.0", "cc0-1.0", "unlicense", "0bsd", "epl-2.0"})
 
@@ -180,13 +188,19 @@ class GitHubSource:
     def tree(self, owner: str, repo: str, sha: str) -> list[RepoFile]:
         j = self._get(f"{self._api}/repos/{quote(owner)}/{quote(repo)}/git/trees/{sha}?recursive=1").json()
         files = [RepoFile(t["path"], int(t.get("size") or 0)) for t in j.get("tree", []) if t.get("type") == "blob"]
-        return files[:MAX_TREE]
+        relevant = [f for f in files if RELEVANT_RE.search(f.path)]
+        rest = [f for f in files if not RELEVANT_RE.search(f.path)]
+        return relevant + rest[:max(0, MAX_TREE - len(relevant))]
 
     def text(self, owner: str, repo: str, sha: str, path: str) -> str:
         r = self._get(f"{self._raw}/{quote(owner)}/{quote(repo)}/{sha}/{quote(path)}")
-        data = r.content[:MAX_FILE_BYTES + 1]
-        if len(data) > MAX_FILE_BYTES:
-            raise MarketplaceError("BAD_INPUT", f"{path} is larger than {MAX_FILE_BYTES // 1000} KB")
+        manifest = bool(MANIFEST_RE.search(path))
+        limit = MAX_MANIFEST_BYTES if manifest else MAX_FILE_BYTES
+        data = r.content[:limit + 1]
+        if len(data) > limit:
+            raise MarketplaceError("BAD_INPUT", f"{path} is larger than {limit // 1000} KB")
+        if manifest:  # manifests are parsed, not kept: they do not count against the skill content budget
+            return str(data.decode("utf-8", errors="replace"))
         self._bytes += len(data)
         if self._bytes > MAX_TOTAL_BYTES:
             raise MarketplaceError("BAD_INPUT", "the repository is too large to scan (more than 3 MB of plugin files)")
@@ -255,6 +269,7 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
     s = Scan(layout="unknown", name=repo_name, description="")
     # (plugin name, root dir, explicit skill dirs from the marketplace entry, inline mcpServers)
     plugin_roots: list[tuple[str, str, list[str] | None, dict[str, Any] | None]] = []
+    external: list[str] = []
     if ".claude-plugin/marketplace.json" in paths:
         s.layout = "claude-marketplace"
         try:
@@ -278,7 +293,10 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
                 inline = p.get("mcpServers") if isinstance(p.get("mcpServers"), dict) else None
                 plugin_roots.append((str(p["name"])[:80], base, explicit, inline))
             else:
-                s.notes.append(f"plugin {p['name']}: source in another repository is not followed")
+                external.append(str(p["name"])[:80])
+        if external:
+            shown = ", ".join(external[:5]) + (f" and {len(external) - 5} more" if len(external) > 5 else "")
+            s.notes.append(f"{len(external)} plugin(s) live in other repositories and were not followed ({shown})")
     elif ".claude-plugin/plugin.json" in paths:
         s.layout = "claude-plugin"
         try:
@@ -341,19 +359,44 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
                 if isinstance(cfg, dict):
                     s.connectors.append(FoundConnector(plugin, str(name)[:60], cfg, c))
 
+    def declared(plugin: str, root: str, entries: list[str]) -> None:
+        """Skill paths a manifest lists: a skill directory (has SKILL.md), a .md file, or a directory of skill dirs."""
+        for d in entries:
+            rel = _norm(posixpath.join(root, d)) if root else _norm(d)
+            if ".." in rel.split("/"):
+                s.notes.append(f"plugin {plugin}: skill path {d} outside the repository is not followed")
+                continue
+            f = rel if rel.endswith(".md") else f"{rel}/SKILL.md" if rel else "SKILL.md"
+            if f in paths:
+                add_skill(plugin, f, posixpath.basename(rel) or plugin)
+                continue
+            children = sorted(p for p in paths if re.fullmatch(re.escape(rel) + r"/[^/]+/SKILL\.md", p)) if rel else []
+            if children:
+                for p in children:
+                    add_skill(plugin, p, posixpath.basename(posixpath.dirname(p)))
+            else:
+                s.notes.append(f"plugin {plugin}: {d} has no SKILL.md")
+
     if plugin_roots:
         for plugin, root, explicit, inline in plugin_roots:
+            pj_path = posixpath.join(root, ".claude-plugin/plugin.json") if root else ".claude-plugin/plugin.json"
+            pmeta: dict[str, Any] = {}
+            if pj_path in paths:
+                try:
+                    v = json.loads(read(pj_path))
+                    pmeta = v if isinstance(v, dict) else {}
+                except (ValueError, MarketplaceError):
+                    s.notes.append(f"{pj_path}: not valid JSON")
+            pj_skills = pmeta.get("skills")
+            pj_list = [pj_skills] if isinstance(pj_skills, str) else [str(x) for x in pj_skills if isinstance(x, str)] if isinstance(pj_skills, list) else None
             if explicit is not None:
-                for d in explicit:
-                    rel = _norm(posixpath.join(root, d)) if root else _norm(d)
-                    if ".." in rel.split("/"):
-                        s.notes.append(f"plugin {plugin}: skill path {d} outside the repository is not followed")
-                        continue
-                    f = rel if rel.endswith(".md") else f"{rel}/SKILL.md" if rel else "SKILL.md"
-                    if f in paths:
-                        add_skill(plugin, f, posixpath.basename(rel) or plugin)
-                    else:
-                        s.notes.append(f"plugin {plugin}: {d} has no SKILL.md")
+                # the marketplace entry lists the plugin's skills: exactly those (other SKILL.md files are not part of it)
+                declared(plugin, root, explicit)
+            elif pj_list is not None:
+                # plugin.json lists custom skill paths; they add to the default skills/<name>/SKILL.md
+                declared(plugin, root, pj_list)
+                for p in skill_files(root):
+                    add_skill(plugin, p, posixpath.basename(posixpath.dirname(p)))
             else:
                 for p in skill_files(root):
                     add_skill(plugin, p, posixpath.basename(posixpath.dirname(p)))
@@ -361,17 +404,11 @@ def discover(files: list[RepoFile], read: Callable[[str], str], repo_name: str) 
             for name, cfg in (inline or {}).items():
                 if isinstance(cfg, dict):
                     s.connectors.append(FoundConnector(plugin, str(name)[:60], cfg, ".claude-plugin/marketplace.json"))
-            pj_path = posixpath.join(root, ".claude-plugin/plugin.json") if root else ".claude-plugin/plugin.json"
-            if pj_path in paths:
-                try:
-                    pj = json.loads(read(pj_path))
-                    ms = pj.get("mcpServers")
-                    if isinstance(ms, dict):
-                        for name, cfg in ms.items():
-                            if isinstance(cfg, dict):
-                                s.connectors.append(FoundConnector(plugin, str(name)[:60], cfg, pj_path))
-                except (ValueError, MarketplaceError):
-                    s.notes.append(f"{pj_path}: not valid JSON")
+            ms = pmeta.get("mcpServers")
+            if isinstance(ms, dict):
+                for name, cfg in ms.items():
+                    if isinstance(cfg, dict):
+                        s.connectors.append(FoundConnector(plugin, str(name)[:60], cfg, pj_path))
     else:
         for p in sorted(paths):
             if p.endswith("/SKILL.md") or p == "SKILL.md":
@@ -483,6 +520,7 @@ class MarketplaceStore(Protocol):
     def delete(self, tenant_id: str, mp_id: str) -> bool: ...
     def items(self, tenant_id: str, mp_id: str | None = None) -> list[MarketplaceItem]: ...
     def mark_imported(self, tenant_id: str, mp_id: str, item_id: str, imported_as: str, sha_: str, by: str, at: str) -> None: ...
+    def clear_imported(self, tenant_id: str, mp_id: str, item_id: str) -> None: ...
 
 
 class InMemoryMarketplaceStore:
@@ -518,6 +556,11 @@ class InMemoryMarketplaceStore:
     def mark_imported(self, tenant_id: str, mp_id: str, item_id: str, imported_as: str, sha_: str, by: str, at: str) -> None:
         it = self._i[(tenant_id, mp_id)][item_id]
         self._i[(tenant_id, mp_id)][item_id] = it.model_copy(update={"imported_as": imported_as, "imported_sha": sha_, "imported_by": by, "imported_at": at})
+
+    def clear_imported(self, tenant_id: str, mp_id: str, item_id: str) -> None:
+        its = self._i.get((tenant_id, mp_id), {})
+        if item_id in its:
+            its[item_id] = its[item_id].model_copy(update={"imported_as": None, "imported_sha": None, "imported_by": None, "imported_at": None})
 
 
 class PgMarketplaceStore:
@@ -598,6 +641,11 @@ class PgMarketplaceStore:
         with self._tx(tenant_id) as conn:
             conn.execute("UPDATE agents.marketplace_items SET imported_as = %s, imported_sha = %s, imported_by = %s, imported_at = %s "
                          "WHERE marketplace_id = %s AND item_id = %s", (imported_as, sha_, by, at, mp_id, item_id))
+
+    def clear_imported(self, tenant_id: str, mp_id: str, item_id: str) -> None:
+        with self._tx(tenant_id) as conn:
+            conn.execute("UPDATE agents.marketplace_items SET imported_as = NULL, imported_sha = NULL, imported_by = NULL, imported_at = NULL "
+                         "WHERE marketplace_id = %s AND item_id = %s", (mp_id, item_id))
 
 
 # ---------------------------------------------------------------------------------- skill usage
@@ -716,8 +764,18 @@ class MarketplaceService:
                                             "imported": sum(1 for i in mine if i.imported_as)}))
         return sorted(out, key=lambda m: (m.status != "ok", -m.score, m.name.lower()))
 
+    def _live_skills(self, tenant_id: str) -> set[str]:
+        """Tenant skills still installed (a draft or active version; every version deprecated = uninstalled)."""
+        return {v.skill_id for v in self.registry.store.versions(tenant_id) if v.status != "deprecated"}
+
     def items(self, tenant_id: str, mp_id: str | None = None, kind: Kind | None = None) -> list[MarketplaceItem]:
         its = [i for i in self.store.items(tenant_id, mp_id) if kind is None or i.kind == kind]
+        # a skill uninstalled elsewhere (all versions deprecated in /agents/skills) is shown as not installed, so it can be
+        # imported again; connectors are reconciled by the console against the platform's integrations
+        if any(i.kind == "skill" and i.imported_as for i in its):
+            live = self._live_skills(tenant_id)
+            its = [i.model_copy(update={"imported_as": None, "imported_sha": None, "imported_by": None, "imported_at": None})
+                   if i.kind == "skill" and i.imported_as and i.imported_as not in live else i for i in its]
         return sorted(its, key=lambda i: (not i.importable, -i.score, i.name.lower()))
 
     # ---------------------------------------------------------------- add / sync / remove
@@ -837,6 +895,29 @@ class MarketplaceService:
             change_note=f"imported from {m.source_url}@{(m.commit_sha or '')[:12]}:{it.path}"[:500]))
         self.store.mark_imported(actor.tenant_id, mp_id, item_id, sid, it.content_sha, actor.principal, self.clock().isoformat())
         return v
+
+    def uninstall(self, actor: Actor, mp_id: str, item_id: str) -> MarketplaceItem:
+        """Undo an import. Skill: every draft / active tenant version of it is deprecated (agents stop using it; a
+        built-in skill of the same id, if any, takes over again). Connector: the console deletes the platform
+        integration first (admin), then calls this to forget it. Either way the item can be imported again."""
+        it = self._item(actor.tenant_id, mp_id, item_id)
+        self._need(actor, "lead", "admin") if it.kind == "skill" else self._need(actor, "admin")
+        if it.kind == "skill" and it.imported_as:
+            for v in self.registry.store.versions(actor.tenant_id):
+                if v.skill_id == it.imported_as and v.status != "deprecated":
+                    self.registry.store.set_status(actor.tenant_id, v.skill_id, v.version, "deprecated", None, None)
+        self.store.clear_imported(actor.tenant_id, mp_id, item_id)
+        return self._item(actor.tenant_id, mp_id, item_id)
+
+    def forget_connector(self, actor: Actor, integration_id: str) -> int:
+        """A platform integration was deleted (console): every marketplace item imported as it becomes importable again."""
+        self._need(actor, "admin")
+        n = 0
+        for i in self.store.items(actor.tenant_id):
+            if i.kind == "connector" and i.imported_as == integration_id:
+                self.store.clear_imported(actor.tenant_id, i.marketplace_id, i.item_id)
+                n += 1
+        return n
 
     def mark_connector_imported(self, actor: Actor, mp_id: str, item_id: str, integration_id: str) -> MarketplaceItem:
         self._need(actor, "admin")

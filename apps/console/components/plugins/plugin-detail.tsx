@@ -1,6 +1,6 @@
 'use client';
 /** Detail sheet of one plugin with the actions its kind really has (toggle for me, activate / deprecate, enable / test). */
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BadgeCheck, CircleAlert, X } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
@@ -9,6 +9,7 @@ import { MutationStatus } from '@/components/mutation-status';
 import type { PluginCatalog, PluginEntry } from '@/lib/plugins';
 import type { SkillView } from '@/lib/server/ai';
 import { trpc } from '@/lib/trpc/react';
+import { ConnectorSettings } from './connector-setup';
 import { PluginIcon } from './plugin-icon';
 import { useRefreshPlugins } from './use-plugins';
 
@@ -42,7 +43,7 @@ export function PluginDetail({ p, catalog, onClose, onToggle, toggleDisabled, sw
               {switchEl}
             </button>
           ) : null}
-          {p.kind === 'tools' ? <ToolsBody p={p} /> : p.kind === 'skill' ? <SkillBody p={p} catalog={catalog} /> : <ConnectorBody p={p} catalog={catalog} />}
+          {p.kind === 'tools' ? <ToolsBody p={p} /> : p.kind === 'skill' ? <SkillBody p={p} catalog={catalog} /> : <ConnectorBody p={p} catalog={catalog} onRemoved={onClose} />}
         </div>
       </aside>
     </div>
@@ -86,6 +87,18 @@ function SkillBody({ p, catalog }: { p: PluginEntry; catalog: PluginCatalog | un
     catch (e) { setErr(e); } finally { setBusy(false); }
   }
   const s = q.data;
+  const installed = (s?.versions ?? []).filter((v) => v.source === 'tenant' && v.status !== 'deprecated');
+  /** Uninstall = deprecate every tenant version: agents stop using it, the marketplace offers it again. */
+  async function uninstall() {
+    setBusy(true); setErr(null); setDone(null);
+    try {
+      for (const v of installed) await post({ op: 'deprecate', skillId: p.id, version: v.version });
+      setDone(s?.builtin ? 'Uninstalled. The built-in version of this skill is used again.' : 'Uninstalled. Agents no longer use this skill.');
+      setConfirmUninstall(false);
+      await Promise.all([q.refetch(), refresh()]);
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  }
+  const [confirmUninstall, setConfirmUninstall] = useState(false);
   return (
     <>
       <Facts items={[['Skill id', <span key="i" className="mono">{p.id}</span>], ['Active version', p.meta.version ?? '-'], ['Agent roles', p.meta.roles ?? 'none'], ['Triggers', p.meta.keywords || <span key="t" className="muted">summary only</span>]]} />
@@ -105,6 +118,17 @@ function SkillBody({ p, catalog }: { p: PluginEntry; catalog: PluginCatalog | un
               </li>
             ))}
           </ul>
+          {catalog?.canActivateSkills && installed.length ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {confirmUninstall ? (
+                <>
+                  <span className="text-xs text-zinc-600 dark:text-zinc-300">Deprecate {installed.length === 1 ? 'its version' : `all ${installed.length} versions`}? Agents stop using it; you can import or reactivate it later.</span>
+                  <button type="button" className="btn-danger text-xs" disabled={busy} onClick={() => void uninstall()}>Uninstall</button>
+                  <button type="button" className="btn-ghost text-xs" disabled={busy} onClick={() => setConfirmUninstall(false)}>Cancel</button>
+                </>
+              ) : <button type="button" className="btn-ghost text-xs text-red-700 dark:text-red-300" onClick={() => setConfirmUninstall(true)}>Uninstall skill</button>}
+            </div>
+          ) : null}
           <div className="mt-2"><MutationStatus error={err} pending={busy} success={done} /></div>
           {!catalog?.canActivateSkills && s.versions.some((v) => v.status === 'draft') ? <p className="muted mt-2 text-xs">A draft is activated by an admin or approver{' '}(another person than its author when four-eyes is on).</p> : null}
           {s.effective ? (
@@ -121,8 +145,18 @@ function SkillBody({ p, catalog }: { p: PluginEntry; catalog: PluginCatalog | un
 }
 
 // ------------------------------------------------------------------ connectors
-function ConnectorBody({ p, catalog }: { p: PluginEntry; catalog: PluginCatalog | undefined }) {
+function ConnectorBody({ p, catalog, onRemoved }: { p: PluginEntry; catalog: PluginCatalog | undefined; onRemoved: () => void }) {
   const refresh = useRefreshPlugins();
+  const qc = useQueryClient();
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const remove = trpc.admin.integrations.delete.useMutation({
+    onSuccess: async () => {
+      // the marketplace item it came from becomes importable again
+      await fetch('/api/plugins/marketplaces', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: 'forgetConnector', integrationId: p.id }) }).catch(() => undefined);
+      await Promise.all([refresh(), qc.invalidateQueries({ queryKey: ['console', 'plugins', 'marketplaces'] })]);
+      onRemoved();
+    },
+  });
   const setEnabled = trpc.admin.integrations.setEnabled.useMutation({ onSuccess: () => void refresh() });
   const test = trpc.admin.integrations.test.useMutation({ onSuccess: () => void refresh() });
   const health = p.meta.health ?? 'unknown';
@@ -134,11 +168,17 @@ function ConnectorBody({ p, catalog }: { p: PluginEntry; catalog: PluginCatalog 
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={p.on ? 'btn-secondary' : 'btn'} disabled={setEnabled.isPending} onClick={() => setEnabled.mutate({ id: p.id, enabled: !p.on })}>{p.on ? 'Disable' : 'Enable'}</button>
           <button type="button" className="btn-secondary" disabled={test.isPending} onClick={() => test.mutate({ id: p.id })}>Test connection</button>
-          <Link href="/admin?tab=integrations" className="btn-ghost no-underline">Edit settings & secret</Link>
-          <MutationStatus error={setEnabled.error ?? test.error} pending={setEnabled.isPending || test.isPending}
+          {confirmRemove ? (
+            <span className="inline-flex items-center gap-1">
+              <button type="button" className="btn-danger" disabled={remove.isPending} onClick={() => remove.mutate({ id: p.id })}>{remove.isPending ? 'Removing…' : 'Remove connector'}</button>
+              <button type="button" className="btn-ghost" disabled={remove.isPending} onClick={() => setConfirmRemove(false)}>Cancel</button>
+            </span>
+          ) : <button type="button" className="btn-ghost text-red-700 dark:text-red-300" onClick={() => setConfirmRemove(true)}>Uninstall</button>}
+          <MutationStatus error={setEnabled.error ?? test.error ?? remove.error} pending={setEnabled.isPending || test.isPending || remove.isPending}
             success={test.data ? `Test: ${test.data.health.status}${test.data.health.detail ? ` (${test.data.health.detail})` : ''}` : null} />
         </div>
       ) : <p className="muted text-xs">Only an admin can enable, test or change connectors.</p>}
+      {catalog?.canManageConnectors ? <ConnectorSettings id={p.id} /> : null}
     </>
   );
 }
