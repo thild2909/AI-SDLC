@@ -650,7 +650,12 @@ func (c *Controller) loop(ctx context.Context, s *Session) (Result, error) {
 			_, _ = s.J.Append(ctx, state.KNativeBreach, map[string]any{"reason": s.nativeBreach})
 			return c.escalate(ctx, s, "native_policy_breach", s.nativeBreach, "", "")
 		}
-		trip := s.Br.ObserveTurn(turn.Events, fp)
+		bfp := fp
+		if readOnlyRole(s.Contract) {
+			// a read-only task never changes the workspace: new distinct tool calls are its progress (readOnlyProgress)
+			bfp = fp + "|" + st.readOnlyProgress(turn.Events)
+		}
+		trip := s.Br.ObserveTurn(turn.Events, bfp)
 		if trip == nil && s.pendingTrip != "" {
 			trip = &BreakerTrip{Kind: "failing_check_streak", Reason: s.pendingTrip}
 		}

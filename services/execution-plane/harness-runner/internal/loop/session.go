@@ -2,6 +2,8 @@ package loop
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -64,7 +66,10 @@ type LoopState struct {
 	PendingInbox     string            `json:"pending_inbox,omitempty"`
 	Checks           map[string]string `json:"checks"` // check id → passed | failed
 	LastFingerprint  string            `json:"last_fingerprint,omitempty"`
-	StartedAt        time.Time         `json:"started_at"`
+	// ReadOnlyCalls: distinct tool calls (capability + args) of a read-only task — its progress signal for the stall
+	// breaker, since its workspace never changes (readOnlyProgress).
+	ReadOnlyCalls map[string]bool `json:"read_only_calls,omitempty"`
+	StartedAt     time.Time       `json:"started_at"`
 	// TransientRetries: consecutive transient executor errors retried without attribution (reset by a clean turn).
 	TransientRetries int `json:"transient_retries,omitempty"`
 	// ToolStats: per-capability outcome counts, sent with CaptureTaskEnd so the Memory Engine can learn tool
@@ -128,6 +133,25 @@ func (st *LoopState) noteTool(capability, status, errorCode, path string) {
 }
 
 // toolCallsEpisode renders ToolStats as the CaptureTaskEnd episode `tool_calls` list (sorted for determinism).
+// readOnlyProgress is the progress part of a read-only task's stall fingerprint. Such a task (threat model, analysis,
+// review: fs.write denied) never changes the workspace, so the plain workspace fingerprint tripped the stall breaker
+// after N turns of legitimate reading ("workspace fingerprint unchanged for 8 turns") and escalated it again on every
+// retry. Every NEW distinct tool call (capability + args) counts as progress; repeating the same calls or idling does
+// not, so a stuck read-only agent still trips the breaker.
+func (st *LoopState) readOnlyProgress(evs []adapters.Event) string {
+	for _, e := range evs {
+		if e.Type != adapters.EvToolCallRequest || e.Capability == "" {
+			continue
+		}
+		args, _ := json.Marshal(e.Args) // map keys are marshalled sorted: a stable key
+		if st.ReadOnlyCalls == nil {
+			st.ReadOnlyCalls = map[string]bool{}
+		}
+		st.ReadOnlyCalls[e.Capability+" "+string(args)] = true
+	}
+	return fmt.Sprintf("calls=%d", len(st.ReadOnlyCalls))
+}
+
 func (st *LoopState) toolCallsEpisode() []any {
 	caps := make([]string, 0, len(st.ToolStats))
 	for k := range st.ToolStats {
