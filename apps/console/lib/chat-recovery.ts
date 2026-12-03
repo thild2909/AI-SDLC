@@ -55,7 +55,9 @@ export function describeTurnFailure(code: string | null | undefined, hasPartialA
     case 'MAX_ITERATIONS': return { title: 'Step limit reached', tone: 'warn', retry: false, continue: true, fixHref: '/settings/assistant', fixLabel: 'Change the limit', hint: null };
     case 'TRUNCATED': return { ...none, title: 'The answer was cut off', tone: 'warn', retry: true, continue: true };
     case 'NOT_CONFIGURED': return { title: 'The assistant model is not configured', tone: 'error', retry: true, continue: false, fixHref: '/settings/assistant', fixLabel: 'Open assistant settings', hint: 'Fix the configuration, then retry.' };
-    case 'UNAUTHORIZED': return { title: 'Your session has ended', tone: 'error', retry: false, continue: false, fixHref: '/api/auth/expired?next=/workspace', fixLabel: 'Sign in again', hint: null };
+    // The failed turn stays in the browser's chat history: after signing in again it must be retryable, not a dead end.
+    case 'UNAUTHORIZED': return { title: 'Your session ended during this answer', tone: 'warn', retry: true, continue: false, fixHref: '/api/auth/expired?next=/workspace', fixLabel: 'Sign in again',
+      hint: 'Already signed in again? Retry. Otherwise sign in first.' };
     case 'FORBIDDEN': return { ...none, title: 'Not allowed', tone: 'error', retry: true, continue: false };
     case 'BAD_REQUEST': return { ...none, title: 'The request was rejected', tone: 'error', retry: true, continue: false, hint: 'Large attachments are a common cause: remove them and retry.' };
     case 'TOO_MANY_RUNS': return { ...none, title: 'Too many answers running', tone: 'warn', retry: true, continue: false, stopOthers: true,

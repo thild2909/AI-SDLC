@@ -14,7 +14,7 @@ describe('turn failures always leave a way forward', () => {
   it('limits continue instead of retrying; config and session errors point to the fix', () => {
     expect(describeTurnFailure('MAX_ITERATIONS', true)).toMatchObject({ retry: false, continue: true, fixHref: '/settings/assistant' });
     expect(describeTurnFailure('NOT_CONFIGURED', false)).toMatchObject({ retry: true, fixHref: '/settings/assistant' });
-    expect(describeTurnFailure('UNAUTHORIZED', false)).toMatchObject({ retry: false, fixHref: expect.stringContaining('/api/auth/expired') });
+    expect(describeTurnFailure('UNAUTHORIZED', false)).toMatchObject({ retry: true, fixHref: expect.stringContaining('/api/auth/expired') });
   });
   it('unknown codes are treated as generic errors', () => {
     expect(normalizeTurnCode('WHATEVER')).toBe('INTERNAL');
