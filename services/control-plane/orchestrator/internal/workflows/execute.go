@@ -36,7 +36,7 @@ func (s *lifecycle) execute(ctx workflow.Context) error {
 	}
 	s.threadID = snap.ThreadID
 	s.emit(ctx, "graph.started", map[string]any{"thread_id": snap.ThreadID, "plan_hash": s.plan.PlanHash})
-	failures := 0
+	failures, processRestarts := 0, 0
 	for step := 0; step < s.opt.MaxGraphSteps; step++ {
 		if revoked := s.processExpiredLeases(ctx); len(revoked) > 0 {
 			if err := s.resume(ctx, &snap, map[string]any{"revoked": revoked}); err != nil {
@@ -97,7 +97,13 @@ func (s *lifecycle) execute(ctx workflow.Context) error {
 				// a SPEC/plan-level failure is not fixed by restarting the same plan (wil-replan)
 				return &replanRequest{trigger: "graph_failed_spec_attribution", reason: snap.InterruptReason}
 			}
-			failures++
+			if isGraphProcessRestart(snap) && processRestarts < maxGraphProcessRestarts &&
+				workflow.GetVersion(ctx, changeGraphProcessRestart, workflow.DefaultVersion, versionGraphProcessRestart) >= versionGraphProcessRestart {
+				processRestarts++
+				s.emit(ctx, "graph.resumed_after_restart", map[string]any{"thread_id": s.threadID, "restarts": processRestarts, "reason": snap.InterruptReason})
+			} else {
+				failures++
+			}
 			if failures > s.opt.MaxGraphRestarts {
 				diag := map[string]any{"thread_id": s.threadID, "status": snap.Status}
 				if s.replanV >= versionReplan {
@@ -310,6 +316,17 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 		return nil, err
 	}
 	ev := domain.EvaluateGates(sum)
+	waiverComment := ""
+	if !ev.Passed {
+		resum, comment, err := s.docsProofWaiver(ctx, t, sum, ev)
+		if err != nil {
+			return nil, err
+		}
+		if resum != nil {
+			sum, ev = *resum, domain.EvaluateGates(*resum)
+		}
+		waiverComment = comment
+	}
 	if ev.Passed {
 		changes, err := s.designReview(ctx, t, sum, n.EvidenceIDs)
 		if err != nil {
@@ -341,6 +358,9 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 	}
 	t.Attempt++
 	t.LastFailure = ev.FailureSummary()
+	if waiverComment != "" {
+		t.LastFailure += "\nRequester (proof-level waiver refused): " + waiverComment
+	}
 	if err := s.transitionTask(ctx, t, domain.TaskNeedsFix, "gate_failed", ""); err != nil {
 		return nil, err
 	}
@@ -617,6 +637,92 @@ func (s *lifecycle) completeVerified(ctx workflow.Context, t *domain.TaskState, 
 	s.emit(ctx, "task.lease_reclaimed", map[string]any{"task_id": t.PlatformID, "old_fencing_token": t.FencingToken, "fencing_token": l.FencingToken})
 	t.FencingToken, t.LeaseExpiresAt = l.FencingToken, l.ExpiresAt
 	return s.transitionTask(ctx, t, domain.TaskCompleted, "gates_passed", gateHash)
+}
+
+// docsProofWaiver (wil-docs-proof-waiver): a document task blocked only by G3's proof level asks the requester to
+// accept the documents at the level the documentation checks reach. Returns the re-evaluated gate summary when the
+// waiver was approved, or the requester's comment when it was refused; (nil, "") when not applicable.
+func (s *lifecycle) docsProofWaiver(ctx workflow.Context, t *domain.TaskState, sum domain.GateSummary, ev domain.GateEvaluation) (*domain.GateSummary, string, error) {
+	pt, ok := s.plan.Task(t.ID)
+	if !ok || !isDocumentTask(pt) || s.waiverAsked[t.ID] || !proofLevelShortfallOnly(sum, ev) {
+		return nil, "", nil
+	}
+	if workflow.GetVersion(ctx, changeDocsProofWaiver, workflow.DefaultVersion, versionDocsProofWaiver) < versionDocsProofWaiver {
+		return nil, "", nil
+	}
+	if s.waiverAsked == nil {
+		s.waiverAsked = map[string]bool{}
+	}
+	s.waiverAsked[t.ID] = true
+	var reasons []string
+	for _, r := range sum.Results {
+		if r.Gate == "G3" {
+			reasons = append(reasons, r.Reasons...)
+		}
+	}
+	pkg := s.stagePackage(5, map[string]any{
+		"kind": "gate_waiver", "gate": "G3", "tier": string(s.tier), "task_id": t.PlatformID, "title": pt.Title, "acceptance_refs": pt.AcceptanceRefs,
+		"summary": fmt.Sprintf("The documents of %q passed every automated documentation check, but a %s work item asks for a stronger proof "+
+			"than a document check can give (tests). Approve to accept the documents at this level and continue to the documents review; "+
+			"reject (with a comment) to send them back for changes.", pt.Title, s.tier),
+		"reasons": reasons, "gate_summary_hash": sum.SummaryHash,
+	})
+	inbox, err := s.requestApproval(ctx, "waive:G3", "SE0", t.PlatformID, pkg)
+	if err != nil {
+		return nil, "", err
+	}
+	p, err := s.awaitDecision(ctx, model.SignalApprovalDecided, inbox, "G3 waiver "+t.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	s.emit(ctx, "gate.waiver_decided", map[string]any{"task_id": t.PlatformID, "gate": "G3", "decision": p.Decision(), "by": p.Actor, "comment": p.Str("comment"), "inbox_item_id": inbox})
+	if p.Decision() != "approved" {
+		c := strings.TrimSpace(p.Str("comment"))
+		if c == "" {
+			c = "waiver refused"
+		}
+		return nil, c, nil
+	}
+	var again domain.GateSummary
+	if err := workflow.ExecuteActivity(platformCtx(ctx), a.EvaluateGates, model.GatesIn{Scope: s.in.Scope, TaskID: t.PlatformID, WorkItemID: s.in.WorkItemID, Tier: s.tier, Gates: s.taskGates(ctx, t)}).Get(ctx, &again); err != nil {
+		return nil, "", err
+	}
+	return &again, "", nil
+}
+
+// proofLevelShortfallOnly: the only gate not passing is G3, and every one of its reasons is an AC whose proof is merely
+// below the tier's level (insufficient_proof) — no failed check, no unexamined AC.
+func proofLevelShortfallOnly(sum domain.GateSummary, ev domain.GateEvaluation) bool {
+	if len(ev.Missing) > 0 || len(ev.Failing) != 1 || ev.Failing[0] != "G3" {
+		return false
+	}
+	seen := false
+	for _, r := range sum.Results {
+		if r.Gate != "G3" {
+			continue
+		}
+		for _, x := range r.Reasons {
+			switch {
+			case strings.HasPrefix(x, "FAIL"):
+				return false
+			case strings.HasPrefix(x, "BLOCK"):
+				if !strings.Contains(x, "insufficient_proof") {
+					return false
+				}
+				seen = true
+			}
+		}
+	}
+	return seen
+}
+
+// maxGraphProcessRestarts bounds the graph runs lost to AI-service process restarts (wil-graph-process-restart).
+const maxGraphProcessRestarts = 20
+
+// isGraphProcessRestart: the run did not fail, the AI service lost it (process restart while a node ran; the graph
+// resumes from its checkpoint). The runner reports it as "graph run stopped before completion (process restart?)".
+func isGraphProcessRestart(snap model.GraphSnapshot) bool {
+	return strings.Contains(snap.InterruptReason, "stopped before completion (process restart?)")
 }
 
 // isStaleFencing: the platform refused a write because the fencing token is not the current live lease token.

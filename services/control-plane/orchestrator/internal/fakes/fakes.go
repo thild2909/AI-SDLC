@@ -90,6 +90,7 @@ type World struct {
 	PauseOnce       map[string]bool // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
 	RunningPolls    int             // GetGraphRun reports "running" this many times after each run/resume
 	GraphFailOnce   bool            // first RunFeatureGraph returns status "failed"
+	GraphFailTimes  int             // the next N RunFeatureGraph calls return status "failed" (after GraphFailOnce)
 	// GraphFailReason replaces the failed run's interrupt reason ("node crashed") when set.
 	GraphFailReason string
 	// TeamReviews: plan task → node outcomes reported for its successive runs (team supervisor: "team-review@1 {json}";
@@ -106,9 +107,13 @@ type World struct {
 	PlanRounds []int
 
 	// --- platform script
-	GateFailures   map[string]int  // platform task id → failing evaluations before passing
-	GateNotRun     map[string]bool // platform task id → G2 reported not_run while all_passed=true (lying platform)
-	GateFailReason string          // replaces the failing gate's reason when set
+	GateFailures map[string]int  // platform task id → failing evaluations before passing
+	GateNotRun   map[string]bool // platform task id → G2 reported not_run while all_passed=true (lying platform)
+	// ProofShortfall: platform task id → G3 blocked only by the proof level (documents proven at P2, tier asks P3);
+	// once a `waive:G3` approval was requested for the task and WaiverGranted is set, G3 comes back waived.
+	ProofShortfall map[string]bool
+	WaiverGranted  bool
+	GateFailReason string // replaces the failing gate's reason when set
 	G1Pass         bool
 	ReleasePass    bool
 	// QA sign-off gate GQ (wil-qa-signoff): QAFail = GQ evaluations failing (open high bug) before passing;
@@ -173,7 +178,7 @@ type World struct {
 func NewWorld(tier commonv1.RiskTier) *World {
 	w := &World{
 		Tier: tier, MaxAutonomy: commonv1.AutonomyLevel_AUTONOMY_LEVEL_L2, G1Pass: true, ReleasePass: true,
-		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, NeedsInputKind: map[string]string{}, NeedsInputInbox: map[string]bool{}, NeedsInputTimes: map[string]int{}, GraphAnswers: map[string][]map[string]any{}, StaleOnRecover: map[string]bool{}, StaleOnComplete: map[string]bool{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
+		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, NeedsInputKind: map[string]string{}, NeedsInputInbox: map[string]bool{}, NeedsInputTimes: map[string]int{}, GraphAnswers: map[string][]map[string]any{}, StaleOnRecover: map[string]bool{}, StaleOnComplete: map[string]bool{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, ProofShortfall: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
 		GateEvals: map[string]int{}, lastGates: map[string]*platformv1.GatesResult{}, leases: map[string]*lease{}, graphs: map[string]*graphSim{},
 	}
 	w.Spec = &aiv1.SpecDraft{
@@ -386,8 +391,12 @@ func (s Graph) RunFeatureGraph(_ context.Context, r *aiv1.RunGraphRequest) (*aiv
 		}
 		s.W.graphs[thread] = g
 	}
-	if s.W.GraphFailOnce {
-		s.W.GraphFailOnce = false
+	if s.W.GraphFailOnce || s.W.GraphFailTimes > 0 {
+		if s.W.GraphFailOnce {
+			s.W.GraphFailOnce = false
+		} else {
+			s.W.GraphFailTimes--
+		}
 		g.status, g.failReason = "failed", s.W.GraphFailReason
 		return g.run(), nil
 	}
@@ -807,6 +816,25 @@ func (s Evidence) EvaluateGates(_ context.Context, r *platformv1.GatesRequest) (
 			all("passed")
 			res.Gates[len(res.Gates)-1].Status = "failed"
 		}
+	case s.W.ProofShortfall[r.GetTaskId()]:
+		all("passed")
+		waived := false
+		for _, it := range s.W.Inbox {
+			if it.Action == "waive:G3" && it.TaskID == r.GetTaskId() && s.W.WaiverGranted {
+				waived = true
+			}
+		}
+		for _, g := range res.Gates {
+			if g.Gate != "G3" {
+				continue
+			}
+			if waived {
+				g.Status, g.Reasons = "waived", []string{"BLOCK AC-01 insufficient_proof: proof P2 < required P3", "waiver_approval:ap_waive"}
+			} else {
+				g.Status, g.Reasons = "blocked", []string{"BLOCK AC-01 insufficient_proof: proof P2 < required P3", "BLOCK AC-02 insufficient_proof: proof P2 < required P3"}
+			}
+		}
+		res.AllPassed, res.SummaryHash = waived, fmt.Sprintf("gs-%s-%d", r.GetTaskId(), n)
 	case s.W.GateNotRun[r.GetTaskId()]:
 		all("passed")
 		for _, g := range res.Gates {

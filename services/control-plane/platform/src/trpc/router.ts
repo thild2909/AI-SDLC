@@ -60,6 +60,7 @@ export const withRoles = (...roles: string[]) => authed.use(({ ctx, next }) => {
 const writer = withRoles('member', 'lead', 'approver', 'admin');
 const approver = withRoles('approver', 'lead', 'admin');
 const id = z.object({ id: S.Id });
+const ChatId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
 export const appRouter = t.router({
   admin: adminRouter,
@@ -73,6 +74,15 @@ export const appRouter = t.router({
     deletion: authed.input(id).query(({ ctx, input }) => ctx.facade.projectDeletion(ctx.caller, input.id)),
     repositories: authed.input(id).query(({ ctx, input }) => ctx.facade.listRepositories(ctx.caller, input.id)),
     addRepository: withRoles('lead', 'admin').input(z.object({ projectId: S.Id, repository: S.AddRepositoryInput })).mutation(({ ctx, input }) => ctx.facade.addRepository(ctx.caller, input.projectId, input.repository)),
+  }),
+  /** Workspace conversations of the caller (console sync; private to their owner, 0065). */
+  chats: t.router({
+    list: authed.input(z.object({ limit: z.number().int().min(1).max(200).default(100) }).default({})).query(({ ctx, input }) => ctx.facade.listChats(ctx.caller, input.limit)),
+    get: authed.input(z.object({ ids: z.array(ChatId).max(50) })).query(({ ctx, input }) => ctx.facade.getChats(ctx.caller, input.ids)),
+    put: authed.input(z.object({
+      id: ChatId, title: z.string().max(300), projectId: S.Id.nullable(), createdAt: z.number().int().nonnegative(), updatedAt: z.number().int().nonnegative(), data: z.unknown(),
+    })).mutation(({ ctx, input }) => ctx.facade.putChat(ctx.caller, { ...input, data: input.data })),
+    remove: authed.input(z.object({ id: ChatId })).mutation(({ ctx, input }) => ctx.facade.removeChat(ctx.caller, input.id)),
   }),
   workItems: t.router({
     list: authed.input(S.ListWorkItemsQuery).query(({ ctx, input }) => ctx.facade.listWorkItems(ctx.caller, input)),

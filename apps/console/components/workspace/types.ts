@@ -57,6 +57,8 @@ export interface Thread {
   queue?: QueuedPrompt[] | undefined;
   /** Autonomous answers cut off by a console restart that were resumed automatically (bounded). */
   recoveries?: number | undefined;
+  /** Hash of the content the server last acknowledged (chat-sync.ts); absent = never stored on the server. */
+  syncedHash?: string | undefined;
 }
 
 export interface QueuedPrompt { id: string; text: string; kind: 'user' | 'auto'; /** auto: wait until every card of this message is settled */ afterMsgId?: string | undefined }

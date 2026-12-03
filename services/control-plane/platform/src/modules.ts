@@ -43,6 +43,7 @@ import { KpiService } from './kpi/kpi.service.js';
 import { AuditService } from './kpi/audit.service.js';
 import { LifecycleService, OrchestrationStore } from './lifecycle/lifecycle.service.js';
 import { ApiFacade } from './api/facade.js';
+import { ChatThreadService } from './work/chats.service.js';
 import { BacklogService } from './backlog/backlog.service.js';
 import { PgBacklogStore } from './backlog/store.js';
 import { DecompositionService, PgDecompositionStore } from './backlog/decompose.js';
@@ -321,9 +322,10 @@ export class GrpcModule {}
   imports: [LifecycleModule, KpiModule],
   providers: [{
     provide: ApiFacade, inject: [ProjectService, WorkItemService, SpecService, WorkflowService, EvidenceService, InboxService, PolicyService, KpiService, AuditService, LifecycleService, PgEventStore, Db, FindingsService, BacklogService, DecompositionService],
+    // workspace conversations (0065) need only the database
     useFactory: (projects: ProjectService, workItems: WorkItemService, specs: SpecService, workflows: WorkflowService, evidence: EvidenceService, inbox: InboxService, policy: PolicyService,
       kpi: KpiService, audit: AuditService, lifecycle: LifecycleService, events: PgEventStore, db: Db, findings: FindingsService, backlog: BacklogService, decompositions: DecompositionService) =>
-      new ApiFacade({ projects, workItems, specs, workflows, evidence, inbox, policy, kpi, audit, lifecycle, events, idempotency: new PgRequestIdempotencyStore(db), findings, backlog, decompositions }),
+      new ApiFacade({ projects, workItems, specs, workflows, evidence, inbox, policy, kpi, audit, lifecycle, events, idempotency: new PgRequestIdempotencyStore(db), findings, backlog, decompositions, chats: new ChatThreadService(db) }),
   }],
   exports: [ApiFacade],
 })

@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { Workspace } from '@/components/workspace/workspace';
 import { readSettings } from '@/lib/server/console-settings';
+import { canManageProjects } from '@/lib/auth';
 import { getSession } from '@/lib/server/session';
 import { webSearchUnavailable } from '@/lib/settings-assistant';
 
@@ -12,5 +13,5 @@ export default async function WorkspacePage() {
   // Chats are stored per tenant + user in this browser.
   const owner = `${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`;
   return <Suspense><Workspace owner={owner} defaultMode={assistant.defaultMode} allowAutonomous={assistant.allowAutonomous}
-    webSearchUnavailable={webSearchUnavailable(assistant.provider, process.env)} /></Suspense>;
+    webSearchUnavailable={webSearchUnavailable(assistant.provider, process.env)} canCreateProjects={canManageProjects(session)} /></Suspense>;
 }

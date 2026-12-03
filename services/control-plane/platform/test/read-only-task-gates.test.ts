@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { taskGates } from '../src/evidence/gates.js';
 import { itemReadiness } from '../src/deployments/rules.js';
+import { methodProofLevel } from '../src/evidence/core.js';
+import { checkMethod } from '../src/evidence/evidence.service.js';
 
 describe('read-only roles skip G2/G3 (they cannot run checks)', () => {
   it('taskGates', () => {
@@ -43,5 +45,16 @@ describe('design-stage threat model (security T-threat*) is a read-only design t
       { taskId: 't_t', nodeId: 'T-threat', status: 'completed', role: 'security', latestGates: { G1: { status: 'passed' } } },
     ] });
     expect(r).toEqual({ gatesPassed: true, reasons: [] });
+  });
+});
+
+describe('docs role: documents are proven by the documentation checks, not code gates', () => {
+  it('drops G2/G4/GD (nothing to lint or scan), keeps G1 and G3', () => {
+    expect(taskGates('T1', 'docs', 'T-01-docs')).toEqual(['G1', 'G3']);
+    expect(taskGates('T2', 'docs', 'T-docs')).toEqual(['G1', 'G3']);
+  });
+  it('docs:<AC> checks are docs_check evidence at proof level P2', () => {
+    expect(checkMethod('docs:AC-1')).toBe('docs_check');
+    expect(methodProofLevel('docs_check')).toBe('P2');
   });
 });

@@ -575,6 +575,30 @@ func TestGraphFailureRestartsBounded(t *testing.T) {
 	require.Equal(t, model.StatusDone, res.Status, res.Reason)
 }
 
+// wil-graph-process-restart: runs lost to AI-service restarts (deploys) resume without escalating; real failures still do.
+func TestGraphProcessRestartsDoNotEscalate(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
+	h.world.GraphFailTimes = 5
+	h.world.GraphFailReason = "error: graph run stopped before completion (process restart?)"
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	res := h.run(input(model.Options{}))
+	require.Equal(t, model.StatusDone, res.Status, res.Reason)
+	require.NotContains(t, h.world.Events, "work_item.escalated", "process restarts must not escalate")
+	require.Contains(t, h.world.Events, "graph.resumed_after_restart")
+}
+
+func TestRealGraphFailuresStillEscalate(t *testing.T) {
+	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
+	h.world.GraphFailTimes = 3
+	h.world.GraphFailReason = "T-1: failed (node crashed)"
+	h.signalAt(time.Hour, model.SignalSpecApproved, "user:po", nil)
+	h.signalAt(3*time.Hour, model.SignalApprovalDecided, "user:dev", map[string]any{"decision": "retry"})
+	res := h.run(input(model.Options{}))
+	require.Equal(t, model.StatusDone, res.Status, res.Reason)
+	require.Contains(t, h.world.Events, "work_item.escalated")
+	require.NotContains(t, h.world.Events, "graph.resumed_after_restart")
+}
+
 func TestInvalidInputFailsFast(t *testing.T) {
 	h := newHarness(t, commonv1.RiskTier_RISK_TIER_T1)
 	in := input(model.Options{})

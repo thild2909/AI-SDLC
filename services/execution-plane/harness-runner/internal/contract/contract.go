@@ -86,6 +86,9 @@ var AutonomyForbidden = map[commonv1.AutonomyLevel][]string{
 	commonv1.AutonomyLevel_AUTONOMY_LEVEL_L4: {"shell.exec:git push --force"},
 }
 
+// DocsCheckPrefix: the documentation check of one AC (docs:<AC>), run by the harness itself for docs-role tasks.
+const DocsCheckPrefix = "docs:"
+
 var methodCheckPrefix = map[string]string{
 	"unit_test": "unit", "integration_test": "integration", "api_test": "api", "e2e": "e2e", "visual": "visual", "a11y": "a11y",
 	"static_analysis": "static", "typecheck": "typecheck", "lint": "lint", "security_scan": "security",
@@ -225,6 +228,15 @@ func Compile(in *commonv1.TaskContract, pp *ProjectPolicy) (*commonv1.TaskContra
 	checks := map[string]bool{}
 	for _, x := range c.RequiredChecks {
 		checks[x] = true
+	}
+	if c.Role == commonv1.AgentRole_AGENT_ROLE_DOCS {
+		// a docs task writes documents, not code: its ACs are proven by the harness's documentation checks
+		// (docs:<AC>, loop/docs_checks.go), never by lint / typecheck / unit tests it has no code for
+		for _, ac := range c.Acceptance {
+			checks[DocsCheckPrefix+ac.AcId] = true
+		}
+		c.RequiredChecks = sortedKeys(checks)
+		goto checksDone
 	}
 	if !CanRunChecks(c.AllowedCapabilities) {
 		c.RequiredChecks = sortedKeys(checks)

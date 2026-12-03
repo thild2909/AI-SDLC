@@ -18,6 +18,7 @@ import type { KpiService } from '../kpi/kpi.service.js';
 import type { LifecycleService } from '../lifecycle/lifecycle.service.js';
 import type { PolicyService } from '../policy/policy.service.js';
 import type { ProjectService } from '../work/projects.service.js';
+import type { ChatPut, ChatThreadService } from '../work/chats.service.js';
 import type { ProjectPurgeService } from '../work/project-purge.js';
 import type { SpecService } from '../work/specs.service.js';
 import type { TaskRecord, WorkItemRecord } from '../work/types.js';
@@ -39,6 +40,8 @@ export interface FacadeDeps {
   backlog?: BacklogService;
   /** Product Agent backlog decomposition (0041); absent ⇒ decomposition endpoints answer NOT_FOUND. */
   decompositions?: DecompositionService;
+  /** Workspace conversations (0065); absent ⇒ chats endpoints answer NOT_FOUND. */
+  chats?: ChatThreadService;
 }
 export interface Caller { tenantId: string; principal: Principal; roles: string[] }
 
@@ -63,6 +66,14 @@ export class ApiFacade {
   /** Project deletion (work/project-purge.module.ts attaches it; absent ⇒ deleting answers UNAVAILABLE). */
   private purge?: ProjectPurgeService;
   attachProjectPurge(p: ProjectPurgeService) { this.purge = p; }
+
+  // ------------------------------------------------------------------ workspace conversations (private to their owner)
+  private chatStore() { if (!this.d.chats) throw new PlatformError('NOT_FOUND', 'conversation storage is not enabled'); return this.d.chats; }
+  private chatOwner(c: Caller) { return `${c.principal.kind}:${c.principal.id}`; }
+  async listChats(c: Caller, limit: number) { return { items: await this.chatStore().list(c.tenantId, this.chatOwner(c), limit) }; }
+  async getChats(c: Caller, ids: string[]) { return { items: await this.chatStore().get(c.tenantId, this.chatOwner(c), ids) }; }
+  putChat(c: Caller, chat: ChatPut) { return this.chatStore().put(c.tenantId, this.chatOwner(c), chat); }
+  removeChat(c: Caller, id: string) { return this.chatStore().remove(c.tenantId, this.chatOwner(c), id); }
 
   // ------------------------------------------------------------------ projects
   createProject(c: Caller, input: z.infer<typeof S.CreateProjectInput>) { return this.d.projects.create(c.tenantId, input, principalRef(c.principal)); }

@@ -97,3 +97,12 @@ func TestPlanTaskGatesThreatModelIsReadOnly(t *testing.T) {
 		t.Fatalf("developer: %v", got)
 	}
 }
+
+// Docs tasks write documents: G2/G4/GD never apply; G3 (documentation checks per AC) and G1 do.
+func TestDocsRoleGates(t *testing.T) {
+	for tier, want := range map[Tier][]string{T1: {"G1", "G3"}, T2: {"G1", "G3"}, T3: {"G1", "G3"}} {
+		if got := PlanTaskGates(tier, "docs", "T-01-docs"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: %v, want %v", tier, got, want)
+		}
+	}
+}

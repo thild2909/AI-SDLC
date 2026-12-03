@@ -91,6 +91,8 @@ type lifecycle struct {
 	// waitingInput: plan task ids whose needs_input decision the workflow is waiting for (their idle leases are not
 	// renewed during the wait, see waitRenewals)
 	waitingInput map[string]bool
+	// waiverAsked: plan task ids whose G3 proof-level waiver the requester was already asked for (wil-docs-proof-waiver)
+	waiverAsked map[string]bool
 
 	replanV     workflow.Version // wil-replan marker, read when execution starts
 	replans     int

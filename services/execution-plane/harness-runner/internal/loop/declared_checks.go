@@ -11,6 +11,7 @@ import (
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/adapters"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/canon"
+	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/contract"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/perf"
 )
 
@@ -332,6 +333,9 @@ func checksBrief(ct *commonv1.TaskContract) string {
 	}
 	ids := append([]string(nil), ct.RequiredChecks...)
 	sort.Strings(ids)
+	if docsOnlyChecks(ids) {
+		return docsBrief(ids)
+	}
 	if readOnlyRole(ct) {
 		return "Required checks (exact ids): " + strings.Join(ids, ", ") + ". When you claim completion the harness itself runs the commands declared for them in " +
 			ChecksManifest + " and " + ChecksManifestDir + "/*.json (written by the tasks that built this code); you do not write a manifest. " +
@@ -349,8 +353,21 @@ func checksBrief(ct *commonv1.TaskContract) string {
 		"Run the checks yourself while you work; when you claim completion the harness runs every declared command itself, and only its own results count.\n"
 }
 
+// docsOnlyChecks: every required check is a documentation check (docs task).
+func docsOnlyChecks(ids []string) bool {
+	for _, id := range ids {
+		if !strings.HasPrefix(id, contract.DocsCheckPrefix) {
+			return false
+		}
+	}
+	return len(ids) > 0
+}
+
 // manifestRule is the repair-feedback rule for native agents.
 func manifestRule(ct *commonv1.TaskContract) string {
+	if docsOnlyChecks(ct.RequiredChecks) {
+		return "Documentation checks run at completion: every acceptance criterion must be named by a substantive Markdown document you changed."
+	}
 	if readOnlyRole(ct) {
 		return "The harness runs the required checks declared in " + ChecksManifest + " / " + ChecksManifestDir + "/*.json at completion."
 	}

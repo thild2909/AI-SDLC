@@ -261,7 +261,67 @@ def named_paths(text: str) -> list[str]:
     return out
 
 
+#: Words of a documentation deliverable (an AC about a document, not about software behaviour).
+DOC_WORDS = re.compile(r"\b(documents?|documentation|markdown|readme|runbook|guide|handbook|adr|decision record|"
+                       r"design record|specification|notes|write-?up|docs?)\b|\.mdx?\b|\bdocs/", re.IGNORECASE)
+#: A spec that rules code out ("No production code, tests, src or tests paths", "writes Markdown only").
+NO_CODE = re.compile(r"\bno (?:production |application |new )?code\b|\bno src\b|\bmarkdown only\b|"
+                     r"\bdocumentation only\b|\bdocs only\b|\bcreates no src\b", re.IGNORECASE)
+DOC_EXTENSIONS = (".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc")
+DOCS_SLICE_SUFFIX = "docs"
+
+
+def documentation_only(spec: SpecDraft) -> bool:
+    """A work item whose deliverable is documents, not software: every file the requirement names is a document, and
+    the spec rules code out (non-goals / constraints / an AC: "no production code", "Markdown only") or every AC is
+    about a document. Such a plan has no interface contract, data model, UI design or threat model to produce and no
+    code to build: docs-role tasks write the documents under docs/ (before, the builders were developers owning
+    src/<slice>/** "with unit tests", so the documents could never be written — 2026-12-03)."""
+    acs = spec.acceptance
+    if not acs:
+        return False
+    text = " ".join([spec.goal, *(f"{a.statement} {a.then}" for a in acs)])
+    if any(not p.lower().endswith(DOC_EXTENSIONS) for p in named_paths(text)):
+        return False
+    if any(NO_CODE.search(x) for x in [*spec.non_goals, *spec.constraints, *(a.statement for a in acs)]):
+        return True
+    return bool(DOC_WORDS.search(spec.goal)) and all(DOC_WORDS.search(f"{a.statement} {a.then}") for a in acs)
+
+
+def docs_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str) -> WorkPlan:
+    """The plan of a documentation-only work item: one docs task per slice of ACs, each owning docs/** (+ any named
+    document outside docs/), run one after another (they share docs/**); a review at T2+; the independent verifier."""
+    del work_item_id
+    acs = spec.acceptance
+    all_ac = [a.ac_id for a in acs]
+    groups = [acs[i:i + SLICE_SIZE] for i in range(0, len(acs), SLICE_SIZE)]
+    named = [p for p in named_paths(" ".join([spec.goal, *(f"{a.statement} {a.then}" for a in acs)]))
+             if not p.startswith("docs/")]
+    tasks: list[PlannedTask] = []
+    used: set[str] = set()
+    prev: list[str] = []
+    for i, g in enumerate(groups, start=1):
+        s = slug(g[0].statement)
+        s = s if s not in used else f"{s}-{i}"
+        used.add(s)
+        refs = [a.ac_id for a in g]
+        tid = f"T-{i:02d}-{DOCS_SLICE_SUFFIX}"
+        tasks.append(PlannedTask(id=tid, role=AgentRole.DOCS, side_effect_class=SideEffect.SE1,
+                                 title=f"Write the documents for '{s}' ({', '.join(refs)}) as Markdown under docs/",
+                                 acceptance_refs=refs, ownership_paths=list(dict.fromkeys(["docs/**", *named])),
+                                 depends_on=list(prev), budget=tier_budget(tier, AgentRole.DOCS)))
+        prev = [tid]
+    writers = [t.id for t in tasks]
+    if at_least(tier, RiskTier.T2):
+        tasks.append(PlannedTask(id="T-review", role=AgentRole.REVIEWER, side_effect_class=SideEffect.SE0,
+                                 title="Review the documents against the spec and the source artefacts",
+                                 depends_on=writers, acceptance_refs=all_ac, budget=tier_budget(tier, AgentRole.REVIEWER)))
+    return with_verifier(WorkPlan(tasks=tasks, risk_tier=tier))
+
+
 def rule_plan(spec: SpecDraft, tier: RiskTier, work_item_id: str, touched_paths: Sequence[str] = ()) -> WorkPlan:
+    if documentation_only(spec):
+        return docs_plan(spec, tier, work_item_id)
     acs = spec.acceptance
     groups = [acs[i:i + SLICE_SIZE] for i in range(0, len(acs), SLICE_SIZE)]
     contract_first = needs_contract_first(spec, tier, len(groups))
@@ -939,9 +999,12 @@ def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str
     ac_ids = [a.ac_id for a in spec.acceptance]
     required = TIER_PROFILES[tier].planning_consensus
     rounds: list[ConsensusRound] = []
-    current = with_architecture(with_specialists(plan, spec, tier), spec, tier, work_item_id)
-    current = with_design(with_data(current, spec, tier, work_item_id), spec, tier, work_item_id)
-    current = with_teams(current, spec, tier, work_item_id)
+    if documentation_only(spec):
+        current = plan  # documents only: no contract / threat model / data model / UI design / test plan to add
+    else:
+        current = with_architecture(with_specialists(plan, spec, tier), spec, tier, work_item_id)
+        current = with_design(with_data(current, spec, tier, work_item_id), spec, tier, work_item_id)
+        current = with_teams(current, spec, tier, work_item_id)
     for n in range(1, MAX_ROUNDS + 1):
         arch = architect_review(current, tier)
         findings = critique(current, ac_ids, tier)

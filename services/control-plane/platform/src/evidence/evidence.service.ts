@@ -48,7 +48,7 @@ export function checkMethod(checkId: string): string {
     unit: 'unit_test', unit_test: 'unit_test', unit_tests: 'unit_test', integration: 'integration_test', integration_test: 'integration_test',
     integration_tests: 'integration_test', api: 'api_test', api_test: 'api_test', e2e: 'e2e', visual: 'visual', a11y: 'a11y',
     security: 'security_scan', security_scan: 'security_scan', secret_scan: 'secret_scan', secrets_scan: 'secret_scan', sast: 'sast', sca: 'sca',
-    evidence_review: 'review',
+    evidence_review: 'review', docs: 'docs_check', docs_check: 'docs_check',
   };
   return m[prefix] ?? prefix;
 }

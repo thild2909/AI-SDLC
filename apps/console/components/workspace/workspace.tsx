@@ -28,6 +28,7 @@ import { trpc } from '@/lib/trpc/react';
 import type { CreateWorkItemInput } from '@/lib/trpc/types';
 import { releaseAttachment, toMeta, toWire, useAttachments, type PendingAttachment } from './attachments';
 import { ComposerBar } from './composer-bar';
+import { ProjectRequired } from './project-required';
 import { RecentChats } from './recents';
 import { AttachmentChip, Composer } from './controls';
 import { cancelRun, pickQueued, takeHandoff, useChatOptions, useThreads } from './store';
@@ -43,7 +44,7 @@ const SUGGESTIONS = [
 
 const CHATS_KEY = 'msn.ws.chatsOpen';
 
-export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous = true, webSearchUnavailable }: { owner: string; defaultMode?: AgentMode; allowAutonomous?: boolean; webSearchUnavailable?: string | undefined }) {
+export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous = true, webSearchUnavailable, canCreateProjects = false }: { owner: string; defaultMode?: AgentMode; allowAutonomous?: boolean; webSearchUnavailable?: string | undefined; canCreateProjects?: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const { threads, ready, upsert, create } = useThreads(owner);
@@ -54,6 +55,8 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const [mode, setModeRaw] = useState<AgentMode>(allowed(params.get('mode') ? parseMode(params.get('mode')) : defaultMode));
   const setMode = (m: AgentMode) => setModeRaw(allowed(m));
   const [projectId, setProjectId] = useState(params.get('project') ?? '');
+  /** A new chat sent without a project: held here until the user picks / creates one, then sent (ProjectRequired). */
+  const [needProject, setNeedProject] = useState<{ text: string; fresh: boolean; attached?: PendingAttachment[] | undefined } | null>(null);
   const [rightOpen, setRightOpen] = useState(true);
   // Chats column: shown beside the conversation from lg (hideable, remembered); a drawer below lg.
   const [chatsOpen, setChatsOpen] = useState(true);
@@ -191,7 +194,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
    * queued (shown, removable) and sent as soon as the answer ends — the user never has to wait to give the next
    * instruction. Files need a free composer (their content cannot be kept in the queue).
    */
-  async function send(text: string, fresh = false, attached?: PendingAttachment[]) {
+  async function send(text: string, fresh = false, attached?: PendingAttachment[], project = projectId) {
     const content = text.trim();
     if (!fresh && busy && active) {
       if (!content || attached?.length || files.files.length) return;
@@ -201,13 +204,27 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       return;
     }
     if (!content && !attached?.length && !files.files.length) return;
+    // A new conversation must belong to a project: hold the message (text stays in the composer) and ask for one.
+    if ((fresh || !active) && !project) {
+      setNeedProject({ text: content, fresh, attached });
+      if (!draft.trim() && content) setDraft(content);
+      return;
+    }
+    setNeedProject(null);
     const sending = attached ?? files.take();
     const wire = sending.map(toWire);
     sending.forEach(releaseAttachment);
     setDraft('');
     stickToBottom(); // a new turn always follows its answer, wherever the reader was
-    await startTurn(fresh ? null : active, content, wire, mode, projectId);
+    await startTurn(fresh ? null : active, content, wire, mode, project);
   }
+  /** Project picked / created for the held message: scope the chat to it and send the message. */
+  const continueWithProject = (id: string) => {
+    setProjectId(id);
+    const held = needProject;
+    setNeedProject(null);
+    if (held) void send(held.attached ? held.text : (draft.trim() || held.text), held.fresh, held.attached, id);
+  };
 
   /** Append the user's message + a streaming answer to `base` (or a new conversation) and run the turn. */
   async function startTurn(base: Thread | null, content: string, wire: ChatAttachment[], turnMode: AgentMode, turnProject: string) {
@@ -563,6 +580,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
   const projectName = projectId ? projectList.find((p) => p.projectId === projectId)?.name : undefined;
   /** Re-scoping the open conversation moves it into (or out of) that project's folder in the sidebar right away. */
   const changeProject = (v: string) => {
+    if (v && needProject && !active) { continueWithProject(v); return; }
     setProjectId(v);
     if (active && (active.projectId ?? '') !== v) upsert(active.id, (t) => ({ ...t, projectId: v || undefined }));
   };
@@ -736,6 +754,9 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
             />
             <ComposerBar owner={owner} projects={projectList} projectsLoading={projects.isLoading} projectId={projectId} onProject={changeProject}
               mode={mode} onMode={setMode} autonomousDisabled={!allowAutonomous} direction="up" />
+            {needProject && !projectId ? (
+              <ProjectRequired projects={projectList} canCreate={canCreateProjects} onPick={continueWithProject} onDismiss={() => setNeedProject(null)} />
+            ) : null}
             <p className="mt-1.5 hidden text-center text-xs text-zinc-400 sm:block dark:text-zinc-500">Claude can make mistakes. Verify important results against evidence and gates.</p>
           </div>
         </div>

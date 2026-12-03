@@ -67,6 +67,24 @@ const (
 	// the gates and review it already passed, instead of failing — and cancelling — the work item.
 	changeVerifyLeaseReclaim  = "wil-verify-lease-reclaim"
 	versionVerifyLeaseReclaim = workflow.Version(1)
+	// wil-graph-process-restart: a graph run the AI service lost because its process restarted (a deploy, an OOM
+	// kill) resumes from its last checkpoint and is NOT a graph failure: it no longer counts toward MaxGraphRestarts,
+	// which escalated a healthy work item after three deploys (2026-12-03). Bounded separately (maxGraphProcessRestarts)
+	// so a crash loop still escalates.
+	changeGraphProcessRestart  = "wil-graph-process-restart"
+	versionGraphProcessRestart = workflow.Version(1)
+	// wil-docs-review: the writers of a documentation-only plan (role docs, T-<nn>-docs) hold their documents for the
+	// requester's review before completing, at every tier (their ACs are also proven by the harness's documentation
+	// checks under G3).
+	changeDocsReview  = "wil-docs-review"
+	versionDocsReview = workflow.Version(1)
+	// wil-docs-proof-waiver: a document task whose gates fail ONLY because G3's proof level is below the tier's (the
+	// harness's documentation checks prove an AC at P2; T2+ asks P3 — no test can prove a document) asks the requester
+	// in the conversation whether to accept the documents at that level: an approval `waive:G3` (the platform applies
+	// it on re-evaluation). Approved ⇒ gates re-evaluated, then the documents review; rejected ⇒ a repair with the
+	// requester's comment. Asked once per task; never for a failed check.
+	changeDocsProofWaiver  = "wil-docs-proof-waiver"
+	versionDocsProofWaiver = workflow.Version(1)
 	// wil-publish-result: once every task is verified, the work item's result (merge of the builder tasks' heads in the
 	// integration repository → refs/heads/wi/<work item>) is published with a work-item workspace_diff + change set,
 	// best effort (a failure is recorded, never blocks the lifecycle).

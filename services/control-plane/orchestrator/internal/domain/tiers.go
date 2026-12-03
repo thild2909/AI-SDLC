@@ -207,6 +207,13 @@ var noDiffRoles = map[string]bool{"reviewer": true, "security": true, "verifier"
 
 var noDiffDropped = map[string]bool{"G4": true, "GD": true}
 
+// docsRoles write documents, not code: G2 (lint/typecheck), G4 (code security scans) and GD (no producer) never see
+// anything to check; their ACs are proven under G3 by the harness's documentation checks (docs:<AC>, P2) and the
+// requester reviews the documents (design review). Same rule as the platform's taskGates.
+var docsRoles = map[string]bool{"docs": true}
+
+var docsDropped = map[string]bool{"G2": true, "G4": true, "GD": true}
+
 // RoleTaskGates is the gate set of one task by role (wil-read-only-task-gates v3): read-only roles keep only G1,
 // no-diff roles drop G4/GD, builders keep the tier's task gates. Never empty: a role whose tier gates are all dropped
 // (e.g. an architect at T0, whose only task gate is G2) is bound to G1, because a summary with no required gate never
@@ -219,6 +226,12 @@ func RoleTaskGates(t Tier, role string) []string {
 	case noDiffRoles[role]:
 		for _, g := range TaskGates(t) {
 			if !noDiffDropped[g] {
+				out = append(out, g)
+			}
+		}
+	case docsRoles[role]:
+		for _, g := range TaskGates(t) {
+			if !docsDropped[g] {
 				out = append(out, g)
 			}
 		}

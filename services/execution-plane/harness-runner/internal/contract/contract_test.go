@@ -148,3 +148,22 @@ func TestReadOnlyTaskGetsNoUnrunnableChecks(t *testing.T) {
 		t.Fatal("CanRunChecks")
 	}
 }
+
+// A docs task is proven by the harness's documentation checks (docs:<AC>), never by lint / typecheck / unit tests.
+func TestCompileDocsTaskRequiresDocumentationChecks(t *testing.T) {
+	in := base()
+	in.Role = commonv1.AgentRole_AGENT_ROLE_DOCS
+	in.AllowedCapabilities = []string{"fs.read", "fs.write", "git.read", "lint.run"}
+	c, err := Compile(in, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.RequiredChecks) != len(c.Acceptance) {
+		t.Fatalf("required checks %v, want one docs check per AC", c.RequiredChecks)
+	}
+	for _, ac := range c.Acceptance {
+		if !contains(c.RequiredChecks, DocsCheckPrefix+ac.AcId) {
+			t.Fatalf("missing docs check for %s in %v", ac.AcId, c.RequiredChecks)
+		}
+	}
+}

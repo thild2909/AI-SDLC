@@ -215,9 +215,18 @@ export const NO_DIFF_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G4', 'GD
  * review (`T-secreview`) keeps the no-diff gates. Same rule as the orchestrator's PlanTaskGates.
  */
 export const isThreatModelTask = (role?: string, nodeId?: string): boolean => role === 'security' && !!nodeId && nodeId.startsWith('T-threat');
+/**
+ * The docs role writes documents, not code: G2 (lint / typecheck), G4 (sast / sca / secret scan of code) and GD
+ * (docs_links / api_docs_sync, no producer) never see anything to check. Its ACs are proven under G3 by the harness's
+ * documentation checks (`docs:<AC>` → method docs_check, P2) and the requester reviews the documents (orchestrator
+ * design review). Same rule as the orchestrator's RoleTaskGates.
+ */
+export const DOCS_ROLES: ReadonlySet<string> = new Set(['docs']);
+export const DOCS_SKIPPED_GATES: ReadonlySet<Gate> = new Set<Gate>(['G2', 'G4', 'GD']);
 /** Same rule as the orchestrator's PlanTaskGates; never empty (a role whose gates are all dropped is bound to G1). */
 export const taskGates = (tier: RiskTier, role?: string, nodeId?: string): Gate[] => {
-  const skipped = (role && READ_ONLY_ROLES.has(role)) || isThreatModelTask(role, nodeId) ? READ_ONLY_SKIPPED_GATES : role && NO_DIFF_ROLES.has(role) ? NO_DIFF_SKIPPED_GATES : null;
+  const skipped = (role && READ_ONLY_ROLES.has(role)) || isThreatModelTask(role, nodeId) ? READ_ONLY_SKIPPED_GATES
+    : role && NO_DIFF_ROLES.has(role) ? NO_DIFF_SKIPPED_GATES : role && DOCS_ROLES.has(role) ? DOCS_SKIPPED_GATES : null;
   const out = TIER_PROFILES[tier].requiredGates.filter((g) => !WORK_ITEM_LEVEL.has(g) && !(skipped && skipped.has(g)));
   return out.length ? out : ['G1'];
 };

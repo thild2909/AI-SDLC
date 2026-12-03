@@ -7,6 +7,7 @@ import { NEW_TASK_EVENT } from '@/components/nav';
 import { useAttachments } from '@/components/workspace/attachments';
 import { ComposerBar } from '@/components/workspace/composer-bar';
 import { Composer } from '@/components/workspace/controls';
+import { ProjectRequired } from '@/components/workspace/project-required';
 import { setHandoff, useChatOptions } from '@/components/workspace/store';
 import type { AgentMode } from '@/lib/nav';
 
@@ -18,23 +19,28 @@ const CHIPS = [
 ];
 
 /** Claude-style hero prompt: hands the request to the AI Workspace (`/workspace?q=…`). */
-export function HomePrompt({ owner, projects, greeting, webSearchUnavailable }: { owner: string; projects: { projectId: string; name: string }[]; greeting: string; webSearchUnavailable?: string | undefined }) {
+export function HomePrompt({ owner, projects, greeting, webSearchUnavailable, canCreateProjects = false }: { owner: string; projects: { projectId: string; name: string }[]; greeting: string; webSearchUnavailable?: string | undefined; canCreateProjects?: boolean }) {
   const router = useRouter();
   const [text, setText] = useState('');
   const [mode, setMode] = useState<AgentMode>('supervised');
   const [projectId, setProjectId] = useState('');
   const files = useAttachments();
   const { options, update } = useChatOptions();
-  const go = (q: string) => {
+  /** A new chat needs a project: the prompt waits here (ProjectRequired) until one is picked or created. */
+  const [needProject, setNeedProject] = useState(false);
+  const go = (q: string, project = projectId) => {
+    if (!q.trim() && !files.files.length) return;
+    if (!project) { setNeedProject(true); if (!text.trim()) setText(q); return; }
+    setNeedProject(false);
     const attached = files.take();
     setHandoff(attached); // files can't travel in the URL; the workspace picks them up on arrival
-    const p = new URLSearchParams({ q, mode, ...(projectId ? { project: projectId } : {}), ...(attached.length ? { files: '1' } : {}) });
+    const p = new URLSearchParams({ q, mode, project, ...(attached.length ? { files: '1' } : {}) });
     router.push(`/workspace?${p.toString()}`);
   };
   // Sidebar "New task" while already on "/": start over with an empty, focused prompt.
   useEffect(() => {
     const reset = () => {
-      setText(''); setProjectId(''); setMode('supervised');
+      setText(''); setProjectId(''); setMode('supervised'); setNeedProject(false);
       document.getElementById('main')?.scrollTo({ top: 0, behavior: 'smooth' });
       requestAnimationFrame(() => document.getElementById('composer')?.focus());
     };
@@ -67,7 +73,12 @@ export function HomePrompt({ owner, projects, greeting, webSearchUnavailable }: 
           }}
         />
         {/* Claude-style: project on the left, agent mode on the right, under the prompt. */}
-        <ComposerBar owner={owner} projects={projects} projectId={projectId} onProject={setProjectId} mode={mode} onMode={setMode} />
+        <ComposerBar owner={owner} projects={projects} projectId={projectId} mode={mode} onMode={setMode}
+          onProject={(id) => { setProjectId(id); if (id && needProject) go(text, id); }} />
+        {needProject && !projectId ? (
+          <ProjectRequired projects={projects} canCreate={canCreateProjects} onDismiss={() => setNeedProject(false)}
+            onPick={(id) => { setProjectId(id); go(text, id); }} />
+        ) : null}
       </div>
       <ul className="mt-4 flex flex-wrap justify-center gap-2">
         {CHIPS.map(({ Icon, label, prompt }) => (

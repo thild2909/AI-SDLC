@@ -64,6 +64,8 @@ export const METHOD_PROOF_LEVEL: Readonly<Record<string, ProofLevel>> = Object.f
   lint: 'P1', typecheck: 'P1', static_analysis: 'P1', static: 'P1', review: 'P1', manual_review: 'P1',
   secret_scan: 'P1', sast: 'P1', sca: 'P1', iac_scan: 'P1', dast: 'P1', security_scan: 'P1', architecture_rules: 'P1',
   unit_test: 'P2', unit: 'P2',
+  // harness documentation check of one AC (docs:<AC>, docs-role tasks): the document exists, names the AC, is substantive
+  docs_check: 'P2',
   integration_test: 'P3', integration: 'P3', api_test: 'P3', api: 'P3', e2e: 'P3', visual: 'P3', a11y: 'P3',
   telemetry: 'P4', canary: 'P4', production_smoke: 'P4',
 });

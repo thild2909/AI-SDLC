@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 import { HomePrompt } from '@/components/home-prompt';
+import { canManageProjects } from '@/lib/auth';
 import { ErrorPanel, Level } from '@/components/ui';
 import { settle, type Result } from '@/lib/errors';
 import { formatDateTime, formatRate, formatRelative, formatUsd, humanize, slaState } from '@/lib/format';
@@ -42,7 +43,7 @@ export default async function Overview() {
   return (
     <div className="space-y-10">
       <section className="px-0 pb-2 pt-6 sm:pt-10 md:pt-16">
-        <HomePrompt owner={`${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`} projects={projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : []} greeting={greeting} webSearchUnavailable={webSearchUnavailable(settings.assistant.provider, process.env)} />
+        <HomePrompt owner={`${session?.tenant ?? '-'}:${session?.principalId ?? session?.subject ?? 'anonymous'}`} projects={projects.ok ? projects.data.items.map((p) => ({ projectId: p.projectId, name: p.name })) : []} greeting={greeting} webSearchUnavailable={webSearchUnavailable(settings.assistant.provider, process.env)} canCreateProjects={canManageProjects(session)} />
       </section>
 
       <section aria-labelledby="h-pulse">

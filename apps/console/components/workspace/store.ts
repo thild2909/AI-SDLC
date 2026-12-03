@@ -1,6 +1,10 @@
 'use client';
-/** Workspace conversations, persisted in this browser's localStorage (no server-side chat storage yet). */
+/**
+ * Workspace conversations: a local cache in this browser's localStorage, synced with the platform (chat-sync.ts,
+ * core.chat_threads) so they follow the user to every browser and stay in their project.
+ */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { makePusher, mergeThreads, pullChanges, pushThread, removeRemote, throttled, type PushOutcome } from './chat-sync';
 import { DEFAULT_CHAT_OPTIONS, normalizeOptions, type ChatOptions } from '../../lib/chat';
 import type { PendingAttachment } from './attachments';
 import type { QueuedPrompt, Thread, UiMessage } from './types';
@@ -16,7 +20,9 @@ const THREAD_REMOVE_EVENT = 'msn:thread-remove';
 /** Fired (detail = { owner, id, patch }) by the sidebar / chats page to rename or move a conversation; the open workspace applies it. */
 const THREAD_PATCH_EVENT = 'msn:thread-patch';
 /** Fields a conversation can be changed in from outside the workspace. */
-export type ThreadPatch = Partial<Pick<Thread, 'title' | 'projectId'>>;
+export type ThreadPatch = Partial<Pick<Thread, 'title' | 'projectId' | 'syncedHash'>>;
+/** Fired (detail = { owner, upserts, removed }) after a server pull changed the stored conversations. */
+const THREADS_MERGED_EVENT = 'msn:threads-merged';
 /** A proposal not confirmed within this window is expired: the platform state it was based on may have changed. */
 export const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -117,12 +123,85 @@ function load(owner: string): Thread[] {
   } catch { return []; }
 }
 
+// ------------------------------------------------------------------ server sync (chat-sync.ts)
+const removeStored = (owner: string, id: string) => {
+  try { localStorage.setItem(keyFor(owner), JSON.stringify(readStored(owner).filter((t) => t.id !== id))); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(THREAD_REMOVE_EVENT, { detail: { owner, id } }));
+  window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
+};
+/** Record a push done outside the workspace: acknowledged hash, or the conversation dropped (its project is gone). */
+function recordPush(owner: string, o: PushOutcome) {
+  if (o.dropped) { removeStored(owner, o.id); return; }
+  if (!o.ok) return;
+  try { localStorage.setItem(keyFor(owner), JSON.stringify(readStored(owner).map((t) => (t.id === o.id ? { ...t, syncedHash: o.hash } : t)))); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(THREAD_PATCH_EVENT, { detail: { owner, id: o.id, patch: { syncedHash: o.hash } } }));
+}
+
+/**
+ * Pull the owner's conversations from the server into this browser (newer / missing ones fetched, ones deleted
+ * elsewhere removed) and send the local ones the server lacks. Throttled; `force` skips the interval.
+ */
+export function syncConversations(owner: string, force = false) {
+  return throttled(owner, force, async () => {
+    const r = await pullChanges(readStored(owner), sanitizeThreads);
+    if (!r) return null;
+    if (r.upserts.length || r.removed.length) {
+      try { localStorage.setItem(keyFor(owner), JSON.stringify(mergeThreads(readStored(owner), r.upserts, r.removed).slice(0, MAX_THREADS))); } catch { /* quota */ }
+      window.dispatchEvent(new CustomEvent(THREADS_MERGED_EVENT, { detail: { owner, upserts: r.upserts, removed: r.removed } }));
+      window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
+    }
+    await Promise.all(r.push.map(async (t) => recordPush(owner, await pushThread(t))));
+    return r;
+  });
+}
+
 export function useThreads(owner: string) {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [ready, setReady] = useState(false);
   /** The last change came from another tab (storage event): do not write it back. */
   const fromOtherTab = useRef(false);
-  useEffect(() => { setThreads(load(owner)); setReady(true); }, [owner]);
+  // Local copy at once; `ready` after the first server pull (bounded), so a conversation opened by link (?t=) from
+  // another browser is there before the workspace decides what to open.
+  useEffect(() => {
+    let alive = true;
+    setReady(false);
+    setThreads(load(owner));
+    const wait = new Promise((res) => setTimeout(res, 3_000));
+    void Promise.race([syncConversations(owner, true).catch(() => null), wait]).then(() => {
+      if (!alive) return;
+      setThreads((cur) => mergeThreads(cur, load(owner), []));
+      setReady(true);
+    });
+    return () => { alive = false; };
+  }, [owner]);
+  // Push every changed conversation (debounced; the hash check at send time skips unchanged ones).
+  const pusher = useRef<ReturnType<typeof makePusher> | null>(null);
+  if (!pusher.current) {
+    pusher.current = makePusher((o) => setThreads((all) => (o.dropped ? all.filter((t) => t.id !== o.id)
+      : o.ok ? all.map((t) => (t.id === o.id && t.syncedHash !== o.hash ? { ...t, syncedHash: o.hash } : t)) : all)));
+  }
+  const seen = useRef(new Map<string, Thread>());
+  useEffect(() => {
+    if (!ready) return;
+    for (const t of threads.slice(0, MAX_THREADS)) if (seen.current.get(t.id) !== t) pusher.current!.schedule(t);
+    seen.current = new Map(threads.map((t) => [t.id, t]));
+  }, [threads, ready]);
+  // Pulled from the server (this tab or the sidebar): merge into the open state.
+  useEffect(() => {
+    const onMerged = (e: Event) => {
+      const d = (e as CustomEvent<{ owner: string; upserts: Thread[]; removed: string[] }>).detail;
+      if (d?.owner === owner) setThreads((all) => mergeThreads(all, recoverThreads(d.upserts), d.removed));
+    };
+    const onVisible = () => { if (document.visibilityState === 'hidden') pusher.current?.flushAll(); else void syncConversations(owner); };
+    window.addEventListener(THREADS_MERGED_EVENT, onMerged);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('pagehide', pusher.current!.flushAll);
+    return () => {
+      window.removeEventListener(THREADS_MERGED_EVENT, onMerged);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pagehide', pusher.current!.flushAll);
+    };
+  }, [owner]);
   // Another tab of this browser changed the conversations: take its version, so neither tab overwrites the other's
   // messages with a stale copy (each tab saves on every change, so the stored copy is always the newest).
   useEffect(() => {
@@ -164,10 +243,14 @@ export function useThreads(owner: string) {
     });
   }, []);
   const create = useCallback((t: Thread) => setThreads((all) => [t, ...all]), []);
-  const remove = useCallback((id: string) => setThreads((all) => {
-    for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
-    return all.filter((t) => t.id !== id);
-  }), []);
+  const remove = useCallback((id: string) => {
+    pusher.current?.cancel(id);
+    void removeRemote(id);
+    setThreads((all) => {
+      for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
+      return all.filter((t) => t.id !== id);
+    });
+  }, []);
   /** Rename in place (does not move the conversation to the top of the history). */
   const rename = useCallback((id: string, title: string) => setThreads((all) => all.map((t) => (t.id === id ? { ...t, title } : t))), []);
   return { threads, ready, upsert, create, remove, rename };
@@ -191,6 +274,7 @@ export function useStoredThreads(owner: string | null) {
     if (!owner) { setThreads([]); return; }
     const read = () => { setThreads(readStored(owner)); setReady(true); };
     read();
+    void syncConversations(owner); // pages without the workspace (sidebar, project, chats) see the server's copies too
     const onLocal = (e: Event) => { if ((e as CustomEvent<string>).detail === owner) read(); };
     const onStorage = (e: StorageEvent) => { if (e.key === keyFor(owner)) read(); };
     window.addEventListener(THREADS_EVENT, onLocal);
@@ -205,6 +289,7 @@ export function useStoredThreads(owner: string | null) {
       for (const runId of runningRuns(all.find((t) => t.id === id))) void cancelRun(runId);
       localStorage.setItem(keyFor(owner), JSON.stringify(all.filter((t) => t.id !== id)));
     } catch { /* ignore */ }
+    void removeRemote(id);
     window.dispatchEvent(new CustomEvent(THREAD_REMOVE_EVENT, { detail: { owner, id } }));
     window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
   }, [owner]);
@@ -214,6 +299,9 @@ export function useStoredThreads(owner: string | null) {
       const all = readStored(owner);
       localStorage.setItem(keyFor(owner), JSON.stringify(all.map((t) => (t.id === id ? { ...t, ...change } : t))));
     } catch { /* ignore */ }
+    // stored on the server too (an open workspace would also send it; the server keeps one copy)
+    const changed = readStored(owner).find((t) => t.id === id);
+    if (changed) void pushThread(changed).then((o) => recordPush(owner, o));
     window.dispatchEvent(new CustomEvent(THREAD_PATCH_EVENT, { detail: { owner, id, patch: change } }));
     window.dispatchEvent(new CustomEvent(THREADS_EVENT, { detail: owner }));
   }, [owner]);

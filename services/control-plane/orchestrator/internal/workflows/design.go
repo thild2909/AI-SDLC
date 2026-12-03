@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/mindsupernova/msn-aisdlc/services/control-plane/orchestrator/internal/domain"
@@ -32,10 +33,22 @@ func isStageDesignTask(pt domain.PlannedTask) bool {
 	return isDesignTask(pt) || domain.IsThreatModelTask(pt.Role, pt.ID)
 }
 
-// designStage: 4 for the UI/UX design, 3 for the architecture, data model and security design.
+// isDocumentTask (wil-docs-review): a writer of a documentation-only plan (role docs, node T-<nn>-docs). Its documents
+// pass the harness's documentation checks (G3) AND the requester's review before the task completes, at every tier.
+func isDocumentTask(pt domain.PlannedTask) bool {
+	return pt.Role == "docs" && docsTaskID.MatchString(pt.ID)
+}
+
+var docsTaskID = regexp.MustCompile(`^T-\d{2}-docs$`)
+
+// designStage: 4 for the UI/UX design, 3 for the architecture, data model and security design, 5 (development) for
+// the documents of a documentation-only work item.
 func designStage(pt domain.PlannedTask) int {
-	if pt.Role == "designer" {
+	switch {
+	case pt.Role == "designer":
 		return 4
+	case isDocumentTask(pt):
+		return 5
 	}
 	return 3
 }
@@ -49,6 +62,8 @@ func designKind(pt domain.PlannedTask) string {
 		return "data model"
 	case "security":
 		return "security design (threat model)"
+	case "docs":
+		return "documents"
 	}
 	return "interface contract"
 }
@@ -74,11 +89,16 @@ func (s *lifecycle) designReview(ctx workflow.Context, t *domain.TaskState, sum 
 	if !ok {
 		return "", nil
 	}
-	if s.stageGates() {
+	switch {
+	case isDocumentTask(pt):
+		if workflow.GetVersion(ctx, changeDocsReview, workflow.DefaultVersion, versionDocsReview) < versionDocsReview {
+			return "", nil
+		}
+	case s.stageGates():
 		if !isStageDesignTask(pt) {
 			return "", nil
 		}
-	} else if !isDesignTask(pt) || !s.tier.AtLeast(domain.T2) {
+	case !isDesignTask(pt) || !s.tier.AtLeast(domain.T2):
 		return "", nil
 	}
 	if workflow.GetVersion(ctx, changeDesignReview, workflow.DefaultVersion, versionDesignReview) < versionDesignReview {

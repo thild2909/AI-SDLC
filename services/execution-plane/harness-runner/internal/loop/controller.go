@@ -413,6 +413,8 @@ func (c *Controller) renderContext(ct *commonv1.TaskContract, pkg *aiv1.ContextP
 		b.WriteString("\n" + checksBrief(ct))
 		b.WriteString("\nCompletion: when every acceptance criterion is met, end your final message with exactly one marker like this (valid JSON, no code fences):\n" +
 			c.completionExample(ct) + "\n")
+	} else if docsOnlyChecks(ct.RequiredChecks) {
+		b.WriteString("\n" + docsBrief(append([]string(nil), ct.RequiredChecks...)))
 	} else {
 		b.WriteString("\nRequired checks (run each with the check.run tool or your shell): " + strings.Join(ct.RequiredChecks, ", ") + "\n")
 	}
@@ -1620,7 +1622,13 @@ func (c *Controller) handleClaim(ctx context.Context, s *Session, claim adapters
 		return c.handleFailure(ctx, s, fp, prevFP, failure{err: &adapters.Event{Type: adapters.EvError, Code: string(herr.CodeOf(err)), Message: "workspace diff failed: " + err.Error()}})
 	}
 	c.ensureProtected(ctx, s)
-	dc := c.runDeclaredChecks(ctx, s) // native CLIs: the harness runs the declared required checks itself
+	dc := c.runDeclaredChecks(ctx, s)                           // native CLIs: the harness runs the declared required checks itself
+	if docs := c.runDocsChecks(ctx, s, df); len(docs.Ran) > 0 { // docs tasks: the harness checks the documents itself
+		dc.Blockers = append(dc.Blockers, docs.Blockers...)
+		for id := range docs.Ran {
+			dc.Ran[id] = true
+		}
+	}
 	g := d.Guard.Check(ctx, s, df)
 	if len(dc.Blockers) > 0 || (!g.OK && (len(dc.Waived) > 0 || len(dc.Ran) > 0)) {
 		// the declared-check blockers carry the reason (command output / denial); drop the guard's bare duplicates,

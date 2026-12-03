@@ -40,7 +40,15 @@ from .models import (
     SpecDraft,
     WorkPlan,
 )
-from .planning import consensus, qa_after_builders, rule_plan, tier_budget, with_devops, without_replan_context
+from .planning import (
+    consensus,
+    documentation_only,
+    qa_after_builders,
+    rule_plan,
+    tier_budget,
+    with_devops,
+    without_replan_context,
+)
 from .programs import AmbiguityProgram, ClarifyProgram, DiscoveryProgram, PlanProgram, ReplayProgram, SpecProgram
 from .replay import rule_replay, score_replay, spec_without_acs, spec_without_behaviours
 from .requirements import apply_requirements
@@ -255,6 +263,8 @@ class ProductIntelligence:
         # "REPLAN CONTEXT: ..." constraints are planner notes, not product constraints: the planners see the clean spec,
         # consensus() gets the full one and seals the latest human guidance into the plan (and its hash)
         full, spec = spec, without_replan_context(spec)
+        if documentation_only(spec):  # deterministic: the model planner turned documents into code slices
+            return consensus(rule_plan(spec, tier, work_item_id, touched_paths), full, tier, work_item_id)
         ac_ids = [a.ac_id for a in spec.acceptance]
 
         def run() -> tuple[WorkPlan, list[str]]:
