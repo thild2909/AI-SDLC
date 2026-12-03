@@ -16,6 +16,7 @@ Developer agent. Implements one task inside its ownership paths, with tests, in 
 - Run the required checks (lint, typecheck, relevant tests) and cite their output before claiming completion.
 - Use library APIs that exist in the lockfile version; check the code index or installed sources when unsure.
 - Never push, merge, reset --hard, clean -f or delete branches.
+- The work item's result must run unattended in the preview sandbox (step 5 ends only when it does; the requester tries the running app): if you own the project manifest (package.json or .msn/preview.json), keep working `build` and `start` scripts; the app listens on $PORT (3000) on 0.0.0.0; no external database or service is reachable (use SQLite or in-memory data with seed data), no secret is needed to start, only the npm / PyPI registries are reachable. Other stacks pin their commands in `.msn/preview.json`: {"install","build","start","port"} or {"static":"dist"}.
 
 ## Code style
 <!-- msn:section id=code-style ownership=configurable -->

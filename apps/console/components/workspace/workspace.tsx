@@ -20,7 +20,7 @@ import { Markdown } from '@/components/markdown';
 import { Badge } from '@/components/ui';
 import { ACTION_TITLES, PLUGINS, TOOL_LABELS, isTerminal, parseNdjson, type ChatAttachment, type ChatEvent, type ChatTurn, type Evaluation, type PlanStep, type ProposedAction, type WireEvent } from '@/lib/chat';
 import { CONTINUE_PROMPT, codeForHttp, describeTurnFailure, proposalRecovery, retryHistory, toTurns, type TurnErrorCode } from '@/lib/chat-recovery';
-import { workItemOfThread } from '@/lib/deliverables';
+import { lastSavedDocument, workItemOfThread } from '@/lib/deliverables';
 import { describeError } from '@/lib/errors';
 import { humanize } from '@/lib/format';
 import { parseMode, type AgentMode } from '@/lib/nav';
@@ -587,6 +587,10 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
 
   /** The work item this conversation drives: its SDLC deliverables fill the preview pane. One chat = one work item, no picker. */
   const chatWorkItem = useMemo(() => workItemOfThread(active), [active]);
+  /** The document the assistant saved last in this chat: the preview opens it. */
+  const savedDoc = useMemo(() => lastSavedDocument(active), [active]);
+  const savedKey = savedDoc?.callId ?? null;
+  useEffect(() => { if (savedKey) setRightOpen(true); }, [savedKey]);
   const preview = rightOpen && !!chatWorkItem;
   const details = (
       <>
@@ -712,6 +716,7 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
           <div role="alert" className="flex items-center gap-2 border-b border-amber-300 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100">
             <span className="flex-1">The console was updated while this page was open. Reload to get the latest cards and actions; your conversations are kept.</span>
             <button type="button" className="btn-secondary" onClick={() => window.location.reload()}>Reload</button>
+            <button type="button" className="btn-ghost !size-7 !p-0" aria-label="Dismiss" onClick={() => setStaleBuild(false)}><X className="size-3.5" aria-hidden /></button>
           </div>
         ) : null}
 
@@ -742,22 +747,21 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
         ) : null}
         </div>
 
-        <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
+        <div className="shrink-0 px-3 pb-2 sm:px-4 sm:pb-3">
           <div className="mx-auto max-w-3xl">
             <Composer
-              value={draft} onChange={setDraft} onSubmit={() => void send(draft)} onStop={stop} busy={busy} queueWhileBusy autoFocus
+              value={draft} onChange={setDraft} onSubmit={() => void send(draft)} onStop={stop} busy={busy} queueWhileBusy autoFocus compact
               attachments={files.files} onFiles={(f) => void files.add(f)} onRemoveAttachment={files.remove} notice={files.notice} onDismissNotice={files.dismiss}
               plus={{
                 direction: 'up', options, onOptions: updateOptions, webSearchUnavailable, ...(files.canScreenshot ? { onScreenshot: () => void files.screenshot() } : {}),
               }}
-              placeholder={busy ? 'The assistant is working. Type your next instruction: it is queued and sent when this answer finishes (Stop cancels it).' : mode === 'supervised' ? 'Give the AI a task or ask about your delivery… (changes need your confirmation)' : 'Give the AI a task… (autonomous: it will act within policy)'}
+              placeholder={busy ? 'Queue a follow-up… (sent when this answer finishes)' : mode === 'supervised' ? 'Give the AI a task or ask about your delivery…' : 'Give the AI a task… (autonomous)'}
             />
             <ComposerBar owner={owner} projects={projectList} projectsLoading={projects.isLoading} projectId={projectId} onProject={changeProject}
               mode={mode} onMode={setMode} autonomousDisabled={!allowAutonomous} direction="up" />
             {needProject && !projectId ? (
               <ProjectRequired projects={projectList} canCreate={canCreateProjects} onPick={continueWithProject} onDismiss={() => setNeedProject(null)} />
             ) : null}
-            <p className="mt-1.5 hidden text-center text-xs text-zinc-400 sm:block dark:text-zinc-500">Claude can make mistakes. Verify important results against evidence and gates.</p>
           </div>
         </div>
       </section>
@@ -770,7 +774,8 @@ export function Workspace({ owner, defaultMode = 'supervised', allowAutonomous =
       ) : null}
       {preview && chatWorkItem ? (
         <div className="hidden min-h-0 min-w-0 flex-1 overflow-hidden xl:flex">
-          <DeliverablesPane key={chatWorkItem} workItemId={chatWorkItem} activity={details} activityCount={allTools.length + pending.length} onClose={() => setRightOpen(false)} />
+          <DeliverablesPane key={chatWorkItem} workItemId={chatWorkItem}
+            focus={savedDoc && savedDoc.workItemId === chatWorkItem ? { key: savedDoc.callId, kind: savedDoc.kind } : null} activity={details} activityCount={allTools.length + pending.length} onClose={() => setRightOpen(false)} />
         </div>
       ) : rightOpen ? (
         <aside aria-label="Execution details" className="hidden w-[min(var(--aside-w),45%)] shrink-0 flex-col bg-page/60 xl:flex dark:bg-page-dark/60">

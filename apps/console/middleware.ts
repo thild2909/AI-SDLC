@@ -7,8 +7,32 @@
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { SESSION_COOKIE, authConfigError, buildCsp, isPublicPath, sessionFrom } from './lib/auth';
+import { PREVIEW_PATH_HEADER, isPreviewPath, previewOfReferer } from './lib/preview-route';
 
 export function middleware(req: NextRequest) {
+  const path0 = req.nextUrl.pathname;
+  // live previews (/project/<slug>/…): access is checked by the preview runner (signed link → cookie), not the console session
+  if (isPreviewPath(path0)) {
+    const headers = new Headers(req.headers);
+    headers.set(PREVIEW_PATH_HEADER, `${path0}${req.nextUrl.search}`);
+    return NextResponse.next({ request: { headers } });
+  }
+  // a preview app's own absolute requests (fetch('/api/x'), lazy chunks): back to that preview
+  const slug = previewOfReferer(req.headers.get('referer'), req.headers.get('host'));
+  if (slug) {
+    const target = `/project/${slug}${path0}${req.nextUrl.search}`;
+    if (req.headers.get('sec-fetch-mode') === 'navigate') return NextResponse.redirect(new URL(target, req.url), 307);
+    const headers = new Headers(req.headers);
+    headers.set(PREVIEW_PATH_HEADER, target);
+    return NextResponse.rewrite(new URL(`/project/${slug}${path0}`, req.url), { request: { headers } });
+  }
+  if (path0.startsWith('/_next/') || path0 === '/favicon.ico') return NextResponse.next();
+  // trailing slashes are kept for previews (skipTrailingSlashRedirect); console pages drop them as before
+  if (path0.length > 1 && path0.endsWith('/')) {
+    const url = req.nextUrl.clone();
+    url.pathname = path0.replace(/\/+$/, '') || '/';
+    return NextResponse.redirect(url, 308);
+  }
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV !== 'production';
   const tls = process.env.MSN_ENV === 'staging' || process.env.MSN_ENV === 'prod' || req.headers.get('x-forwarded-proto') === 'https';
@@ -39,5 +63,6 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: [{ source: '/((?!_next/static|_next/image|favicon.ico).*)' }],
+  // every path: a preview app's own chunks (/_next/static/… of a Next.js app) are routed by their Referer
+  matcher: [{ source: '/:path*' }],
 };

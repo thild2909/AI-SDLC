@@ -8,7 +8,7 @@
  */
 import { ulid } from 'ulid';
 import { RiskTier, type EvidenceInputLike, type Gate } from '../common/contracts.js';
-import { PlatformError } from '../common/errors.js';
+import { isPlatformError, PlatformError } from '../common/errors.js';
 import type { TxContext } from '../common/tx.js';
 import { sha256, systemClock, type Clock } from '../common/util.js';
 import { nullEventSink, type EventSink } from '../events/sink.js';
@@ -19,11 +19,11 @@ import type { WorkflowService } from '../work/workflows.service.js';
 import type { WorkItemService } from '../work/work-items.service.js';
 import type { CodeReviewAgentClient, PullRequestSource, ReviewFindingDto } from './clients.js';
 import type { PreviewUrlResolver } from './preview.js';
-import { mergeSkipped, openResultPullRequest, pullRequestRefOf, type MergeResultDto, type MergeResultInput, type ResultPullRequestDto, type ResultPullRequestInput } from './result-pr.js';
+import { mergeSkipped, openResultPullRequest, pullRequestRefOf, previewUnavailable, type MergeResultDto, type MergeResultInput, type ResultPreviewDto, type ResultPreviewInput, type ResultPullRequestDto, type ResultPullRequestInput } from './result-pr.js';
 import { mergePr, readPrChecks, readPrReviews, type CiRead, type PrRef, type PrReviewRead } from './result-merge.js';
 import { ciEvidence, factsDigest, mergeEvidence, prReviewEvidence, type CiFacts, type PrReviewFacts } from '../evidence/pr-evidence.js';
 import { requiredPrApprovals } from '../evidence/qa-report.js';
-import { previewAccessUrl, previewSourceOf, type LivePreviewConfig, type RunnerPreview } from './live-preview.js';
+import { previewAccessUrl, previewPublicUrl, previewSourceOf, slugify, type LivePreviewConfig, type PreviewAddress, type RunnerPreview } from './live-preview.js';
 import { applyHunks, fileText, matchesNewSide, refCandidates, repoOfChangeSet, safeRepoPath, toEntries, wholeSide, type CodeEntry, type RepoRef } from './code.js';
 import { anchorExists, applySuggestedPatch, diffStats, parseUnifiedDiff, renderUnifiedDiff, type DiffFile } from './diff.js';
 import { assertMayDecide, evaluateApproval, principalKey, type ApprovalState, type ReviewDecisionKind, type ReviewerKind } from './rules.js';
@@ -48,6 +48,8 @@ export interface ReviewServiceDeps {
   repositories?: (tenantId: string, projectId: string) => Promise<RepoRef[]>;
   /** Live preview runner (MSN_PREVIEW_RUNNER_URL …); absent ⇒ previews report "not configured". */
   livePreview?: LivePreviewConfig;
+  /** a project's name: the preview path address /project/<name>/ */
+  projectName?: (tenantId: string, projectId: string) => Promise<string | null>;
 }
 
 /**
@@ -558,11 +560,17 @@ export class ReviewService {
     const externalUrl = this.d.previewUrl ? await this.d.previewUrl(tenantId, { projectId: cs.projectId, workItemId: cs.workItemId }).catch(() => null) : null;
     return { cs, src, externalUrl, commit: src.ok ? src.source.commit : (head ?? cs.headCommit) };
   }
-  private previewDto(lp: LivePreviewConfig | undefined, base: { src: ReturnType<typeof previewSourceOf>; externalUrl: string | null; commit: string | null }, preview: RunnerPreview | null): PreviewStateDto {
+  /** The path address of a project's previews (path addresses configured): its name as a slug, owned by the project. */
+  private async previewAddress(tenantId: string, projectId: string): Promise<PreviewAddress | undefined> {
+    if (!this.d.livePreview?.baseUrl) return undefined;
+    const name = this.d.projectName ? await this.d.projectName(tenantId, projectId).catch(() => null) : null;
+    return { slug: slugify(name || projectId), owner: projectId };
+  }
+  private previewDto(lp: LivePreviewConfig | undefined, base: { src: ReturnType<typeof previewSourceOf>; externalUrl: string | null; commit: string | null; cs: { tenantId: string } }, preview: RunnerPreview | null): PreviewStateDto {
     const nowSec = Math.floor(this.clock.now().getTime() / 1000);
     return {
       configured: !!lp, canRun: !!lp && base.src.ok, reason: !lp ? 'the preview runner is not configured on this platform' : base.src.ok ? null : base.src.reason,
-      commit: base.commit, preview, accessUrl: lp && preview?.status === 'ready' ? previewAccessUrl(lp, preview.id, nowSec) : null, externalUrl: base.externalUrl,
+      commit: base.commit, preview, accessUrl: lp && preview?.status === 'ready' ? previewAccessUrl(lp, preview, nowSec, base.cs.tenantId) : null, externalUrl: base.externalUrl,
     };
   }
 
@@ -573,12 +581,21 @@ export class ReviewService {
     return this.previewDto(lp, c, preview);
   }
 
+  /** Preview state of a work item's result change set (`harness` / `wi:<id>`); changeSetId null ⇒ no result yet. */
+  async workItemPreviewState(tenantId: string, actor: ReviewActor, workItemId: string): Promise<PreviewStateDto & { changeSetId: string | null }> {
+    const cs = await this.resultChangeSet(tenantId, workItemId);
+    if (!cs) {
+      return { changeSetId: null, configured: !!this.d.livePreview, canRun: false, reason: 'the development result of this work item is not ready yet', commit: null, preview: null, accessUrl: null, externalUrl: null };
+    }
+    return { changeSetId: cs.changeSetId, ...(await this.previewState(tenantId, actor, cs.changeSetId)) };
+  }
+
   async startPreview(tenantId: string, actor: ReviewActor, changeSetId: string): Promise<PreviewStateDto> {
     const lp = this.d.livePreview;
     if (!lp) throw new PlatformError('BAD_INPUT', 'the preview runner is not configured on this platform');
     const c = await this.previewContext(tenantId, changeSetId);
     if (!c.src.ok) throw new PlatformError('BAD_INPUT', c.src.reason);
-    const preview = await lp.client.start(tenantId, changeSetId, c.src.source);
+    const preview = await lp.client.start(tenantId, changeSetId, c.src.source, await this.previewAddress(tenantId, c.cs.projectId));
     await this.tx(tenantId, (ctx) => this.emit(ctx, c.cs, 'review.preview_started', actorRef(actor), { previewId: preview.id, commit: preview.commit, status: preview.status }));
     return this.previewDto(lp, c, preview);
   }
@@ -592,6 +609,42 @@ export class ReviewService {
     const preview = await lp.client.stop(tenantId, cur.id);
     await this.tx(tenantId, (ctx) => this.emit(ctx, c.cs, 'review.preview_stopped', actorRef(actor), { previewId: cur.id, commit: cur.commit }));
     return this.previewDto(lp, c, preview);
+  }
+
+  /**
+   * The lifecycle's preview gate (WorkService.PrepareResultPreview, wil-preview-gate): build and run the work item's
+   * integrated result `headCommit` (change set `harness` / `wi:<id>`) — the console's Preview button opens the same
+   * preview (same change set + commit). The result change set is recorded asynchronously after PublishResult: when it
+   * does not show this head yet it is ingested now; still missing ⇒ pending (the orchestrator asks again).
+   */
+  async prepareResultPreview(tenantId: string, input: ResultPreviewInput): Promise<ResultPreviewDto> {
+    const lp = this.d.livePreview;
+    if (!lp) return previewUnavailable('the preview runner is not configured on this platform');
+    const head = input.headCommit.trim();
+    if (!/^[0-9a-f]{7,64}$/.test(head)) return previewUnavailable('the work item result has no head commit to build', { configured: true });
+    let cs = await this.resultChangeSet(tenantId, input.workItemId);
+    if (!cs || cs.headCommit !== head) {
+      try { await this.ingestWorkItemDiff(tenantId, 'system:reviews', { workItemId: input.workItemId }); } catch (e) {
+        if (!isPlatformError(e, 'NOT_FOUND')) throw e;
+      }
+      cs = await this.resultChangeSet(tenantId, input.workItemId);
+    }
+    if (!cs || cs.headCommit !== head) return previewUnavailable('the result change set of this commit is not recorded yet', { configured: true, pending: true, commit: head });
+    const c = await this.previewContext(tenantId, cs.changeSetId);
+    if (!c.src.ok) return previewUnavailable(c.src.reason, { configured: true, changeSetId: cs.changeSetId, commit: head });
+    let preview = await lp.client.lookup(tenantId, cs.changeSetId, c.src.source.commit);
+    // a failed build of this commit stays failed (the agents fix the code: a new commit); a stopped one (idle, runner restart) runs again
+    if (input.start && (!preview || preview.status === 'stopped')) {
+      preview = await lp.client.start(tenantId, cs.changeSetId, c.src.source, await this.previewAddress(tenantId, cs.projectId));
+      const started = preview;
+      await this.tx(tenantId, (ctx) => this.emit(ctx, cs!, 'review.preview_started', 'system:lifecycle', { previewId: started.id, commit: started.commit, status: started.status, auto: true }));
+    }
+    const logs = preview?.status === 'failed' ? (await lp.client.logs(tenantId, preview.id).catch(() => '')).slice(-8000) : '';
+    return {
+      configured: true, canRun: true, reason: '', pending: false, changeSetId: cs.changeSetId, commit: c.src.source.commit,
+      previewId: preview?.id ?? '', status: preview?.status ?? '', framework: preview?.framework ?? '', error: preview?.error ?? '', logs,
+      url: preview ? previewPublicUrl(lp, preview) : '',
+    };
   }
 
   async previewLogs(tenantId: string, _actor: ReviewActor, changeSetId: string): Promise<{ logs: string }> {

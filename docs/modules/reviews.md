@@ -183,6 +183,25 @@ set's head commit — agent change sets from the work item's harness integration
 public GitHub repository; pasted diffs cannot run — in a sandbox container and serves it on `<id>.MSN_PREVIEW_DOMAIN`
 behind an HMAC-signed link → host-only cookie. Setup and limits: `deploy/vps/README.md` "Live previews".
 
+Path addresses (`MSN_PREVIEW_BASE_URL`, e.g. `https://sdlc.mindsupernova.dev/project`): a preview is served at
+`<base>/<project name slug>/` on the console host — no DNS or certificate setup. The console forwards `/project/*` to the
+runner proxy (`MSN_PREVIEW_PROXY_URL`, `apps/console/lib/preview-route.ts`); the proxy checks the signed link
+(`slug:<slug>:<tenant>` → cookie `__msn_pv_<slug>`), strips the prefix and puts it back into HTML attributes and
+redirects. The app's own absolute requests (`fetch('/api/x')`) carry the preview as Referer and are routed to it too.
+A project keeps its slug across commits (the latest started preview is shown); another project with the same name gets
+a short suffix. Trade-off: the preview shares the console's origin, so it is less isolated than a subdomain — console
+cookies are stripped before the app sees a request, but code running in the preview page could call the console API as
+the viewer. WebSockets (dev-server HMR) are not forwarded on path addresses.
+
+SDLC step 5 preview gate (orchestrator `wil-preview-gate`, `internal/workflows/preview.go`): after the work item result
+is published, the lifecycle calls `WorkService.PrepareResultPreview` (→ `ReviewService.prepareResultPreview`) and waits
+until the result head runs or fails, before the development review. A failed build / start re-plans at stage 5 with the
+runner's error and log tail (up to 3 automatic rounds, then an escalation fix | continue | cancel); work that builds no
+code and platforms without a runner are not gated. The development review package carries `result.preview`. The
+Workspace deliverables pane shows a Preview button from step 5 on (tRPC `reviews.workItemPreview` → the `wi:<id>`
+change set): it opens the running app in a new tab, or starts a stopped one and opens it when it runs. Feedback on the
+app in the chat becomes the development review's change request (agents fix → rebuild → new preview → asked again).
+
 REST `/v1/reviews` (users; `@AllowService` routes accept the service token as an **agent**, identity `{agent}` in the body):
 `GET change-sets`, `POST change-sets`, `POST ingest/harness`, `POST ingest/pull-request`, `GET change-sets/{id}` (`?revision=`),
 `GET change-sets/{id}/diff|traceability|security`, `POST change-sets/{id}:analyze|:decide|:close|:evaluate-gates`,

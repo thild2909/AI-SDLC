@@ -34,5 +34,11 @@
     "refactoring",
     "debugging",
     "migration-safety"
+  ],
+  "required_skills": [
+    "superpowers/test-driven-development",
+    "superpowers/systematic-debugging",
+    "superpowers/verification-before-completion",
+    "superpowers/receiving-code-review"
   ]
 }

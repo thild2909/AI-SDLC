@@ -448,6 +448,11 @@ class WorkServiceStub:
                 request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.SerializeToString,
                 response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.FromString,
                 _registered_method=True)
+        self.PrepareResultPreview = channel.unary_unary(
+                '/msn.platform.v1.WorkService/PrepareResultPreview',
+                request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPreviewRequest.SerializeToString,
+                response_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPreviewResponse.FromString,
+                _registered_method=True)
         self.AddDelegatedTask = channel.unary_unary(
                 '/msn.platform.v1.WorkService/AddDelegatedTask',
                 request_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.AddDelegatedTaskRequest.SerializeToString,
@@ -518,6 +523,16 @@ class WorkServiceServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def PrepareResultPreview(self, request, context):
+        """Live preview of the work item's integrated result (SDLC stage 5, lifecycle wil-preview-gate): the preview runner
+        builds and runs the result head commit in a sandbox. start=true starts it (idempotent per commit; a failed or
+        stopped preview is started again), start=false only reads its state. pending=true: the result change set of this
+        head is not recorded yet (ask again). A failed build carries the runner's log tail for the agents to fix it.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
     def AddDelegatedTask(self, request, context):
         """Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
         plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
@@ -570,6 +585,11 @@ def add_WorkServiceServicer_to_server(servicer, server):
                     servicer.MergeResultPullRequest,
                     request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.FromString,
                     response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.SerializeToString,
+            ),
+            'PrepareResultPreview': grpc.unary_unary_rpc_method_handler(
+                    servicer.PrepareResultPreview,
+                    request_deserializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPreviewRequest.FromString,
+                    response_serializer=msn_dot_platform_dot_v1_dot_platform__pb2.ResultPreviewResponse.SerializeToString,
             ),
             'AddDelegatedTask': grpc.unary_unary_rpc_method_handler(
                     servicer.AddDelegatedTask,
@@ -794,6 +814,33 @@ class WorkService:
             '/msn.platform.v1.WorkService/MergeResultPullRequest',
             msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestRequest.SerializeToString,
             msn_dot_platform_dot_v1_dot_platform__pb2.MergeResultPullRequestResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def PrepareResultPreview(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/msn.platform.v1.WorkService/PrepareResultPreview',
+            msn_dot_platform_dot_v1_dot_platform__pb2.ResultPreviewRequest.SerializeToString,
+            msn_dot_platform_dot_v1_dot_platform__pb2.ResultPreviewResponse.FromString,
             options,
             channel_credentials,
             insecure,

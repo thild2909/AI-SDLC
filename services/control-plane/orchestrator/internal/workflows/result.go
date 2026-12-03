@@ -138,6 +138,10 @@ func (s *lifecycle) resultSummary() map[string]any {
 			sum["pull_request_skipped"] = pr.Reason
 		}
 	}
+	if pv := s.preview; pv != nil && pv.PreviewID != "" {
+		// the console signs a viewer's access link at read time (reviews.preview with change_set_id)
+		sum["preview"] = map[string]any{"preview_id": pv.PreviewID, "status": pv.Status, "framework": pv.Framework, "url": pv.URL, "change_set_id": pv.ChangeSetID, "commit": pv.Commit}
+	}
 	if m := s.mergedSummary(); m != nil {
 		sum["merged"] = m
 	} else if s.merge != nil && s.merge.Skipped {

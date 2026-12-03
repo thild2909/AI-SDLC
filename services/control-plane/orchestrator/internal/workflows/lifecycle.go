@@ -323,6 +323,15 @@ func (s *lifecycle) run(ctx workflow.Context) error {
 			if err := execute(); err != nil {
 				return err
 			}
+			// wil-preview-gate: the result must build and run in the preview sandbox before the requester reviews it
+			if rp, err := s.previewGate(ctx); err != nil {
+				return err
+			} else if rp != nil {
+				if err := s.replan(ctx, rp); err != nil {
+					return err
+				}
+				continue
+			}
 			rp, err := s.developmentReview(ctx)
 			if err != nil || rp == nil {
 				return err

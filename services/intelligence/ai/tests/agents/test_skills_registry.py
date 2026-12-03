@@ -241,3 +241,31 @@ def test_http_skill_admin_flow(client: Any) -> None:
     assert client.post("/v1/agents/roles/qa/skills:reset", headers=_h("lead")).json()["skills"] == ROLES[AgentRole.QA].skills
     item = client.get("/v1/skills/item", params={"skillId": "api-versioning"}, headers=_h("dev")).json()
     assert item["versions"][0]["activatedBy"] == "user:admin"
+
+
+def test_required_plugin_skills_are_mandatory_for_coding_agents() -> None:
+    """agents/roles/<role>.json required_skills (the Superpowers skills): delivered once active, never removable by a
+    tenant binding, and — enforced — a coding task's context is refused while one is still a draft."""
+    import pytest
+
+    from msn_ai.agents.skills import InMemorySkillStore, SkillContextSources, SkillRegistry
+    from msn_ai.context.budget import ContextError
+    from msn_ai.core.vocabulary import AgentRole
+
+    reg = SkillRegistry(InMemorySkillStore(), enforce_required=True)
+    required = reg.required_skills(AgentRole.DEVELOPER)
+    assert "superpowers/test-driven-development" in required and "superpowers/verification-before-completion" in required
+    assert reg.missing_required("t1", AgentRole.DEVELOPER) == required
+
+    class Inner:
+        def collect(self, **_: object) -> object:
+            raise AssertionError("must not assemble without the required skills")
+
+    class Actor:
+        tenant_id = "t1"
+
+    with pytest.raises(ContextError) as e:
+        SkillContextSources(Inner(), reg).collect(actor=Actor(), role=AgentRole.DEVELOPER, contract={})
+    assert e.value.code == "PLATFORM_BLOCKED" and "superpowers/test-driven-development" in str(e.value)
+    # roles without required skills are unaffected
+    assert reg.missing_required("t1", AgentRole.ARCHITECT) == []

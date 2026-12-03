@@ -16,6 +16,7 @@ import { DELIVERABLE_TITLE, SDLC_STEPS, STATE_LABEL, progress, type DeliverableS
 import type { ExportRecord } from '@/lib/deliverable-export';
 import { humanize } from '@/lib/format';
 import { trpc } from '@/lib/trpc/react';
+import { PreviewButton } from './preview-button';
 import { SharePopover, type ShareTarget } from './share';
 import { DeliverableBody, canvasPages, codeFiles, dashTabs, viewOf, type DeliverableView } from './viewer';
 
@@ -25,8 +26,10 @@ interface StepView { step: number; key?: string; title?: string; objective?: str
 const VIEW_ICON: Record<string, LucideIcon> = { document: FileText, diagram: Workflow, canvas: LayoutGrid, design_system: Palette, dashboard: LayoutDashboard, code: Code2, html: LayoutGrid, json: Code2 };
 
 /** SDLC deliverables of ONE work item: the one the open chat drives, or the work item page's. There is no work item picker. */
-export function DeliverablesPane({ workItemId: wi, activity, activityCount, onClose, initialKind }: {
+export function DeliverablesPane({ workItemId: wi, activity, activityCount, onClose, initialKind, focus }: {
   workItemId: string; activity?: ReactNode; activityCount?: number; onClose?: () => void; initialKind?: string | undefined;
+  /** Show this deliverable now (e.g. a document the assistant just saved); `key` changes for every new request. */
+  focus?: { key: string; kind: string } | null | undefined;
 }) {
   const [body, setBody] = useState<Body>('preview');
 
@@ -38,9 +41,19 @@ export function DeliverablesPane({ workItemId: wi, activity, activityCount, onCl
   // a different work item resets the focus; the first render keeps `initialKind` (a shared ?kind= link)
   const shownWi = useRef(wi);
   useEffect(() => { if (shownWi.current !== wi) { shownWi.current = wi; setKind(null); } }, [wi]);
+  // a newly saved document: open it, and read again at once so it is there without waiting for the next poll
+  const waitingFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    waitingFor.current = focus.kind;
+    setKind(focus.kind); setBody('preview');
+    void detail.refetch(); void summary.refetch();
+  }, [focus?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   // default focus: the furthest step that has a ready record, its first ready record
   useEffect(() => {
-    if (!steps.length || (kind && steps.some((s) => s.items.some((i) => i.kind === kind)))) return;
+    if (!steps.length || (kind && steps.some((s) => s.items.some((i) => i.kind === kind)))) { if (kind === waitingFor.current) waitingFor.current = null; return; }
+    // a just-saved document not in this (older) read yet: keep it selected until the refetch brings it
+    if (kind && kind === waitingFor.current) return;
     const furthest = [...steps].reverse().find((s) => s.items.some((i) => i.state === 'ready')) ?? steps[0]!;
     setKind((furthest.items.find((i) => i.state === 'ready') ?? furthest.items[0])?.kind ?? null);
   }, [steps, kind]);
@@ -118,6 +131,8 @@ export function DeliverablesPane({ workItemId: wi, activity, activityCount, onCl
             ? <a href={item.href} target="_blank" rel="noopener noreferrer" className="btn-ghost !px-1.5" title="Open the source" aria-label="Open the source"><ExternalLink className="size-4" aria-hidden /></a>
             : item.href.startsWith('/') && !item.href.startsWith('//') ? <Link href={item.href} className="btn-ghost !px-1.5" title="Open the source" aria-label="Open the source"><ExternalLink className="size-4" aria-hidden /></Link> : null
         ) : null}
+        {/* step 5+: the development result runs in the preview sandbox — open the app in a new tab */}
+        {body === 'preview' && (step?.step ?? 0) >= 5 ? <PreviewButton workItemId={wi} /> : null}
         <IconButton label="Refresh" onClick={() => { void detail.refetch(); void summary.refetch(); }}><RefreshCw className={`size-4 ${detail.isFetching ? 'animate-spin' : ''}`} aria-hidden /></IconButton>
         <div className="relative">
           <button type="button" className="btn-secondary !px-2.5 !py-1 text-[13px]" disabled={!shareTarget} onClick={() => setSharing((v) => !v)} aria-expanded={sharing}>

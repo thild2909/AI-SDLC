@@ -70,6 +70,7 @@ class RoleDefinition(BaseModel):
     completion_criteria: list[str] = Field(min_length=1)
     model_tier_hint: ModelTier
     skills: list[str] = Field(default_factory=list)
+    required_skills: list[str] = Field(default_factory=list)
     hooks_profile: HookProfile = "standard"
     side_effect_ceiling: SideEffect
     memory_profile: str = ""
@@ -137,6 +138,10 @@ CapabilityId = Annotated[str, StringConstraints(pattern=CAPABILITY_RE.pattern)]
 ROLE_SCHEMA_ID = "https://msn.dev/schemas/agents/role.schema.json"
 
 
+#: a skill id: built-in `<skill>` or a tenant / plugin skill `<marketplace>/<skill>`
+SKILL_ID_PATTERN = r"^[a-z0-9][a-z0-9._-]{0,62}(?:/[a-z0-9][a-z0-9._-]{0,62})?$"
+
+
 class RoleMetadata(BaseModel):
     """Typed metadata of a role: `agents/roles/<role>.json` (schema `agents/schema/role.schema.json`, generated from
     this model by `python -m msn_ai.schemas write`). The prose lives next to it in `agents/roles/<role>.md`."""
@@ -156,6 +161,9 @@ class RoleMetadata(BaseModel):
     denied_capabilities: list[CapabilityId] = Field(default_factory=list)
     output_schema: str = Field(json_schema_extra={"enum": sorted(OUTPUT_SCHEMAS)})  # type: ignore[dict-item]
     skills: list[str] = Field(default_factory=list, description="agents/skills/<skill>.md")
+    required_skills: list[Annotated[str, StringConstraints(pattern=SKILL_ID_PATTERN)]] = Field(
+        default_factory=list, description="tenant skills (e.g. an imported plugin's <marketplace>/<skill>) this role MUST "
+        "receive: always in its context once active; a task of the role does not start while one is not active")
 
     @field_validator("role")
     @classmethod

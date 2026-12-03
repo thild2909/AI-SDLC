@@ -357,6 +357,46 @@ class MergeResultPullRequestRequest(_message.Message):
     tier: _common_pb2.RiskTier
     def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., repo: _Optional[str] = ..., number: _Optional[int] = ..., head_commit: _Optional[str] = ..., merge_method: _Optional[str] = ..., tier: _Optional[_Union[_common_pb2.RiskTier, str]] = ...) -> None: ...
 
+class ResultPreviewRequest(_message.Message):
+    __slots__ = ("scope", "work_item_id", "head_commit", "start")
+    SCOPE_FIELD_NUMBER: _ClassVar[int]
+    WORK_ITEM_ID_FIELD_NUMBER: _ClassVar[int]
+    HEAD_COMMIT_FIELD_NUMBER: _ClassVar[int]
+    START_FIELD_NUMBER: _ClassVar[int]
+    scope: _common_pb2.TenantScope
+    work_item_id: str
+    head_commit: str
+    start: bool
+    def __init__(self, scope: _Optional[_Union[_common_pb2.TenantScope, _Mapping]] = ..., work_item_id: _Optional[str] = ..., head_commit: _Optional[str] = ..., start: _Optional[bool] = ...) -> None: ...
+
+class ResultPreviewResponse(_message.Message):
+    __slots__ = ("configured", "can_run", "reason", "pending", "change_set_id", "commit", "preview_id", "status", "framework", "error", "logs", "url")
+    CONFIGURED_FIELD_NUMBER: _ClassVar[int]
+    CAN_RUN_FIELD_NUMBER: _ClassVar[int]
+    REASON_FIELD_NUMBER: _ClassVar[int]
+    PENDING_FIELD_NUMBER: _ClassVar[int]
+    CHANGE_SET_ID_FIELD_NUMBER: _ClassVar[int]
+    COMMIT_FIELD_NUMBER: _ClassVar[int]
+    PREVIEW_ID_FIELD_NUMBER: _ClassVar[int]
+    STATUS_FIELD_NUMBER: _ClassVar[int]
+    FRAMEWORK_FIELD_NUMBER: _ClassVar[int]
+    ERROR_FIELD_NUMBER: _ClassVar[int]
+    LOGS_FIELD_NUMBER: _ClassVar[int]
+    URL_FIELD_NUMBER: _ClassVar[int]
+    configured: bool
+    can_run: bool
+    reason: str
+    pending: bool
+    change_set_id: str
+    commit: str
+    preview_id: str
+    status: str
+    framework: str
+    error: str
+    logs: str
+    url: str
+    def __init__(self, configured: _Optional[bool] = ..., can_run: _Optional[bool] = ..., reason: _Optional[str] = ..., pending: _Optional[bool] = ..., change_set_id: _Optional[str] = ..., commit: _Optional[str] = ..., preview_id: _Optional[str] = ..., status: _Optional[str] = ..., framework: _Optional[str] = ..., error: _Optional[str] = ..., logs: _Optional[str] = ..., url: _Optional[str] = ...) -> None: ...
+
 class MergeResultPullRequestResponse(_message.Message):
     __slots__ = ("merged", "already_merged", "sha", "merged_at", "merge_method", "skipped", "reason", "conflict", "number", "url", "repo")
     MERGED_FIELD_NUMBER: _ClassVar[int]

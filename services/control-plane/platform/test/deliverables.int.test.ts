@@ -78,4 +78,13 @@ describe.skipIf(!up)('deliverables (Postgres, 0061)', () => {
     expect(s.items.map((i) => i.workItemId)).toEqual([wi, epic]);
     expect(s.notFound).toEqual(['wi_missing']);
   });
+  it('stores authored documents (0066) and shows them in their step', async () => {
+    const r = await svc.saveDocument(A, 'user:ann', { workItemId: wi, step: 3, target: 'security_design', name: 'security.md', title: 'Security', markdown: '# Security design' });
+    expect(r).toMatchObject({ kind: 'security_design', step: 3, created: true });
+    await svc.saveDocument(A, 'user:ann', { workItemId: wi, step: 3, name: 'running-cost.md', title: 'Running cost', markdown: '# Cost' });
+    const d = await svc.forWorkItem(A, wi);
+    const items = d.steps[2]!.items;
+    expect(items.find((i) => i.kind === 'security_design')).toMatchObject({ state: 'ready', content: '# Security design' });
+    expect(items.find((i) => i.kind === 'doc:running-cost.md')).toMatchObject({ title: 'Running cost', supporting: true });
+  });
 });

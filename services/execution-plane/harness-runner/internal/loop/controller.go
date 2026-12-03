@@ -24,6 +24,8 @@ import (
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/router"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/sandbox"
 	"github.com/mindsupernova/msn-aisdlc/services/execution-plane/harness-runner/internal/state"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -319,6 +321,10 @@ func (c *Controller) runTask(ctx context.Context, req TaskRequest) (Result, erro
 	// Profile into its budgeted, trust-framed memory slot — one path, no second harness-rendered memory block
 	pkg, err := c.assemble(ctx, s, c.assembleFor(s))
 	if err != nil {
+		// a precondition only a person can fix (e.g. the role's required skills are not active): blocked, not retried
+		if status.Code(err) == codes.FailedPrecondition {
+			return refuse("context assembly blocked: "+status.Convert(err).Message(), herr.PlatformBlocked, "")
+		}
 		return refuse("context assembly failed: "+err.Error(), herr.UpstreamTransient, "")
 	}
 	if err := c.journalMemory(ctx, j, "task.start", pkg, ct.MemoryProfile); err != nil {

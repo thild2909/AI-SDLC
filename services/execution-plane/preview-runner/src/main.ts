@@ -29,7 +29,9 @@ void manager.cleanupOrphans().then((n) => n && log('removed leftover preview con
 const sweeper = setInterval(() => { void manager.sweep().catch((e: unknown) => log('sweep failed', { err: (e as Error).message })); }, 30_000);
 
 const api = createApiServer(manager, apiToken).listen(num('MSN_PREVIEW_API_PORT', 8471), () => log('preview api listening'));
-const proxy = createProxyServer({ domain: env('MSN_PREVIEW_DOMAIN'), consoleOrigin: env('MSN_PREVIEW_CONSOLE_ORIGIN'), secret, get: (id) => manager.get(id), touch: (id) => manager.touch(id) })
+// MSN_PREVIEW_DOMAIN: the wildcard domain of subdomain addresses (optional; path addresses /project/<slug>/ always work)
+const proxy = createProxyServer({ domain: env('MSN_PREVIEW_DOMAIN', 'preview.invalid'), consoleOrigin: env('MSN_PREVIEW_CONSOLE_ORIGIN'), secret,
+  get: (id) => manager.get(id), bySlug: (slug) => manager.bySlugOf(slug), touch: (id) => manager.touch(id) })
   .listen(num('MSN_PREVIEW_PROXY_PORT', 8472), () => log('preview proxy listening'));
 
 const shutdown = () => { clearInterval(sweeper); api.close(); proxy.close(); setTimeout(() => process.exit(0), 2000).unref(); };

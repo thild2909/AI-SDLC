@@ -4,6 +4,7 @@
  * changes, runs the Code Review Agent and applies/rejects findings; approving additionally goes through the risk-tier
  * approval rules in the service (approver role for T2+, 2 distinct approvers for T3+, never the author).
  */
+import { z } from 'zod';
 import type { Caller } from '../api/facade.js';
 import { reviewsOf } from '../reviews/registry.js';
 import type { ReviewActor } from '../reviews/reviews.service.js';
@@ -27,6 +28,8 @@ export function reviewsRouter({ t, authed, withRoles }: ReviewsProcedureKit) {
     codeTree: authed.input(S.CodeTreeInput).query(({ ctx, input }) => svc(ctx).codeTree(ctx.caller.tenantId, humanActor(ctx.caller), input)),
     codeFile: authed.input(S.CodeFileInput).query(({ ctx, input }) => svc(ctx).codeFile(ctx.caller.tenantId, humanActor(ctx.caller), input)),
     preview: authed.input(S.GetChangeSetInput.pick({ id: true })).query(({ ctx, input }) => svc(ctx).previewState(ctx.caller.tenantId, humanActor(ctx.caller), input.id)),
+    // the work item's result (change set harness / wi:<id>): the deliverables pane's Preview button (SDLC step 5)
+    workItemPreview: authed.input(z.object({ workItemId: z.string().min(1).max(128) })).query(({ ctx, input }) => svc(ctx).workItemPreviewState(ctx.caller.tenantId, humanActor(ctx.caller), input.workItemId)),
     previewLogs: authed.input(S.GetChangeSetInput.pick({ id: true })).query(({ ctx, input }) => svc(ctx).previewLogs(ctx.caller.tenantId, humanActor(ctx.caller), input.id)),
     startPreview: writer.input(S.GetChangeSetInput.pick({ id: true })).mutation(({ ctx, input }) => svc(ctx).startPreview(ctx.caller.tenantId, humanActor(ctx.caller), input.id)),
     stopPreview: writer.input(S.GetChangeSetInput.pick({ id: true })).mutation(({ ctx, input }) => svc(ctx).stopPreview(ctx.caller.tenantId, humanActor(ctx.caller), input.id)),

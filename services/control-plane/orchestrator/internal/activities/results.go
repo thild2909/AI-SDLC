@@ -2,6 +2,7 @@ package activities
 
 import (
 	"context"
+	"time"
 
 	commonv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/common/v1"
 	harnessv1 "github.com/mindsupernova/msn-aisdlc/libs/go/contracts/msn/harness/v1"
@@ -73,4 +74,52 @@ func (a *Activities) MergeResult(ctx context.Context, in model.MergeResultIn) (m
 	}
 	return model.MergeResultOut{Merged: r.GetMerged(), AlreadyMerged: r.GetAlreadyMerged(), Sha: r.GetSha(), MergedAt: r.GetMergedAt(), MergeMethod: r.GetMergeMethod(),
 		Skipped: r.GetSkipped(), Reason: r.GetReason(), Conflict: r.GetConflict(), Number: r.GetNumber(), URL: r.GetUrl(), Repo: r.GetRepo()}, a.done("MergeResult", nil)
+}
+
+// AwaitResultPreview (wil-preview-gate): start the preview of the integrated result and wait (heartbeating) until it
+// runs, fails, or Timeout passes. Starting is idempotent per commit; a preview the runner lost (restart, idle stop) is
+// started again. Not configured / cannot run / change set still pending at the deadline come back in-band.
+func (a *Activities) AwaitResultPreview(ctx context.Context, in model.ResultPreviewIn) (model.ResultPreviewOut, error) {
+	if a.C.Previews == nil {
+		return model.ResultPreviewOut{Reason: "preview client not configured (WorkService.PrepareResultPreview)"}, a.done("AwaitResultPreview", nil)
+	}
+	poll := in.Poll
+	if poll <= 0 {
+		poll = 5 * time.Second
+	}
+	sleep := a.Sleep
+	if sleep == nil {
+		sleep = func(ctx context.Context, d time.Duration) error {
+			t := time.NewTimer(d)
+			defer t.Stop()
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-t.C:
+				return nil
+			}
+		}
+	}
+	var waited time.Duration
+	for {
+		r, err := a.C.Previews.PrepareResultPreview(ctx, &platformv1.ResultPreviewRequest{Scope: scopePB(in.Scope), WorkItemId: in.WorkItemID, HeadCommit: in.HeadCommit, Start: true})
+		if err != nil {
+			return model.ResultPreviewOut{}, a.done("AwaitResultPreview", Classify("AwaitResultPreview", err))
+		}
+		out := model.ResultPreviewOut{Configured: r.GetConfigured(), CanRun: r.GetCanRun(), Pending: r.GetPending(), Reason: r.GetReason(), ChangeSetID: r.GetChangeSetId(),
+			Commit: r.GetCommit(), PreviewID: r.GetPreviewId(), Status: r.GetStatus(), Framework: r.GetFramework(), Error: r.GetError(), Logs: r.GetLogs(), URL: r.GetUrl()}
+		done := !out.Configured || (!out.CanRun && !out.Pending) || out.Status == "ready" || out.Status == "failed"
+		if done {
+			return out, a.done("AwaitResultPreview", nil)
+		}
+		if in.Timeout > 0 && waited >= in.Timeout {
+			out.TimedOut = true
+			return out, a.done("AwaitResultPreview", nil)
+		}
+		recordHeartbeat(ctx, map[string]any{"status": out.Status, "pending": out.Pending, "waited_s": int(waited.Seconds())})
+		if err := sleep(ctx, poll); err != nil {
+			return model.ResultPreviewOut{}, err
+		}
+		waited += poll
+	}
 }

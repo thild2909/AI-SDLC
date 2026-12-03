@@ -20,21 +20,30 @@ const securityHeaders = [
   { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
 ];
 
+// One stamp per build. Next loads this file in several processes (main, build workers, `next start`); a fresh
+// `new Date()` in each gave the browser and the server different stamps, so every chat showed "the console was
+// updated". Setting it on process.env once makes the worker processes (which inherit the env) reuse the same value.
+process.env.MSN_BUILD_STAMP ||= new Date().toISOString();
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Build stamp inlined into server AND browser code: /api/chat returns it so a tab opened before an update notices
   // it runs an older build (version skew) and asks for a reload instead of failing on new event / card types.
-  env: { MSN_BUILD_STAMP: new Date().toISOString() },
+  env: { MSN_BUILD_STAMP: process.env.MSN_BUILD_STAMP },
   ...(standalone ? { output: 'standalone' } : {}),
   outputFileTracingRoot: repoRoot,
   distDir: process.env.NEXT_DIST_DIR || '.next', // separate dist dirs let parallel builds / dev servers coexist
   // The Agent SDK spawns the bundled Claude Code executable; it must stay a runtime dependency, not be bundled.
   serverExternalPackages: ['@anthropic-ai/claude-agent-sdk'],
   poweredByHeader: false,
+  // /project/<slug>/ (live previews) keeps its trailing slash: the app's relative URLs resolve against it.
+  // middleware.ts strips trailing slashes of console pages instead.
+  skipTrailingSlashRedirect: true,
   reactStrictMode: true,
   eslint: { ignoreDuringBuilds: true },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    // live previews (/project/…) set their own framing / policies (preview runner proxy)
+    return [{ source: '/:path((?!project(?:/|$)).*)', headers: securityHeaders }];
   },
 };
 

@@ -461,3 +461,30 @@ type MergeResultOut struct {
 	URL           string `json:"url,omitempty"`
 	Repo          string `json:"repo,omitempty"`
 }
+
+// ResultPreviewIn: build and run the work item's integrated result in the preview sandbox (platform
+// WorkService.PrepareResultPreview → preview runner) and wait until it runs or fails (wil-preview-gate).
+type ResultPreviewIn struct {
+	Scope      Scope         `json:"scope"`
+	WorkItemID string        `json:"work_item_id"`
+	HeadCommit string        `json:"head_commit"`
+	Timeout    time.Duration `json:"timeout"`        // give up waiting after this (TimedOut)
+	Poll       time.Duration `json:"poll,omitempty"` // 0 ⇒ 5 s
+}
+
+// ResultPreviewOut: the preview's final state. Not Configured / not CanRun / Pending ⇒ there is nothing to gate on.
+type ResultPreviewOut struct {
+	Configured  bool   `json:"configured"`
+	CanRun      bool   `json:"can_run"`
+	Pending     bool   `json:"pending,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	ChangeSetID string `json:"change_set_id,omitempty"`
+	Commit      string `json:"commit,omitempty"`
+	PreviewID   string `json:"preview_id,omitempty"`
+	Status      string `json:"status,omitempty"` // ready | failed | … (last seen)
+	Framework   string `json:"framework,omitempty"`
+	Error       string `json:"error,omitempty"`
+	Logs        string `json:"logs,omitempty"` // log tail of a failed build
+	URL         string `json:"url,omitempty"`
+	TimedOut    bool   `json:"timed_out,omitempty"`
+}

@@ -168,6 +168,15 @@
       },
       "title": "Skills",
       "type": "array"
+    },
+    "required_skills": {
+      "description": "tenant skills (e.g. an imported plugin's <marketplace>/<skill>) this role MUST receive: always in its context once active; a task of the role does not start while one is not active",
+      "items": {
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,62}(?:/[a-z0-9][a-z0-9._-]{0,62})?$",
+        "type": "string"
+      },
+      "title": "Required Skills",
+      "type": "array"
     }
   },
   "required": [

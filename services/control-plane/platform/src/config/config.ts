@@ -106,6 +106,8 @@ export const EnvSchema = z.object({
   MSN_PREVIEW_API_TOKEN: unsetIfEmpty(z.string().min(24)),
   MSN_PREVIEW_ACCESS_SECRET: unsetIfEmpty(z.string().min(32)),
   MSN_PREVIEW_DOMAIN: unsetIfEmpty(z.string().regex(/^[a-z0-9.-]+\.[a-z]{2,}$/)),
+  /** path addresses on the console host, e.g. https://sdlc.example.dev/project → …/project/<project name>/ (no DNS / TLS setup) */
+  MSN_PREVIEW_BASE_URL: unsetIfEmpty(z.string().url().regex(/^https?:\/\/[^/]+\/project$/, 'must end with /project')),
   MSN_PREVIEW_ACCESS_TTL_MIN: int(480),
   /** architecture: Architect Agent (AI service, msn.ai.v1.ArchitectureService) address and deadline. */
   MSN_ARCH_AI_ADDR: z.string().default('localhost:50051'),
@@ -160,8 +162,8 @@ export const EnvSchema = z.object({
   if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_GRPC_TOKEN)) {
     ctx.addIssue({ code: 'custom', path: ['MSN_GRPC_TOKEN'], message: 'a non-dev gRPC bearer token (≥ 16 chars) is required when MSN_ENV is staging/prod' });
   }
-  if (c.MSN_PREVIEW_RUNNER_URL && (!c.MSN_PREVIEW_API_TOKEN || !c.MSN_PREVIEW_ACCESS_SECRET || !c.MSN_PREVIEW_DOMAIN)) {
-    ctx.addIssue({ code: 'custom', path: ['MSN_PREVIEW_RUNNER_URL'], message: 'MSN_PREVIEW_API_TOKEN, MSN_PREVIEW_ACCESS_SECRET and MSN_PREVIEW_DOMAIN are required with MSN_PREVIEW_RUNNER_URL' });
+  if (c.MSN_PREVIEW_RUNNER_URL && (!c.MSN_PREVIEW_API_TOKEN || !c.MSN_PREVIEW_ACCESS_SECRET || !(c.MSN_PREVIEW_DOMAIN || c.MSN_PREVIEW_BASE_URL))) {
+    ctx.addIssue({ code: 'custom', path: ['MSN_PREVIEW_RUNNER_URL'], message: 'MSN_PREVIEW_API_TOKEN, MSN_PREVIEW_ACCESS_SECRET and MSN_PREVIEW_BASE_URL or MSN_PREVIEW_DOMAIN are required with MSN_PREVIEW_RUNNER_URL' });
   }
   if (['staging', 'prod'].includes(c.MSN_ENV) && !isStrongGrpcToken(c.MSN_TOOL_GATEWAY_GRPC_TOKEN)) {
     ctx.addIssue({ code: 'custom', path: ['MSN_TOOL_GATEWAY_GRPC_TOKEN'], message: 'the Tool Gateway bearer token (non-dev, ≥ 16 chars) is required when MSN_ENV is staging/prod' });

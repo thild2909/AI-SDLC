@@ -204,6 +204,7 @@ export const TOOL_LABELS: Readonly<Record<string, string>> = {
   read_memory: 'Read memory',
   web_search: 'Search the web',
   update_plan: 'Update plan',
+  save_deliverable_document: 'Save document to the SDLC step',
   report_outcome: 'Evaluate result',
   remember: 'Remember for later',
   ask_user: 'Ask you',

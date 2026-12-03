@@ -17,13 +17,23 @@ const ACTIVE: readonly PreviewStatus[] = ['preparing', 'installing', 'building',
 
 export interface Preview {
   id: string; key: string; tenant: string; changeSetId: string; commit: string; status: PreviewStatus;
+  /** path address `/project/<slug>/` on the console host (null: subdomain only) */
+  slug: string | null;
   framework: string | null; error: string | null; createdAt: number; updatedAt: number; lastAccessAt: number; readyAt: number | null;
   containerId: string | null; target: { host: string; port: number } | null; logs: string; plan: PreviewPlan | null;
 }
 export interface PreviewView {
   id: string; changeSetId: string; commit: string; status: PreviewStatus; framework: string | null; error: string | null;
-  createdAt: string; updatedAt: string; readyAt: string | null; expiresAt: string | null;
+  createdAt: string; updatedAt: string; readyAt: string | null; expiresAt: string | null; slug: string | null;
 }
+
+/** `<project name>` → a URL path segment: lowercase ASCII letters / digits / dashes (diacritics dropped), ≤ 40 chars. */
+export function slugify(name: string): string {
+  const s = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '');
+  return s || 'app';
+}
+export const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
 export interface ManagerConfig {
   root: string; workspaceRoot: string; image: string; network: string; proxyUrl: string | null; uid: number;
@@ -83,6 +93,9 @@ export function writeOwnFile(file: string, content: string): void {
 export class PreviewManager {
   private readonly byId = new Map<string, Preview>();
   private readonly byKey = new Map<string, string>();
+  /** slug → the preview it shows (the latest one started for its owner); slug → owner (`<tenant>:<project>`) */
+  private readonly bySlug = new Map<string, string>();
+  private readonly slugOwner = new Map<string, string>();
   private readonly now: () => number;
   private readonly probe: (host: string, port: number) => Promise<boolean>;
 
@@ -95,9 +108,20 @@ export class PreviewManager {
     const iso = (n: number | null) => (n === null ? null : new Date(n).toISOString());
     const expires = ACTIVE.includes(p.status) ? Math.min(p.lastAccessAt + this.cfg.idleMs, p.createdAt + this.cfg.maxLifeMs) : null;
     return { id: p.id, changeSetId: p.changeSetId, commit: p.commit, status: p.status, framework: p.framework, error: p.error,
-      createdAt: iso(p.createdAt)!, updatedAt: iso(p.updatedAt)!, readyAt: iso(p.readyAt), expiresAt: iso(expires) };
+      createdAt: iso(p.createdAt)!, updatedAt: iso(p.updatedAt)!, readyAt: iso(p.readyAt), expiresAt: iso(expires), slug: p.slug };
   }
   get(id: string): Preview | undefined { return this.byId.get(id); }
+  /** The preview shown at `/project/<slug>/`. */
+  bySlugOf(slug: string): Preview | undefined { const id = this.bySlug.get(slug); return id ? this.byId.get(id) : undefined; }
+
+  /** The slug of an owner: the base name, or — taken by another owner — the base with a short owner hash. */
+  private claimSlug(base: string, owner: string): string {
+    const b = SLUG_RE.test(base) ? base : slugify(base);
+    const other = this.slugOwner.get(b);
+    const slug = !other || other === owner ? b : `${b.slice(0, 40)}-${createHash('sha256').update(owner).digest('hex').slice(0, 6)}`;
+    this.slugOwner.set(slug, owner);
+    return slug;
+  }
   find(tenant: string, changeSetId: string, commit: string): Preview | undefined {
     const id = this.byKey.get(previewKey(tenant, changeSetId, commit));
     return id ? this.byId.get(id) : undefined;
@@ -106,16 +130,22 @@ export class PreviewManager {
   touch(id: string) { const p = this.byId.get(id); if (p) p.lastAccessAt = this.now(); }
 
   /** Returns the preview of this commit, starting one when there is none (or the last one failed / was stopped). */
-  ensure(req: { tenant: string; changeSetId: string; source: PreviewSource }): Preview {
+  ensure(req: { tenant: string; changeSetId: string; source: PreviewSource; slug?: string; owner?: string }): Preview {
     const key = previewKey(req.tenant, req.changeSetId, req.source.commit);
     const existing = this.byKey.get(key);
     const cur = existing ? this.byId.get(existing) : undefined;
-    if (cur && ACTIVE.includes(cur.status)) { this.touch(cur.id); return cur; }
+    const slug = req.slug ? this.claimSlug(req.slug, `${req.tenant}:${req.owner ?? req.changeSetId}`) : null;
+    if (cur && ACTIVE.includes(cur.status)) {
+      this.touch(cur.id);
+      if (slug) { cur.slug = slug; this.bySlug.set(slug, cur.id); }
+      return cur;
+    }
     if (cur) this.forget(cur);
     const t = this.now();
-    const p: Preview = { id: newId(), key, tenant: req.tenant, changeSetId: req.changeSetId, commit: req.source.commit, status: 'preparing', framework: null, error: null,
+    const p: Preview = { id: newId(), key, tenant: req.tenant, changeSetId: req.changeSetId, commit: req.source.commit, status: 'preparing', slug, framework: null, error: null,
       createdAt: t, updatedAt: t, lastAccessAt: t, readyAt: null, containerId: null, target: null, logs: '', plan: null };
     this.byId.set(p.id, p); this.byKey.set(key, p.id);
+    if (slug) this.bySlug.set(slug, p.id);
     void this.run(p, req.source).catch((e: unknown) => this.fail(p, (e as Error).message));
     return p;
   }
@@ -195,7 +225,9 @@ export class PreviewManager {
   }
 
   private dir(p: Preview) { return path.join(this.cfg.root, p.id); }
-  private forget(p: Preview) { this.diskCheckedAt.delete(p.id); this.byId.delete(p.id); if (this.byKey.get(p.key) === p.id) this.byKey.delete(p.key); fs.rmSync(this.dir(p), { recursive: true, force: true }); }
+  private forget(p: Preview) {
+    this.diskCheckedAt.delete(p.id); this.byId.delete(p.id); if (this.byKey.get(p.key) === p.id) this.byKey.delete(p.key);
+    if (p.slug && this.bySlug.get(p.slug) === p.id) this.bySlug.delete(p.slug); fs.rmSync(this.dir(p), { recursive: true, force: true }); }
   private set(p: Preview, status: PreviewStatus) { if (p.status !== status) { p.status = status; p.updatedAt = this.now(); } }
   private async fail(p: Preview, error: string) {
     if (p.status === 'stopped' || p.status === 'failed') return;

@@ -115,6 +115,7 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
     resultPullRequests.bind((tenantId, input) => this.s.openResultPullRequest(tenantId, input), {
       refresh: (tenantId, workItemId) => this.s.refreshResultPullRequest(tenantId, workItemId),
       merge: (tenantId, input) => this.s.mergeResultPullRequest(tenantId, input),
+      preview: (tenantId, input) => this.s.prepareResultPreview(tenantId, input),
     });
     this.unsubscribe = this.sink.subscribe((e) => this.onEvent(e));
   }
@@ -181,9 +182,15 @@ export class ReviewsHooks implements OnModuleInit, OnApplicationShutdown {
 
 /** Live preview runner settings (all-or-nothing, validated by the config schema). */
 function livePreviewOf(cfg: PlatformConfig): LivePreviewConfig | undefined {
-  if (!cfg.MSN_PREVIEW_RUNNER_URL || !cfg.MSN_PREVIEW_API_TOKEN || !cfg.MSN_PREVIEW_ACCESS_SECRET || !cfg.MSN_PREVIEW_DOMAIN) return undefined;
-  return { client: new HttpPreviewRunnerClient(cfg.MSN_PREVIEW_RUNNER_URL, cfg.MSN_PREVIEW_API_TOKEN), domain: cfg.MSN_PREVIEW_DOMAIN,
-    accessSecret: cfg.MSN_PREVIEW_ACCESS_SECRET, accessTtlSec: cfg.MSN_PREVIEW_ACCESS_TTL_MIN * 60 };
+  if (!cfg.MSN_PREVIEW_RUNNER_URL || !cfg.MSN_PREVIEW_API_TOKEN || !cfg.MSN_PREVIEW_ACCESS_SECRET || !(cfg.MSN_PREVIEW_DOMAIN || cfg.MSN_PREVIEW_BASE_URL)) return undefined;
+  return { client: new HttpPreviewRunnerClient(cfg.MSN_PREVIEW_RUNNER_URL, cfg.MSN_PREVIEW_API_TOKEN), domain: cfg.MSN_PREVIEW_DOMAIN ?? null,
+    baseUrl: cfg.MSN_PREVIEW_BASE_URL ?? null, accessSecret: cfg.MSN_PREVIEW_ACCESS_SECRET, accessTtlSec: cfg.MSN_PREVIEW_ACCESS_TTL_MIN * 60 };
+}
+
+/** A project's name (core.projects, tenant RLS): the preview address /project/<name>/. */
+function dbProjectName(db: Db) {
+  return async (tenantId: string, projectId: string) => db.withTenant(tenantId, async (tx) =>
+    String((await tx.query<{ name: string }>('SELECT name FROM core.projects WHERE project_id = $1', [projectId])).rows[0]?.name ?? '') || null);
 }
 
 /** Repositories connected to a project (core.repositories, tenant RLS). */
@@ -204,7 +211,7 @@ function dbRepositories(db: Db) {
       provide: ReviewService, inject: [PgReviewStore, EvidenceService, WorkflowService, WorkItemService, REVIEW_AGENT, REVIEW_PRS, BLOB_STORE, PgEventSink, LOGGER, PLATFORM_CONFIG, Db],
       useFactory: (store: PgReviewStore, evidence: EvidenceService, workflows: WorkflowService, workItems: WorkItemService, agent: CodeReviewAgentClient, prs: PullRequestSource, blobs: BlobStore, events: PgEventSink, log: pino.Logger, cfg: PlatformConfig, db: Db) =>
         new ReviewService({ store, evidence, workflows, workItems, agent, prs, blobs, events, logger: { warn: (m, d) => log.warn(d ?? {}, m) }, mergeMethod: cfg.MSN_RESULT_MERGE_METHOD,
-          previewUrl: dbPreviewUrlResolver(db), repositories: dbRepositories(db), livePreview: livePreviewOf(cfg) }),
+          previewUrl: dbPreviewUrlResolver(db), repositories: dbRepositories(db), livePreview: livePreviewOf(cfg), projectName: dbProjectName(db) }),
     },
     ReviewsHooks,
   ],

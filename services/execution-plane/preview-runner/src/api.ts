@@ -10,7 +10,7 @@
  */
 import { timingSafeEqual } from 'node:crypto';
 import http from 'node:http';
-import type { PreviewManager } from './manager.js';
+import { SLUG_RE, type PreviewManager } from './manager.js';
 import { validateSource, type PreviewSource } from './source.js';
 
 const json = (res: http.ServerResponse, status: number, body: unknown) => {
@@ -28,7 +28,7 @@ function readBody(req: http.IncomingMessage, max = 64 * 1024): Promise<unknown> 
   });
 }
 
-export function parseStart(body: unknown): { tenant: string; changeSetId: string; source: PreviewSource } | string {
+export function parseStart(body: unknown): { tenant: string; changeSetId: string; source: PreviewSource; slug?: string; owner?: string } | string {
   const b = (body ?? {}) as Record<string, unknown>;
   const s = (b.source ?? {}) as Record<string, unknown>;
   if (typeof b.tenant !== 'string' || !b.tenant) return 'tenant is required';
@@ -38,7 +38,11 @@ export function parseStart(body: unknown): { tenant: string; changeSetId: string
   else if (s.kind === 'git') source = { kind: 'git', url: String(s.url ?? ''), commit: String(s.commit ?? '') };
   else return 'source.kind must be integration or git';
   const bad = validateSource(source);
-  return bad ?? { tenant: b.tenant, changeSetId: b.changeSetId, source };
+  if (bad) return bad;
+  // optional path address /project/<slug>/ (slug = the project name; owner = the project, so one project keeps its slug)
+  if (b.slug !== undefined && (typeof b.slug !== 'string' || !SLUG_RE.test(b.slug))) return 'slug must be lowercase letters, digits and dashes';
+  if (b.owner !== undefined && (typeof b.owner !== 'string' || !b.owner || b.owner.length > 200)) return 'owner must be a non-empty string';
+  return { tenant: b.tenant, changeSetId: b.changeSetId, source, ...(b.slug ? { slug: b.slug as string } : {}), ...(b.owner ? { owner: b.owner as string } : {}) };
 }
 
 export function createApiServer(m: PreviewManager, token: string): http.Server {

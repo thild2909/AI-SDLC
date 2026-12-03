@@ -76,6 +76,12 @@ type ResultMerger interface {
 	MergeResultPullRequest(ctx context.Context, in *platformv1.MergeResultPullRequestRequest, opts ...grpc.CallOption) (*platformv1.MergeResultPullRequestResponse, error)
 }
 
+// ResultPreviews builds and runs the work item result in the preview sandbox (platform WorkService.PrepareResultPreview,
+// wil-preview-gate; the generated WorkService client satisfies it). nil ⇒ "not configured" (nothing to gate on).
+type ResultPreviews interface {
+	PrepareResultPreview(ctx context.Context, in *platformv1.ResultPreviewRequest, opts ...grpc.CallOption) (*platformv1.ResultPreviewResponse, error)
+}
+
 // Clients bundles every port.
 type Clients struct {
 	Intelligence Intelligence
@@ -93,6 +99,8 @@ type Clients struct {
 	PullRequests PullRequests
 	// Merger merges the result pull request (platform); nil when not wired.
 	Merger ResultMerger
+	// Previews runs the result in the preview sandbox (platform); nil when not wired.
+	Previews ResultPreviews
 	// Projects is the platform ProjectRunService (ProjectLifecycle steps); nil when not wired.
 	Projects platformv1.ProjectRunServiceClient
 	// DelegatedTasks registers delegated child tasks on the platform; nil ⇒ delegation is refused (see delegation.go).
@@ -114,6 +122,7 @@ func NewGRPCClients(ai, platform grpc.ClientConnInterface) Clients {
 		Release:      platformv1.NewReleaseServiceClient(platform),
 		PullRequests: platformv1.NewWorkServiceClient(platform),
 		Merger:       platformv1.NewWorkServiceClient(platform),
+		Previews:     platformv1.NewWorkServiceClient(platform),
 		Projects:     platformv1.NewProjectRunServiceClient(platform),
 		// agent self-delegation: child tasks are registered on the platform (WorkService.AddDelegatedTask); delegation
 		// still needs Sessions (MSN_HARNESS_ADDR) and MSN_WI_DELEGATION=on to be used.

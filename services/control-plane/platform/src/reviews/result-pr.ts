@@ -83,6 +83,15 @@ export interface MergeResultDto {
 export const mergeSkipped = (reason: string, pr?: { repo?: string; number?: number; url?: string }): MergeResultDto =>
   ({ merged: false, alreadyMerged: false, sha: '', mergedAt: '', mergeMethod: '', skipped: true, reason, conflict: false, number: pr?.number ?? 0, url: pr?.url ?? '', repo: pr?.repo ?? '' });
 
+/** Live preview of the work item result (WorkService.PrepareResultPreview, lifecycle wil-preview-gate). */
+export interface ResultPreviewInput { workItemId: string; headCommit: string; start: boolean }
+export interface ResultPreviewDto {
+  configured: boolean; canRun: boolean; reason: string; pending: boolean; changeSetId: string; commit: string;
+  previewId: string; status: string; framework: string; error: string; logs: string; url: string;
+}
+export const previewUnavailable = (reason: string, more: Partial<ResultPreviewDto> = {}): ResultPreviewDto =>
+  ({ configured: false, canRun: false, reason, pending: false, changeSetId: '', commit: '', previewId: '', status: '', framework: '', error: '', logs: '', url: '', ...more });
+type PreviewFn = (tenantId: string, input: ResultPreviewInput) => Promise<ResultPreviewDto>;
 type OpenFn = (tenantId: string, input: ResultPullRequestInput) => Promise<ResultPullRequestDto>;
 type RefreshFn = (tenantId: string, workItemId: string) => Promise<unknown>;
 type MergeFn = (tenantId: string, input: MergeResultInput) => Promise<MergeResultDto>;
@@ -95,7 +104,13 @@ export class ResultPullRequests {
   private fn: OpenFn | undefined;
   private refreshFn: RefreshFn | undefined;
   private mergeFn: MergeFn | undefined;
-  bind(fn: OpenFn | undefined, more: { refresh?: RefreshFn; merge?: MergeFn } = {}) { this.fn = fn; this.refreshFn = fn ? more.refresh : undefined; this.mergeFn = fn ? more.merge : undefined; }
+  private previewFn: PreviewFn | undefined;
+  bind(fn: OpenFn | undefined, more: { refresh?: RefreshFn; merge?: MergeFn; preview?: PreviewFn } = {}) {
+    this.fn = fn; this.refreshFn = fn ? more.refresh : undefined; this.mergeFn = fn ? more.merge : undefined; this.previewFn = fn ? more.preview : undefined;
+  }
+  async preview(tenantId: string, input: ResultPreviewInput): Promise<ResultPreviewDto> {
+    return this.previewFn ? this.previewFn(tenantId, input) : previewUnavailable('reviews module not wired (live preview unavailable)');
+  }
   async open(tenantId: string, input: ResultPullRequestInput): Promise<ResultPullRequestDto> {
     return this.fn ? this.fn(tenantId, input) : skipped('reviews module not wired (result pull requests unavailable)');
   }

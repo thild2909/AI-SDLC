@@ -122,7 +122,7 @@ describe('deriveDeliverables — a completed work item with every source', () =>
     expect(notReady).toEqual([]);
     expect(steps.map((s) => s.state)).toEqual(Array(7).fill('done'));
     expect(steps.map((s) => s.counts)).toEqual([4, 4, 5, 5, 5, 5, 4].map((n) => ({ ready: n, total: n, notApplicable: 0 })));
-    for (const d of flat(steps)) { expect(d.content, d.kind).toBeTruthy(); expect(d.view).toBe(VIEW[d.kind]); }
+    for (const d of flat(steps)) { expect(d.content, d.kind).toBeTruthy(); expect(d.view).toBe(VIEW[d.kind as keyof typeof VIEW]); }
     // the console keys on these
     expect(flat(steps).filter((d) => !d.supporting).map((d) => d.kind)).toEqual([...DELIVERABLE_KINDS]);
   });
@@ -295,11 +295,20 @@ describe('deriveDeliverables — states', () => {
     expect(item(steps, 'business_rules')).toMatchObject({ state: 'not_applicable' });
     expect(steps[3]!.counts).toEqual({ ready: 0, total: 5, notApplicable: 5 });
   });
-  it('in_progress: design steps run until their tasks finish; a step with no planned task is passed at once', () => {
-    const running = bare('in_progress', { tasks: [{ role: 'architect', title: 'contract', status: 'running' }, { role: 'developer', title: 'build', status: 'pending' }] });
-    expect(running.map((s) => s.state).slice(2, 5)).toEqual(['in_progress', 'done', 'in_progress']);
-    const designed = bare('in_progress', { tasks: [{ role: 'architect', title: 'contract', status: 'completed' }, { role: 'developer', title: 'build', status: 'running' }] });
-    expect(designed[2]!.state).toBe('done');
+  it('in_progress: the steps unlock in order — UI/UX after architecture & design, development after UI/UX', () => {
+    const tasks = (a: string, d: string, b: string) => [{ role: 'architect', title: 'contract', status: a }, { role: 'designer', title: 'ui', status: d }, { role: 'developer', title: 'build', status: b }];
+    const arch = bare('in_progress', { tasks: tasks('running', 'pending', 'pending') });
+    expect(arch.map((s) => s.state).slice(2, 5)).toEqual(['in_progress', 'pending', 'pending']);
+    expect(item(arch, 'wireframes').reason).toMatch(/locked: unlocks when step 3 \(System Architecture & Design\) is approved/);
+    expect(item(arch, 'source_code').reason).not.toMatch(/in progress/);
+    const ui = bare('in_progress', { tasks: tasks('completed', 'running', 'pending') });
+    expect(ui.map((s) => s.state).slice(2, 5)).toEqual(['done', 'in_progress', 'pending']);
+    expect(item(ui, 'source_code').reason).toMatch(/locked: unlocks when step 4 \(UI\/UX Design\) is approved/);
+    const dev = bare('in_progress', { tasks: tasks('completed', 'completed', 'running') });
+    expect(dev.map((s) => s.state).slice(2, 5)).toEqual(['done', 'done', 'in_progress']);
+    // no UI design planned: step 4 passes once step 3 is done, never before it
+    const noUi = bare('in_progress', { tasks: [{ role: 'architect', title: 'contract', status: 'running' }, { role: 'developer', title: 'build', status: 'pending' }] });
+    expect(noUi.map((s) => s.state).slice(2, 5)).toEqual(['in_progress', 'pending', 'pending']);
   });
   it('UI acceptance criteria without a ui-spec yet ⇒ pending, not not_applicable', () => {
     const steps = bare('in_progress', { sources: [src('spec', { acceptance: [{ id: 'AC-1', statement: 'the dashboard page shows totals' }] })], tasks: [{ role: 'designer', title: 'ui', status: 'running' }] });
@@ -507,6 +516,29 @@ describe('DeliverablesService', () => {
     expect(d).toMatchObject({ workItemId: WI, title: 'Reset', status: 'specified', level: 'story', riskTier: 'T1', projectId: 'p1' });
     await expect(svc.forWorkItem('t', 'nope')).rejects.toMatchObject({ code: 'NOT_FOUND' });
     expect(await svc.recordHarness('t', { workItemId: WI, taskId: 't1', evidenceId: 'ev1', data: { output_schema: 'design-note@1', design_artifact: designNote } })).toMatchObject({ created: true, record: { kind: 'design-note', producedBy: 'architect' } });
+  });
+  it('saveDocument: authored documents fill their deliverable or join the step as extras, versioned by name', async () => {
+    const clock = new ManualClock();
+    const svc = new DeliverablesService(new InMemoryDeliverablesRepo(), facts(), clock);
+    const tdd = await svc.saveDocument('t', 'user:ann', { workItemId: WI, step: 1, target: 'technical_design_document', name: 'tdd.md', title: 'TDD', markdown: `# TDD
+
+Body` });
+    expect(tdd).toMatchObject({ step: 3, kind: 'technical_design_document', version: 1, created: true });
+    await svc.saveDocument('t', 'user:ann', { workItemId: WI, step: 3, target: 'architecture_diagram', name: 'arch.md', title: 'Architecture', markdown: 'Intro\n\n```mermaid\nflowchart LR\n  a --> b\n```\n' });
+    const cost = await svc.saveDocument('t', 'user:ann', { workItemId: WI, step: 3, name: 'running-cost.md', title: 'Running cost', markdown: '# Cost' });
+    expect(cost.kind).toBe('doc:running-cost.md');
+    // same content again: no new version; new content: next version wins
+    expect((await svc.saveDocument('t', 'user:ann', { workItemId: WI, step: 3, name: 'running-cost.md', title: 'Running cost', markdown: '# Cost' })).created).toBe(false);
+    await svc.saveDocument('t', 'user:ann', { workItemId: WI, step: 3, name: 'running-cost.md', title: 'Running cost', markdown: '# Cost v2' });
+    clock.advance(60_000);
+    const d = await svc.forWorkItem('t', WI);
+    const step3 = d.steps[2]!;
+    expect(item(d.steps, 'technical_design_document')).toMatchObject({ state: 'ready', content: '# TDD\n\nBody', view: 'document', source: 'authored: tdd.md v1', producedBy: 'user:ann' });
+    expect(item(d.steps, 'architecture_diagram')).toMatchObject({ state: 'ready', format: 'mermaid', view: 'diagram', content: 'flowchart LR\n  a --> b' });
+    const extra = step3.items.find((i) => i.kind === 'doc:running-cost.md')!;
+    expect(extra).toMatchObject({ title: 'Running cost', content: '# Cost v2', supporting: true, view: 'document' });
+    expect(step3.counts.total).toBe(5);
+    await expect(svc.saveDocument('t', 'user:ann', { workItemId: 'nope', step: 3, name: 'x.md', title: 'x', markdown: 'x' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
   it('summary: per work item per-step ready/total, unknown ids reported', async () => {
     const svc = new DeliverablesService(new InMemoryDeliverablesRepo(), facts(), new ManualClock());

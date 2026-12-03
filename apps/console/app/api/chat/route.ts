@@ -10,6 +10,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { isSameOrigin } from '@/lib/auth';
 import { PLUGIN_IDS, RUN_ID_RE, attachmentKind, attachmentsError, normalizeOptions } from '@/lib/chat';
+import { MAX_TURN_CHARS, MAX_TURNS, fitHistory } from '@/lib/chat-recovery';
 import { ownerKey } from '@/lib/server/assistant-memory-store';
 import { NDJSON_HEADERS, startRun, subscribe } from '@/lib/server/chat-runs';
 import { runTurn } from '@/lib/server/chat-turn';
@@ -32,14 +33,26 @@ const Attachment = z.object({
 const Body = z.object({
   runId: z.string().regex(RUN_ID_RE).optional(),
   messages: z.array(z.object({
-    role: z.enum(['user', 'assistant']), text: z.string().max(40_000), attachments: z.array(Attachment).max(50).optional(),
-  })).min(1).max(200),
+    role: z.enum(['user', 'assistant']), text: z.string().max(MAX_TURN_CHARS), attachments: z.array(Attachment).max(50).optional(),
+  })).min(1).max(MAX_TURNS),
   mode: z.enum(['supervised', 'autonomous']).default('supervised'),
   context: z.object({ projectId: z.string().max(200).optional(), workItemId: z.string().max(200).optional() }).optional(),
   options: z.object({ webSearch: z.boolean().optional(), memory: z.boolean().optional(), plugins: z.array(z.enum(PLUGIN_IDS as [string, ...string[]])).max(20).optional(), skills: z.array(z.string().regex(/^[a-z0-9][a-z0-9._-]{1,62}(?:\/[a-z0-9][a-z0-9._-]{0,62})?$/)).max(6).optional() }).optional(),
 });
 
 type Turn = z.infer<typeof Body>['messages'][number];
+
+/**
+ * A long conversation (an answer over the per-message limit, or more turns than allowed) is fitted, not refused:
+ * every new question in it was rejected with "invalid request" (2026-12-03, a 54 596-character report). The browser
+ * fits its history too (lib/chat-recovery toTurns); this also covers pages still running an older bundle.
+ */
+function fitRequest(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { messages?: unknown }).messages)) return raw;
+  const msgs = (raw as { messages: unknown[] }).messages;
+  if (!msgs.every((m) => !!m && typeof m === 'object' && typeof (m as { text?: unknown }).text === 'string' && typeof (m as { role?: unknown }).role === 'string')) return raw;
+  return { ...raw, messages: fitHistory(msgs as { role: string; text: string }[], MAX_TURNS) };
+}
 
 /**
  * Re-check attachments server side: sizes are measured from the content (not the client's claim), kinds re-derived,
@@ -72,7 +85,7 @@ export async function POST(req: NextRequest) {
   if (!chatMinuteLimiter.hit(who) || !chatHourLimiter.hit(who)) {
     return NextResponse.json({ error: 'Too many messages. Wait a moment and try again.' }, { status: 429, headers: { 'retry-after': '60' } });
   }
-  const parsed = Body.safeParse(await req.json().catch(() => null));
+  const parsed = Body.safeParse(fitRequest(await req.json().catch(() => null)));
   if (!parsed.success) return NextResponse.json({ error: 'invalid request', issues: parsed.error.issues.slice(0, 5) }, { status: 400 });
   const attErr = checkAttachments(parsed.data.messages);
   if (attErr) return NextResponse.json({ error: attErr }, { status: 400 });

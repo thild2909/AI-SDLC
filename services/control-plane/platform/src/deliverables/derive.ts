@@ -78,7 +78,8 @@ export interface CodeFile { path: string; language?: string; status?: 'added' | 
 export interface CodeViewData { files: CodeFile[]; summary?: string; truncated?: boolean }
 export type ViewData = DiagramViewData | CanvasViewData | DesignSystemViewData | DashboardViewData | CodeViewData | Record<string, unknown>;
 export interface Deliverable {
-  kind: DeliverableKind | SupportingKind; title: string; state: DeliverableState; reason?: string; format: DeliverableFormat;
+  /** Catalog / supporting kind, or `doc:<name>` for an extra authored document of the step. */
+  kind: DeliverableKind | SupportingKind | `doc:${string}`; title: string; state: DeliverableState; reason?: string; format: DeliverableFormat;
   view: DeliverableView; viewData?: ViewData;
   content?: string; data?: unknown; version?: number; status?: string; producedBy?: string; source?: string; updatedAt?: string; href?: string;
   /** Supporting record (discovery brief, clarifications): shown, not counted. */
@@ -132,8 +133,11 @@ function reached(c: Ctx, s: StepNo): boolean {
   switch (s) {
     case 1: return true;
     case 2: return c.rank >= 1 || !!c.latest.spec;
-    case 3: case 4: return c.rank >= 2;
-    case 5: return c.rank >= 3;
+    // the SDLC steps unlock strictly in order: UI/UX (4) only once the architecture & design (3) is done — every design
+    // task completes only after the requester approved it — and development (5) only once UI/UX (4) is done
+    case 3: return c.rank >= 2;
+    case 4: return c.rank >= 2 && passed(c, 3);
+    case 5: return c.rank >= 3 && passed(c, 3) && passed(c, 4);
     case 6: return c.rank >= 4;
     case 7: return c.rank >= 5;
   }
@@ -145,7 +149,7 @@ function passed(c: Ctx, s: StepNo): boolean {
     // design tasks run while the work item is in_progress: the step is passed once its tasks are done, or at once when
     // the plan has none (nothing to design at this step)
     case 3: return c.rank >= 4 || (c.rank >= 3 && designDone(c, DESIGN3_ROLES));
-    case 4: return c.rank >= 4 || (c.rank >= 3 && designDone(c, new Set(['designer'])));
+    case 4: return c.rank >= 4 || (c.rank >= 3 && designDone(c, DESIGN3_ROLES) && designDone(c, new Set(['designer'])));
     case 5: return c.rank >= 4;
     case 6: return c.rank >= 5 || c.in.qaReport?.verdict === 'passed' && c.rank >= 4;
     case 7: return c.rank >= 7;
@@ -158,8 +162,12 @@ const na = (reason: string): Partial_ => ({ state: 'not_applicable', reason });
 function absent(c: Ctx, step: StepNo, missingReason: string): Partial_ {
   if (passed(c, step)) return { state: 'missing', reason: missingReason };
   if (reached(c, step)) return c.stopped ? { state: 'pending', reason: `not produced: the work item is ${c.wi.status}` } : { state: 'pending', reason: 'not produced yet: the step is in progress' };
+  if (!c.stopped && (step === 4 || step === 5) && reached(c, (step - 1) as StepNo)) {
+    return { state: 'pending', reason: `locked: unlocks when step ${step - 1} (${STEP_NAME[step - 1]}) is approved` };
+  }
   return { state: 'pending', reason: c.stopped ? `step not reached: the work item is ${c.wi.status}` : 'step not reached yet' };
 }
+const STEP_NAME: Record<number, string> = { 3: 'System Architecture & Design', 4: 'UI/UX Design' };
 const meta = (s: SourceRecord | undefined): Omit<Partial_, 'state' | 'content'> => (s ? {
   version: s.version, status: s.status, producedBy: s.producedBy, source: `${s.kind}${s.origin === 'fallback' ? ' (fallback)' : ''} v${s.version}`, updatedAt: s.updatedAt ?? s.createdAt,
   ...(s.truncated ? { truncated: true } : {}),
@@ -1037,6 +1045,33 @@ function productionDeployment(c: Ctx): Partial_ {
   return { ...absent(c, 7, `no successful deployment (last: ${last!.environment} ${last!.status})`), content: doc, viewData: { tabs }, data };
 }
 
+// ------------------------------------------------------------------ authored documents (0066)
+export interface AuthoredDoc { step: StepNo; target: DeliverableKind | null; name: string; title: string; markdown: string; src: SourceRecord }
+/** Latest version of each authored document (by name). */
+export function authoredDocs(all: SourceRecord[]): AuthoredDoc[] {
+  const latest = new Map<string, SourceRecord>();
+  for (const s of all) {
+    if (s.kind !== 'document') continue;
+    const name = str(s.data.name);
+    if (!name) continue;
+    const cur = latest.get(name);
+    if (!cur || s.version > cur.version) latest.set(name, s);
+  }
+  return [...latest.values()].map((s) => {
+    const step = Number(s.data.step);
+    const target = CATALOG.find((d) => d.kind === str(s.data.target));
+    return { step: (target?.step ?? (step >= 1 && step <= 7 ? step : 3)) as StepNo, target: target?.kind ?? null, name: str(s.data.name), title: str(s.data.title) || str(s.data.name), markdown: str(s.data.markdown), src: s };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+const MERMAID_BLOCK = /```mermaid[^\S\n]*\n([\s\S]*?)```/;
+/** An authored document as a deliverable: a diagram slot shows its first mermaid block, every other slot the markdown. */
+function authoredPartial(d: AuthoredDoc, slot: DeliverableKind | null): Partial_ & { view?: DeliverableView } {
+  const base = { ...meta(d.src), source: `authored: ${d.name} v${d.src.version}`, data: { name: d.name, step: d.step, target: d.target } };
+  const mm = slot && VIEW[slot] === 'diagram' ? MERMAID_BLOCK.exec(d.markdown)?.[1]?.trim() : undefined;
+  if (mm) return { ...ready(mm, base), format: 'mermaid', viewData: { caption: d.title } };
+  return { ...ready(d.markdown, base), format: 'markdown', ...(slot && VIEW[slot] !== 'document' ? { view: 'document' as const } : {}) };
+}
+
 // ------------------------------------------------------------------ assembly
 const BUILDERS: Record<DeliverableKind, (c: Ctx) => Partial_> = {
   business_requirements: (c) => requirementsDeliverable(c, 'business', 'Business Requirements'),
@@ -1077,12 +1112,21 @@ function finish(kind: DeliverableKind | SupportingKind, title: string, p: Partia
 /** The 7 steps with their deliverables (catalog order; supporting records last in step 1). */
 export function deriveDeliverables(input: DeriveInput): Step[] {
   const c = makeCtx(input);
+  const docs = authoredDocs(c.all);
   return STEPS.map((s) => {
     const items: Deliverable[] = CATALOG.filter((d) => d.step === s.step).map((d) => {
+      // a document written for this deliverable (Workspace assistant / a person) takes its place
+      const authored = docs.find((x) => x.target === d.kind);
+      if (authored) return finish(d.kind, d.title, authoredPartial(authored, d.kind));
       let p: Partial_;
       try { p = BUILDERS[d.kind](c); } catch (e) { p = { state: 'missing', reason: `could not render: ${e instanceof Error ? e.message : String(e)}` }; }
       return finish(d.kind, d.title, p);
     });
+    // extra documents of the step (running cost, ADRs, glossary …): listed after the catalog items, not counted
+    for (const x of docs.filter((d) => d.step === s.step && !d.target)) {
+      const p = authoredPartial(x, null);
+      items.push({ ...p, kind: `doc:${x.name}`, title: x.title, state: 'ready', format: p.format ?? 'markdown', view: 'document', supporting: true } as Deliverable);
+    }
     for (const sup of SUPPORTING.filter((x) => x.step === s.step)) {
       let p: Partial_;
       try { p = SUPPORTING_BUILDERS[sup.kind](c); } catch (e) { p = { state: 'missing', reason: `could not render: ${e instanceof Error ? e.message : String(e)}` }; }

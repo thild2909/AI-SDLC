@@ -77,7 +77,11 @@ export const SUPPORTING: ReadonlyArray<{ kind: SupportingKind; title: string; st
 ];
 
 /** Recorded source kinds (work.deliverables.kind): orchestrator events + harness role outputs. */
-export const SOURCE_KINDS = ['discovery_brief', 'spec', 'plan', 'prd', 'design-note', 'ui-spec', 'data-model', 'test-plan', 'security-report', 'test-report', 'review-verdict', 'change-plan', 'api-spec'] as const;
+export const SOURCE_KINDS = ['discovery_brief', 'spec', 'plan', 'prd', 'design-note', 'ui-spec', 'data-model', 'test-plan', 'security-report', 'test-report', 'review-verdict', 'change-plan', 'api-spec', 'document'] as const;
+/** Authored documents (migration 0066): written for a step by the Workspace assistant or a person, not derived. */
+export const AUTHORED_SOURCE = 'document' as const;
+/** Kind of an extra authored document in a step's item list (`doc:<name>`; never a catalog kind). */
+export const docItemKind = (name: string) => `doc:${name}` as const;
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 export const isSourceKind = (k: string): k is SourceKind => (SOURCE_KINDS as readonly string[]).includes(k);
 /** Orchestrator `deliverable.recorded` sources. */

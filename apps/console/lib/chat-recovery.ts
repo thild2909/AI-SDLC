@@ -76,9 +76,42 @@ export interface TurnSource {
 
 /** Model history from stored messages: failed answers without text are dropped; notes are marked as workspace notes. */
 export function toTurns(messages: readonly TurnSource[]): ChatTurn[] {
-  return messages
+  const turns = messages
     .filter((m) => !m.error || m.text)
-    .map((m) => ({ role: m.role, text: m.variant === 'note' ? `[Workspace note] ${m.text}` : m.text, ...(m.attachments?.length ? { attachments: m.attachments } : {}) }));
+    .map((m) => ({ role: m.role, text: clip(m.variant === 'note' ? `[Workspace note] ${m.text}` : m.text),
+      // earlier turns never carry file content (only the new question may): names and kinds stay, bytes do not
+      ...(m.attachments?.length ? { attachments: m.attachments.map(({ data: _d, text: _t, ...meta }) => meta) as ChatTurn['attachments'] } : {}) }));
+  // /api/chat accepts at most MAX_TURNS messages; the new question is appended after this history
+  return fitHistory(turns, MAX_TURNS - 1);
+}
+
+/**
+ * Fit a conversation into the /api/chat limits: every text clipped to MAX_TURN_CHARS (start and end kept), at most
+ * `max` turns — a long conversation keeps its latest turns (the agent re-reads the platform state anyway), starting on
+ * a user turn that notes how many older messages were not resent. Used by the browser and, defensively, by the route.
+ */
+export function fitHistory<T extends { role: string; text: string }>(turns: readonly T[], max: number = MAX_TURNS): T[] {
+  const clipped = turns.map((t) => (t.text.length > MAX_TURN_CHARS ? { ...t, text: clip(t.text) } : t));
+  if (clipped.length <= max) return clipped;
+  let kept = clipped.slice(-max);
+  while (kept.length > 1 && kept[0]!.role !== 'user') kept = kept.slice(1);
+  const [first, ...rest] = kept;
+  return [{ ...first!, text: clip(`[Earlier conversation: ${clipped.length - kept.length} older message(s) not resent]\n\n${first!.text}`) }, ...rest];
+}
+
+/**
+ * Limits of the /api/chat request body (app/api/chat/route.ts): at most MAX_TURNS messages of at most MAX_TURN_CHARS
+ * characters each. A long conversation (many turns, long reports) used to exceed them and every new question was
+ * refused with "invalid request" (2026-12-03).
+ */
+export const MAX_TURNS = 200;
+export const MAX_TURN_CHARS = 40_000;
+const CLIP_MARK = '\n\n[… middle of this message omitted …]\n\n';
+function clip(text: string): string {
+  if (text.length <= MAX_TURN_CHARS) return text;
+  const keep = MAX_TURN_CHARS - CLIP_MARK.length;
+  const head = Math.ceil(keep * 0.6);
+  return text.slice(0, head) + CLIP_MARK + text.slice(text.length - (keep - head));
 }
 
 /**

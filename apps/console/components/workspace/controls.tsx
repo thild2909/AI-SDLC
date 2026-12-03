@@ -31,11 +31,13 @@ export function ModeToggle({ mode, onChange, compact = false, autonomousDisabled
 }
 
 /** Auto-growing prompt box. Enter sends, Shift+Enter adds a line. Optional "+" menu, file attachments (picker, paste, drop). */
-export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBusy = false, placeholder, autoFocus, toolbar, large = false, attachments, onFiles, onRemoveAttachment, notice, onDismissNotice, plus }: {
+export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBusy = false, placeholder, autoFocus, toolbar, large = false, compact = false, attachments, onFiles, onRemoveAttachment, notice, onDismissNotice, plus }: {
   value: string; onChange: (v: string) => void; onSubmit: () => void; onStop?: (() => void) | undefined; busy?: boolean;
   /** While busy, a typed message can still be sent: the caller queues it (files need a free composer). */
   queueWhileBusy?: boolean;
   placeholder: string; autoFocus?: boolean; toolbar?: ReactNode; large?: boolean;
+  /** One row (Claude-style): "+" · prompt · send on a single line; grows upward as the text wraps. Ignores `toolbar`. */
+  compact?: boolean;
   attachments?: PendingAttachment[] | undefined;
   onFiles?: ((files: File[]) => void) | undefined;
   onRemoveAttachment?: ((id: string) => void) | undefined;
@@ -50,6 +52,8 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBu
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
     const el = ref.current; if (!el) return;
+    // Empty: the natural `rows` height. scrollHeight would count a long placeholder's wrapped lines (a 3-line box).
+    if (!value) { el.style.height = ''; return; }
     el.style.height = 'auto';
     el.style.height = `${Math.min(el.scrollHeight, large ? 320 : 240)}px`;
   }, [value, large]);
@@ -67,13 +71,25 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBu
     if (pasted.length) { e.preventDefault(); onFiles(pasted); }
   };
   const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files');
+  const actions = (
+    <>
+      {busy && queueWhileBusy && value.trim() ? (
+        <button type="submit" disabled={!canSend} title={files.length ? 'Files can be sent once the current answer finishes' : 'Queue: sent when the current answer finishes'} className="btn-secondary h-8 shrink-0 !rounded-[10px] !px-2.5 text-xs disabled:!opacity-30" aria-label="Queue message"><ArrowUp className="size-3.5" strokeWidth={2.25} aria-hidden />Queue</button>
+      ) : null}
+      {busy && onStop ? (
+        <button type="button" onClick={onStop} className="btn size-8 shrink-0 !rounded-[10px] !p-0" aria-label="Stop generating"><Square className="size-3.5 fill-current" aria-hidden /></button>
+      ) : (
+        <button type="submit" disabled={!canSend} className="btn-brand size-8 shrink-0 !rounded-[10px] !p-0 disabled:!opacity-30" aria-label="Send"><ArrowUp className="size-4" strokeWidth={2.25} aria-hidden /></button>
+      )}
+    </>
+  );
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); if (canSend) onSubmit(); }}
       onDragOver={onFiles ? (e) => { if (hasFiles(e)) { e.preventDefault(); setDragging(true); } } : undefined}
       onDragLeave={onFiles ? (e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false); } : undefined}
       onDrop={onFiles ? (e) => { if (!hasFiles(e)) return; e.preventDefault(); setDragging(false); onFiles([...e.dataTransfer.files]); } : undefined}
-      className={`relative flex flex-col gap-2 rounded-[24px] border bg-canvas px-3 py-2.5 shadow-composer transition-[border-color,box-shadow] focus-within:border-zinc-400 focus-within:shadow-[0_2px_4px_rgb(31_30_29/0.04),0_10px_32px_-10px_rgb(31_30_29/0.2)] sm:px-4 sm:py-3 dark:bg-canvas-dark dark:focus-within:border-zinc-600 ${dragging ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-line dark:border-line-dark'} ${large ? 'sm:px-5 sm:py-4' : ''}`}
+      className={`relative flex flex-col gap-2 border bg-canvas shadow-composer ${compact ? 'rounded-[20px] px-2 py-1.5' : 'rounded-[24px] px-3 py-2.5 sm:px-4 sm:py-3'} transition-[border-color,box-shadow] focus-within:border-zinc-400 focus-within:shadow-[0_2px_4px_rgb(31_30_29/0.04),0_10px_32px_-10px_rgb(31_30_29/0.2)] dark:bg-canvas-dark dark:focus-within:border-zinc-600 ${dragging ? 'border-brand-500 ring-2 ring-brand-500/30' : 'border-line dark:border-line-dark'} ${large ? 'sm:px-5 sm:py-4' : ''}`}
     >
       {dragging ? <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[24px] border-2 border-dashed border-brand-400 bg-brand-50/90 text-sm font-medium text-brand-800 dark:bg-brand-950/80 dark:text-brand-200">Drop files to attach</div> : null}
       {onFiles ? (
@@ -87,29 +103,36 @@ export function Composer({ value, onChange, onSubmit, onStop, busy, queueWhileBu
           {files.map((a) => <AttachmentChip key={a.id} a={a} onRemove={onRemoveAttachment ? () => onRemoveAttachment(a.id) : undefined} />)}
         </ul>
       ) : null}
-      <label className="sr-only" htmlFor="composer">Message</label>
-      <textarea
-        id="composer" ref={ref} rows={large ? 3 : 1} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} onPaste={onPaste} placeholder={placeholder}
-        className={`w-full resize-none rounded-none border-0 bg-transparent p-1 text-[15.5px] leading-7 shadow-none outline-none placeholder:text-zinc-400 focus:outline-none focus-visible:outline-none dark:bg-transparent`}
-      />
       {notice ? (
         <p role="alert" className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-100">
           <span className="flex-1 whitespace-pre-line">{notice}</span>
           {onDismissNotice ? <button type="button" onClick={onDismissNotice} className="rounded p-0.5 hover:bg-amber-100 dark:hover:bg-amber-900" aria-label="Dismiss"><X className="size-3.5" aria-hidden /></button> : null}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        {plus && onFiles ? <PlusMenu {...plus} onPickFiles={pickFiles} /> : null}
-        <div className="flex flex-1 flex-wrap items-center gap-2">{toolbar}</div>
-        {busy && queueWhileBusy && value.trim() ? (
-          <button type="submit" disabled={!canSend} title={files.length ? 'Files can be sent once the current answer finishes' : 'Queue: sent when the current answer finishes'} className="btn-secondary h-8 shrink-0 !rounded-[10px] !px-2.5 text-xs disabled:!opacity-30" aria-label="Queue message"><ArrowUp className="size-3.5" strokeWidth={2.25} aria-hidden />Queue</button>
-        ) : null}
-        {busy && onStop ? (
-          <button type="button" onClick={onStop} className="btn size-8 shrink-0 !rounded-[10px] !p-0" aria-label="Stop generating"><Square className="size-3.5 fill-current" aria-hidden /></button>
-        ) : (
-          <button type="submit" disabled={!canSend} className="btn-brand size-8 shrink-0 !rounded-[10px] !p-0 disabled:!opacity-30" aria-label="Send"><ArrowUp className="size-4" strokeWidth={2.25} aria-hidden /></button>
-        )}
-      </div>
+      {compact ? (
+        <div className="flex items-end gap-1.5">
+          {plus && onFiles ? <span className="shrink-0 pb-px"><PlusMenu {...plus} onPickFiles={pickFiles} /></span> : null}
+          <label className="sr-only" htmlFor="composer">Message</label>
+          <textarea
+            id="composer" ref={ref} rows={1} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} onPaste={onPaste} placeholder={placeholder}
+            className="min-w-0 flex-1 resize-none rounded-none border-0 bg-transparent px-1 py-1 text-[15px] leading-6 shadow-none outline-none placeholder:text-zinc-400 focus:outline-none focus-visible:outline-none dark:bg-transparent"
+          />
+          {actions}
+        </div>
+      ) : (
+        <>
+          <label className="sr-only" htmlFor="composer">Message</label>
+          <textarea
+            id="composer" ref={ref} rows={large ? 3 : 1} value={value} onChange={(e) => onChange(e.target.value)} onKeyDown={onKey} onPaste={onPaste} placeholder={placeholder}
+            className={`w-full resize-none rounded-none border-0 bg-transparent p-1 text-[15.5px] leading-7 shadow-none outline-none placeholder:text-zinc-400 focus:outline-none focus-visible:outline-none dark:bg-transparent`}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            {plus && onFiles ? <PlusMenu {...plus} onPickFiles={pickFiles} /> : null}
+            <div className="flex flex-1 flex-wrap items-center gap-2">{toolbar}</div>
+            {actions}
+          </div>
+        </>
+      )}
     </form>
   );
 }

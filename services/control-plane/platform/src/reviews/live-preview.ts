@@ -15,18 +15,30 @@ export type PreviewStatus = 'preparing' | 'installing' | 'building' | 'starting'
 export interface RunnerPreview {
   id: string; changeSetId: string; commit: string; status: PreviewStatus; framework: string | null; error: string | null;
   createdAt: string; updatedAt: string; readyAt: string | null; expiresAt: string | null;
+  /** path address `/project/<slug>/` (runners that support it) */
+  slug?: string | null;
 }
+/** The path address of a preview: the project's name as a slug; owner = the project (it keeps its slug across commits). */
+export interface PreviewAddress { slug: string; owner: string }
 export type PreviewSourceDto = { kind: 'integration'; workItem: string; commit: string } | { kind: 'git'; url: string; commit: string };
 
 export interface PreviewRunnerClient {
-  start(tenant: string, changeSetId: string, source: PreviewSourceDto): Promise<RunnerPreview>;
+  start(tenant: string, changeSetId: string, source: PreviewSourceDto, address?: PreviewAddress): Promise<RunnerPreview>;
   lookup(tenant: string, changeSetId: string, commit: string): Promise<RunnerPreview | null>;
   get(tenant: string, id: string): Promise<RunnerPreview | null>;
   stop(tenant: string, id: string): Promise<RunnerPreview | null>;
   logs(tenant: string, id: string): Promise<string>;
 }
 
-export interface LivePreviewConfig { client: PreviewRunnerClient; domain: string; accessSecret: string; accessTtlSec: number }
+/** domain: subdomain addresses `<id>.<domain>`; baseUrl: path addresses `<baseUrl>/<slug>/` (preferred when set). */
+export interface LivePreviewConfig { client: PreviewRunnerClient; domain: string | null; baseUrl?: string | null; accessSecret: string; accessTtlSec: number }
+
+/** Same as preview-runner src/manager.ts slugify. */
+export function slugify(name: string): string {
+  const s = name.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/g, '');
+  return s || 'app';
+}
 
 /** What to run for a change set revision, or why it cannot run. */
 export function previewSourceOf(cs: { source: string; sourceRef: string; workItemId: string | null; headCommit: string | null }, revHead: string | null):
@@ -51,8 +63,18 @@ export function signPreviewAccess(secret: string, previewId: string, expiresAtSe
   const body = Buffer.from(JSON.stringify({ p: previewId, e: expiresAtSec })).toString('base64url');
   return `${body}.${createHmac('sha256', secret).update(body).digest('base64url')}`;
 }
-export function previewAccessUrl(cfg: Pick<LivePreviewConfig, 'domain' | 'accessSecret' | 'accessTtlSec'>, previewId: string, nowSec: number): string {
-  return `https://${previewId}.${cfg.domain}/?__msn_access=${signPreviewAccess(cfg.accessSecret, previewId, nowSec + cfg.accessTtlSec)}`;
+type AddrCfg = Pick<LivePreviewConfig, 'domain' | 'baseUrl'>;
+/** The address of a preview (without access): `<baseUrl>/<slug>/` or `https://<id>.<domain>/`; '' when it has none. */
+export function previewPublicUrl(cfg: AddrCfg, p: Pick<RunnerPreview, 'id' | 'slug'>): string {
+  if (cfg.baseUrl && p.slug) return `${cfg.baseUrl}/${p.slug}/`;
+  return cfg.domain ? `https://${p.id}.${cfg.domain}/` : '';
+}
+/** A signed, short-lived link that opens the preview (path address: grants the project's slug of this tenant). */
+export function previewAccessUrl(cfg: AddrCfg & Pick<LivePreviewConfig, 'accessSecret' | 'accessTtlSec'>, p: Pick<RunnerPreview, 'id' | 'slug'>, nowSec: number, tenantId: string): string | null {
+  const base = previewPublicUrl(cfg, p);
+  if (!base) return null;
+  const subject = cfg.baseUrl && p.slug ? `slug:${p.slug}:${tenantId}` : p.id; // same as preview-runner proxy.ts slugSubject
+  return `${base}?__msn_access=${signPreviewAccess(cfg.accessSecret, subject, nowSec + cfg.accessTtlSec)}`;
 }
 
 /** HTTP client of the runner's internal API (bearer token; app network). */
@@ -75,8 +97,8 @@ export class HttpPreviewRunnerClient implements PreviewRunnerClient {
     }
     return JSON.parse(text) as T;
   }
-  async start(tenant: string, changeSetId: string, source: PreviewSourceDto) {
-    const p = await this.call<RunnerPreview>('POST', '/v1/previews', { tenant, changeSetId, source });
+  async start(tenant: string, changeSetId: string, source: PreviewSourceDto, address?: PreviewAddress) {
+    const p = await this.call<RunnerPreview>('POST', '/v1/previews', { tenant, changeSetId, source, ...(address ?? {}) });
     if (!p) throw new PlatformError('UPSTREAM_BROKEN', 'preview runner: no preview returned');
     return p;
   }

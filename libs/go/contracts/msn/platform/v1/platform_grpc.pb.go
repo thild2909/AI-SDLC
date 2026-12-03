@@ -431,6 +431,7 @@ const (
 	WorkService_ValidateFencing_FullMethodName        = "/msn.platform.v1.WorkService/ValidateFencing"
 	WorkService_OpenResultPullRequest_FullMethodName  = "/msn.platform.v1.WorkService/OpenResultPullRequest"
 	WorkService_MergeResultPullRequest_FullMethodName = "/msn.platform.v1.WorkService/MergeResultPullRequest"
+	WorkService_PrepareResultPreview_FullMethodName   = "/msn.platform.v1.WorkService/PrepareResultPreview"
 	WorkService_AddDelegatedTask_FullMethodName       = "/msn.platform.v1.WorkService/AddDelegatedTask"
 )
 
@@ -457,6 +458,11 @@ type WorkServiceClient interface {
 	// already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
 	// `work_item.result_merged`.
 	MergeResultPullRequest(ctx context.Context, in *MergeResultPullRequestRequest, opts ...grpc.CallOption) (*MergeResultPullRequestResponse, error)
+	// Live preview of the work item's integrated result (SDLC stage 5, lifecycle wil-preview-gate): the preview runner
+	// builds and runs the result head commit in a sandbox. start=true starts it (idempotent per commit; a failed or
+	// stopped preview is started again), start=false only reads its state. pending=true: the result change set of this
+	// head is not recorded yet (ask again). A failed build carries the runner's log tail for the agents to fix it.
+	PrepareResultPreview(ctx context.Context, in *ResultPreviewRequest, opts ...grpc.CallOption) (*ResultPreviewResponse, error)
 	// Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
 	// plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
 	// profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
@@ -552,6 +558,16 @@ func (c *workServiceClient) MergeResultPullRequest(ctx context.Context, in *Merg
 	return out, nil
 }
 
+func (c *workServiceClient) PrepareResultPreview(ctx context.Context, in *ResultPreviewRequest, opts ...grpc.CallOption) (*ResultPreviewResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResultPreviewResponse)
+	err := c.cc.Invoke(ctx, WorkService_PrepareResultPreview_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *workServiceClient) AddDelegatedTask(ctx context.Context, in *AddDelegatedTaskRequest, opts ...grpc.CallOption) (*AddDelegatedTaskResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(AddDelegatedTaskResponse)
@@ -585,6 +601,11 @@ type WorkServiceServer interface {
 	// already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
 	// `work_item.result_merged`.
 	MergeResultPullRequest(context.Context, *MergeResultPullRequestRequest) (*MergeResultPullRequestResponse, error)
+	// Live preview of the work item's integrated result (SDLC stage 5, lifecycle wil-preview-gate): the preview runner
+	// builds and runs the result head commit in a sandbox. start=true starts it (idempotent per commit; a failed or
+	// stopped preview is started again), start=false only reads its state. pending=true: the result change set of this
+	// head is not recorded yet (ask again). A failed build carries the runner's log tail for the agents to fix it.
+	PrepareResultPreview(context.Context, *ResultPreviewRequest) (*ResultPreviewResponse, error)
 	// Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
 	// plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
 	// profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
@@ -623,6 +644,9 @@ func (UnimplementedWorkServiceServer) OpenResultPullRequest(context.Context, *Re
 }
 func (UnimplementedWorkServiceServer) MergeResultPullRequest(context.Context, *MergeResultPullRequestRequest) (*MergeResultPullRequestResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method MergeResultPullRequest not implemented")
+}
+func (UnimplementedWorkServiceServer) PrepareResultPreview(context.Context, *ResultPreviewRequest) (*ResultPreviewResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PrepareResultPreview not implemented")
 }
 func (UnimplementedWorkServiceServer) AddDelegatedTask(context.Context, *AddDelegatedTaskRequest) (*AddDelegatedTaskResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AddDelegatedTask not implemented")
@@ -792,6 +816,24 @@ func _WorkService_MergeResultPullRequest_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _WorkService_PrepareResultPreview_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResultPreviewRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(WorkServiceServer).PrepareResultPreview(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: WorkService_PrepareResultPreview_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(WorkServiceServer).PrepareResultPreview(ctx, req.(*ResultPreviewRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _WorkService_AddDelegatedTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AddDelegatedTaskRequest)
 	if err := dec(in); err != nil {
@@ -848,6 +890,10 @@ var WorkService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "MergeResultPullRequest",
 			Handler:    _WorkService_MergeResultPullRequest_Handler,
+		},
+		{
+			MethodName: "PrepareResultPreview",
+			Handler:    _WorkService_PrepareResultPreview_Handler,
 		},
 		{
 			MethodName: "AddDelegatedTask",

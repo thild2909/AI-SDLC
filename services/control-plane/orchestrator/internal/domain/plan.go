@@ -132,6 +132,57 @@ func (p Plan) Ordered(a, b string) bool { return p.ancestors(a)[b] || p.ancestor
 // integration specialists.
 var implRoles = map[string]bool{"developer": true, "frontend": true, "backend": true, "ai_engineer": true, "integration": true}
 
+// BuildsCode: the plan has a task that implements acceptance criteria in code (a runnable app may result; documents,
+// designs and reviews alone do not).
+func (p Plan) BuildsCode() bool {
+	for _, t := range p.Tasks {
+		if implRoles[t.Role] {
+			return true
+		}
+	}
+	return false
+}
+
+// IsStage3Task: SDLC step 3 (System Architecture & Design) — the interface contract, the data model, the threat model.
+func IsStage3Task(t PlannedTask) bool {
+	return (t.Role == "architect" && t.OutputContract != "") || t.Role == "database" || IsThreatModelTask(t.Role, t.ID)
+}
+
+// StageOrderFindings: the SDLC steps unlock strictly in order — every UI/UX design task (step 4) depends on every
+// step-3 task, and every implementation task (step 5) on every design task of steps 3 and 4. A design task completes
+// only once the requester approved it, so a step never starts before the previous one is approved.
+func StageOrderFindings(p Plan) []string {
+	var stage3, design []string
+	for _, t := range p.Tasks {
+		switch {
+		case IsStage3Task(t):
+			stage3 = append(stage3, t.ID)
+			design = append(design, t.ID)
+		case t.Role == "designer":
+			design = append(design, t.ID)
+		}
+	}
+	var out []string
+	for _, t := range p.Tasks {
+		var need []string
+		switch {
+		case t.Role == "designer":
+			need = stage3
+		case implRoles[t.Role]:
+			need = design
+		default:
+			continue
+		}
+		anc := p.ancestors(t.ID)
+		for _, d := range need {
+			if d != t.ID && !anc[d] {
+				out = append(out, fmt.Sprintf("%s (%s) starts before %s is approved: SDLC steps must unlock in order", t.ID, t.Role, d))
+			}
+		}
+	}
+	return out
+}
+
 // ValidatePlan is the deterministic critic (ported from plans.ts critique + descriptor checks). Findings block the
 // plan; for T3+ it also enforces contract-first and the planning-consensus flag.
 func ValidatePlan(p Plan, tier Tier, acIDs []string) []string {
@@ -187,6 +238,7 @@ func ValidatePlan(p Plan, tier Tier, acIDs []string) []string {
 			}
 		}
 	}
+	out = append(out, StageOrderFindings(p)...)
 	prof := Profile(tier)
 	if prof.ContractFirst {
 		hasContract := false

@@ -1,7 +1,7 @@
 import { testConfig } from '../src/config/config.js';
 import { describe, expect, it } from 'vitest';
 import { FakeCodeReviewAgent } from '../src/reviews/clients.js';
-import { previewAccessUrl, previewSourceOf, signPreviewAccess, type PreviewRunnerClient, type PreviewSourceDto, type RunnerPreview } from '../src/reviews/live-preview.js';
+import { previewAccessUrl, previewPublicUrl, previewSourceOf, signPreviewAccess, slugify, type PreviewRunnerClient, type PreviewSourceDto, type RunnerPreview } from '../src/reviews/live-preview.js';
 import { ReviewService } from '../src/reviews/reviews.service.js';
 
 /** Golden vector shared with preview-runner/test/runner.test.ts: both sides must produce / accept exactly this token. */
@@ -25,9 +25,36 @@ describe('previewSourceOf', () => {
   it('access links use the runner token format (golden vector) with the configured lifetime', () => {
     const secret = 'z'.repeat(40);
     expect(signPreviewAccess(secret, 'abcdefgh12', 5000)).toBe(GOLDEN);
-    const url = new URL(previewAccessUrl({ domain: 'preview.example.dev', accessSecret: secret, accessTtlSec: 600 }, 'abcdefgh12', 1000));
+    const url = new URL(previewAccessUrl({ domain: 'preview.example.dev', accessSecret: secret, accessTtlSec: 600 }, { id: 'abcdefgh12' }, 1000, 't')!);
     expect(url.host).toBe('abcdefgh12.preview.example.dev');
     expect(expOf(url.searchParams.get('__msn_access')!)).toEqual({ p: 'abcdefgh12', e: 1600 });
+  });
+  it('path addresses: <console>/project/<project name>/ with a token for the slug of this tenant', () => {
+    const cfg = { domain: 'preview.example.dev', baseUrl: 'https://sdlc.example.dev/project', accessSecret: 'z'.repeat(40), accessTtlSec: 600 };
+    const url = new URL(previewAccessUrl(cfg, { id: 'abcdefgh12', slug: 'foodlink' }, 1000, 't1')!);
+    expect(`${url.origin}${url.pathname}`).toBe('https://sdlc.example.dev/project/foodlink/');
+    expect(expOf(url.searchParams.get('__msn_access')!)).toEqual({ p: 'slug:foodlink:t1', e: 1600 });
+    expect(previewPublicUrl(cfg, { id: 'abcdefgh12', slug: 'foodlink' })).toBe('https://sdlc.example.dev/project/foodlink/');
+    expect(previewPublicUrl(cfg, { id: 'abcdefgh12', slug: null })).toBe('https://abcdefgh12.preview.example.dev/'); // started before path addresses
+    expect(previewAccessUrl({ ...cfg, domain: null }, { id: 'abcdefgh12' }, 1000, 't1')).toBeNull();
+    expect(slugify('Food Link — Đặt món!')).toBe('food-link-dat-mon');
+    expect(slugify('!!!')).toBe('app');
+  });
+  it('a result preview started with path addresses gets the project name as its address', async () => {
+    const H2 = 'a'.repeat(40);
+    const cs = { changeSetId: 'cs1', tenantId: 't', projectId: 'p1', workItemId: 'w1', taskId: null, source: 'harness', sourceRef: 'wi:w1', currentRevision: 1, headCommit: H2, baseCommit: null };
+    const store = { runInTx: (_t: string, fn: (ctx: unknown) => unknown) => fn({ tenantId: 't' }), findBySource: async () => cs, getChangeSet: async () => cs, getRevision: async () => ({ revision: 1, headCommit: H2 }) };
+    const addresses: unknown[] = [];
+    const client: PreviewRunnerClient = {
+      async start(_t, _c, _s, address) { addresses.push(address); return { id: 'abcdefgh12', changeSetId: 'cs1', commit: H2, status: 'preparing', framework: null, error: null, createdAt: 'x', updatedAt: 'x', readyAt: null, expiresAt: null, slug: 'foodlink' }; },
+      async lookup() { return null; }, async get() { return null; }, async stop() { return null; }, async logs() { return ''; },
+    };
+    const svc = new ReviewService({ store: store as never, evidence: { bindings: async () => [], get: async () => undefined } as never, workflows: {} as never, workItems: {} as never,
+      agent: new FakeCodeReviewAgent(), events: { emit: async () => undefined } as never, clock: { now: () => new Date(1_000_000_000) }, projectName: async () => 'FoodLink',
+      livePreview: { client, domain: null, baseUrl: 'https://sdlc.example.dev/project', accessSecret: 's'.repeat(40), accessTtlSec: 600 } });
+    const r = await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: H2, start: true });
+    expect(addresses).toEqual([{ slug: 'foodlink', owner: 'p1' }]);
+    expect(r.url).toBe('https://sdlc.example.dev/project/foodlink/');
   });
 });
 
@@ -85,5 +112,61 @@ describe('live preview config', () => {
     expect(c.MSN_PREVIEW_API_TOKEN).toBeUndefined();
     expect(c.MSN_PREVIEW_DOMAIN).toBeUndefined();
     expect(() => testConfig({ MSN_PREVIEW_API_TOKEN: 'short' })).toThrow();
+  });
+});
+
+describe('ReviewService.prepareResultPreview (lifecycle preview gate, WorkService.PrepareResultPreview)', () => {
+  const cs = { changeSetId: 'cs1', tenantId: 't', projectId: 'p', workItemId: 'w1', taskId: null, source: 'harness', sourceRef: 'wi:w1', currentRevision: 1, headCommit: H, baseCommit: null };
+  const mk = (opts: { recorded: boolean; failLogs?: string }) => {
+    const runs = new Map<string, RunnerPreview>();
+    const starts: PreviewSourceDto[] = [];
+    const events: string[] = [];
+    const view = (status: RunnerPreview['status'], error: string | null = null): RunnerPreview => ({ id: 'abcdefgh12', changeSetId: 'cs1', commit: H, status, framework: 'vite', error, createdAt: 'x', updatedAt: 'x', readyAt: null, expiresAt: null });
+    const store = {
+      runInTx: (_t: string, fn: (ctx: unknown) => unknown) => fn({ tenantId: 't' }),
+      findBySource: async () => (opts.recorded ? cs : null),
+      getChangeSet: async () => cs,
+      getRevision: async () => ({ revision: 1, headCommit: H }),
+    };
+    const client: PreviewRunnerClient = {
+      async start(_t, _c, source) { starts.push(source); runs.set('cs1', view('preparing')); return runs.get('cs1')!; },
+      async lookup() { return runs.get('cs1') ?? null; },
+      async get() { return null; },
+      async stop() { return null; },
+      async logs() { return opts.failLogs ?? ''; },
+    };
+    const evidence = { bindings: async () => [], get: async () => undefined };
+    const svc = new ReviewService({ store: store as never, evidence: evidence as never, workflows: {} as never, workItems: {} as never, agent: new FakeCodeReviewAgent(),
+      events: { emit: async (e: { eventType: string }) => { events.push(e.eventType); } } as never, clock: { now: () => new Date(1_000_000_000) },
+      livePreview: { client, domain: 'preview.example.dev', accessSecret: 's'.repeat(40), accessTtlSec: 600 } });
+    return { svc, runs, starts, events, view };
+  };
+
+  it('starts the result head once, reports progress, and keeps a failed build failed with its log for the agents', async () => {
+    const { svc, runs, starts, events, view } = mk({ recorded: true, failLogs: 'npm ERR! Missing script: "build"' });
+    const s1 = await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: H, start: true });
+    expect(s1).toMatchObject({ configured: true, canRun: true, pending: false, changeSetId: 'cs1', status: 'preparing', url: 'https://abcdefgh12.preview.example.dev/' });
+    expect(starts).toEqual([{ kind: 'integration', workItem: 'w1', commit: H }]);
+    expect(events).toContain('review.preview_started');
+    await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: H, start: true });
+    expect(starts).toHaveLength(1); // still building: not started again
+    runs.set('cs1', view('failed', 'the build step failed (exit code 1)'));
+    const s2 = await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: H, start: true });
+    expect(s2).toMatchObject({ status: 'failed', error: 'the build step failed (exit code 1)', logs: 'npm ERR! Missing script: "build"' });
+    expect(starts).toHaveLength(1); // a failed commit is fixed by the agents, not rebuilt as is
+    runs.set('cs1', view('stopped'));
+    await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: H, start: true });
+    expect(starts).toHaveLength(2); // stopped (idle / runner restart) runs again
+    runs.set('cs1', view('ready'));
+    const ann = { id: 'ann', kind: 'human' as const, roles: ['viewer'] };
+    expect(await svc.workItemPreviewState('t', ann, 'w1')).toMatchObject({ changeSetId: 'cs1', canRun: true, accessUrl: expect.stringMatching(/^https:\/\/abcdefgh12\.preview\.example\.dev\/\?__msn_access=/) });
+    expect(await mk({ recorded: false }).svc.workItemPreviewState('t', ann, 'w1')).toMatchObject({ changeSetId: null, canRun: false, configured: true });
+  });
+  it('is pending while the result change set of the head is not recorded, unavailable without a runner or a commit', async () => {
+    const { svc } = mk({ recorded: false });
+    expect(await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: H, start: true })).toMatchObject({ configured: true, pending: true, canRun: false });
+    expect(await svc.prepareResultPreview('t', { workItemId: 'w1', headCommit: '', start: true })).toMatchObject({ configured: true, canRun: false, pending: false });
+    const off = new ReviewService({ store: {} as never, evidence: {} as never, workflows: {} as never, workItems: {} as never, agent: new FakeCodeReviewAgent(), events: {} as never });
+    expect(await off.prepareResultPreview('t', { workItemId: 'w1', headCommit: H, start: true })).toMatchObject({ configured: false, canRun: false });
   });
 });

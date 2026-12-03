@@ -1891,6 +1891,206 @@ func (x *MergeResultPullRequestRequest) GetTier() v1.RiskTier {
 	return v1.RiskTier(0)
 }
 
+type ResultPreviewRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scope         *v1.TenantScope        `protobuf:"bytes,1,opt,name=scope,proto3" json:"scope,omitempty"`
+	WorkItemId    string                 `protobuf:"bytes,2,opt,name=work_item_id,json=workItemId,proto3" json:"work_item_id,omitempty"`
+	HeadCommit    string                 `protobuf:"bytes,3,opt,name=head_commit,json=headCommit,proto3" json:"head_commit,omitempty"` // the integrated result head to run
+	Start         bool                   `protobuf:"varint,4,opt,name=start,proto3" json:"start,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResultPreviewRequest) Reset() {
+	*x = ResultPreviewRequest{}
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResultPreviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResultPreviewRequest) ProtoMessage() {}
+
+func (x *ResultPreviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResultPreviewRequest.ProtoReflect.Descriptor instead.
+func (*ResultPreviewRequest) Descriptor() ([]byte, []int) {
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ResultPreviewRequest) GetScope() *v1.TenantScope {
+	if x != nil {
+		return x.Scope
+	}
+	return nil
+}
+
+func (x *ResultPreviewRequest) GetWorkItemId() string {
+	if x != nil {
+		return x.WorkItemId
+	}
+	return ""
+}
+
+func (x *ResultPreviewRequest) GetHeadCommit() string {
+	if x != nil {
+		return x.HeadCommit
+	}
+	return ""
+}
+
+func (x *ResultPreviewRequest) GetStart() bool {
+	if x != nil {
+		return x.Start
+	}
+	return false
+}
+
+type ResultPreviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Configured    bool                   `protobuf:"varint,1,opt,name=configured,proto3" json:"configured,omitempty"`       // a preview runner is wired on this platform
+	CanRun        bool                   `protobuf:"varint,2,opt,name=can_run,json=canRun,proto3" json:"can_run,omitempty"` // this result can be previewed (reason otherwise)
+	Reason        string                 `protobuf:"bytes,3,opt,name=reason,proto3" json:"reason,omitempty"`
+	Pending       bool                   `protobuf:"varint,4,opt,name=pending,proto3" json:"pending,omitempty"` // the result change set of head_commit is not recorded yet: ask again
+	ChangeSetId   string                 `protobuf:"bytes,5,opt,name=change_set_id,json=changeSetId,proto3" json:"change_set_id,omitempty"`
+	Commit        string                 `protobuf:"bytes,6,opt,name=commit,proto3" json:"commit,omitempty"`
+	PreviewId     string                 `protobuf:"bytes,7,opt,name=preview_id,json=previewId,proto3" json:"preview_id,omitempty"`
+	Status        string                 `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"` // preparing | installing | building | starting | ready | failed | stopped ("" = none)
+	Framework     string                 `protobuf:"bytes,9,opt,name=framework,proto3" json:"framework,omitempty"`
+	Error         string                 `protobuf:"bytes,10,opt,name=error,proto3" json:"error,omitempty"`
+	Logs          string                 `protobuf:"bytes,11,opt,name=logs,proto3" json:"logs,omitempty"` // log tail of a failed preview
+	Url           string                 `protobuf:"bytes,12,opt,name=url,proto3" json:"url,omitempty"`   // origin of the running preview (viewers get a signed link from the console)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResultPreviewResponse) Reset() {
+	*x = ResultPreviewResponse{}
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResultPreviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResultPreviewResponse) ProtoMessage() {}
+
+func (x *ResultPreviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResultPreviewResponse.ProtoReflect.Descriptor instead.
+func (*ResultPreviewResponse) Descriptor() ([]byte, []int) {
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ResultPreviewResponse) GetConfigured() bool {
+	if x != nil {
+		return x.Configured
+	}
+	return false
+}
+
+func (x *ResultPreviewResponse) GetCanRun() bool {
+	if x != nil {
+		return x.CanRun
+	}
+	return false
+}
+
+func (x *ResultPreviewResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetPending() bool {
+	if x != nil {
+		return x.Pending
+	}
+	return false
+}
+
+func (x *ResultPreviewResponse) GetChangeSetId() string {
+	if x != nil {
+		return x.ChangeSetId
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetPreviewId() string {
+	if x != nil {
+		return x.PreviewId
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetFramework() string {
+	if x != nil {
+		return x.Framework
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetLogs() string {
+	if x != nil {
+		return x.Logs
+	}
+	return ""
+}
+
+func (x *ResultPreviewResponse) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
 type MergeResultPullRequestResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Merged        bool                   `protobuf:"varint,1,opt,name=merged,proto3" json:"merged,omitempty"`
@@ -1910,7 +2110,7 @@ type MergeResultPullRequestResponse struct {
 
 func (x *MergeResultPullRequestResponse) Reset() {
 	*x = MergeResultPullRequestResponse{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[25]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1922,7 +2122,7 @@ func (x *MergeResultPullRequestResponse) String() string {
 func (*MergeResultPullRequestResponse) ProtoMessage() {}
 
 func (x *MergeResultPullRequestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[25]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1935,7 +2135,7 @@ func (x *MergeResultPullRequestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergeResultPullRequestResponse.ProtoReflect.Descriptor instead.
 func (*MergeResultPullRequestResponse) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{25}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *MergeResultPullRequestResponse) GetMerged() bool {
@@ -2030,7 +2230,7 @@ type AskRequest struct {
 
 func (x *AskRequest) Reset() {
 	*x = AskRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[26]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2042,7 +2242,7 @@ func (x *AskRequest) String() string {
 func (*AskRequest) ProtoMessage() {}
 
 func (x *AskRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[26]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2055,7 +2255,7 @@ func (x *AskRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AskRequest.ProtoReflect.Descriptor instead.
 func (*AskRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{26}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *AskRequest) GetScope() *v1.TenantScope {
@@ -2122,7 +2322,7 @@ type ApprovalRequest struct {
 
 func (x *ApprovalRequest) Reset() {
 	*x = ApprovalRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[27]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2134,7 +2334,7 @@ func (x *ApprovalRequest) String() string {
 func (*ApprovalRequest) ProtoMessage() {}
 
 func (x *ApprovalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[27]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2147,7 +2347,7 @@ func (x *ApprovalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApprovalRequest.ProtoReflect.Descriptor instead.
 func (*ApprovalRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{27}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ApprovalRequest) GetScope() *v1.TenantScope {
@@ -2211,7 +2411,7 @@ type EscalateRequest struct {
 
 func (x *EscalateRequest) Reset() {
 	*x = EscalateRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[28]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2223,7 +2423,7 @@ func (x *EscalateRequest) String() string {
 func (*EscalateRequest) ProtoMessage() {}
 
 func (x *EscalateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[28]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2236,7 +2436,7 @@ func (x *EscalateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EscalateRequest.ProtoReflect.Descriptor instead.
 func (*EscalateRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{28}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *EscalateRequest) GetScope() *v1.TenantScope {
@@ -2276,7 +2476,7 @@ type InboxItemRef struct {
 
 func (x *InboxItemRef) Reset() {
 	*x = InboxItemRef{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[29]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2288,7 +2488,7 @@ func (x *InboxItemRef) String() string {
 func (*InboxItemRef) ProtoMessage() {}
 
 func (x *InboxItemRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[29]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2301,7 +2501,7 @@ func (x *InboxItemRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxItemRef.ProtoReflect.Descriptor instead.
 func (*InboxItemRef) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{29}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *InboxItemRef) GetInboxItemId() string {
@@ -2322,7 +2522,7 @@ type ReleaseRunRef struct {
 
 func (x *ReleaseRunRef) Reset() {
 	*x = ReleaseRunRef{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[30]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2334,7 +2534,7 @@ func (x *ReleaseRunRef) String() string {
 func (*ReleaseRunRef) ProtoMessage() {}
 
 func (x *ReleaseRunRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[30]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2347,7 +2547,7 @@ func (x *ReleaseRunRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseRunRef.ProtoReflect.Descriptor instead.
 func (*ReleaseRunRef) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{30}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ReleaseRunRef) GetTenantId() string {
@@ -2381,7 +2581,7 @@ type ReleaseArtifact struct {
 
 func (x *ReleaseArtifact) Reset() {
 	*x = ReleaseArtifact{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[31]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2393,7 +2593,7 @@ func (x *ReleaseArtifact) String() string {
 func (*ReleaseArtifact) ProtoMessage() {}
 
 func (x *ReleaseArtifact) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[31]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2406,7 +2606,7 @@ func (x *ReleaseArtifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseArtifact.ProtoReflect.Descriptor instead.
 func (*ReleaseArtifact) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{31}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ReleaseArtifact) GetName() string {
@@ -2437,7 +2637,7 @@ type ReleaseWorkItem struct {
 
 func (x *ReleaseWorkItem) Reset() {
 	*x = ReleaseWorkItem{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[32]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2449,7 +2649,7 @@ func (x *ReleaseWorkItem) String() string {
 func (*ReleaseWorkItem) ProtoMessage() {}
 
 func (x *ReleaseWorkItem) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[32]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2462,7 +2662,7 @@ func (x *ReleaseWorkItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseWorkItem.ProtoReflect.Descriptor instead.
 func (*ReleaseWorkItem) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{32}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ReleaseWorkItem) GetWorkItemId() string {
@@ -2522,7 +2722,7 @@ type RollbackPlan struct {
 
 func (x *RollbackPlan) Reset() {
 	*x = RollbackPlan{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[33]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2534,7 +2734,7 @@ func (x *RollbackPlan) String() string {
 func (*RollbackPlan) ProtoMessage() {}
 
 func (x *RollbackPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[33]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2547,7 +2747,7 @@ func (x *RollbackPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackPlan.ProtoReflect.Descriptor instead.
 func (*RollbackPlan) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{33}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *RollbackPlan) GetStrategy() string {
@@ -2620,7 +2820,7 @@ type ReleaseRunPlan struct {
 
 func (x *ReleaseRunPlan) Reset() {
 	*x = ReleaseRunPlan{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[34]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2632,7 +2832,7 @@ func (x *ReleaseRunPlan) String() string {
 func (*ReleaseRunPlan) ProtoMessage() {}
 
 func (x *ReleaseRunPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[34]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2645,7 +2845,7 @@ func (x *ReleaseRunPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseRunPlan.ProtoReflect.Descriptor instead.
 func (*ReleaseRunPlan) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{34}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ReleaseRunPlan) GetReleaseId() string {
@@ -2804,7 +3004,7 @@ type ReleaseTransition struct {
 
 func (x *ReleaseTransition) Reset() {
 	*x = ReleaseTransition{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[35]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2816,7 +3016,7 @@ func (x *ReleaseTransition) String() string {
 func (*ReleaseTransition) ProtoMessage() {}
 
 func (x *ReleaseTransition) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[35]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2829,7 +3029,7 @@ func (x *ReleaseTransition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseTransition.ProtoReflect.Descriptor instead.
 func (*ReleaseTransition) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{35}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ReleaseTransition) GetTenantId() string {
@@ -2894,7 +3094,7 @@ type ReleaseApprovalRef struct {
 
 func (x *ReleaseApprovalRef) Reset() {
 	*x = ReleaseApprovalRef{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[36]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2906,7 +3106,7 @@ func (x *ReleaseApprovalRef) String() string {
 func (*ReleaseApprovalRef) ProtoMessage() {}
 
 func (x *ReleaseApprovalRef) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[36]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2919,7 +3119,7 @@ func (x *ReleaseApprovalRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseApprovalRef.ProtoReflect.Descriptor instead.
 func (*ReleaseApprovalRef) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{36}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ReleaseApprovalRef) GetInboxItemId() string {
@@ -2967,7 +3167,7 @@ type ReleaseApprovalQuery struct {
 
 func (x *ReleaseApprovalQuery) Reset() {
 	*x = ReleaseApprovalQuery{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[37]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2979,7 +3179,7 @@ func (x *ReleaseApprovalQuery) String() string {
 func (*ReleaseApprovalQuery) ProtoMessage() {}
 
 func (x *ReleaseApprovalQuery) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[37]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2992,7 +3192,7 @@ func (x *ReleaseApprovalQuery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseApprovalQuery.ProtoReflect.Descriptor instead.
 func (*ReleaseApprovalQuery) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{37}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ReleaseApprovalQuery) GetTenantId() string {
@@ -3021,7 +3221,7 @@ type ReleaseApprovalStatus struct {
 
 func (x *ReleaseApprovalStatus) Reset() {
 	*x = ReleaseApprovalStatus{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[38]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3033,7 +3233,7 @@ func (x *ReleaseApprovalStatus) String() string {
 func (*ReleaseApprovalStatus) ProtoMessage() {}
 
 func (x *ReleaseApprovalStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[38]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3046,7 +3246,7 @@ func (x *ReleaseApprovalStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseApprovalStatus.ProtoReflect.Descriptor instead.
 func (*ReleaseApprovalStatus) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{38}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ReleaseApprovalStatus) GetDecision() string {
@@ -3089,7 +3289,7 @@ type DeploymentLogLine struct {
 
 func (x *DeploymentLogLine) Reset() {
 	*x = DeploymentLogLine{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[39]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3101,7 +3301,7 @@ func (x *DeploymentLogLine) String() string {
 func (*DeploymentLogLine) ProtoMessage() {}
 
 func (x *DeploymentLogLine) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[39]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3114,7 +3314,7 @@ func (x *DeploymentLogLine) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentLogLine.ProtoReflect.Descriptor instead.
 func (*DeploymentLogLine) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{39}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *DeploymentLogLine) GetSeq() int64 {
@@ -3156,7 +3356,7 @@ type DeploymentLogs struct {
 
 func (x *DeploymentLogs) Reset() {
 	*x = DeploymentLogs{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[40]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3168,7 +3368,7 @@ func (x *DeploymentLogs) String() string {
 func (*DeploymentLogs) ProtoMessage() {}
 
 func (x *DeploymentLogs) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[40]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3181,7 +3381,7 @@ func (x *DeploymentLogs) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentLogs.ProtoReflect.Descriptor instead.
 func (*DeploymentLogs) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{40}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *DeploymentLogs) GetTenantId() string {
@@ -3223,7 +3423,7 @@ type ProductionEvidenceRequest struct {
 
 func (x *ProductionEvidenceRequest) Reset() {
 	*x = ProductionEvidenceRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[41]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3235,7 +3435,7 @@ func (x *ProductionEvidenceRequest) String() string {
 func (*ProductionEvidenceRequest) ProtoMessage() {}
 
 func (x *ProductionEvidenceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[41]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3248,7 +3448,7 @@ func (x *ProductionEvidenceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProductionEvidenceRequest.ProtoReflect.Descriptor instead.
 func (*ProductionEvidenceRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{41}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ProductionEvidenceRequest) GetTenantId() string {
@@ -3319,7 +3519,7 @@ type ProductionEvidenceResult struct {
 
 func (x *ProductionEvidenceResult) Reset() {
 	*x = ProductionEvidenceResult{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[42]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3331,7 +3531,7 @@ func (x *ProductionEvidenceResult) String() string {
 func (*ProductionEvidenceResult) ProtoMessage() {}
 
 func (x *ProductionEvidenceResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[42]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3344,7 +3544,7 @@ func (x *ProductionEvidenceResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProductionEvidenceResult.ProtoReflect.Descriptor instead.
 func (*ProductionEvidenceResult) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{42}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ProductionEvidenceResult) GetEvidenceId() string {
@@ -3390,7 +3590,7 @@ type StartRollbackRequest struct {
 
 func (x *StartRollbackRequest) Reset() {
 	*x = StartRollbackRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[43]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3402,7 +3602,7 @@ func (x *StartRollbackRequest) String() string {
 func (*StartRollbackRequest) ProtoMessage() {}
 
 func (x *StartRollbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[43]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3415,7 +3615,7 @@ func (x *StartRollbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartRollbackRequest.ProtoReflect.Descriptor instead.
 func (*StartRollbackRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{43}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *StartRollbackRequest) GetTenantId() string {
@@ -3474,7 +3674,7 @@ type RollbackRun struct {
 
 func (x *RollbackRun) Reset() {
 	*x = RollbackRun{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[44]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3486,7 +3686,7 @@ func (x *RollbackRun) String() string {
 func (*RollbackRun) ProtoMessage() {}
 
 func (x *RollbackRun) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[44]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3499,7 +3699,7 @@ func (x *RollbackRun) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackRun.ProtoReflect.Descriptor instead.
 func (*RollbackRun) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{44}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *RollbackRun) GetRollbackId() string {
@@ -3556,7 +3756,7 @@ type FinishRollbackRequest struct {
 
 func (x *FinishRollbackRequest) Reset() {
 	*x = FinishRollbackRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[45]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3568,7 +3768,7 @@ func (x *FinishRollbackRequest) String() string {
 func (*FinishRollbackRequest) ProtoMessage() {}
 
 func (x *FinishRollbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[45]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3581,7 +3781,7 @@ func (x *FinishRollbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishRollbackRequest.ProtoReflect.Descriptor instead.
 func (*FinishRollbackRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{45}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *FinishRollbackRequest) GetTenantId() string {
@@ -3623,7 +3823,7 @@ type FinalizeWorkItemsRequest struct {
 
 func (x *FinalizeWorkItemsRequest) Reset() {
 	*x = FinalizeWorkItemsRequest{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[46]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3635,7 +3835,7 @@ func (x *FinalizeWorkItemsRequest) String() string {
 func (*FinalizeWorkItemsRequest) ProtoMessage() {}
 
 func (x *FinalizeWorkItemsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[46]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3648,7 +3848,7 @@ func (x *FinalizeWorkItemsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinalizeWorkItemsRequest.ProtoReflect.Descriptor instead.
 func (*FinalizeWorkItemsRequest) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{46}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *FinalizeWorkItemsRequest) GetTenantId() string {
@@ -3683,7 +3883,7 @@ type WorkItemFinalization struct {
 
 func (x *WorkItemFinalization) Reset() {
 	*x = WorkItemFinalization{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[47]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3695,7 +3895,7 @@ func (x *WorkItemFinalization) String() string {
 func (*WorkItemFinalization) ProtoMessage() {}
 
 func (x *WorkItemFinalization) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[47]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3708,7 +3908,7 @@ func (x *WorkItemFinalization) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkItemFinalization.ProtoReflect.Descriptor instead.
 func (*WorkItemFinalization) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{47}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *WorkItemFinalization) GetWorkItemId() string {
@@ -3741,7 +3941,7 @@ type FinalizeWorkItemsResult struct {
 
 func (x *FinalizeWorkItemsResult) Reset() {
 	*x = FinalizeWorkItemsResult{}
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[48]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3753,7 +3953,7 @@ func (x *FinalizeWorkItemsResult) String() string {
 func (*FinalizeWorkItemsResult) ProtoMessage() {}
 
 func (x *FinalizeWorkItemsResult) ProtoReflect() protoreflect.Message {
-	mi := &file_msn_platform_v1_platform_proto_msgTypes[48]
+	mi := &file_msn_platform_v1_platform_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3766,7 +3966,7 @@ func (x *FinalizeWorkItemsResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinalizeWorkItemsResult.ProtoReflect.Descriptor instead.
 func (*FinalizeWorkItemsResult) Descriptor() ([]byte, []int) {
-	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{48}
+	return file_msn_platform_v1_platform_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *FinalizeWorkItemsResult) GetItems() []*WorkItemFinalization {
@@ -3959,7 +4159,31 @@ const file_msn_platform_v1_platform_proto_rawDesc = "" +
 	"\vhead_commit\x18\x05 \x01(\tR\n" +
 	"headCommit\x12!\n" +
 	"\fmerge_method\x18\x06 \x01(\tR\vmergeMethod\x12+\n" +
-	"\x04tier\x18\a \x01(\x0e2\x17.msn.common.v1.RiskTierR\x04tier\"\xbd\x02\n" +
+	"\x04tier\x18\a \x01(\x0e2\x17.msn.common.v1.RiskTierR\x04tier\"\xa1\x01\n" +
+	"\x14ResultPreviewRequest\x120\n" +
+	"\x05scope\x18\x01 \x01(\v2\x1a.msn.common.v1.TenantScopeR\x05scope\x12 \n" +
+	"\fwork_item_id\x18\x02 \x01(\tR\n" +
+	"workItemId\x12\x1f\n" +
+	"\vhead_commit\x18\x03 \x01(\tR\n" +
+	"headCommit\x12\x14\n" +
+	"\x05start\x18\x04 \x01(\bR\x05start\"\xcf\x02\n" +
+	"\x15ResultPreviewResponse\x12\x1e\n" +
+	"\n" +
+	"configured\x18\x01 \x01(\bR\n" +
+	"configured\x12\x17\n" +
+	"\acan_run\x18\x02 \x01(\bR\x06canRun\x12\x16\n" +
+	"\x06reason\x18\x03 \x01(\tR\x06reason\x12\x18\n" +
+	"\apending\x18\x04 \x01(\bR\apending\x12\"\n" +
+	"\rchange_set_id\x18\x05 \x01(\tR\vchangeSetId\x12\x16\n" +
+	"\x06commit\x18\x06 \x01(\tR\x06commit\x12\x1d\n" +
+	"\n" +
+	"preview_id\x18\a \x01(\tR\tpreviewId\x12\x16\n" +
+	"\x06status\x18\b \x01(\tR\x06status\x12\x1c\n" +
+	"\tframework\x18\t \x01(\tR\tframework\x12\x14\n" +
+	"\x05error\x18\n" +
+	" \x01(\tR\x05error\x12\x12\n" +
+	"\x04logs\x18\v \x01(\tR\x04logs\x12\x10\n" +
+	"\x03url\x18\f \x01(\tR\x03url\"\xbd\x02\n" +
 	"\x1eMergeResultPullRequestResponse\x12\x16\n" +
 	"\x06merged\x18\x01 \x01(\bR\x06merged\x12%\n" +
 	"\x0ealready_merged\x18\x02 \x01(\bR\ralreadyMerged\x12\x10\n" +
@@ -4142,7 +4366,7 @@ const file_msn_platform_v1_platform_proto_rawDesc = "" +
 	"\x04Bind\x12\x1c.msn.platform.v1.BindRequest\x1a\x14.msn.common.v1.Error\x12L\n" +
 	"\rEvaluateGates\x12\x1d.msn.platform.v1.GatesRequest\x1a\x1c.msn.platform.v1.GatesResult\x12A\n" +
 	"\x06Bundle\x12\x1e.msn.platform.v1.BundleRequest\x1a\x17.google.protobuf.Struct\x12R\n" +
-	"\rPresignUpload\x12\x1f.msn.platform.v1.PresignRequest\x1a .msn.platform.v1.PresignResponse2\xbe\x06\n" +
+	"\rPresignUpload\x12\x1f.msn.platform.v1.PresignRequest\x1a .msn.platform.v1.PresignResponse2\xa5\a\n" +
 	"\vWorkService\x12D\n" +
 	"\vGetWorkItem\x12\x1c.msn.platform.v1.WorkItemRef\x1a\x17.google.protobuf.Struct\x12O\n" +
 	"\x12TransitionWorkItem\x12#.msn.platform.v1.WorkItemTransition\x1a\x14.msn.common.v1.Error\x12I\n" +
@@ -4152,7 +4376,8 @@ const file_msn_platform_v1_platform_proto_rawDesc = "" +
 	"\tClaimTask\x12!.msn.platform.v1.ClaimTaskRequest\x1a\".msn.platform.v1.ClaimTaskResponse\x12d\n" +
 	"\x0fValidateFencing\x12'.msn.platform.v1.ValidateFencingRequest\x1a(.msn.platform.v1.ValidateFencingResponse\x12f\n" +
 	"\x15OpenResultPullRequest\x12).msn.platform.v1.ResultPullRequestRequest\x1a\".msn.platform.v1.ResultPullRequest\x12y\n" +
-	"\x16MergeResultPullRequest\x12..msn.platform.v1.MergeResultPullRequestRequest\x1a/.msn.platform.v1.MergeResultPullRequestResponse\x12g\n" +
+	"\x16MergeResultPullRequest\x12..msn.platform.v1.MergeResultPullRequestRequest\x1a/.msn.platform.v1.MergeResultPullRequestResponse\x12e\n" +
+	"\x14PrepareResultPreview\x12%.msn.platform.v1.ResultPreviewRequest\x1a&.msn.platform.v1.ResultPreviewResponse\x12g\n" +
 	"\x10AddDelegatedTask\x12(.msn.platform.v1.AddDelegatedTaskRequest\x1a).msn.platform.v1.AddDelegatedTaskResponse2\xb7\x02\n" +
 	"\fInboxService\x12A\n" +
 	"\x03Ask\x12\x1b.msn.platform.v1.AskRequest\x1a\x1d.msn.platform.v1.InboxItemRef\x12R\n" +
@@ -4184,7 +4409,7 @@ func file_msn_platform_v1_platform_proto_rawDescGZIP() []byte {
 	return file_msn_platform_v1_platform_proto_rawDescData
 }
 
-var file_msn_platform_v1_platform_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
+var file_msn_platform_v1_platform_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
 var file_msn_platform_v1_platform_proto_goTypes = []any{
 	(*PolicyRequest)(nil),                  // 0: msn.platform.v1.PolicyRequest
 	(*PolicyDecision)(nil),                 // 1: msn.platform.v1.PolicyDecision
@@ -4211,150 +4436,155 @@ var file_msn_platform_v1_platform_proto_goTypes = []any{
 	(*ResultPullRequestRequest)(nil),       // 22: msn.platform.v1.ResultPullRequestRequest
 	(*ResultPullRequest)(nil),              // 23: msn.platform.v1.ResultPullRequest
 	(*MergeResultPullRequestRequest)(nil),  // 24: msn.platform.v1.MergeResultPullRequestRequest
-	(*MergeResultPullRequestResponse)(nil), // 25: msn.platform.v1.MergeResultPullRequestResponse
-	(*AskRequest)(nil),                     // 26: msn.platform.v1.AskRequest
-	(*ApprovalRequest)(nil),                // 27: msn.platform.v1.ApprovalRequest
-	(*EscalateRequest)(nil),                // 28: msn.platform.v1.EscalateRequest
-	(*InboxItemRef)(nil),                   // 29: msn.platform.v1.InboxItemRef
-	(*ReleaseRunRef)(nil),                  // 30: msn.platform.v1.ReleaseRunRef
-	(*ReleaseArtifact)(nil),                // 31: msn.platform.v1.ReleaseArtifact
-	(*ReleaseWorkItem)(nil),                // 32: msn.platform.v1.ReleaseWorkItem
-	(*RollbackPlan)(nil),                   // 33: msn.platform.v1.RollbackPlan
-	(*ReleaseRunPlan)(nil),                 // 34: msn.platform.v1.ReleaseRunPlan
-	(*ReleaseTransition)(nil),              // 35: msn.platform.v1.ReleaseTransition
-	(*ReleaseApprovalRef)(nil),             // 36: msn.platform.v1.ReleaseApprovalRef
-	(*ReleaseApprovalQuery)(nil),           // 37: msn.platform.v1.ReleaseApprovalQuery
-	(*ReleaseApprovalStatus)(nil),          // 38: msn.platform.v1.ReleaseApprovalStatus
-	(*DeploymentLogLine)(nil),              // 39: msn.platform.v1.DeploymentLogLine
-	(*DeploymentLogs)(nil),                 // 40: msn.platform.v1.DeploymentLogs
-	(*ProductionEvidenceRequest)(nil),      // 41: msn.platform.v1.ProductionEvidenceRequest
-	(*ProductionEvidenceResult)(nil),       // 42: msn.platform.v1.ProductionEvidenceResult
-	(*StartRollbackRequest)(nil),           // 43: msn.platform.v1.StartRollbackRequest
-	(*RollbackRun)(nil),                    // 44: msn.platform.v1.RollbackRun
-	(*FinishRollbackRequest)(nil),          // 45: msn.platform.v1.FinishRollbackRequest
-	(*FinalizeWorkItemsRequest)(nil),       // 46: msn.platform.v1.FinalizeWorkItemsRequest
-	(*WorkItemFinalization)(nil),           // 47: msn.platform.v1.WorkItemFinalization
-	(*FinalizeWorkItemsResult)(nil),        // 48: msn.platform.v1.FinalizeWorkItemsResult
-	nil,                                    // 49: msn.platform.v1.PresignResponse.HeadersEntry
-	(*v1.TenantScope)(nil),                 // 50: msn.common.v1.TenantScope
-	(v1.AutonomyLevel)(0),                  // 51: msn.common.v1.AutonomyLevel
-	(v1.RiskTier)(0),                       // 52: msn.common.v1.RiskTier
-	(*structpb.Struct)(nil),                // 53: google.protobuf.Struct
-	(v1.SideEffectClass)(0),                // 54: msn.common.v1.SideEffectClass
-	(v1.DecidedBy)(0),                      // 55: msn.common.v1.DecidedBy
-	(v1.ProofLevel)(0),                     // 56: msn.common.v1.ProofLevel
-	(*v1.Budget)(nil),                      // 57: msn.common.v1.Budget
-	(*v1.EventEnvelope)(nil),               // 58: msn.common.v1.EventEnvelope
-	(*v1.Error)(nil),                       // 59: msn.common.v1.Error
+	(*ResultPreviewRequest)(nil),           // 25: msn.platform.v1.ResultPreviewRequest
+	(*ResultPreviewResponse)(nil),          // 26: msn.platform.v1.ResultPreviewResponse
+	(*MergeResultPullRequestResponse)(nil), // 27: msn.platform.v1.MergeResultPullRequestResponse
+	(*AskRequest)(nil),                     // 28: msn.platform.v1.AskRequest
+	(*ApprovalRequest)(nil),                // 29: msn.platform.v1.ApprovalRequest
+	(*EscalateRequest)(nil),                // 30: msn.platform.v1.EscalateRequest
+	(*InboxItemRef)(nil),                   // 31: msn.platform.v1.InboxItemRef
+	(*ReleaseRunRef)(nil),                  // 32: msn.platform.v1.ReleaseRunRef
+	(*ReleaseArtifact)(nil),                // 33: msn.platform.v1.ReleaseArtifact
+	(*ReleaseWorkItem)(nil),                // 34: msn.platform.v1.ReleaseWorkItem
+	(*RollbackPlan)(nil),                   // 35: msn.platform.v1.RollbackPlan
+	(*ReleaseRunPlan)(nil),                 // 36: msn.platform.v1.ReleaseRunPlan
+	(*ReleaseTransition)(nil),              // 37: msn.platform.v1.ReleaseTransition
+	(*ReleaseApprovalRef)(nil),             // 38: msn.platform.v1.ReleaseApprovalRef
+	(*ReleaseApprovalQuery)(nil),           // 39: msn.platform.v1.ReleaseApprovalQuery
+	(*ReleaseApprovalStatus)(nil),          // 40: msn.platform.v1.ReleaseApprovalStatus
+	(*DeploymentLogLine)(nil),              // 41: msn.platform.v1.DeploymentLogLine
+	(*DeploymentLogs)(nil),                 // 42: msn.platform.v1.DeploymentLogs
+	(*ProductionEvidenceRequest)(nil),      // 43: msn.platform.v1.ProductionEvidenceRequest
+	(*ProductionEvidenceResult)(nil),       // 44: msn.platform.v1.ProductionEvidenceResult
+	(*StartRollbackRequest)(nil),           // 45: msn.platform.v1.StartRollbackRequest
+	(*RollbackRun)(nil),                    // 46: msn.platform.v1.RollbackRun
+	(*FinishRollbackRequest)(nil),          // 47: msn.platform.v1.FinishRollbackRequest
+	(*FinalizeWorkItemsRequest)(nil),       // 48: msn.platform.v1.FinalizeWorkItemsRequest
+	(*WorkItemFinalization)(nil),           // 49: msn.platform.v1.WorkItemFinalization
+	(*FinalizeWorkItemsResult)(nil),        // 50: msn.platform.v1.FinalizeWorkItemsResult
+	nil,                                    // 51: msn.platform.v1.PresignResponse.HeadersEntry
+	(*v1.TenantScope)(nil),                 // 52: msn.common.v1.TenantScope
+	(v1.AutonomyLevel)(0),                  // 53: msn.common.v1.AutonomyLevel
+	(v1.RiskTier)(0),                       // 54: msn.common.v1.RiskTier
+	(*structpb.Struct)(nil),                // 55: google.protobuf.Struct
+	(v1.SideEffectClass)(0),                // 56: msn.common.v1.SideEffectClass
+	(v1.DecidedBy)(0),                      // 57: msn.common.v1.DecidedBy
+	(v1.ProofLevel)(0),                     // 58: msn.common.v1.ProofLevel
+	(*v1.Budget)(nil),                      // 59: msn.common.v1.Budget
+	(*v1.EventEnvelope)(nil),               // 60: msn.common.v1.EventEnvelope
+	(*v1.Error)(nil),                       // 61: msn.common.v1.Error
 }
 var file_msn_platform_v1_platform_proto_depIdxs = []int32{
-	50, // 0: msn.platform.v1.PolicyRequest.scope:type_name -> msn.common.v1.TenantScope
-	51, // 1: msn.platform.v1.PolicyRequest.autonomy:type_name -> msn.common.v1.AutonomyLevel
-	52, // 2: msn.platform.v1.PolicyRequest.risk_tier:type_name -> msn.common.v1.RiskTier
-	53, // 3: msn.platform.v1.PolicyRequest.args:type_name -> google.protobuf.Struct
-	54, // 4: msn.platform.v1.PolicyRequest.side_effect_class:type_name -> msn.common.v1.SideEffectClass
-	55, // 5: msn.platform.v1.PolicyDecision.decided_by:type_name -> msn.common.v1.DecidedBy
-	50, // 6: msn.platform.v1.RecordEvidenceRequest.scope:type_name -> msn.common.v1.TenantScope
-	53, // 7: msn.platform.v1.RecordEvidenceRequest.evidence:type_name -> google.protobuf.Struct
-	50, // 8: msn.platform.v1.BindRequest.scope:type_name -> msn.common.v1.TenantScope
-	50, // 9: msn.platform.v1.GatesRequest.scope:type_name -> msn.common.v1.TenantScope
-	52, // 10: msn.platform.v1.GatesRequest.tier:type_name -> msn.common.v1.RiskTier
-	56, // 11: msn.platform.v1.GateResult.proof_level:type_name -> msn.common.v1.ProofLevel
+	52, // 0: msn.platform.v1.PolicyRequest.scope:type_name -> msn.common.v1.TenantScope
+	53, // 1: msn.platform.v1.PolicyRequest.autonomy:type_name -> msn.common.v1.AutonomyLevel
+	54, // 2: msn.platform.v1.PolicyRequest.risk_tier:type_name -> msn.common.v1.RiskTier
+	55, // 3: msn.platform.v1.PolicyRequest.args:type_name -> google.protobuf.Struct
+	56, // 4: msn.platform.v1.PolicyRequest.side_effect_class:type_name -> msn.common.v1.SideEffectClass
+	57, // 5: msn.platform.v1.PolicyDecision.decided_by:type_name -> msn.common.v1.DecidedBy
+	52, // 6: msn.platform.v1.RecordEvidenceRequest.scope:type_name -> msn.common.v1.TenantScope
+	55, // 7: msn.platform.v1.RecordEvidenceRequest.evidence:type_name -> google.protobuf.Struct
+	52, // 8: msn.platform.v1.BindRequest.scope:type_name -> msn.common.v1.TenantScope
+	52, // 9: msn.platform.v1.GatesRequest.scope:type_name -> msn.common.v1.TenantScope
+	54, // 10: msn.platform.v1.GatesRequest.tier:type_name -> msn.common.v1.RiskTier
+	58, // 11: msn.platform.v1.GateResult.proof_level:type_name -> msn.common.v1.ProofLevel
 	7,  // 12: msn.platform.v1.GatesResult.gates:type_name -> msn.platform.v1.GateResult
-	50, // 13: msn.platform.v1.BundleRequest.scope:type_name -> msn.common.v1.TenantScope
-	50, // 14: msn.platform.v1.PresignRequest.scope:type_name -> msn.common.v1.TenantScope
-	49, // 15: msn.platform.v1.PresignResponse.headers:type_name -> msn.platform.v1.PresignResponse.HeadersEntry
-	50, // 16: msn.platform.v1.AddDelegatedTaskRequest.scope:type_name -> msn.common.v1.TenantScope
-	54, // 17: msn.platform.v1.AddDelegatedTaskRequest.side_effect_class:type_name -> msn.common.v1.SideEffectClass
-	57, // 18: msn.platform.v1.AddDelegatedTaskRequest.budget:type_name -> msn.common.v1.Budget
+	52, // 13: msn.platform.v1.BundleRequest.scope:type_name -> msn.common.v1.TenantScope
+	52, // 14: msn.platform.v1.PresignRequest.scope:type_name -> msn.common.v1.TenantScope
+	51, // 15: msn.platform.v1.PresignResponse.headers:type_name -> msn.platform.v1.PresignResponse.HeadersEntry
+	52, // 16: msn.platform.v1.AddDelegatedTaskRequest.scope:type_name -> msn.common.v1.TenantScope
+	56, // 17: msn.platform.v1.AddDelegatedTaskRequest.side_effect_class:type_name -> msn.common.v1.SideEffectClass
+	59, // 18: msn.platform.v1.AddDelegatedTaskRequest.budget:type_name -> msn.common.v1.Budget
 	14, // 19: msn.platform.v1.WorkItemTransition.ref:type_name -> msn.platform.v1.WorkItemRef
-	50, // 20: msn.platform.v1.UpsertPlanRequest.scope:type_name -> msn.common.v1.TenantScope
-	53, // 21: msn.platform.v1.UpsertPlanRequest.descriptor:type_name -> google.protobuf.Struct
-	50, // 22: msn.platform.v1.ResultPullRequestRequest.scope:type_name -> msn.common.v1.TenantScope
-	50, // 23: msn.platform.v1.MergeResultPullRequestRequest.scope:type_name -> msn.common.v1.TenantScope
-	52, // 24: msn.platform.v1.MergeResultPullRequestRequest.tier:type_name -> msn.common.v1.RiskTier
-	50, // 25: msn.platform.v1.AskRequest.scope:type_name -> msn.common.v1.TenantScope
-	50, // 26: msn.platform.v1.ApprovalRequest.scope:type_name -> msn.common.v1.TenantScope
-	54, // 27: msn.platform.v1.ApprovalRequest.side_effect_class:type_name -> msn.common.v1.SideEffectClass
-	53, // 28: msn.platform.v1.ApprovalRequest.package:type_name -> google.protobuf.Struct
-	50, // 29: msn.platform.v1.EscalateRequest.scope:type_name -> msn.common.v1.TenantScope
-	53, // 30: msn.platform.v1.EscalateRequest.diagnosis:type_name -> google.protobuf.Struct
-	31, // 31: msn.platform.v1.RollbackPlan.artifacts:type_name -> msn.platform.v1.ReleaseArtifact
-	53, // 32: msn.platform.v1.ReleaseRunPlan.target_config:type_name -> google.protobuf.Struct
-	31, // 33: msn.platform.v1.ReleaseRunPlan.artifacts:type_name -> msn.platform.v1.ReleaseArtifact
-	32, // 34: msn.platform.v1.ReleaseRunPlan.work_items:type_name -> msn.platform.v1.ReleaseWorkItem
-	33, // 35: msn.platform.v1.ReleaseRunPlan.rollback_plan:type_name -> msn.platform.v1.RollbackPlan
-	53, // 36: msn.platform.v1.ReleaseTransition.detail:type_name -> google.protobuf.Struct
-	39, // 37: msn.platform.v1.DeploymentLogs.lines:type_name -> msn.platform.v1.DeploymentLogLine
-	53, // 38: msn.platform.v1.ProductionEvidenceRequest.observations:type_name -> google.protobuf.Struct
-	33, // 39: msn.platform.v1.RollbackRun.plan:type_name -> msn.platform.v1.RollbackPlan
-	53, // 40: msn.platform.v1.RollbackRun.target_config:type_name -> google.protobuf.Struct
-	47, // 41: msn.platform.v1.FinalizeWorkItemsResult.items:type_name -> msn.platform.v1.WorkItemFinalization
-	0,  // 42: msn.platform.v1.PolicyService.Evaluate:input_type -> msn.platform.v1.PolicyRequest
-	2,  // 43: msn.platform.v1.PolicyService.ResolveAsk:input_type -> msn.platform.v1.ResolveAskRequest
-	3,  // 44: msn.platform.v1.EvidenceService.Record:input_type -> msn.platform.v1.RecordEvidenceRequest
-	5,  // 45: msn.platform.v1.EvidenceService.Bind:input_type -> msn.platform.v1.BindRequest
-	6,  // 46: msn.platform.v1.EvidenceService.EvaluateGates:input_type -> msn.platform.v1.GatesRequest
-	9,  // 47: msn.platform.v1.EvidenceService.Bundle:input_type -> msn.platform.v1.BundleRequest
-	10, // 48: msn.platform.v1.EvidenceService.PresignUpload:input_type -> msn.platform.v1.PresignRequest
-	14, // 49: msn.platform.v1.WorkService.GetWorkItem:input_type -> msn.platform.v1.WorkItemRef
-	15, // 50: msn.platform.v1.WorkService.TransitionWorkItem:input_type -> msn.platform.v1.WorkItemTransition
-	16, // 51: msn.platform.v1.WorkService.UpsertPlan:input_type -> msn.platform.v1.UpsertPlanRequest
-	17, // 52: msn.platform.v1.WorkService.TransitionTask:input_type -> msn.platform.v1.TaskTransition
-	18, // 53: msn.platform.v1.WorkService.ClaimTask:input_type -> msn.platform.v1.ClaimTaskRequest
-	20, // 54: msn.platform.v1.WorkService.ValidateFencing:input_type -> msn.platform.v1.ValidateFencingRequest
-	22, // 55: msn.platform.v1.WorkService.OpenResultPullRequest:input_type -> msn.platform.v1.ResultPullRequestRequest
-	24, // 56: msn.platform.v1.WorkService.MergeResultPullRequest:input_type -> msn.platform.v1.MergeResultPullRequestRequest
-	12, // 57: msn.platform.v1.WorkService.AddDelegatedTask:input_type -> msn.platform.v1.AddDelegatedTaskRequest
-	26, // 58: msn.platform.v1.InboxService.Ask:input_type -> msn.platform.v1.AskRequest
-	27, // 59: msn.platform.v1.InboxService.RequestApproval:input_type -> msn.platform.v1.ApprovalRequest
-	28, // 60: msn.platform.v1.InboxService.Escalate:input_type -> msn.platform.v1.EscalateRequest
-	53, // 61: msn.platform.v1.InboxService.RecordIntervention:input_type -> google.protobuf.Struct
-	58, // 62: msn.platform.v1.EventService.Append:input_type -> msn.common.v1.EventEnvelope
-	30, // 63: msn.platform.v1.ReleaseService.PrepareRelease:input_type -> msn.platform.v1.ReleaseRunRef
-	35, // 64: msn.platform.v1.ReleaseService.TransitionRelease:input_type -> msn.platform.v1.ReleaseTransition
-	30, // 65: msn.platform.v1.ReleaseService.RequestReleaseApproval:input_type -> msn.platform.v1.ReleaseRunRef
-	37, // 66: msn.platform.v1.ReleaseService.GetReleaseApproval:input_type -> msn.platform.v1.ReleaseApprovalQuery
-	40, // 67: msn.platform.v1.ReleaseService.AppendDeploymentLogs:input_type -> msn.platform.v1.DeploymentLogs
-	41, // 68: msn.platform.v1.ReleaseService.RecordProductionEvidence:input_type -> msn.platform.v1.ProductionEvidenceRequest
-	43, // 69: msn.platform.v1.ReleaseService.StartRollback:input_type -> msn.platform.v1.StartRollbackRequest
-	45, // 70: msn.platform.v1.ReleaseService.FinishRollback:input_type -> msn.platform.v1.FinishRollbackRequest
-	46, // 71: msn.platform.v1.ReleaseService.FinalizeWorkItems:input_type -> msn.platform.v1.FinalizeWorkItemsRequest
-	1,  // 72: msn.platform.v1.PolicyService.Evaluate:output_type -> msn.platform.v1.PolicyDecision
-	1,  // 73: msn.platform.v1.PolicyService.ResolveAsk:output_type -> msn.platform.v1.PolicyDecision
-	4,  // 74: msn.platform.v1.EvidenceService.Record:output_type -> msn.platform.v1.EvidenceRef
-	59, // 75: msn.platform.v1.EvidenceService.Bind:output_type -> msn.common.v1.Error
-	8,  // 76: msn.platform.v1.EvidenceService.EvaluateGates:output_type -> msn.platform.v1.GatesResult
-	53, // 77: msn.platform.v1.EvidenceService.Bundle:output_type -> google.protobuf.Struct
-	11, // 78: msn.platform.v1.EvidenceService.PresignUpload:output_type -> msn.platform.v1.PresignResponse
-	53, // 79: msn.platform.v1.WorkService.GetWorkItem:output_type -> google.protobuf.Struct
-	59, // 80: msn.platform.v1.WorkService.TransitionWorkItem:output_type -> msn.common.v1.Error
-	53, // 81: msn.platform.v1.WorkService.UpsertPlan:output_type -> google.protobuf.Struct
-	59, // 82: msn.platform.v1.WorkService.TransitionTask:output_type -> msn.common.v1.Error
-	19, // 83: msn.platform.v1.WorkService.ClaimTask:output_type -> msn.platform.v1.ClaimTaskResponse
-	21, // 84: msn.platform.v1.WorkService.ValidateFencing:output_type -> msn.platform.v1.ValidateFencingResponse
-	23, // 85: msn.platform.v1.WorkService.OpenResultPullRequest:output_type -> msn.platform.v1.ResultPullRequest
-	25, // 86: msn.platform.v1.WorkService.MergeResultPullRequest:output_type -> msn.platform.v1.MergeResultPullRequestResponse
-	13, // 87: msn.platform.v1.WorkService.AddDelegatedTask:output_type -> msn.platform.v1.AddDelegatedTaskResponse
-	29, // 88: msn.platform.v1.InboxService.Ask:output_type -> msn.platform.v1.InboxItemRef
-	29, // 89: msn.platform.v1.InboxService.RequestApproval:output_type -> msn.platform.v1.InboxItemRef
-	29, // 90: msn.platform.v1.InboxService.Escalate:output_type -> msn.platform.v1.InboxItemRef
-	59, // 91: msn.platform.v1.InboxService.RecordIntervention:output_type -> msn.common.v1.Error
-	58, // 92: msn.platform.v1.EventService.Append:output_type -> msn.common.v1.EventEnvelope
-	34, // 93: msn.platform.v1.ReleaseService.PrepareRelease:output_type -> msn.platform.v1.ReleaseRunPlan
-	59, // 94: msn.platform.v1.ReleaseService.TransitionRelease:output_type -> msn.common.v1.Error
-	36, // 95: msn.platform.v1.ReleaseService.RequestReleaseApproval:output_type -> msn.platform.v1.ReleaseApprovalRef
-	38, // 96: msn.platform.v1.ReleaseService.GetReleaseApproval:output_type -> msn.platform.v1.ReleaseApprovalStatus
-	59, // 97: msn.platform.v1.ReleaseService.AppendDeploymentLogs:output_type -> msn.common.v1.Error
-	42, // 98: msn.platform.v1.ReleaseService.RecordProductionEvidence:output_type -> msn.platform.v1.ProductionEvidenceResult
-	44, // 99: msn.platform.v1.ReleaseService.StartRollback:output_type -> msn.platform.v1.RollbackRun
-	59, // 100: msn.platform.v1.ReleaseService.FinishRollback:output_type -> msn.common.v1.Error
-	48, // 101: msn.platform.v1.ReleaseService.FinalizeWorkItems:output_type -> msn.platform.v1.FinalizeWorkItemsResult
-	72, // [72:102] is the sub-list for method output_type
-	42, // [42:72] is the sub-list for method input_type
-	42, // [42:42] is the sub-list for extension type_name
-	42, // [42:42] is the sub-list for extension extendee
-	0,  // [0:42] is the sub-list for field type_name
+	52, // 20: msn.platform.v1.UpsertPlanRequest.scope:type_name -> msn.common.v1.TenantScope
+	55, // 21: msn.platform.v1.UpsertPlanRequest.descriptor:type_name -> google.protobuf.Struct
+	52, // 22: msn.platform.v1.ResultPullRequestRequest.scope:type_name -> msn.common.v1.TenantScope
+	52, // 23: msn.platform.v1.MergeResultPullRequestRequest.scope:type_name -> msn.common.v1.TenantScope
+	54, // 24: msn.platform.v1.MergeResultPullRequestRequest.tier:type_name -> msn.common.v1.RiskTier
+	52, // 25: msn.platform.v1.ResultPreviewRequest.scope:type_name -> msn.common.v1.TenantScope
+	52, // 26: msn.platform.v1.AskRequest.scope:type_name -> msn.common.v1.TenantScope
+	52, // 27: msn.platform.v1.ApprovalRequest.scope:type_name -> msn.common.v1.TenantScope
+	56, // 28: msn.platform.v1.ApprovalRequest.side_effect_class:type_name -> msn.common.v1.SideEffectClass
+	55, // 29: msn.platform.v1.ApprovalRequest.package:type_name -> google.protobuf.Struct
+	52, // 30: msn.platform.v1.EscalateRequest.scope:type_name -> msn.common.v1.TenantScope
+	55, // 31: msn.platform.v1.EscalateRequest.diagnosis:type_name -> google.protobuf.Struct
+	33, // 32: msn.platform.v1.RollbackPlan.artifacts:type_name -> msn.platform.v1.ReleaseArtifact
+	55, // 33: msn.platform.v1.ReleaseRunPlan.target_config:type_name -> google.protobuf.Struct
+	33, // 34: msn.platform.v1.ReleaseRunPlan.artifacts:type_name -> msn.platform.v1.ReleaseArtifact
+	34, // 35: msn.platform.v1.ReleaseRunPlan.work_items:type_name -> msn.platform.v1.ReleaseWorkItem
+	35, // 36: msn.platform.v1.ReleaseRunPlan.rollback_plan:type_name -> msn.platform.v1.RollbackPlan
+	55, // 37: msn.platform.v1.ReleaseTransition.detail:type_name -> google.protobuf.Struct
+	41, // 38: msn.platform.v1.DeploymentLogs.lines:type_name -> msn.platform.v1.DeploymentLogLine
+	55, // 39: msn.platform.v1.ProductionEvidenceRequest.observations:type_name -> google.protobuf.Struct
+	35, // 40: msn.platform.v1.RollbackRun.plan:type_name -> msn.platform.v1.RollbackPlan
+	55, // 41: msn.platform.v1.RollbackRun.target_config:type_name -> google.protobuf.Struct
+	49, // 42: msn.platform.v1.FinalizeWorkItemsResult.items:type_name -> msn.platform.v1.WorkItemFinalization
+	0,  // 43: msn.platform.v1.PolicyService.Evaluate:input_type -> msn.platform.v1.PolicyRequest
+	2,  // 44: msn.platform.v1.PolicyService.ResolveAsk:input_type -> msn.platform.v1.ResolveAskRequest
+	3,  // 45: msn.platform.v1.EvidenceService.Record:input_type -> msn.platform.v1.RecordEvidenceRequest
+	5,  // 46: msn.platform.v1.EvidenceService.Bind:input_type -> msn.platform.v1.BindRequest
+	6,  // 47: msn.platform.v1.EvidenceService.EvaluateGates:input_type -> msn.platform.v1.GatesRequest
+	9,  // 48: msn.platform.v1.EvidenceService.Bundle:input_type -> msn.platform.v1.BundleRequest
+	10, // 49: msn.platform.v1.EvidenceService.PresignUpload:input_type -> msn.platform.v1.PresignRequest
+	14, // 50: msn.platform.v1.WorkService.GetWorkItem:input_type -> msn.platform.v1.WorkItemRef
+	15, // 51: msn.platform.v1.WorkService.TransitionWorkItem:input_type -> msn.platform.v1.WorkItemTransition
+	16, // 52: msn.platform.v1.WorkService.UpsertPlan:input_type -> msn.platform.v1.UpsertPlanRequest
+	17, // 53: msn.platform.v1.WorkService.TransitionTask:input_type -> msn.platform.v1.TaskTransition
+	18, // 54: msn.platform.v1.WorkService.ClaimTask:input_type -> msn.platform.v1.ClaimTaskRequest
+	20, // 55: msn.platform.v1.WorkService.ValidateFencing:input_type -> msn.platform.v1.ValidateFencingRequest
+	22, // 56: msn.platform.v1.WorkService.OpenResultPullRequest:input_type -> msn.platform.v1.ResultPullRequestRequest
+	24, // 57: msn.platform.v1.WorkService.MergeResultPullRequest:input_type -> msn.platform.v1.MergeResultPullRequestRequest
+	25, // 58: msn.platform.v1.WorkService.PrepareResultPreview:input_type -> msn.platform.v1.ResultPreviewRequest
+	12, // 59: msn.platform.v1.WorkService.AddDelegatedTask:input_type -> msn.platform.v1.AddDelegatedTaskRequest
+	28, // 60: msn.platform.v1.InboxService.Ask:input_type -> msn.platform.v1.AskRequest
+	29, // 61: msn.platform.v1.InboxService.RequestApproval:input_type -> msn.platform.v1.ApprovalRequest
+	30, // 62: msn.platform.v1.InboxService.Escalate:input_type -> msn.platform.v1.EscalateRequest
+	55, // 63: msn.platform.v1.InboxService.RecordIntervention:input_type -> google.protobuf.Struct
+	60, // 64: msn.platform.v1.EventService.Append:input_type -> msn.common.v1.EventEnvelope
+	32, // 65: msn.platform.v1.ReleaseService.PrepareRelease:input_type -> msn.platform.v1.ReleaseRunRef
+	37, // 66: msn.platform.v1.ReleaseService.TransitionRelease:input_type -> msn.platform.v1.ReleaseTransition
+	32, // 67: msn.platform.v1.ReleaseService.RequestReleaseApproval:input_type -> msn.platform.v1.ReleaseRunRef
+	39, // 68: msn.platform.v1.ReleaseService.GetReleaseApproval:input_type -> msn.platform.v1.ReleaseApprovalQuery
+	42, // 69: msn.platform.v1.ReleaseService.AppendDeploymentLogs:input_type -> msn.platform.v1.DeploymentLogs
+	43, // 70: msn.platform.v1.ReleaseService.RecordProductionEvidence:input_type -> msn.platform.v1.ProductionEvidenceRequest
+	45, // 71: msn.platform.v1.ReleaseService.StartRollback:input_type -> msn.platform.v1.StartRollbackRequest
+	47, // 72: msn.platform.v1.ReleaseService.FinishRollback:input_type -> msn.platform.v1.FinishRollbackRequest
+	48, // 73: msn.platform.v1.ReleaseService.FinalizeWorkItems:input_type -> msn.platform.v1.FinalizeWorkItemsRequest
+	1,  // 74: msn.platform.v1.PolicyService.Evaluate:output_type -> msn.platform.v1.PolicyDecision
+	1,  // 75: msn.platform.v1.PolicyService.ResolveAsk:output_type -> msn.platform.v1.PolicyDecision
+	4,  // 76: msn.platform.v1.EvidenceService.Record:output_type -> msn.platform.v1.EvidenceRef
+	61, // 77: msn.platform.v1.EvidenceService.Bind:output_type -> msn.common.v1.Error
+	8,  // 78: msn.platform.v1.EvidenceService.EvaluateGates:output_type -> msn.platform.v1.GatesResult
+	55, // 79: msn.platform.v1.EvidenceService.Bundle:output_type -> google.protobuf.Struct
+	11, // 80: msn.platform.v1.EvidenceService.PresignUpload:output_type -> msn.platform.v1.PresignResponse
+	55, // 81: msn.platform.v1.WorkService.GetWorkItem:output_type -> google.protobuf.Struct
+	61, // 82: msn.platform.v1.WorkService.TransitionWorkItem:output_type -> msn.common.v1.Error
+	55, // 83: msn.platform.v1.WorkService.UpsertPlan:output_type -> google.protobuf.Struct
+	61, // 84: msn.platform.v1.WorkService.TransitionTask:output_type -> msn.common.v1.Error
+	19, // 85: msn.platform.v1.WorkService.ClaimTask:output_type -> msn.platform.v1.ClaimTaskResponse
+	21, // 86: msn.platform.v1.WorkService.ValidateFencing:output_type -> msn.platform.v1.ValidateFencingResponse
+	23, // 87: msn.platform.v1.WorkService.OpenResultPullRequest:output_type -> msn.platform.v1.ResultPullRequest
+	27, // 88: msn.platform.v1.WorkService.MergeResultPullRequest:output_type -> msn.platform.v1.MergeResultPullRequestResponse
+	26, // 89: msn.platform.v1.WorkService.PrepareResultPreview:output_type -> msn.platform.v1.ResultPreviewResponse
+	13, // 90: msn.platform.v1.WorkService.AddDelegatedTask:output_type -> msn.platform.v1.AddDelegatedTaskResponse
+	31, // 91: msn.platform.v1.InboxService.Ask:output_type -> msn.platform.v1.InboxItemRef
+	31, // 92: msn.platform.v1.InboxService.RequestApproval:output_type -> msn.platform.v1.InboxItemRef
+	31, // 93: msn.platform.v1.InboxService.Escalate:output_type -> msn.platform.v1.InboxItemRef
+	61, // 94: msn.platform.v1.InboxService.RecordIntervention:output_type -> msn.common.v1.Error
+	60, // 95: msn.platform.v1.EventService.Append:output_type -> msn.common.v1.EventEnvelope
+	36, // 96: msn.platform.v1.ReleaseService.PrepareRelease:output_type -> msn.platform.v1.ReleaseRunPlan
+	61, // 97: msn.platform.v1.ReleaseService.TransitionRelease:output_type -> msn.common.v1.Error
+	38, // 98: msn.platform.v1.ReleaseService.RequestReleaseApproval:output_type -> msn.platform.v1.ReleaseApprovalRef
+	40, // 99: msn.platform.v1.ReleaseService.GetReleaseApproval:output_type -> msn.platform.v1.ReleaseApprovalStatus
+	61, // 100: msn.platform.v1.ReleaseService.AppendDeploymentLogs:output_type -> msn.common.v1.Error
+	44, // 101: msn.platform.v1.ReleaseService.RecordProductionEvidence:output_type -> msn.platform.v1.ProductionEvidenceResult
+	46, // 102: msn.platform.v1.ReleaseService.StartRollback:output_type -> msn.platform.v1.RollbackRun
+	61, // 103: msn.platform.v1.ReleaseService.FinishRollback:output_type -> msn.common.v1.Error
+	50, // 104: msn.platform.v1.ReleaseService.FinalizeWorkItems:output_type -> msn.platform.v1.FinalizeWorkItemsResult
+	74, // [74:105] is the sub-list for method output_type
+	43, // [43:74] is the sub-list for method input_type
+	43, // [43:43] is the sub-list for extension type_name
+	43, // [43:43] is the sub-list for extension extendee
+	0,  // [0:43] is the sub-list for field type_name
 }
 
 func init() { file_msn_platform_v1_platform_proto_init() }
@@ -4368,7 +4598,7 @@ func file_msn_platform_v1_platform_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_msn_platform_v1_platform_proto_rawDesc), len(file_msn_platform_v1_platform_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   50,
+			NumMessages:   52,
 			NumExtensions: 0,
 			NumServices:   6,
 		},

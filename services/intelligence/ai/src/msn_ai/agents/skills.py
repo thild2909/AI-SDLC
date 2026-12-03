@@ -386,8 +386,12 @@ class SkillRegistry:
     def __init__(self, store: SkillStore | None = None, *, builtin: dict[str, SkillDoc] | None = None,
                  roles: dict[AgentRole, RoleDefinition] | None = None, four_eyes: bool = False,
                  clock: Callable[[], str] = _now,
-                 adoption_check: Callable[[str, str, str], bool] | None = None, overlays: Any = None) -> None:
+                 adoption_check: Callable[[str, str, str], bool] | None = None, overlays: Any = None,
+                 enforce_required: bool = False) -> None:
         self.store: SkillStore = store if store is not None else InMemorySkillStore()
+        #: refuse the context of a role whose `required_skills` are not all active (the deployed service: on; library /
+        #: test use: off — required skills are then still delivered whenever they are active)
+        self.enforce_required = enforce_required
         #: (tenant, skill_id, version) → True when Loop C adopted exactly this learned version after a held-out
         #: evaluation. None ⇒ learned skills can never be activated (fail closed).
         self.adoption_check = adoption_check
@@ -415,11 +419,23 @@ class SkillRegistry:
         d = self.roles.get(role)
         return list(d.skills) if d is not None else []
 
+    def required_skills(self, role: AgentRole) -> list[str]:
+        """Skills the role MUST receive (`required_skills` in agents/roles/<role>.json, e.g. an imported plugin's skills):
+        a tenant binding cannot remove them, and a task of the role does not start while one is not active."""
+        d = self.roles.get(role)
+        return list(d.required_skills) if d is not None else []
+
+    def missing_required(self, tenant_id: str, role: AgentRole) -> list[str]:
+        """Required skills of the role that are not active for the tenant (imported as drafts, deprecated, never imported)."""
+        effective = self._effective_map(tenant_id)
+        return [s for s in self.required_skills(role) if s not in effective]
+
     def _role_view(self, role: AgentRole, binding: RoleSkillBinding | None, effective: dict[str, SkillVersion]) -> RoleSkillsView:
         defaults = self.default_skills(role)
         add = binding.add if binding else []
-        remove = set(binding.remove if binding else [])
-        skills = [s for s in dict.fromkeys([*defaults, *add]) if s not in remove and s in effective]
+        required = self.required_skills(role)
+        remove = set(binding.remove if binding else []) - set(required)
+        skills = [s for s in dict.fromkeys([*defaults, *required, *add]) if s not in remove and s in effective]
         d = self.roles.get(role)
         return RoleSkillsView(role=role, description=d.description if d else "", default_skills=defaults,
                               skills=skills, added=list(add), removed=sorted(remove),
@@ -644,6 +660,16 @@ class SkillContextSources:
         self.overlays = overlays if overlays is not None else getattr(registry, "overlays", None)
 
     def collect(self, *, actor: Any, role: AgentRole, contract: dict[str, Any]) -> Any:
+        try:
+            missing = self.registry.missing_required(actor.tenant_id, role) if self.registry.enforce_required else []
+        except Exception as e:  # noqa: BLE001 - the store is optional at runtime: no tenant skills ⇒ every one missing
+            log.error("skill store unavailable for tenant %s (%s)", actor.tenant_id, e)
+            missing = self.registry.required_skills(role)
+        if missing:
+            from msn_ai.context.budget import ContextError
+            raise ContextError("PLATFORM_BLOCKED", f"required skills of the {role.value} agent are not active: {', '.join(missing)}. "
+                               "An admin activates them in Skills (console /skills; imported plugin skills start as drafts); "
+                               "the task starts once they are active.")
         bundle = self.inner.collect(actor=actor, role=role, contract=contract)
         have = {s.skill_id for s in bundle.skills}
         extra = [e for e in self.registry.context_entries(actor.tenant_id, role) if e.skill_id not in have]

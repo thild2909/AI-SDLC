@@ -41,6 +41,24 @@ export const DELIVERABLE_TITLE: Readonly<Record<string, string>> = {
   cicd_pipeline: 'CI/CD Pipeline', deployment_artifacts: 'Deployment Artifacts', release_notes: 'Release Notes', production_deployment: 'Production Deployment',
 };
 
+/**
+ * The deliverable the latest successful `save_deliverable_document` of a conversation produced (its preview key:
+ * the target kind, or `doc:<name>` for an extra document), with the tool call id so a new save is noticed.
+ */
+export function lastSavedDocument(thread: ThreadLike | null | undefined): { callId: string; workItemId: string; kind: string } | null {
+  let out: { callId: string; workItemId: string; kind: string } | null = null;
+  for (const m of thread?.messages ?? []) for (const t of (m.tools ?? []) as Array<{ id?: string; name?: string; ok?: boolean; input?: unknown }>) {
+    if (t.name !== 'save_deliverable_document' || t.ok !== true || !t.input || typeof t.input !== 'object') continue;
+    const i = t.input as { workItemId?: unknown; target?: unknown; name?: unknown };
+    if (typeof i.workItemId !== 'string' || typeof i.name !== 'string') continue;
+    out = { callId: String(t.id ?? ''), workItemId: i.workItemId, kind: typeof i.target === 'string' && i.target ? i.target : `doc:${i.name}` };
+  }
+  return out;
+}
+
+/** Catalog deliverable kinds a saved document can fill (assistant tool save_deliverable_document). */
+export const DELIVERABLE_TARGETS = Object.keys(DELIVERABLE_TITLE) as [string, ...string[]];
+
 export const TOTAL_DELIVERABLES = SDLC_STEPS.reduce((n, s) => n + s.kinds.length, 0);
 
 /** Minimal structural view of a workspace thread (components/workspace/types.ts) — kept loose so old threads parse. */

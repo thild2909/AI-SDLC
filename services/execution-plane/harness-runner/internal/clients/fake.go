@@ -338,13 +338,18 @@ func (f *FakeGuard) AuditEntropy(_ context.Context, r *guardv1.EntropyRequest) (
 type FakeContext struct {
 	mu   sync.Mutex
 	Reqs []*aiv1.AssembleRequest
+	Err  error // returned by every Assemble call when set
 }
 
 func (f *FakeContext) Assemble(_ context.Context, r *aiv1.AssembleRequest) (*aiv1.ContextPackage, error) {
 	f.mu.Lock()
 	f.Reqs = append(f.Reqs, r)
 	n := len(f.Reqs)
+	err := f.Err
 	f.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
 	c := r.GetContract()
 	digest := canon.MustHash(map[string]any{"task": c.GetTaskId(), "profile": r.Profile, "paths": r.TouchedPaths})
 	slots := []*aiv1.ContextSlot{{Name: "task", Framing: "system", Content: "Task: " + c.GetGoal(), Tokens: 50}}

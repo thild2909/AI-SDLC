@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codeForHttp, describeTurnFailure, normalizeTurnCode, proposalRecovery, retryHistory, toTurns, type TurnSource } from '../lib/chat-recovery';
+import { codeForHttp, describeTurnFailure, fitHistory, MAX_TURN_CHARS, MAX_TURNS, normalizeTurnCode, proposalRecovery, retryHistory, toTurns, type TurnSource } from '../lib/chat-recovery';
 
 describe('turn failures always leave a way forward', () => {
   const codes = ['INTERRUPTED', 'NETWORK', 'RATE_LIMITED', 'MAX_COST', 'MAX_ITERATIONS', 'TRUNCATED', 'NOT_CONFIGURED', 'UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST', 'INTERNAL', 'SOMETHING_NEW', undefined];
@@ -64,5 +64,41 @@ describe('proposal recovery', () => {
     expect(proposalRecovery({ state: 'failed', expired: true })).toBe('ask_again');
     expect(proposalRecovery({ state: 'failed', stale: true })).toBe('reload');
     for (const state of ['pending', 'running', 'done', 'rejected']) expect(proposalRecovery({ state })).toBeNull();
+  });
+});
+
+describe('history fits the /api/chat limits (long conversations were refused with "invalid request")', () => {
+  const long = (n: number): TurnSource[] => Array.from({ length: n }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: `m${i}` }) as TurnSource);
+  it('keeps the latest turns, room for the new question, starting on a user turn with a note', () => {
+    const h = toTurns(long(450));
+    for (let i = 1; i < h.length; i++) expect(h[i]!.role).not.toBe(h[i - 1]!.role);
+    expect(h.length).toBeLessThanOrEqual(MAX_TURNS - 1);
+    expect(h[0]).toMatchObject({ role: 'user', text: expect.stringContaining('older message(s) not resent') });
+    expect(h[h.length - 1]!.text).toBe('m449');
+  });
+  it('a short conversation is unchanged', () => {
+    expect(toTurns(long(10)).map((t) => t.text)).toEqual(long(10).map((t) => t.text));
+  });
+  it('clips an over-long message keeping its start and end', () => {
+    const text = 'A'.repeat(30_000) + 'B'.repeat(30_000);
+    const [t] = toTurns([{ role: 'assistant', text }]);
+    expect(t!.text.length).toBeLessThanOrEqual(MAX_TURN_CHARS);
+    expect(t!.text.startsWith('AAA')).toBe(true);
+    expect(t!.text.endsWith('BBB')).toBe(true);
+    expect(t!.text).toContain('omitted');
+  });
+  it('earlier turns never carry attachment content', () => {
+    const [t] = toTurns([{ role: 'user', text: 'see file', attachments: [{ name: 'a.txt', mediaType: 'text/plain', size: 3, kind: 'text', text: 'abc' }] } as TurnSource]);
+    expect(t!.attachments).toEqual([{ name: 'a.txt', mediaType: 'text/plain', size: 3, kind: 'text' }]);
+  });
+});
+
+describe('the server-side thread that was refused (2026-12-03)', () => {
+  it('119 turns with one 54 596-character answer fit every /api/chat limit', () => {
+    const turns = Array.from({ length: 119 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: i === 117 ? 'x'.repeat(54_596) : `m${i}` }));
+    const fit = fitHistory([...turns, { role: 'user', text: 'bạn tự lưu và làm tiếp cho tôi' }]);
+    expect(fit.length).toBe(120);
+    expect(fit.every((t) => t.text.length <= MAX_TURN_CHARS)).toBe(true);
+    expect(fit[fit.length - 1]!.text).toBe('bạn tự lưu và làm tiếp cho tôi');
   });
 });

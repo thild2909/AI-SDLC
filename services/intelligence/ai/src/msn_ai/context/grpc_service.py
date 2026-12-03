@@ -49,7 +49,7 @@ INSPECTION_SERVICE_NAME = "msn.ai.v1.ContextInspectionService"
 
 SERVICE_NAME = "msn.ai.v1.ContextService"
 _GRPC = {"BAD_INPUT": "INVALID_ARGUMENT", "POLICY_DENY": "PERMISSION_DENIED", "BUDGET_EXHAUSTED": "RESOURCE_EXHAUSTED",
-         "INTERNAL": "INTERNAL"}
+         "INTERNAL": "INTERNAL", "PLATFORM_BLOCKED": "FAILED_PRECONDITION"}
 
 
 def task_from_contract(c: Any) -> TaskSpec:

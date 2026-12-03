@@ -27,7 +27,7 @@ import type { SpecService } from '../work/specs.service.js';
 import type { DeploymentService } from '../deployments/deployments.service.js';
 import { releaseServiceHandlers } from '../deployments/grpc.js';
 import type { ReviewReadiness } from '../reviews/readiness.js';
-import { mergeSkipped, type ResultPullRequests } from '../reviews/result-pr.js';
+import { mergeSkipped, previewUnavailable, type ResultPullRequests } from '../reviews/result-pr.js';
 import {
   OK_ERROR, autonomyFromProto, decidedByToProto, errorToProto, jsonToStruct, proofToProto, riskTierFromProto, roleFromProto, sideEffectFromProto, structToJson,
   type ProtoStruct,
@@ -49,7 +49,7 @@ export interface GrpcDeps {
   /** Rendezvous with the async change review (reviews/readiness.ts) before task gates are evaluated. */
   reviewReadiness?: Pick<ReviewReadiness, 'awaitTask'>;
   /** SDLC stage 5: the work item result pull request (reviews/result-pr.ts) behind WorkService.OpenResultPullRequest. */
-  resultPullRequests?: Pick<ResultPullRequests, 'open'> & Partial<Pick<ResultPullRequests, 'refresh' | 'merge'>>;
+  resultPullRequests?: Pick<ResultPullRequests, 'open'> & Partial<Pick<ResultPullRequests, 'refresh' | 'merge' | 'preview'>>;
   /** Max wait for an in-flight review analysis in EvaluateGates (default 25 s; the orchestrator's activity timeout is 30 s). */
   reviewWaitMs?: number;
   logger?: { warn(msg: string, data?: Record<string, unknown>): void };
@@ -348,6 +348,14 @@ export class PlatformGrpcServer {
           ...(str(r.mergeMethod) ? { mergeMethod: str(r.mergeMethod) } : {}), ...(tier ? { tier } : {}) };
         if (!d.resultPullRequests?.merge) return mergeSkipped('result pull requests not wired on this platform', { ...(input.repo ? { repo: input.repo } : {}), ...(number > 0 ? { number } : {}) });
         return d.resultPullRequests.merge(tenantId, input);
+      }),
+      PrepareResultPreview: this.wrap('WorkService', 'PrepareResultPreview', async (r) => {
+        const scope = (r.scope ?? {}) as Scope;
+        const tenantId = tenantOf(scope.tenantId);
+        const workItemId = str(r.workItemId);
+        if (!workItemId) throw new PlatformError('BAD_INPUT', 'work_item_id is required');
+        if (!d.resultPullRequests?.preview) return previewUnavailable('live preview not wired on this platform');
+        return d.resultPullRequests.preview(tenantId, { workItemId, headCommit: str(r.headCommit), start: r.start === true });
       }),
       AddDelegatedTask: this.wrap('WorkService', 'AddDelegatedTask', async (r) => {
         const scope = (r.scope ?? {}) as Scope;

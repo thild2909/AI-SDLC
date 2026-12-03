@@ -148,8 +148,11 @@ type World struct {
 	// MergeReplies answer the MergeResultPullRequest calls in order (the last one repeats; empty ⇒ merged, sha
 	// "m3rg3d…", at 2026-12-02T12:00:00Z); MergeCalls records the requests.
 	MergeReplies []*platformv1.MergeResultPullRequestResponse
-	MergeCalls   []*platformv1.MergeResultPullRequestRequest
-	MergeSeenAt  []string // work item transitions made before the last merge call
+	// PreviewReplies answer the PrepareResultPreview calls in order (the last one repeats; empty ⇒ not configured).
+	PreviewReplies []*platformv1.ResultPreviewResponse
+	PreviewCalls   []*platformv1.ResultPreviewRequest
+	MergeCalls     []*platformv1.MergeResultPullRequestRequest
+	MergeSeenAt    []string // work item transitions made before the last merge call
 
 	// --- recordings
 	ClarifyCalls    int
@@ -734,6 +737,24 @@ func (s Work) MergeResultPullRequest(_ context.Context, r *platformv1.MergeResul
 	}
 	return &platformv1.MergeResultPullRequestResponse{Merged: true, Sha: "m3rg3d0000000000000000000000000000000000", MergedAt: "2026-12-02T12:00:00Z", MergeMethod: "squash",
 		Number: r.GetNumber(), Repo: r.GetRepo(), Url: "https://github.com/acme/app/pull/7"}, nil
+}
+
+func (s Work) PrepareResultPreview(_ context.Context, r *platformv1.ResultPreviewRequest) (*platformv1.ResultPreviewResponse, error) {
+	s.W.mu.Lock()
+	defer s.W.mu.Unlock()
+	if err := s.W.fail("PrepareResultPreview"); err != nil {
+		return nil, err
+	}
+	s.W.PreviewCalls = append(s.W.PreviewCalls, r)
+	n := len(s.W.PreviewReplies)
+	if n == 0 {
+		return &platformv1.ResultPreviewResponse{Reason: "the preview runner is not configured on this platform"}, nil
+	}
+	i := len(s.W.PreviewCalls) - 1
+	if i >= n {
+		i = n - 1
+	}
+	return s.W.PreviewReplies[i], nil
 }
 
 // ============================================================================ Evidence

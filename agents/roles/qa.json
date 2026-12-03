@@ -33,5 +33,10 @@
     "boundary-analysis",
     "flaky-test-triage",
     "humanizer"
+  ],
+  "required_skills": [
+    "superpowers/test-driven-development",
+    "superpowers/systematic-debugging",
+    "superpowers/verification-before-completion"
   ]
 }

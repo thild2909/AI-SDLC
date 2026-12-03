@@ -6,10 +6,10 @@
  * sandboxed frames without scripts; style values from agents are applied only when they match a strict pattern.
  */
 import {
-  Box, ChevronLeft, ChevronRight, Component, FileCode2, Grid2x2, ImageIcon, LayoutTemplate, List, Minus, MoveHorizontal, Palette, Play, Plus,
+  Box, ChevronDown, ChevronLeft, ChevronRight, Component, FileCode2, Grid2x2, ImageIcon, LayoutTemplate, List, Minus, MoveHorizontal, Palette, Play, Plus,
   RectangleHorizontal, Square, SquareDashed, Type, X,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Markdown } from '@/components/markdown';
 import { sectionsOf } from '@/lib/deliverable-export';
 import { ResizeHandle, usePanelWidth } from '@/components/resize-handle';
@@ -54,21 +54,40 @@ export function DocumentView({ markdown, title, meta, outlineOpen }: { markdown:
 }
 
 // ====================================================================== diagram
+/**
+ * Mermaid emits `width="100%"` + `max-width`, which collapses inside a shrink-to-fit box (the diagram drew tiny). Give
+ * the SVG its natural size from the viewBox so 100% means 1:1, and the canvas below can pan / zoom it.
+ */
+function sizeSvg(svg: string): { svg: string; w: number; h: number } {
+  try {
+    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+    const el = doc.documentElement;
+    const vb = (el.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+    const w = vb[2] ?? NaN, h = vb[3] ?? NaN;
+    if (!(w > 0 && h > 0)) return { svg, w: 800, h: 600 };
+    el.setAttribute('width', String(w));
+    el.setAttribute('height', String(h));
+    el.style.removeProperty('max-width');
+    return { svg: new XMLSerializer().serializeToString(el), w, h };
+  } catch {
+    return { svg, w: 800, h: 600 };
+  }
+}
+
 export function DiagramView({ code, caption, onSvg }: { code: string; caption?: string | undefined; onSvg?: (svg: string | null) => void }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, '');
-  const [svg, setSvg] = useState<string | null>(null);
+  const [out, setOut] = useState<{ svg: string; w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(1);
   useEffect(() => {
     let cancelled = false;
-    setSvg(null); setError(null); onSvg?.(null);
+    setOut(null); setError(null); onSvg?.(null);
     void (async () => {
       try {
         const mermaid = (await import('mermaid')).default;
         const dark = document.documentElement.classList.contains('dark');
         mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', fontFamily: 'inherit', flowchart: { htmlLabels: false } }); // plain SVG text: PNG export needs an untainted canvas
-        const out = await mermaid.render(`mmd${id}${Date.now().toString(36)}`, code);
-        if (!cancelled) { setSvg(out.svg); onSvg?.(out.svg); }
+        const r = await mermaid.render(`mmd${id}${Date.now().toString(36)}`, code);
+        if (!cancelled) { const sized = sizeSvg(r.svg); setOut(sized); onSvg?.(sized.svg); }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -76,22 +95,144 @@ export function DiagramView({ code, caption, onSvg }: { code: string; caption?: 
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [code, id]);
+  const CARD_PAD = 24;
   return (
     <div className="relative flex h-full min-h-0 flex-col">
-      <div className="scroll-thin min-h-0 flex-1 overflow-auto bg-[radial-gradient(circle,rgb(0_0_0/0.07)_1px,transparent_1px)] [background-size:16px_16px] p-8 dark:bg-[radial-gradient(circle,rgb(255_255_255/0.06)_1px,transparent_1px)]">
-        {error ? (
+      {error ? (
+        <div className="scroll-thin min-h-0 flex-1 overflow-auto p-8">
           <div className="mx-auto max-w-2xl space-y-2">
             <p className="text-xs text-amber-700 dark:text-amber-300">The diagram could not be drawn ({error.slice(0, 200)}). Its source:</p>
             <pre className="overflow-auto rounded-lg border border-line bg-canvas p-3 font-mono text-xs dark:border-line-dark dark:bg-canvas-dark">{code}</pre>
           </div>
-        ) : !svg ? <p className="muted text-xs">Drawing diagram…</p> : (
-          // mermaid's own output under securityLevel 'strict' (DOMPurify-sanitised SVG)
-          <div className="mx-auto w-fit origin-top rounded-2xl border border-line bg-canvas p-6 shadow-card dark:border-line-dark dark:bg-canvas-dark [&_svg]:h-auto [&_svg]:max-w-none"
-            style={{ transform: `scale(${zoom})` }} dangerouslySetInnerHTML={{ __html: svg }} />
-        )}
-      </div>
+        </div>
+      ) : !out ? <p className="muted p-8 text-xs">Drawing diagram…</p> : (
+        <PanZoom key={out.svg.length} w={out.w + CARD_PAD * 2} h={out.h + CARD_PAD * 2}>
+          {/* mermaid's own output under securityLevel 'strict' (DOMPurify-sanitised SVG) */}
+          <div className="size-full rounded-2xl border border-line bg-canvas shadow-card dark:border-line-dark dark:bg-canvas-dark [&_svg]:block" style={{ padding: CARD_PAD }}
+            dangerouslySetInnerHTML={{ __html: out.svg }} />
+        </PanZoom>
+      )}
       {caption ? <p className="muted border-t border-line px-4 py-2 text-xs dark:border-line-dark">{caption}</p> : null}
-      <ZoomControl zoom={zoom} onZoom={setZoom} className="absolute right-4 bottom-4" />
+    </div>
+  );
+}
+
+const MIN_ZOOM = 0.1, MAX_ZOOM = 4;
+const clampZoom = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
+
+/**
+ * Infinite-canvas viewer (Claude-artifact style): drag to pan, wheel / trackpad to scroll, Ctrl/⌘ + wheel or pinch to
+ * zoom at the cursor, keyboard + − 0 (fit) 1 (100%). Opens readable: fit to the view, but never below 50% — a large
+ * diagram starts at 50% from its top-left corner instead of shrinking to an unreadable thumbnail.
+ */
+function PanZoom({ w, h, children }: { w: number; h: number; children: ReactNode }) {
+  const vp = useRef<HTMLDivElement>(null);
+  const [t, setT] = useState({ x: 0, y: 0, k: 1 });
+  const tRef = useRef(t);
+  tRef.current = t;
+  const [dragging, setDragging] = useState(false);
+  const PAD = 32;
+
+  const fit = (mode: 'open' | 'fit') => {
+    const el = vp.current;
+    if (!el) return;
+    const W = el.clientWidth, H = el.clientHeight;
+    const f = Math.min((W - PAD * 2) / w, (H - PAD * 2) / h);
+    if (mode === 'open' && f < 0.5) { setT({ x: PAD, y: PAD, k: 0.5 }); return; }
+    const k = mode === 'open' ? Math.min(f, 1) : clampZoom(f);
+    setT({ x: (W - w * k) / 2, y: Math.max(PAD, (H - h * k) / 2), k });
+  };
+  const zoomAt = (k: number, cx?: number, cy?: number) => {
+    const el = vp.current;
+    const cur = tRef.current;
+    const nk = clampZoom(k);
+    const px = cx ?? (el ? el.clientWidth / 2 : 0), py = cy ?? (el ? el.clientHeight / 2 : 0);
+    setT({ k: nk, x: px - (px - cur.x) * (nk / cur.k), y: py - (py - cur.y) * (nk / cur.k) });
+  };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { fit('open'); }, [w, h]);
+
+  // wheel must be non-passive to stop the page from scrolling / the browser from zooming
+  useEffect(() => {
+    const el = vp.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const cur = tRef.current;
+      if (e.ctrlKey || e.metaKey) {
+        const r = el.getBoundingClientRect();
+        zoomAt(cur.k * Math.exp(-e.deltaY * 0.0025), e.clientX - r.left, e.clientY - r.top);
+      } else {
+        setT({ ...cur, x: cur.x - (e.shiftKey ? e.deltaY : e.deltaX), y: cur.y - (e.shiftKey ? 0 : e.deltaY) });
+      }
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const drag = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
+  return (
+    <div className="relative min-h-0 flex-1">
+      <div ref={vp} tabIndex={0} role="application" aria-label="Diagram canvas. Drag or scroll to move, Ctrl and scroll to zoom, plus and minus keys to zoom, 0 to fit."
+        className={`absolute inset-0 touch-none overflow-hidden bg-[radial-gradient(circle,rgb(0_0_0/0.07)_1px,transparent_1px)] [background-size:16px_16px] outline-none select-none dark:bg-[radial-gradient(circle,rgb(255_255_255/0.06)_1px,transparent_1px)] ${dragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+        style={{ backgroundPosition: `${t.x}px ${t.y}px` }}
+        onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, tx: t.x, ty: t.y }; setDragging(true); }}
+        onPointerMove={(e) => { const d = drag.current; if (d) setT((c) => ({ ...c, x: d.tx + e.clientX - d.x, y: d.ty + e.clientY - d.y })); }}
+        onPointerUp={() => { drag.current = null; setDragging(false); }}
+        onPointerCancel={() => { drag.current = null; setDragging(false); }}
+        onKeyDown={(e) => {
+          if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(t.k * 1.25); }
+          else if (e.key === '-') { e.preventDefault(); zoomAt(t.k / 1.25); }
+          else if (e.key === '0') { e.preventDefault(); fit('fit'); }
+          else if (e.key === '1') { e.preventDefault(); zoomAt(1); }
+          else if (e.key.startsWith('Arrow')) {
+            e.preventDefault();
+            const step = 60;
+            setT((c) => ({ ...c, x: c.x + (e.key === 'ArrowLeft' ? step : e.key === 'ArrowRight' ? -step : 0), y: c.y + (e.key === 'ArrowUp' ? step : e.key === 'ArrowDown' ? -step : 0) }));
+          }
+        }}>
+        <div className="absolute top-0 left-0 origin-top-left will-change-transform" style={{ width: w, height: h, transform: `translate(${t.x}px, ${t.y}px) scale(${t.k})` }}>
+          {children}
+        </div>
+      </div>
+      <CanvasZoom zoom={t.k} onZoom={(k) => zoomAt(k)} onFit={() => fit('fit')} className="absolute top-3 right-3" />
+    </div>
+  );
+}
+
+/** Zoom pill: − / percentage (menu: fit, 50, 100, 200 %) / +. */
+function CanvasZoom({ zoom, onZoom, onFit, className = '' }: { zoom: number; onZoom: (k: number) => void; onFit: () => void; className?: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const c = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('mousedown', c); window.addEventListener('keydown', k);
+    return () => { window.removeEventListener('mousedown', c); window.removeEventListener('keydown', k); };
+  }, [open]);
+  const pick = (f: () => void) => { f(); setOpen(false); };
+  return (
+    <div ref={ref} className={`z-10 ${className}`}>
+      <div className="flex items-center gap-0.5 rounded-xl border border-line bg-canvas p-1 text-sm shadow-menu dark:border-line-dark dark:bg-canvas-dark">
+        <button type="button" className="btn-ghost !size-7 !p-0" disabled={zoom <= MIN_ZOOM + 1e-6} onClick={() => onZoom(zoom / 1.25)} aria-label="Zoom out"><Minus className="size-3.5" aria-hidden /></button>
+        <button type="button" className="btn-ghost h-7 min-w-14 !px-1.5 tabular-nums" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} aria-label={`Zoom ${Math.round(zoom * 100)}%, change`}>
+          {Math.round(zoom * 100)}%<ChevronDown className="size-3 text-zinc-400" aria-hidden />
+        </button>
+        <button type="button" className="btn-ghost !size-7 !p-0" disabled={zoom >= MAX_ZOOM - 1e-6} onClick={() => onZoom(zoom * 1.25)} aria-label="Zoom in"><Plus className="size-3.5" aria-hidden /></button>
+      </div>
+      {open ? (
+        <div role="menu" className="absolute right-0 mt-1 w-40 rounded-xl border border-line bg-canvas p-1 text-sm shadow-menu dark:border-line-dark dark:bg-canvas-dark">
+          <button type="button" role="menuitem" className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-hover dark:hover:bg-hover-dark" onClick={() => pick(onFit)}>Fit to screen<span className="kbd">0</span></button>
+          {[0.5, 1, 2].map((k) => (
+            <button key={k} type="button" role="menuitem" className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left hover:bg-hover dark:hover:bg-hover-dark" onClick={() => pick(() => onZoom(k))}>
+              {k * 100}%{k === 1 ? <span className="kbd">1</span> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

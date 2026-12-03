@@ -428,7 +428,11 @@ def build_deps(settings: Settings | None = None, *, kg_store: Any = None, memory
                         else PgSkillStore())
     # learned skills activate only after a Loop C adoption; adopted Lessons append to the skills agents receive
     skills = SkillRegistry(skill_store, four_eyes=os.environ.get("MSN_ENV", "local") not in ("local", "dev", "test"),
-                           adoption_check=loop_c_adoption_check(loop_c), overlays=adoptions)
+                           adoption_check=loop_c_adoption_check(loop_c), overlays=adoptions,
+                           # agents/roles/*.json required_skills (the Superpowers skills of the coding agents) are
+                           # mandatory: a coding task does not start while one is not active. MSN_REQUIRED_SKILLS=off
+                           # only for environments without the plugin imported.
+                           enforce_required=os.environ.get("MSN_REQUIRED_SKILLS", "on").lower() != "off")
     from msn_ai.agents.marketplace import (
         GitHubSource,
         InMemoryMarketplaceStore,

@@ -128,6 +128,8 @@ services:
       MSN_PREVIEW_API_TOKEN: "${PREVIEW_API_TOKEN}"
       MSN_PREVIEW_ACCESS_SECRET: "${PREVIEW_ACCESS_SECRET}"
       MSN_PREVIEW_DOMAIN: "${PREVIEW_DOMAIN}"
+      # previews at https://sdlc.mindsupernova.dev/project/<project name>/ (the console forwards /project/* to the runner)
+      MSN_PREVIEW_BASE_URL: https://sdlc.mindsupernova.dev/project
 
   tool-gateway:
     <<: *svc
@@ -276,6 +278,7 @@ services:
       MSN_CONSOLE_AUTH_MODE: oidc
       MSN_CONSOLE_URL: https://sdlc.mindsupernova.dev
       MSN_PREVIEW_DOMAIN: "${PREVIEW_DOMAIN}"   # CSP frame-src for the live preview iframe
+      MSN_PREVIEW_PROXY_URL: http://preview-runner:8472   # /project/<slug>/ live previews
       MSN_TRUST_PROXY: "1"
       MSN_SEARXNG_URL: http://searxng:8080
       # no Anthropic key on this server: the assistant defaults to DeepSeek (tenant key via the model gateway)

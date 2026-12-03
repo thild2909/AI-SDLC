@@ -7,8 +7,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createApiServer, parseStart } from '../src/api.js';
 import { containerScript, detect, phaseOf, PHASE_MARK, type ProjectFs } from '../src/detect.js';
 import type { ContainerSpec, ContainerState, DockerApi } from '../src/docker.js';
-import { folderBytes, PreviewManager, writeOwnFile, type Preview } from '../src/manager.js';
-import { ACCESS_COOKIE, ACCESS_PARAM, createProxyServer, gate, hostOnlyCookies, previewIdOf } from '../src/proxy.js';
+import { folderBytes, PreviewManager, slugify, writeOwnFile, type Preview } from '../src/manager.js';
+import { ACCESS_COOKIE, ACCESS_PARAM, createProxyServer, gate, hostOnlyCookies, pathTarget, prefixHtml, prefixLocation, previewIdOf, slugCookie, slugSubject } from '../src/proxy.js';
 import { folderFs, integrationRepo, refPart, validateSource } from '../src/source.js';
 import { signAccess, verifyAccess } from '../src/token.js';
 
@@ -143,6 +143,21 @@ describe('PreviewManager', () => {
   const mk = (docker: FakeDocker, probe = async () => true, files: Record<string, string> = { 'package.json': pkg({ scripts: { start: 'node s.js' } }) }) =>
     new PreviewManager(cfg, { docker, probe, folderFs, materialize: async (_s, dest) => { fs.mkdirSync(dest, { recursive: true }); for (const [f, c] of Object.entries(files)) fs.writeFileSync(path.join(dest, f), c); } });
 
+  it('path address: a project keeps its slug across commits; another project of the same name gets a suffixed one', async () => {
+    const m = mk(new FakeDocker());
+    expect(slugify('Food Link — Đặt món!')).toBe('food-link-dat-mon');
+    const a = m.ensure({ tenant: 't1', changeSetId: 'cs1', source: src, slug: 'foodlink', owner: 'p1' });
+    expect(a.slug).toBe('foodlink');
+    expect(m.bySlugOf('foodlink')).toBe(a);
+    const b = m.ensure({ tenant: 't1', changeSetId: 'cs2', source: { ...src, commit: 'abcdef2' }, slug: 'foodlink', owner: 'p1' });
+    expect(b.slug).toBe('foodlink');
+    expect(m.bySlugOf('foodlink')).toBe(b); // the latest one started
+    const c = m.ensure({ tenant: 't1', changeSetId: 'cs3', source: { ...src, commit: 'abcdef3' }, slug: 'foodlink', owner: 'p2' });
+    expect(c.slug).toMatch(/^foodlink-[0-9a-f]{6}$/);
+    expect(m.view(c).slug).toBe(c.slug);
+    for (const p of [a, b, c]) await m.stop(p.id);
+  });
+
   it('installs → builds → starts → ready; reuses the same commit; hardened container', async () => {
     const docker = new FakeDocker();
     const m = mk(docker);
@@ -276,6 +291,61 @@ describe('proxy', () => {
     expect((await get('/', { cookie: `${ACCESS_COOKIE}=${other}` })).status).toBe(401);
   });
 
+  it('path address /project/<slug>/: prefix stripped for the app, put back in HTML and redirects; console cookies never forwarded', async () => {
+    const seen: { url: string; headers: http.IncomingHttpHeaders }[] = [];
+    const app = http.createServer((req, res) => {
+      seen.push({ url: req.url ?? '', headers: req.headers });
+      if (req.url === '/login') { res.writeHead(302, { location: '/home' }); res.end(); return; }
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<html><head><script src="/assets/app.js"></script><link href="//cdn.x/a.css"></head><body><a href="/about">a</a><form action="/api/save"></form></body></html>');
+    });
+    servers.push(app);
+    await new Promise<void>((r) => app.listen(0, '127.0.0.1', () => r()));
+    const port = (app.address() as AddressInfo).port;
+    const preview = { id: 'abcdefgh12', tenant: 't1', slug: 'foodlink', status: 'ready', target: { host: '127.0.0.1', port } } as unknown as Preview;
+    const proxy = createProxyServer({ domain, consoleOrigin: 'https://console.example.dev', secret, get: () => undefined, bySlug: (s) => (s === 'foodlink' ? preview : undefined), touch: () => undefined });
+    servers.push(proxy);
+    await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', () => r()));
+    const pport = (proxy.address() as AddressInfo).port;
+    const get = (p: string, headers: Record<string, string> = {}) => new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port: pport, path: p, headers: { host: 'sdlc.example.dev', ...headers } }, (res) => {
+        let body = ''; res.on('data', (c: Buffer) => { body += c.toString(); }); res.on('end', () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      }).on('error', reject);
+    });
+    expect((await get('/project/foodlink/')).status).toBe(401);
+    expect((await get('/project/nothere/')).status).toBe(404);
+    const tok = signAccess(secret, slugSubject('foodlink', 't1'), Math.floor(Date.now() / 1000) + 600);
+    const r1 = await get(`/project/foodlink/?__msn_access=${tok}`);
+    expect(r1.status).toBe(302);
+    expect(r1.headers.location).toBe('/project/foodlink/');
+    expect(String(r1.headers['set-cookie'])).toMatch(/^__msn_pv_foodlink=.*; Path=\/; .*HttpOnly; Secure; SameSite=Lax/);
+    // a token of another tenant's slug does not open it
+    const foreign = signAccess(secret, slugSubject('foodlink', 't2'), Math.floor(Date.now() / 1000) + 600);
+    expect((await get(`/project/foodlink/?__msn_access=${foreign}`)).status).toBe(401);
+    const cookie = `${slugCookie('foodlink')}=${tok}; msn_session=SECRET; theme=dark`;
+    expect((await get('/project/foodlink', { cookie })).headers.location).toBe('/project/foodlink/');
+    const r2 = await get('/project/foodlink/', { cookie });
+    expect(r2.status).toBe(200);
+    expect(r2.body).toContain('src="/project/foodlink/assets/app.js"');
+    expect(r2.body).toContain('href="/project/foodlink/about"');
+    expect(r2.body).toContain('action="/project/foodlink/api/save"');
+    expect(r2.body).toContain('href="//cdn.x/a.css"');
+    expect(Number(r2.headers['content-length'])).toBe(Buffer.byteLength(r2.body));
+    expect(seen[0]!.url).toBe('/');
+    expect(seen[0]!.headers.cookie).toBe('theme=dark');
+    expect(seen[0]!.headers['x-forwarded-prefix']).toBe('/project/foodlink');
+    expect((await get('/project/foodlink/login', { cookie })).headers.location).toBe('/project/foodlink/home');
+  });
+
+  it('path helpers', () => {
+    expect(pathTarget('/project/foodlink/a/b?x=1')).toEqual({ slug: 'foodlink', rest: '/a/b?x=1', bare: false });
+    expect(pathTarget('/project/foodlink')).toEqual({ slug: 'foodlink', rest: '/', bare: true });
+    expect(pathTarget('/project/../etc')).toBeNull();
+    expect(prefixHtml(`<img src="/project/foodlink/x.png"><img src='/y.png'>`, '/project/foodlink')).toBe(`<img src="/project/foodlink/x.png"><img src='/project/foodlink/y.png'>`);
+    expect(prefixLocation('http://localhost:3000/x', '/project/f', 3000)).toBe('/project/f/x');
+    expect(prefixLocation('https://evil.com/x', '/project/f', 3000)).toBe('https://evil.com/x');
+  });
+
   it('starting previews answer 503 with auto refresh', () => {
     const tok = signAccess(secret, 'abcdefgh12', 2_000_000_000);
     const g = gate({ domain, consoleOrigin: 'x', secret, get: () => ({ status: 'building', target: null }) as unknown as Preview, touch: () => undefined },
@@ -289,6 +359,8 @@ describe('api', () => {
     expect(parseStart({ tenant: 't', changeSetId: 'cs', source: { kind: 'integration', workItem: 'wi', commit: 'abcdef1' } })).toMatchObject({ source: { kind: 'integration', tenant: 't' } });
     expect(parseStart({ tenant: 't', changeSetId: 'cs', source: { kind: 'docker', commit: 'abcdef1' } })).toBe('source.kind must be integration or git');
     expect(parseStart({ changeSetId: 'cs' })).toBe('tenant is required');
+    expect(parseStart({ tenant: 't', changeSetId: 'cs', slug: 'foodlink', owner: 't:p1', source: { kind: 'integration', workItem: 'wi', commit: 'abcdef1' } })).toMatchObject({ slug: 'foodlink', owner: 't:p1' });
+    expect(parseStart({ tenant: 't', changeSetId: 'cs', slug: '../x', source: { kind: 'integration', workItem: 'wi', commit: 'abcdef1' } })).toMatch(/slug/);
   });
   it('requires the bearer token and scopes by tenant', async () => {
     const docker = new FakeDocker();

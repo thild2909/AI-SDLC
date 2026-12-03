@@ -64,6 +64,11 @@ service WorkService {
   // already_merged=true). No PR / not configured ⇒ skipped=true + reason. Records change_set → merged + event
   // `work_item.result_merged`.
   rpc MergeResultPullRequest(MergeResultPullRequestRequest) returns (MergeResultPullRequestResponse);
+  // Live preview of the work item's integrated result (SDLC stage 5, lifecycle wil-preview-gate): the preview runner
+  // builds and runs the result head commit in a sandbox. start=true starts it (idempotent per commit; a failed or
+  // stopped preview is started again), start=false only reads its state. pending=true: the result change set of this
+  // head is not recorded yet (ask again). A failed build carries the runner's log tail for the agents to fix it.
+  rpc PrepareResultPreview(ResultPreviewRequest) returns (ResultPreviewResponse);
   // Agent self-delegation (orchestrator wil-delegation): registers a delegated child task in the work item's current
   // plan in status `ready` (leasable by ClaimTask), linked to its parent task. The sealed plan descriptor and its
   // profile hash are NOT changed (re-planning stays human-gated). Idempotent by idempotency_key (same key ⇒ same
@@ -103,6 +108,23 @@ message MergeResultPullRequestRequest {
   string head_commit = 5;               // the integrated result head the release approval covered
   string merge_method = 6;              // squash (default) | merge | rebase
   msn.common.v1.RiskTier tier = 7;      // tier of the work item (unspecified ⇒ the platform's)
+}
+message ResultPreviewRequest {
+  msn.common.v1.TenantScope scope = 1; string work_item_id = 2;
+  string head_commit = 3;               // the integrated result head to run
+  bool start = 4;
+}
+message ResultPreviewResponse {
+  bool configured = 1;                  // a preview runner is wired on this platform
+  bool can_run = 2;                     // this result can be previewed (reason otherwise)
+  string reason = 3;
+  bool pending = 4;                     // the result change set of head_commit is not recorded yet: ask again
+  string change_set_id = 5; string commit = 6;
+  string preview_id = 7;
+  string status = 8;                    // preparing | installing | building | starting | ready | failed | stopped ("" = none)
+  string framework = 9; string error = 10;
+  string logs = 11;                     // log tail of a failed preview
+  string url = 12;                      // origin of the running preview (viewers get a signed link from the console)
 }
 message MergeResultPullRequestResponse {
   bool merged = 1; bool already_merged = 2;

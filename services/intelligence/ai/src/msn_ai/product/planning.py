@@ -989,6 +989,30 @@ def with_design(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: s
     return WorkPlan(tasks=[*tasks[:at], design, *tasks[at:]], risk_tier=tier)
 
 
+def is_stage3_task(t: PlannedTask) -> bool:
+    """SDLC step 3 (System Architecture & Design): the interface contract, the data model and the threat model."""
+    return ((t.role is AgentRole.ARCHITECT and bool(t.output_contract)) or t.role is AgentRole.DATABASE
+            or (t.role is AgentRole.SECURITY and t.id.startswith("T-threat")))
+
+
+def stage_ordered(plan: WorkPlan) -> WorkPlan:
+    """The SDLC steps unlock strictly in order: step 4 (UI/UX design) starts only after EVERY step-3 task is done — and a
+    design task is done only once the requester approved it — so each UI/UX task depends on every step-3 task (the
+    builders of step 5 already depend on every design task, gates_builder). A step-3 task that itself waits for a UI/UX
+    task is left alone (no cycle)."""
+    tasks = [t.model_copy(deep=True) for t in plan.tasks]
+    stage3 = [t.id for t in tasks if is_stage3_task(t)]
+    if not stage3:
+        return plan
+    probe = WorkPlan(tasks=tasks, risk_tier=plan.risk_tier)
+    for t in tasks:
+        if t.role is not AgentRole.DESIGNER:
+            continue
+        add = [d for d in stage3 if d != t.id and t.id not in probe.ancestors(d)]
+        t.depends_on = list(dict.fromkeys([*t.depends_on, *add]))
+    return WorkPlan(tasks=tasks, risk_tier=plan.risk_tier)
+
+
 def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str,
               planner_label: str = "rule planner") -> WorkPlan:
     """planner → architect → critic, ≤3 rounds. Always run for T3+ (required); for lower tiers one critic pass
@@ -1004,7 +1028,7 @@ def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str
     else:
         current = with_architecture(with_specialists(plan, spec, tier), spec, tier, work_item_id)
         current = with_design(with_data(current, spec, tier, work_item_id), spec, tier, work_item_id)
-        current = with_teams(current, spec, tier, work_item_id)
+        current = stage_ordered(with_teams(current, spec, tier, work_item_id))
     for n in range(1, MAX_ROUNDS + 1):
         arch = architect_review(current, tier)
         findings = critique(current, ac_ids, tier)
@@ -1014,7 +1038,7 @@ def consensus(plan: WorkPlan, spec: SpecDraft, tier: RiskTier, work_item_id: str
                                      critic=findings, resolved=not findings))
         if not findings or n == MAX_ROUNDS:
             break
-        current = repair(current, findings, ac_ids, tier, work_item_id)
+        current = stage_ordered(repair(current, findings, ac_ids, tier, work_item_id))
         if not required:
             # lower tiers: single repair pass, verify once more and stop
             final = critique(current, ac_ids, tier)
