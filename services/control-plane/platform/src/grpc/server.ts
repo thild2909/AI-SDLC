@@ -114,7 +114,7 @@ const isHarnessEvidence = (raw: Record<string, unknown>) => raw.produced_by === 
 const TASK_WIDE_AC_PROOF_METHODS: ReadonlySet<string> = new Set(['integration_test', 'api_test', 'e2e']);
 /** Diagnosis keys only the harness sets on its escalations (controller.escalate): marks them `origin: 'harness'`. */
 const HARNESS_DIAGNOSIS_KEYS = ['agent_run_id', 'session_id'] as const;
-const ESCALATION_LABELS: Record<string, string> = { retry: 'Retry', cancel: 'Cancel', replan: 'Re-plan', rework: 'Rework' };
+const ESCALATION_LABELS: Record<string, string> = { retry: 'Retry', cancel: 'Cancel', replan: 'Re-plan', rework: 'Rework', acknowledge: 'Acknowledge' };
 const camel = (s: string) => s.replace(/_([a-z])/g, (_m, c: string) => c.toUpperCase());
 
 function tenantOf(t: unknown): string {

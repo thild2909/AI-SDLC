@@ -29,7 +29,7 @@ import (
 func (s *lifecycle) execute(ctx workflow.Context) error {
 	in := s.in
 	s.inboxV = workflow.GetVersion(ctx, changeGraphInboxItems, workflow.DefaultVersion, versionGraphInboxItems)
-	s.renewV = workflow.GetVersion(ctx, changeWaitLeaseRenewal, workflow.DefaultVersion, versionWaitLeaseRenewal)
+	s.renewV = workflow.GetVersion(ctx, changeWaitLeaseRenewal, workflow.DefaultVersion, versionWaitLeaseRenewalV2)
 	var snap model.GraphSnapshot
 	if err := workflow.ExecuteActivity(platformCtx(ctx), a.StartGraph, model.StartGraphIn{Scope: in.Scope, WorkItemID: in.WorkItemID, Plan: s.plan, Spec: s.spec, RepoRef: in.RepoRef, BaseCommit: in.BaseCommit}).Get(ctx, &snap); err != nil {
 		return err
@@ -332,7 +332,7 @@ func (s *lifecycle) verifyTask(ctx workflow.Context, t *domain.TaskState, n mode
 		}
 	}
 	if ev.Passed {
-		if err := s.transitionTask(ctx, t, domain.TaskCompleted, "gates_passed", sum.SummaryHash); err != nil {
+		if err := s.completeVerified(ctx, t, sum.SummaryHash); err != nil {
 			return nil, err
 		}
 		t.Status, t.GateSummary, t.FencingToken, t.LeaseExpiresAt = domain.TaskCompleted, sum.SummaryHash, 0, ""
@@ -540,7 +540,9 @@ func (s *lifecycle) renewals() []model.LeaseRenewal {
 	var out []model.LeaseRenewal
 	for _, id := range s.plan.TaskIDs() {
 		t := s.tasks[id]
-		if t != nil && t.Status == domain.TaskLeased && t.FencingToken > 0 {
+		// a task being verified still holds its lease until TransitionTask: its review may outlast the TTL (v2)
+		held := t != nil && (t.Status == domain.TaskLeased || (t.Status == domain.TaskVerifying && s.renewV >= versionWaitLeaseRenewalV2))
+		if held && t.FencingToken > 0 {
 			out = append(out, model.LeaseRenewal{TaskID: t.PlatformID, Holder: s.holder(), FencingToken: t.FencingToken, TTLSec: s.opt.LeaseTTLSeconds})
 		}
 	}
@@ -594,6 +596,27 @@ func (s *lifecycle) recoverTask(ctx workflow.Context, t *domain.TaskState, reaso
 	t.Status, t.LeaseExpiresAt = domain.TaskRecovering, ""
 	// keep FencingToken as the floor for the next grant; mark it unusable by status
 	return nil
+}
+
+// completeVerified: TransitionTask(completed) of a task whose gates (and design / team review) passed. A refusal with
+// STALE_FENCING_TOKEN means its lease lapsed while it waited (wil-verify-lease-reclaim): the task re-claims a lease —
+// a NEW, larger token — and completes with the same gate summary, instead of failing the whole work item.
+func (s *lifecycle) completeVerified(ctx workflow.Context, t *domain.TaskState, gateHash string) error {
+	err := s.transitionTask(ctx, t, domain.TaskCompleted, "gates_passed", gateHash)
+	if err == nil || !isStaleFencing(err) || workflow.GetVersion(ctx, changeVerifyLeaseReclaim, workflow.DefaultVersion, versionVerifyLeaseReclaim) < versionVerifyLeaseReclaim {
+		return err
+	}
+	var l model.Lease
+	if cerr := workflow.ExecuteActivity(platformCtx(ctx), a.ClaimTask, model.ClaimIn{TenantID: s.in.Scope.TenantID, TaskID: t.PlatformID, Holder: s.holder(), TTLSec: s.opt.LeaseTTLSeconds}).Get(ctx, &l); cerr != nil {
+		return err
+	}
+	if !l.Granted || l.FencingToken <= t.FencingToken {
+		return err // another holder owns it now: a real conflict, not a lapsed lease
+	}
+	workflow.GetLogger(ctx).Warn("lease lapsed before completion; re-claimed", "task", t.ID, "old_token", t.FencingToken, "new_token", l.FencingToken)
+	s.emit(ctx, "task.lease_reclaimed", map[string]any{"task_id": t.PlatformID, "old_fencing_token": t.FencingToken, "fencing_token": l.FencingToken})
+	t.FencingToken, t.LeaseExpiresAt = l.FencingToken, l.ExpiresAt
+	return s.transitionTask(ctx, t, domain.TaskCompleted, "gates_passed", gateHash)
 }
 
 // isStaleFencing: the platform refused a write because the fencing token is not the current live lease token.

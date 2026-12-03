@@ -58,6 +58,15 @@ const (
 	// wait); a refused renewal is processed like a lease_expired signal.
 	changeWaitLeaseRenewal  = "wil-wait-lease-renewal"
 	versionWaitLeaseRenewal = workflow.Version(1)
+	// v2: the lease of a task being verified (status verifying: its design review / team review waits for a decision)
+	// is renewed too. Before, a review longer than the lease TTL let the lease lapse, TransitionTask(completed) was
+	// refused with STALE_FENCING_TOKEN and the whole work item failed and was cancelled (2026-12-03).
+	versionWaitLeaseRenewalV2 = workflow.Version(2)
+	// wil-verify-lease-reclaim: the completion of a verified task refused with STALE_FENCING_TOKEN (its lease lapsed
+	// anyway, e.g. the orchestrator was down longer than the TTL) re-claims a lease under a NEW token and completes with
+	// the gates and review it already passed, instead of failing — and cancelling — the work item.
+	changeVerifyLeaseReclaim  = "wil-verify-lease-reclaim"
+	versionVerifyLeaseReclaim = workflow.Version(1)
 	// wil-publish-result: once every task is verified, the work item's result (merge of the builder tasks' heads in the
 	// integration repository → refs/heads/wi/<work item>) is published with a work-item workspace_diff + change set,
 	// best effort (a failure is recorded, never blocks the lifecycle).
@@ -964,7 +973,12 @@ func (s *lifecycle) finish(root workflow.Context, t *terminal) {
 		return
 	case model.StatusFailed:
 		dctx, _ := workflow.NewDisconnectedContext(root)
-		s.escalate(dctx, s.in.WorkItemID, "work item lifecycle failed: "+t.reason, map[string]any{"phase": s.phase})
+		// the lifecycle has ENDED: nothing listens for a decision any more, so the item offers no Retry / Cancel (a
+		// "retry" here was a no-op, and the work item was then re-created from step 1). It informs; the work item
+		// stays failed. Task-level problems never get here: they stay in their step's repair loop.
+		s.escalate(dctx, s.in.WorkItemID, "work item lifecycle failed: "+t.reason, map[string]any{"phase": s.phase,
+			"options": []string{"acknowledge"}, "recommended": "acknowledge", "terminal": true,
+			"hint": "the lifecycle stopped; the approved spec, plan and completed task results are kept on this work item"})
 	}
 	if s.cleanup >= versionTerminalCleanup && t.status != model.StatusDone {
 		s.compensate(root, t.status, t.reason)

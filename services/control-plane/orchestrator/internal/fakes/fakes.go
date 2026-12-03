@@ -84,9 +84,12 @@ type World struct {
 	GraphAnswers map[string][]map[string]any
 	// task → its next "recovering" transition is refused with STALE_FENCING_TOKEN (the lease was superseded meanwhile)
 	StaleOnRecover map[string]bool
-	PauseOnce      map[string]bool // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
-	RunningPolls   int             // GetGraphRun reports "running" this many times after each run/resume
-	GraphFailOnce  bool            // first RunFeatureGraph returns status "failed"
+	// task → its next "completed" transition is refused with STALE_FENCING_TOKEN and its lease dropped (the lease
+	// lapsed while the workflow waited, e.g. for a design review)
+	StaleOnComplete map[string]bool
+	PauseOnce       map[string]bool // task → its first harness session pauses (runner lost): node re-requests a lease with outcome OUTCOME_PAUSED
+	RunningPolls    int             // GetGraphRun reports "running" this many times after each run/resume
+	GraphFailOnce   bool            // first RunFeatureGraph returns status "failed"
 	// GraphFailReason replaces the failed run's interrupt reason ("node crashed") when set.
 	GraphFailReason string
 	// TeamReviews: plan task → node outcomes reported for its successive runs (team supervisor: "team-review@1 {json}";
@@ -170,7 +173,7 @@ type World struct {
 func NewWorld(tier commonv1.RiskTier) *World {
 	w := &World{
 		Tier: tier, MaxAutonomy: commonv1.AutonomyLevel_AUTONOMY_LEVEL_L2, G1Pass: true, ReleasePass: true,
-		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, NeedsInputKind: map[string]string{}, NeedsInputInbox: map[string]bool{}, NeedsInputTimes: map[string]int{}, GraphAnswers: map[string][]map[string]any{}, StaleOnRecover: map[string]bool{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
+		NeedsInput: map[string]string{}, HoldUntil: map[string]int{}, NeedsInputKind: map[string]string{}, NeedsInputInbox: map[string]bool{}, NeedsInputTimes: map[string]int{}, GraphAnswers: map[string][]map[string]any{}, StaleOnRecover: map[string]bool{}, StaleOnComplete: map[string]bool{}, PauseOnce: map[string]bool{}, GateFailures: map[string]int{}, GateNotRun: map[string]bool{}, Fail: map[string]error{}, FailTimes: map[string]int{}, Calls: map[string]int{},
 		GateEvals: map[string]int{}, lastGates: map[string]*platformv1.GatesResult{}, leases: map[string]*lease{}, graphs: map[string]*graphSim{},
 	}
 	w.Spec = &aiv1.SpecDraft{
@@ -647,6 +650,11 @@ func (s Work) TransitionTask(_ context.Context, r *platformv1.TaskTransition) (*
 		delete(s.W.StaleOnRecover, r.GetTaskId())
 		delete(s.W.leases, r.GetTaskId())
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_STALE_FENCING_TOKEN, Message: "stale fencing token (lease superseded)"}, nil
+	}
+	if r.GetTo() == "completed" && s.W.StaleOnComplete[r.GetTaskId()] {
+		delete(s.W.StaleOnComplete, r.GetTaskId())
+		delete(s.W.leases, r.GetTaskId())
+		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_STALE_FENCING_TOKEN, Message: "stale fencing token (lease expired)"}, nil
 	}
 	if r.GetTo() == "completed" && (r.GetActorKind() != "orchestrator" || r.GetGateSummaryHash() == "") {
 		return &commonv1.Error{Code: commonv1.ErrorCode_ERROR_CODE_POLICY_DENY, Message: "completed requires orchestrator + gate summary"}, nil
